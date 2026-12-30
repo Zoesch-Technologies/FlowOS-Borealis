@@ -191,6 +191,19 @@ Define kernel main
     Run wm eq with (result of bwm font face with (1)), 2, "Large text scale shifts body face 1 -> 2"
     Run bwm font scale apply with 0
 
+
+    # 13. Unsaved-changes close warning (dirty flag blocks close, modal opens, clean closes)
+    Set wpd to result of bwm slot ptr with (1)
+    Run mem write u64 with (wpd plus 120), 1
+    Set rc1 to result of bwm request close with (1)
+    Run wm eq with rc1, 0, "dirty window blocks immediate close"
+    Run wm eq with (result of mem read u64 with (st plus 416)), 1, "close warning modal opens for slot 1"
+    Run mem write u64 with (st plus 416), 0
+    Run mem write u64 with (wpd plus 120), 0
+    Set rc2 to result of bwm request close with (1)
+    Run wm eq with rc2, 1, "clean window closes immediately"
+    Run wm eq with (result of mem read u64 with (wpd)), 0, "closed slot marked unused"
+
     Run uart putln with "BOREALIS_WM_DONE"
     While 1 is 1
         Run arm wfi

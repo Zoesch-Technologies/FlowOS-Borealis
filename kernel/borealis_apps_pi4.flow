@@ -537,32 +537,85 @@ Define bwm draw app content with ctx as whole number and slot as whole number an
         Run bapp term draw with ctx, x, y, w, h, cx0, cy0, cx1, cy1
     Otherwise if appid is 2
         Run bapp calc draw with ctx, x, y, w, h, cx0, cy0, cx1, cy1
+    Otherwise if appid is 5
+        Run bapp2 browser draw with ctx, slot, x, y, w, h, cx0, cy0, cx1, cy1
+    Otherwise if appid is 7
+        Run bapp2 bench draw with ctx, x, y, w, h, cx0, cy0, cx1, cy1
+    Otherwise if appid is 8
+        Run bapp2 flowcode draw with ctx, slot, x, y, w, h, cx0, cy0, cx1, cy1
+    Otherwise if appid is 9
+        Run bapp2 guard draw with ctx, x, y, w, h, cx0, cy0, cx1, cy1
+    Otherwise if appid is 10
+        Run bapp2 media draw with ctx, x, y, w, h, cx0, cy0, cx1, cy1
+    Otherwise if appid is 11
+        Run bapp2 flowword draw with ctx, slot, x, y, w, h, cx0, cy0, cx1, cy1
+    Otherwise if appid is 18
+        Run bapp2 market draw with ctx, slot, x, y, w, h, cx0, cy0, cx1, cy1
+    Otherwise if appid is 21
+        Run bapp2 help draw with ctx, x, y, w, h, cx0, cy0, cx1, cy1
     End if
+    Run bapp2 draw close modal clip with ctx, slot, appid, x, y, w, h, cx0, cy0, cx1, cy1
 End definition
 
 Define bwm app click with slot as whole number and appid as whole number and rx as whole number and ry as whole number and w as whole number and h as whole number returning whole number
+    If result of mem read u64 with ((result of bwm base) plus 416) is slot
+        Return result of bapp2 close modal click with (slot, appid, rx, ry, w, h)
+    End if
     If appid is 1
         Return result of bapp settings click with (slot, rx, ry, w, h)
     Otherwise if appid is 3
-        Return result of bapp notes click with (rx, ry)
+        Set nr to result of bapp notes click with (rx, ry)
+        If nr is 1
+            Set appbase to result of mem read u64 with ((result of bwm base) plus 216)
+            Set vst to result of mem read u64 with (appbase plus 216)
+            If vst is 1 or vst is 2 or result of mem read u64 with (appbase plus 128) is 0
+                Run mem write u64 with ((result of bwm slot ptr with (slot)) plus 120), 0
+            End if
+        End if
+        Return nr
     Otherwise if appid is 2
         Return result of bapp calc click with (rx, ry, w)
+    Otherwise if appid is 5
+        Return result of bapp2 browser click with (rx, ry, w)
+    Otherwise if appid is 7
+        Return result of bapp2 bench click with (rx, ry)
+    Otherwise if appid is 8
+        Return result of bapp2 flowcode click with (slot, rx, ry)
+    Otherwise if appid is 10
+        Return result of bapp2 media click with (rx, ry)
+    Otherwise if appid is 11
+        Return result of bapp2 flowword click with (slot, rx, ry)
+    Otherwise if appid is 18
+        Return result of bapp2 market click with (rx, ry)
     End if
     Return 0
 End definition
 
 Define bwm app key with slot as whole number and appid as whole number and ch as whole number returning whole number
-    Set st to result of bwm base
-    Set appbase to result of mem read u64 with (st plus 216)
+    Set appbase to result of mem read u64 with ((result of bwm base) plus 216)
     If appbase is 0
         Return 0
     End if
-    If appid is 3
-        Return result of ui note key with (appbase, ch)
-    Otherwise if appid is 4
-        Return result of ui term key with (appbase, ch)
-    Otherwise if appid is 2
-        Return result of ui calc key with (appbase, ch)
+    If result of mem read u64 with ((result of bwm base) plus 416) is slot
+        Return 0
+    End if
+    If appid is 2 or appid is 3 or appid is 4
+        Set r to result of ui app key with (appbase, appid, ch)
+        If appid is 3 and r is 1
+            Run mem write u64 with ((result of bwm slot ptr with (slot)) plus 120), 1
+        End if
+        Return r
+    Otherwise if appid is 8 or appid is 11
+        Set r2 to result of ui editor key with ((appbase plus 32768), appid, ch)
+        If r2 is 1
+            Run mem write u64 with ((result of bwm slot ptr with (slot)) plus 120), 1
+        End if
+        Return r2
+    Otherwise if appid is 7
+        If ch is 13 or ch is 10 or ch is 32 or ch is 114
+            Run ui bench sample with appbase
+            Return 1
+        End if
     End if
     Return 0
 End definition
