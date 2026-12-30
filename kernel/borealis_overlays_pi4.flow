@@ -1,0 +1,497 @@
+# FlowOS 2 Borealis Start Menu & Quick Settings Overlays (Stage 2)
+# Frosted 20px rounded panels over pre-blurred wallpaper; real type-to-search,
+# keyboard navigation, and real-backed Quick Settings controls only.
+
+Define bwm start app count returning whole number
+    Return 13
+End definition
+
+# Alphabetical A-Z list of all 13 built-in FlowOS apps
+Define bwm start app id with idx as whole number returning whole number
+    If idx is 0
+        Return 5
+    Otherwise if idx is 1
+        Return 2
+    Otherwise if idx is 2
+        Return 6
+    Otherwise if idx is 3
+        Return 7
+    Otherwise if idx is 4
+        Return 8
+    Otherwise if idx is 5
+        Return 9
+    Otherwise if idx is 6
+        Return 10
+    Otherwise if idx is 7
+        Return 11
+    Otherwise if idx is 8
+        Return 21
+    Otherwise if idx is 9
+        Return 18
+    Otherwise if idx is 10
+        Return 3
+    Otherwise if idx is 11
+        Return 1
+    End if
+    Return 4
+End definition
+
+Define bwm lower ascii with c as whole number returning whole number
+    If c is at least 65 and c is at most 90
+        Return c plus 32
+    End if
+    Return c
+End definition
+
+# Case-insensitive substring match of Start menu query (st+384, len at st+376) against app name
+Define bwm start matches query with appid as whole number returning whole number
+    Set st to result of bwm base
+    Set qlen to result of mem read u64 with (st plus 376)
+    If qlen is at most 0
+        Return 1
+    End if
+    Set name to result of bwm app title with (appid)
+    Set nlen to length of name
+    If qlen is greater than nlen
+        Return 0
+    End if
+    Set i to 0
+    While i plus qlen is at most nlen
+        Set ok to 1
+        Set j to 0
+        While j is below qlen
+            Set nc to result of bwm lower ascii with (byte (i plus j) of name)
+            Set qc to result of bwm lower ascii with (result of mem read u8 with (st plus 384 plus j))
+            If nc is not qc
+                Set ok to 0
+                Set j to qlen
+            End if
+            Increase j by 1
+        End while
+        If ok is 1
+            Return 1
+        End if
+        Increase i by 1
+    End while
+    Return 0
+End definition
+
+# Count apps matching current Start query
+Define bwm start filtered count returning whole number
+    Set tot to result of bwm start app count
+    Set cnt to 0
+    Set i to 0
+    While i is below tot
+        Set aid to result of bwm start app id with (i)
+        If result of bwm start matches query with (aid) is 1
+            Increase cnt by 1
+        End if
+        Increase i by 1
+    End while
+    Return cnt
+End definition
+
+# Return appid at k-th position among filtered Start menu apps (0 if out of range)
+Define bwm start filtered app with k as whole number returning whole number
+    Set tot to result of bwm start app count
+    Set cur to 0
+    Set i to 0
+    While i is below tot
+        Set aid to result of bwm start app id with (i)
+        If result of bwm start matches query with (aid) is 1
+            If cur is k
+                Return aid
+            End if
+            Increase cur by 1
+        End if
+        Increase i by 1
+    End while
+    Return 0
+End definition
+
+Define bwm start toggle
+    Set st to result of bwm base
+    Set was to result of mem read u64 with (st plus 352)
+    Run mem write u64 with (st plus 360), 0
+    If was is 1
+        Run mem write u64 with (st plus 352), 0
+    Otherwise
+        Run mem write u64 with (st plus 352), 1
+        Run mem write u64 with (st plus 368), 0
+        Run mem write u64 with (st plus 376), 0
+    End if
+    Run bwm damage full
+End definition
+
+Define bwm quick toggle
+    Set st to result of bwm base
+    Set was to result of mem read u64 with (st plus 360)
+    Run mem write u64 with (st plus 352), 0
+    If was is 1
+        Run mem write u64 with (st plus 360), 0
+    Otherwise
+        Run mem write u64 with (st plus 360), 1
+    End if
+    Run bwm damage full
+End definition
+
+Define bwm close overlays
+    Set st to result of bwm base
+    If result of mem read u64 with (st plus 352) is not 0 or result of mem read u64 with (st plus 360) is not 0
+        Run mem write u64 with (st plus 352), 0
+        Run mem write u64 with (st plus 360), 0
+        Run bwm damage full
+    End if
+End definition
+
+Define bwm start panel x with sw as whole number returning whole number
+    Return result of idiv with (sw minus 760, 2)
+End definition
+
+Define bwm start panel y with sh as whole number returning whole number
+    Set y to result of idiv with (sh minus 540, 2) minus 16
+    If y is below 60
+        Set y to 60
+    End if
+    Return y
+End definition
+
+Define bwm draw start menu clip with ctx as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
+    Set st to result of bwm base
+    If result of mem read u64 with (st plus 352) is 0
+        Return
+    End if
+    Set sw to result of mem read u64 with (ctx plus 16)
+    Set sh to result of mem read u64 with (ctx plus 24)
+    Set px to result of bwm start panel x with (sw)
+    Set py to result of bwm start panel y with (sh)
+    Set pw to 760
+    Set ph to 540
+    If px plus pw is at most cx0 or px is at least cx1 or py plus ph is at most cy0 or py is at least cy1
+        Return
+    End if
+
+    # Frosted 20px rounded menu surface
+    Set mcol to result of bwm col with (18)
+    Set mal to 228
+    If result of bwm theme get is 1
+        Set mal to 238
+    End if
+    Run bwm draw cached shadow clip with ctx, px, py, pw, ph, cx0, cy0, cx1, cy1
+    Run bwm fill rrect clip with ctx, px, py, pw, ph, 20, mcol, mal, cx0, cy0, cx1, cy1
+    Run bwm border rrect clip with ctx, px, py, pw, ph, 20, (result of bwm col with (8)), 110, cx0, cy0, cx1, cy1
+
+    # Search field
+    Set sfx to px plus 24
+    Set sfy to py plus 22
+    Set sfw to pw minus 48
+    Run bwm fill rrect clip with ctx, sfx, sfy, sfw, 44, 10, (result of bwm col with (7)), 255, cx0, cy0, cx1, cy1
+    Run bwm border rrect clip with ctx, sfx, sfy, sfw, 44, 10, (result of bwm col with (9)), 200, cx0, cy0, cx1, cy1
+    Set qlen to result of mem read u64 with (st plus 376)
+    Set tx to sfx plus 16
+    Set ty to sfy plus 10
+    If qlen is 0
+        Set d0 to result of bui draw str clip with (ctx, tx, ty, 1, "Search apps...", (result of bwm col with (2)), cx0, cy0, (result of bui comp min2 with (sfx plus sfw minus 16, cx1)), cy1)
+    Otherwise
+        Set qcol to result of bwm col with (0)
+        Set qr to result of band with (result of bshr with (qcol, 16), 255)
+        Set qg to result of band with (result of bshr with (qcol, 8), 255)
+        Set qb to result of band with (qcol, 255)
+        Set qi to 0
+        While qi is below qlen
+            Set qc to result of mem read u8 with (st plus 384 plus qi)
+            Increase tx by result of bui draw glyph clip with (ctx, tx, ty, 1, qc, qr, qg, qb, cx0, cy0, (result of bui comp min2 with (sfx plus sfw minus 16, cx1)), cy1)
+            Increase qi by 1
+        End while
+    End if
+    # Caret
+    Run bui fill alpha rect clip with ctx, (tx plus 2), (sfy plus 11), 2, 22, (result of bwm col with (9)), 255, cx0, cy0, cx1, cy1
+
+    # Section title
+    Set d1 to result of bui draw str clip with (ctx, (px plus 28), (py plus 80), 3, "All apps", (result of bwm col with (0)), cx0, cy0, (result of bui comp min2 with (px plus pw minus 28, cx1)), cy1)
+
+    # Filtered app grid (5 columns x 3 rows)
+    Set fcnt to result of bwm start filtered count
+    Set sel to result of mem read u64 with (st plus 368)
+    If fcnt is 0
+        Set d2 to result of bui draw str clip with (ctx, (px plus 28), (py plus 134), 1, "No matching apps. Press Backspace or Esc.", (result of bwm col with (2)), cx0, cy0, (result of bui comp min2 with (px plus pw minus 28, cx1)), cy1)
+    Otherwise
+        If sel is at least fcnt
+            Set sel to fcnt minus 1
+            Run mem write u64 with (st plus 368), sel
+        End if
+        Set i to 0
+        While i is below fcnt and i is below 15
+            Set aid to result of bwm start filtered app with (i)
+            Set row to result of idiv with (i, 5)
+            Set col to i minus row multiplied by 5
+            Set gx to px plus 24 plus col multiplied by 142
+            Set gy to py plus 122 plus row multiplied by 112
+            If i is sel
+                Run bwm fill rrect clip with ctx, gx, gy, 134, 102, 14, (result of bwm col with (9)), 44, cx0, cy0, cx1, cy1
+                Run bwm border rrect clip with ctx, gx, gy, 134, 102, 14, (result of bwm col with (9)), 170, cx0, cy0, cx1, cy1
+            End if
+            Set d3 to result of bwm draw icon themed clip with (ctx, (gx plus 43), (gy plus 12), aid, 48, cx0, cy0, cx1, cy1)
+            Set nm to result of bwm app title with (aid)
+            Set lw to result of bui measure str with (0, nm)
+            Set lx to gx plus result of idiv with (134 minus lw, 2)
+            If lx is below gx plus 4
+                Set lx to gx plus 4
+            End if
+            Set d4 to result of bui draw str clip with (ctx, lx, (gy plus 70), 0, nm, (result of bwm col with (0)), cx0, cy0, (result of bui comp min2 with (gx plus 130, cx1)), cy1)
+            Increase i by 1
+        End while
+    End if
+
+    # Footer divider + brand + Settings button (no unbacked Restart/Shut down)
+    Set fy to py plus ph minus 62
+    Run bui fill alpha rect clip with ctx, (px plus 20), fy, (pw minus 40), 1, (result of bwm col with (8)), 56, cx0, cy0, cx1, cy1
+    Set d5 to result of bui draw icon clip with (ctx, (px plus 26), (fy plus 20), 0, 20, cx0, cy0, cx1, cy1)
+    Set d6 to result of bui draw str clip with (ctx, (px plus 56), (fy plus 18), 2, "FlowOS 2 Borealis", (result of bwm col with (0)), cx0, cy0, (result of bui comp min2 with (px plus pw minus 180, cx1)), cy1)
+    Run bui comp button with ctx, (px plus pw minus 142), (fy plus 13), 118, 36, "Settings", 0, cx0, cy0, cx1, cy1
+End definition
+
+# Handle Start menu click; returns appid (>0) if an app was clicked, -1 if consumed, 0 if outside
+Define bwm start handle click with mx as whole number and my as whole number returning whole number
+    Set st to result of bwm base
+    If result of mem read u64 with (st plus 352) is 0
+        Return 0
+    End if
+    Set sw to result of mem read u64 with (st plus 8)
+    Set sh to result of mem read u64 with (st plus 16)
+    Set px to result of bwm start panel x with (sw)
+    Set py to result of bwm start panel y with (sh)
+    Set pw to 760
+    Set ph to 540
+    If mx is below px or mx is at least px plus pw or my is below py or my is at least py plus ph
+        Run bwm close overlays
+        Return 0 minus 1
+    End if
+    # Footer Settings button
+    Set fy to py plus ph minus 62
+    If mx is at least px plus pw minus 142 and mx is below px plus pw minus 24 and my is at least fy plus 13 and my is below fy plus 49
+        Run bwm close overlays
+        Return 1
+    End if
+    # App grid hit test
+    Set fcnt to result of bwm start filtered count
+    Set i to 0
+    While i is below fcnt and i is below 15
+        Set row to result of idiv with (i, 5)
+        Set col to i minus row multiplied by 5
+        Set gx to px plus 24 plus col multiplied by 142
+        Set gy to py plus 122 plus row multiplied by 112
+        If mx is at least gx and mx is below gx plus 134 and my is at least gy and my is below gy plus 102
+            Set aid to result of bwm start filtered app with (i)
+            Run bwm close overlays
+            Return aid
+        End if
+        Increase i by 1
+    End while
+    Return 0 minus 1
+End definition
+
+# Handle Start menu keyboard input; returns appid (>0) if Enter launches app, -1 if consumed
+Define bwm start handle key with ch as whole number returning whole number
+    Set st to result of bwm base
+    If ch is 27 or ch is 252
+        Run bwm close overlays
+        Return 0 minus 1
+    End if
+    Set fcnt to result of bwm start filtered count
+    Set sel to result of mem read u64 with (st plus 368)
+    If ch is 10 or ch is 13
+        If fcnt is greater than 0
+            If sel is at least fcnt
+                Set sel to 0
+            End if
+            Set aid to result of bwm start filtered app with (sel)
+            Run bwm close overlays
+            Return aid
+        End if
+        Return 0 minus 1
+    End if
+    If ch is 9 or ch is 19
+        If fcnt is greater than 0
+            Set sel to sel plus 1
+            If sel is at least fcnt
+                Set sel to 0
+            End if
+            Run mem write u64 with (st plus 368), sel
+            Run bwm damage full
+        End if
+        Return 0 minus 1
+    End if
+    If ch is 18
+        If fcnt is greater than 0
+            If sel is greater than 0
+                Set sel to sel minus 1
+            Otherwise
+                Set sel to fcnt minus 1
+            End if
+            Run mem write u64 with (st plus 368), sel
+            Run bwm damage full
+        End if
+        Return 0 minus 1
+    End if
+    If ch is 17
+        If sel is at least 5
+            Run mem write u64 with (st plus 368), (sel minus 5)
+            Run bwm damage full
+        End if
+        Return 0 minus 1
+    End if
+    If ch is 20
+        If sel plus 5 is below fcnt
+            Run mem write u64 with (st plus 368), (sel plus 5)
+            Run bwm damage full
+        End if
+        Return 0 minus 1
+    End if
+    # Backspace
+    If ch is 8 or ch is 127
+        Set qlen to result of mem read u64 with (st plus 376)
+        If qlen is greater than 0
+            Run mem write u64 with (st plus 376), (qlen minus 1)
+            Run mem write u64 with (st plus 368), 0
+            Run bwm damage full
+        End if
+        Return 0 minus 1
+    End if
+    # Printable ASCII -> append to search query
+    If ch is at least 32 and ch is at most 126
+        Set qlen to result of mem read u64 with (st plus 376)
+        If qlen is below 30
+            Run mem write u8 with (st plus 384 plus qlen), ch
+            Run mem write u64 with (st plus 376), (qlen plus 1)
+            Run mem write u64 with (st plus 368), 0
+            Run bwm damage full
+        End if
+        Return 0 minus 1
+    End if
+    Return 0 minus 1
+End definition
+
+# --- Quick Settings Panel (top-right status icons; real-backed controls only) ---
+
+Define bwm draw quick settings clip with ctx as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
+    Set st to result of bwm base
+    If result of mem read u64 with (st plus 360) is 0
+        Return
+    End if
+    Set sw to result of mem read u64 with (ctx plus 16)
+    Set px to sw minus 396
+    Set py to (result of bwm topbar h) plus 10
+    Set pw to 380
+    Set ph to 258
+    If px plus pw is at most cx0 or px is at least cx1 or py plus ph is at most cy0 or py is at least cy1
+        Return
+    End if
+
+    Set mcol to result of bwm col with (18)
+    Set mal to 230
+    If result of bwm theme get is 1
+        Set mal to 240
+    End if
+    Run bwm draw cached shadow clip with ctx, px, py, pw, ph, cx0, cy0, cx1, cy1
+    Run bwm fill rrect clip with ctx, px, py, pw, ph, 20, mcol, mal, cx0, cy0, cx1, cy1
+    Run bwm border rrect clip with ctx, px, py, pw, ph, 20, (result of bwm col with (8)), 110, cx0, cy0, cx1, cy1
+
+    # Row 1: Wi-Fi status tile & Ethernet status tile
+    Set wifi st to result of mem read u64 with (st plus 200)
+    Set wsub to "Not connected"
+    Set wsel to 0
+    If wifi st is not 0
+        If result of mem read u64 with (wifi st plus 56) is 3
+            Set wsub to "Connected"
+            Set wsel to 1
+        End if
+    End if
+    Run bui comp listrow with ctx, (px plus 16), (py plus 16), 168, 66, "Wi-Fi", wsub, "", 0, wsel, cx0, cy0, cx1, cy1
+
+    Set eth st to result of mem read u64 with (st plus 208)
+    Set esub to "Not connected"
+    Set esel to 0
+    If eth st is not 0
+        If result of mem read u64 with (eth st plus 8) is not 0
+            Set esub to "Connected"
+            Set esel to 1
+        End if
+    End if
+    Run bui comp listrow with ctx, (px plus 196), (py plus 16), 168, 66, "Ethernet", esub, "", 0, esel, cx0, cy0, cx1, cy1
+
+    # Row 2: Live Dark/Light mode toggle & Text size toggle
+    Set msub to "Dark"
+    Set msel to 1
+    If result of bwm theme get is 1
+        Set msub to "Light"
+        Set msel to 0
+    End if
+    Run bui comp listrow with ctx, (px plus 16), (py plus 96), 168, 66, "Appearance", msub, "", 0, msel, cx0, cy0, cx1, cy1
+
+    Set tsub to "Default"
+    Set tsel to 0
+    If result of bwm font scale get is 1
+        Set tsub to "Large"
+        Set tsel to 1
+    End if
+    Run bui comp listrow with ctx, (px plus 196), (py plus 96), 168, 66, "Text size", tsub, "", 0, tsel, cx0, cy0, cx1, cy1
+
+    # Footer: FlowOS 2 Borealis + Settings shortcut
+    Set fy to py plus ph minus 58
+    Run bui fill alpha rect clip with ctx, (px plus 16), fy, (pw minus 32), 1, (result of bwm col with (8)), 56, cx0, cy0, cx1, cy1
+    Set d0 to result of bui draw str clip with (ctx, (px plus 18), (fy plus 18), 0, "FlowOS 2 Borealis", (result of bwm col with (1)), cx0, cy0, (result of bui comp min2 with (px plus pw minus 130, cx1)), cy1)
+    Run bui comp button with ctx, (px plus pw minus 126), (fy plus 11), 110, 34, "Settings", 0, cx0, cy0, cx1, cy1
+End definition
+
+# Handle Quick Settings click; returns appid (>0) if opening Settings, -1 if consumed, 0 if outside
+Define bwm quick handle click with mx as whole number and my as whole number returning whole number
+    Set st to result of bwm base
+    If result of mem read u64 with (st plus 360) is 0
+        Return 0
+    End if
+    Set sw to result of mem read u64 with (st plus 8)
+    Set px to sw minus 396
+    Set py to (result of bwm topbar h) plus 10
+    Set pw to 380
+    Set ph to 258
+    If mx is below px or mx is at least px plus pw or my is below py or my is at least py plus ph
+        Run bwm close overlays
+        Return 0 minus 1
+    End if
+    # Wi-Fi tile -> open Settings Wi-Fi
+    If mx is at least px plus 16 and mx is below px plus 184 and my is at least py plus 16 and my is below py plus 82
+        Run bwm close overlays
+        Return 1
+    End if
+    # Ethernet tile -> open Settings Ethernet
+    If mx is at least px plus 196 and mx is below px plus 364 and my is at least py plus 16 and my is below py plus 82
+        Run bwm close overlays
+        Return 1
+    End if
+    # Appearance toggle (live Dark/Light switch)
+    If mx is at least px plus 16 and mx is below px plus 184 and my is at least py plus 96 and my is below py plus 162
+        If result of bwm theme get is 0
+            Run bwm theme apply with 1
+        Otherwise
+            Run bwm theme apply with 0
+        End if
+        Return 0 minus 1
+    End if
+    # Text size toggle (live Default/Large switch)
+    If mx is at least px plus 196 and mx is below px plus 364 and my is at least py plus 96 and my is below py plus 162
+        If result of bwm font scale get is 0
+            Run bwm font scale apply with 1
+        Otherwise
+            Run bwm font scale apply with 0
+        End if
+        Return 0 minus 1
+    End if
+    # Settings footer button
+    Set fy to py plus ph minus 58
+    If mx is at least px plus pw minus 126 and mx is below px plus pw minus 16 and my is at least fy plus 11 and my is below fy plus 45
+        Run bwm close overlays
+        Return 1
+    End if
+    Return 0 minus 1
+End definition

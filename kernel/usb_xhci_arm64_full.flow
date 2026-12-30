@@ -1558,6 +1558,10 @@ Define xhci poll ctrl with root xst as whole number and cx as whole number and m
                         If hkind is 1 and actual is at least 8
                             # USB HID Keyboard Report (8 bytes: [0]=mods, [2..7]=usage codes)
                             Set mods to result of mem read u8 with (rbuf plus 0)
+                            Set pmods to result of mem read u8 with (rbuf plus 128)
+                            If result of band with (mods, 136) is not 0 and result of band with (pmods, 136) is 0
+                                Run xhci push key with root xst, 252
+                            End if
                             Set shift to 0
                             If result of band with (mods, 34) is not 0
                                 Set shift to 1

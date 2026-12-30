@@ -172,6 +172,25 @@ Define kernel main
     Run bwm finish drag
     Run wm eq with (result of mem read u64 with (wp1 plus 48)), 640, "left-half snap sets width to sw/2"
 
+
+    # 12. Start menu search, Dark/Light theme table, and Large text scale
+    Run bwm start toggle
+    Run wm eq with (result of bwm start filtered count), 13, "Start menu lists all 13 apps"
+    Set k1 to result of bwm start handle key with (110)
+    Set k2 to result of bwm start handle key with (111)
+    Set k3 to result of bwm start handle key with (116)
+    Run wm eq with (result of bwm start filtered count), 1, "Start search 'not' matches 1 app"
+    Run wm eq with (result of bwm start filtered app with (0)), 3, "Start search 'not' selects Notes (3)"
+    Run bwm close overlays
+    Run bwm theme apply with 0
+    Run wm eq with (result of bwm col with (3)), 528936, "Dark theme window color #081228"
+    Run bwm theme apply with 1
+    Run wm eq with (result of bwm col with (3)), 16317439, "Light theme window color #F8FBFF"
+    Run bwm theme apply with 0
+    Run bwm font scale apply with 1
+    Run wm eq with (result of bwm font face with (1)), 2, "Large text scale shifts body face 1 -> 2"
+    Run bwm font scale apply with 0
+
     Run uart putln with "BOREALIS_WM_DONE"
     While 1 is 1
         Run arm wfi
