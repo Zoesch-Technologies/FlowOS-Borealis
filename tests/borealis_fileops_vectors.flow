@@ -1,0 +1,211 @@
+# Stage 2 Native FileOps Verification Harness (QEMU raspi4b)
+Define bblk hw present with kind as whole number and handle as whole number returning whole number
+    Return 0
+End definition
+Define bblk hw read with kind as whole number and handle as whole number and lba as whole number and dst as whole number returning whole number
+    Return 0
+End definition
+Define bblk hw write with kind as whole number and handle as whole number and lba as whole number and src as whole number returning whole number
+    Return 0
+End definition
+Define bblk hw flush with kind as whole number and handle as whole number returning whole number
+    Return 1
+End definition
+
+Define ftst res with ok as whole number and label as text
+    If ok is 1
+        Run uart puts with "PASS "
+        Run uart putln with label
+    Otherwise
+        Run uart puts with "FAIL "
+        Run uart putln with label
+    End if
+End definition
+
+Define kernel main
+    Set ctl to 60751872
+    Set mode to result of mem read u64 with (ctl)
+    Set flim to result of mem read u64 with (ctl plus 8)
+    Set daddr to result of mem read u64 with (ctl plus 16)
+    Set dsecs to result of mem read u64 with (ctl plus 24)
+
+    Run bblk init
+    Run exfat init
+    Run fops init
+
+    Set dev to result of bblk register drive with (3, daddr, dsecs, 0, 0, "FopsDisk")
+    Set np to result of bblk scan drive with (dev)
+    Set em to result of exfat mount with (0, 0)
+    Set ev to result of exfat vol ptr with (0)
+    Set root to result of mem read u64 with (ev plus 64)
+
+    Set nb1 to 60752896
+    Set nb2 to 60753408
+    Set databuf to 60755968
+    Set recbuf to 60805120
+    Set cptr to 60752384
+
+    # Fill 20480-byte deterministic payload (5 clusters of 4096B)
+    Set pi to 0
+    While pi is below 20480
+        Run mem write u8 with (databuf plus pi), (33 plus (result of bblk mod with (pi, 90)))
+        Increase pi by 1
+    End while
+
+    If mode is 0
+        # 1. Auto-numbered New Folder ("New folder", "New folder (2)")
+        Set nf1 to result of fops new folder with (0, root, 0, 0, 0, cptr)
+        Set sub1 to result of mem read u64 with (cptr)
+        Set nf2 to result of fops new folder with (0, root, 0, 0, 0, cptr)
+        If nf1 is 1 and nf2 is 1
+            Run ftst res with 1, "NEW_FOLDER_AUTONUMBER"
+        Otherwise
+            Run ftst res with 0, "NEW_FOLDER_AUTONUMBER"
+        End if
+
+        # 2. Seed Report.txt (20480 bytes) & cooperative non-blocking Duplicate!
+        Set lr to result of fops put cstr with (nb1, "Report.txt")
+        Set cr to result of exfat create file with (0, root, 0, nb1, lr, databuf, 20480)
+        Set ds to result of fops duplicate start with (0, root, 0, nb1, lr)
+        Set ticks to 0
+        Set mono to 1
+        Set prevd to 0
+        Set rc to 0
+        While rc is 0 and ticks is below 32
+            Set rc to result of fops copy tick
+            Set curd to result of mem read u64 with ((result of fops base) plus 40)
+            If curd is below prevd
+                Set mono to 0
+            End if
+            Set prevd to curd
+            Increase ticks by 1
+        End while
+        If cr is 1 and ds is 1 and rc is 1 and ticks is 5 and mono is 1 and prevd is 20480
+            Run ftst res with 1, "COOP_DUPLICATE_5_TICKS"
+        Otherwise
+            Run ftst res with 0, "COOP_DUPLICATE_5_TICKS"
+        End if
+
+        # 3. Cancel mid-copy (tick 2 of 5, then cancel -> no partial file, free clusters restored!)
+        Set fre0 to result of mem read u64 with (ev plus 144)
+        Set lcan to result of fops put cstr with (nb2, "Cancelled.txt")
+        Set cs to result of fops copy start with (0, root, 0, nb1, lr, 0, root, 0, nb2, lcan, 0)
+        Set t1 to result of fops copy tick
+        Set t2 to result of fops copy tick
+        Run fops copy cancel
+        Set t3 to result of fops copy tick
+        Set fre1 to result of mem read u64 with (ev plus 144)
+        Set fndc to result of exfat find dir with (0, root, 0, nb2, lcan, recbuf)
+        If cs is 1 and t1 is 0 and t2 is 0 and t3 is (0 minus 1) and fre1 is fre0 and fndc is 0
+            Run ftst res with 1, "COOP_COPY_CANCEL_CLEAN"
+        Otherwise
+            Run ftst res with 0, "COOP_COPY_CANCEL_CLEAN"
+        End if
+
+        # 4. Name conflicts: ASK (0), SKIP (3), KEEP_BOTH (2), REPLACE (1)
+        Set ldup to result of fops put cstr with (nb2, "Report (copy).txt")
+        Set cask to result of fops copy start with (0, root, 0, nb1, lr, 0, root, 0, nb2, ldup, 0)
+        If cask is 0 and (result of bblk last err) is 6
+            Run ftst res with 1, "CONFLICT_ASK_ERR_EXISTS"
+        Otherwise
+            Run ftst res with 0, "CONFLICT_ASK_ERR_EXISTS"
+        End if
+        Set cskip to result of fops copy start with (0, root, 0, nb1, lr, 0, root, 0, nb2, ldup, 3)
+        If cskip is 1
+            Run ftst res with 1, "CONFLICT_SKIP"
+        Otherwise
+            Run ftst res with 0, "CONFLICT_SKIP"
+        End if
+        Set ckb to result of fops copy start with (0, root, 0, nb1, lr, 0, root, 0, nb2, ldup, 2)
+        Set rkb to 0
+        While rkb is 0
+            Set rkb to result of fops copy tick
+        End while
+        Set lkb to result of fops put cstr with (nb2, "Report (copy) (2).txt")
+        If ckb is 1 and rkb is 1 and (result of exfat find dir with (0, root, 0, nb2, lkb, recbuf)) is 1
+            Run ftst res with 1, "CONFLICT_KEEP_BOTH"
+        Otherwise
+            Run ftst res with 0, "CONFLICT_KEEP_BOTH"
+        End if
+
+        # 5. Rename + Undo Rename
+        Set lold to result of fops put cstr with (nb1, "Report.txt")
+        Set lnew to result of fops put cstr with (nb2, "Report Renamed.txt")
+        Set rn ok to result of fops rename with (0, root, 0, nb1, lold, nb2, lnew, 0)
+        Set ur ok to result of fops undo
+        If rn ok is 1 and ur ok is 1 and (result of exfat find dir with (0, root, 0, nb1, lold, recbuf)) is 1
+            Run ftst res with 1, "RENAME_AND_UNDO"
+        Otherwise
+            Run ftst res with 0, "RENAME_AND_UNDO"
+        End if
+
+        # 6. Move into New folder + Undo Move
+        Set mv ok to result of fops move with (0, root, 0, nb1, lold, sub1, 0, 0)
+        Set insub to result of exfat find dir with (0, sub1, 0, nb1, lold, recbuf)
+        Set um ok to result of fops undo
+        Set backroot to result of exfat find dir with (0, root, 0, nb1, lold, recbuf)
+        If mv ok is 1 and insub is 1 and um ok is 1 and backroot is 1
+            Run ftst res with 1, "MOVE_AND_UNDO"
+        Otherwise
+            Run ftst res with 0, "MOVE_AND_UNDO"
+        End if
+
+        # 7. Trash + Undo Trash + Trash + Explicit Restore
+        Set tr1 to result of fops trash with (0, root, 0, nb1, lold)
+        Set gone1 to result of exfat find dir with (0, root, 0, nb1, lold, recbuf)
+        Set ut1 to result of fops undo
+        Set back1 to result of exfat find dir with (0, root, 0, nb1, lold, recbuf)
+        Set tr2 to result of fops trash with (0, root, 0, nb1, lold)
+        Set rs2 to result of fops restore trash with (0, nb1, lold, 0)
+        Set back2 to result of exfat find dir with (0, root, 0, nb1, lold, recbuf)
+        If tr1 is 1 and gone1 is 0 and ut1 is 1 and back1 is 1 and tr2 is 1 and rs2 is 1 and back2 is 1
+            Run ftst res with 1, "TRASH_UNDO_AND_RESTORE"
+        Otherwise
+            Run ftst res with 0, "TRASH_UNDO_AND_RESTORE"
+        End if
+
+        # 8. Permanent delete requires confirmation + recursive folder delete
+        Set lchild to result of fops put cstr with (nb2, "Inside.txt")
+        Set cch to result of exfat create file with (0, sub1, 0, nb2, lchild, databuf, 512)
+        Set lnf to result of fops put cstr with (nb1, "New folder")
+        Set dref to result of fops delete permanent with (0, root, 0, nb1, lnf, 0)
+        Set dok to result of fops delete permanent with (0, root, 0, nb1, lnf, 1)
+        If cch is 1 and dref is 0 and (result of bblk last err) is 10 and dok is 1 and (result of exfat find dir with (0, root, 0, nb1, lnf, recbuf)) is 0
+            Run ftst res with 1, "PERM_DELETE_CONFIRM_AND_RECURSIVE"
+        Otherwise
+            Run ftst res with 0, "PERM_DELETE_CONFIRM_AND_RECURSIVE"
+        End if
+
+        Run uart putln with "FOPS_VECTOR_DONE"
+    Otherwise
+        # Mode 1: Power-cut crash test during cooperative Copy!
+        Run bblk fault reset
+        If flim is greater than 0
+            Run bblk fault arm with flim
+        End if
+        Set lsrc to result of fops put cstr with (nb1, "TargetFile.txt")
+        Set ldst to result of fops put cstr with (nb2, "CopiedTarget.txt")
+        Set ok to result of fops copy start with (0, root, 0, nb1, lsrc, 0, root, 0, nb2, ldst, 0)
+        If ok is 1
+            Set rc to 0
+            While rc is 0
+                Set rc to result of fops copy tick
+            End while
+            If rc is not 1
+                Set ok to 0
+            End if
+        End if
+        Run uart puts with "CRASH_COPY ok="
+        Run uart put dec with ok
+        Run uart puts with " writes="
+        Run uart put dec with (result of bblk write count)
+        Run uart puts with " triggered="
+        Run uart put dec with (result of bblk fault triggered)
+        Run uart putln with ""
+        Run uart putln with "FOPS_VECTOR_DONE"
+    End if
+
+    While 1 is 1
+        Set spin to 0
+    End while
+End definition

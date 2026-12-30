@@ -1,0 +1,657 @@
+# FlowOS 2 Borealis High-Level File Operations Engine (Stage 2)
+# Physical arena: 0x03910000 (59834368), 256 KiB.
+# Provides:
+#   - New folder (explicit or auto-numbered "New folder (2)")
+#   - Rename, Move, Duplicate with Name Conflicts (0=ASK, 1=REPLACE, 2=KEEP_BOTH, 3=SKIP)
+#   - Cooperative non-blocking Copy with progress (done/total bytes) and Cancel
+#   - Trash (/.Trash) with Restore metadata
+#   - Permanent Delete (requires explicit confirmed=1; supports recursive folder delete)
+#   - Undo stack for Move, Rename, and Trash
+#
+# Memory layout from fops_base (59834368):
+#   +0..+511:       Active copy job header & state
+#   +512..+831:     exFAT stream state (320B)
+#   +1024..+1343:   Source record scratch (320B)
+#   +1536..+1855:   Dest record scratch (320B)
+#   +2048..+2559:   Name builder scratch A (512B)
+#   +2560..+3071:   Name builder scratch B (512B)
+#   +3072..+3583:   Conflict state (512B)
+#   +4096..+69631:  Cooperative copy chunk buffer (64 KiB)
+#   +69632..+102399: Undo ring buffer (32 entries x 1024B = 32 KiB)
+#   +102400..+118783: Trash metadata table (32 entries x 512B = 16 KiB)
+#   +118784..+135167: Recursive delete scratch (16 KiB)
+
+Define fops base returning whole number
+    Return 59834368
+End definition
+
+Define fops init
+    Run bblk clear with (result of fops base), 135168
+End definition
+
+# --- String / Name helpers ---
+
+Define fops put cstr with dst as whole number and s as text returning whole number
+    Set n to length of s
+    Set i to 1
+    While i is at most n
+        Run mem write u8 with (dst plus i minus 1), (byte i of s)
+        Increase i by 1
+    End while
+    Run mem write u8 with (dst plus n), 0
+    Return n
+End definition
+
+Define fops cat dec with dst as whole number and pos as whole number and val as whole number returning whole number
+    If val is 0
+        Run mem write u8 with (dst plus pos), 48
+        Return pos plus 1
+    End if
+    Set tmp to (result of fops base) plus 480
+    Set len to 0
+    Set v to val
+    While v is greater than 0 and len is below 16
+        Set d to result of bblk mod with (v, 10)
+        Run mem write u8 with (tmp plus len), (48 plus d)
+        Set v to result of idiv with (v, 10)
+        Increase len by 1
+    End while
+    Set i to len minus 1
+    While i is at least 0
+        Run mem write u8 with (dst plus pos), (result of mem read u8 with (tmp plus i))
+        Increase pos by 1
+        Set i to i minus 1
+    End while
+    Return pos
+End definition
+
+Define fops find dot with ptr as whole number and slen as whole number returning whole number
+    Set i to slen minus 1
+    While i is greater than 0
+        If result of mem read u8 with (ptr plus i) is 46
+            Return i
+        End if
+        Set i to i minus 1
+    End while
+    Return 0 minus 1
+End definition
+
+# Build a unique non-colliding filename in dir_clus:
+#   mode=1 -> "stem (2).ext", "stem (3).ext" (Keep both / auto-folder)
+#   mode=2 -> "stem (copy).ext", "stem (copy 2).ext" (Duplicate)
+Define fops unique name with vid as whole number and dir clus as whole number and dir nfc as whole number and base ptr as whole number and base len as whole number and mode as whole number and out ptr as whole number returning whole number
+    Set dot to result of fops find dot with (base ptr, base len)
+    Set stem len to base len
+    Set ext off to base len
+    Set ext len to 0
+    If dot is greater than 0
+        Set stem len to dot
+        Set ext off to dot
+        Set ext len to base len minus dot
+    End if
+    Set rec to (result of fops base) plus 1536
+    Set n to 1
+    While n is at most 999
+        Set pos to 0
+        Run bblk copy with out ptr, base ptr, stem len
+        Set pos to stem len
+        If mode is 2
+            If n is 1
+                Set al to result of fops put cstr with ((out ptr plus pos), " (copy)")
+                Increase pos by al
+            Otherwise
+                Set al2 to result of fops put cstr with ((out ptr plus pos), " (copy ")
+                Increase pos by al2
+                Set pos to result of fops cat dec with (out ptr, pos, n)
+                Run mem write u8 with (out ptr plus pos), 41
+                Increase pos by 1
+            End if
+        Otherwise
+            If n is greater than 1
+                Set al3 to result of fops put cstr with ((out ptr plus pos), " (")
+                Increase pos by al3
+                Set pos to result of fops cat dec with (out ptr, pos, n)
+                Run mem write u8 with (out ptr plus pos), 41
+                Increase pos by 1
+            End if
+        End if
+        If ext len is greater than 0
+            Run bblk copy with (out ptr plus pos), (base ptr plus ext off), ext len
+            Increase pos by ext len
+        End if
+        Run mem write u8 with (out ptr plus pos), 0
+        If result of exfat find dir with (vid, dir clus, dir nfc, out ptr, pos, rec) is 0
+            Return pos
+        End if
+        Increase n by 1
+    End while
+    Return 0
+End definition
+
+# --- Undo Ring Stack (32 entries x 1024B at base+69632) ---
+# Header in base+400: +0 count (0..32), +8 head (0..31)
+
+Define fops undo push with kind as whole number and vid as whole number and sdir as whole number and snfc as whole number and ddir as whole number and dnfc as whole number and op as whole number and ol as whole number and np as whole number and nl as whole number
+    Set b to result of fops base
+    Set cnt to result of mem read u64 with (b plus 400)
+    Set head to result of mem read u64 with (b plus 408)
+    Set slot to result of bblk mod with (head, 32)
+    Set ep to b plus 69632 plus slot multiplied by 1024
+    Run bblk clear with ep, 1024
+    Run mem write u64 with ep, 1
+    Run mem write u64 with (ep plus 8), kind
+    Run mem write u64 with (ep plus 16), vid
+    Run mem write u64 with (ep plus 24), sdir
+    Run mem write u64 with (ep plus 32), snfc
+    Run mem write u64 with (ep plus 40), ddir
+    Run mem write u64 with (ep plus 48), dnfc
+    Run mem write u64 with (ep plus 56), ol
+    Run mem write u64 with (ep plus 64), nl
+    Run bblk copy with (ep plus 128), op, ol
+    Run bblk copy with (ep plus 384), np, nl
+    Run mem write u64 with (b plus 408), (result of bblk mod with (head plus 1, 32))
+    If cnt is below 32
+        Run mem write u64 with (b plus 400), (cnt plus 1)
+    End if
+End definition
+
+Define fops undo count returning whole number
+    Return result of mem read u64 with ((result of fops base) plus 400)
+End definition
+
+# --- Trash Metadata Table (32 entries x 512B at base+102400) ---
+# Entry: +0 valid, +8 vid, +16 orig_dir_clus, +24 orig_dir_nfc, +32 trash_name_len, +40 orig_name_len, +64..287 trash_name, +288..511 orig_name
+
+Define fops ensure trash dir with vid as whole number returning whole number
+    Set v to result of exfat vol ptr with (vid)
+    If result of mem read u64 with (v) is 0
+        Return 0
+    End if
+    Set root to result of mem read u64 with (v plus 64)
+    Set b to result of fops base
+    Set tname to b plus 2560
+    Set tlen to result of fops put cstr with (tname, ".Trash")
+    Set rec to b plus 1536
+    If result of exfat find dir with (vid, root, 0, tname, tlen, rec) is 1
+        Return result of mem read u64 with (rec plus 8)
+    End if
+    Set cptr to b plus 464
+    If result of exfat mkdir with (vid, root, 0, tname, tlen, cptr) is 0
+        Return 0
+    End if
+    Return result of mem read u64 with (cptr)
+End definition
+
+Define fops trash meta store with vid as whole number and odir as whole number and onfc as whole number and tptr as whole number and tlen as whole number and optr as whole number and olen as whole number
+    Set b to result of fops base
+    Set base t to b plus 102400
+    Set slot to 0
+    Set found to 0 minus 1
+    While slot is below 32
+        Set ep to base t plus slot multiplied by 512
+        If result of mem read u64 with (ep) is 0
+            Set found to slot
+            Set slot to 32
+        Otherwise
+            Increase slot by 1
+        End if
+    End while
+    If found is below 0
+        Set found to 0
+    End if
+    Set ep2 to base t plus found multiplied by 512
+    Run bblk clear with ep2, 512
+    Run mem write u64 with ep2, 1
+    Run mem write u64 with (ep2 plus 8), vid
+    Run mem write u64 with (ep2 plus 16), odir
+    Run mem write u64 with (ep2 plus 24), onfc
+    Run mem write u64 with (ep2 plus 32), tlen
+    Run mem write u64 with (ep2 plus 40), olen
+    Run bblk copy with (ep2 plus 64), tptr, tlen
+    Run bblk copy with (ep2 plus 288), optr, olen
+End definition
+
+Define fops trash meta find with vid as whole number and tptr as whole number and tlen as whole number returning whole number
+    Set b to result of fops base
+    Set base t to b plus 102400
+    Set i to 0
+    While i is below 32
+        Set ep to base t plus i multiplied by 512
+        If result of mem read u64 with (ep) is 1 and result of mem read u64 with (ep plus 8) is vid and result of mem read u64 with (ep plus 32) is tlen
+            If result of bblk mem eq with ((ep plus 64), tptr, tlen) is 1
+                Return ep
+            End if
+        End if
+        Increase i by 1
+    End while
+    Return 0
+End definition
+
+# --- Public Operations ---
+
+Define fops new folder with vid as whole number and dir clus as whole number and dir nfc as whole number and name ptr as whole number and name len as whole number and out clus ptr as whole number returning whole number
+    Set b to result of fops base
+    Set nbuf to b plus 2048
+    Set flen to name len
+    If flen is 0
+        Set defl to result of fops put cstr with ((b plus 2560), "New folder")
+        Set flen to result of fops unique name with (vid, dir clus, dir nfc, (b plus 2560), defl, 1, nbuf)
+        If flen is 0
+            Return 0
+        End if
+        Return result of exfat mkdir with (vid, dir clus, dir nfc, nbuf, flen, out clus ptr)
+    End if
+    Return result of exfat mkdir with (vid, dir clus, dir nfc, name ptr, name len, out clus ptr)
+End definition
+
+# Recursive permanent delete (requires confirmed=1!)
+Define fops delete tree with vid as whole number and dir clus as whole number and dir nfc as whole number and depth as whole number returning whole number
+    If depth is greater than 16
+        Return 0
+    End if
+    Set b to result of fops base
+    Set rec buf to b plus 118784 plus depth multiplied by 640
+    Set tot ptr to b plus 456
+    Set guard to 0
+    While guard is below 4096
+        Set n to result of exfat dir page with (vid, dir clus, dir nfc, 0, 1, rec buf, tot ptr)
+        If n is below 0
+            Return 0
+        End if
+        If n is 0
+            Return 1
+        End if
+        Set attr to result of mem read u64 with (rec buf)
+        Set cclus to result of mem read u64 with (rec buf plus 8)
+        Set cnfc to result of mem read u64 with (rec buf plus 32)
+        Set nlen to result of mem read u64 with (rec buf plus 72)
+        If result of band with (attr, 16) is not 0
+            If result of fops delete tree with (vid, cclus, cnfc, (depth plus 1)) is 0
+                Return 0
+            End if
+        End if
+        If result of exfat delete ent with (vid, dir clus, dir nfc, (rec buf plus 80), nlen) is 0
+            Return 0
+        End if
+        Increase guard by 1
+    End while
+    Return 0
+End definition
+
+Define fops delete permanent with vid as whole number and dir clus as whole number and dir nfc as whole number and name ptr as whole number and name len as whole number and confirmed as whole number returning whole number
+    If confirmed is not 1
+        Run bblk store err with 10
+        Return 0
+    End if
+    Set b to result of fops base
+    Set rec to b plus 1024
+    If result of exfat find dir with (vid, dir clus, dir nfc, name ptr, name len, rec) is 0
+        Run bblk store err with 7
+        Return 0
+    End if
+    Set attr to result of mem read u64 with (rec)
+    Set fclus to result of mem read u64 with (rec plus 8)
+    Set nfc to result of mem read u64 with (rec plus 32)
+    If result of band with (attr, 16) is not 0
+        If result of fops delete tree with (vid, fclus, nfc, 0) is 0
+            Return 0
+        End if
+    End if
+    Return result of exfat delete ent with (vid, dir clus, dir nfc, name ptr, name len)
+End definition
+
+# Conflict policy: 0=ASK (ERR_EXISTS + record conflict), 1=REPLACE, 2=KEEP_BOTH, 3=SKIP
+Define fops rename with vid as whole number and dir clus as whole number and dir nfc as whole number and old ptr as whole number and old len as whole number and new ptr as whole number and new len as whole number and policy as whole number returning whole number
+    Set b to result of fops base
+    Set dst buf to b plus 2048
+    Run bblk copy with dst buf, new ptr, new len
+    Run mem write u8 with (dst buf plus new len), 0
+    Set dst len to new len
+
+    Set rec to b plus 1536
+    Set srec to b plus 1024
+    If result of exfat find dir with (vid, dir clus, dir nfc, old ptr, old len, srec) is 0
+        Run bblk store err with 7
+        Return 0
+    End if
+    If result of exfat find dir with (vid, dir clus, dir nfc, dst buf, dst len, rec) is 1
+        If result of mem read u64 with (rec plus 56) is not result of mem read u64 with (srec plus 56)
+            If policy is 3
+                Return 1
+            Otherwise if policy is 1
+                If result of fops delete permanent with (vid, dir clus, dir nfc, dst buf, dst len, 1) is 0
+                    Return 0
+                End if
+            Otherwise if policy is 2
+                Set ulen to result of fops unique name with (vid, dir clus, dir nfc, new ptr, new len, 1, dst buf)
+                If ulen is 0
+                    Return 0
+                End if
+                Set dst len to ulen
+            Otherwise
+                # Record conflict for UI prompt
+                Set cf to b plus 3072
+                Run mem write u64 with cf, 1
+                Run mem write u64 with (cf plus 8), 1
+                Run mem write u64 with (cf plus 48), new len
+                Run bblk copy with (cf plus 64), new ptr, new len
+                Run bblk store err with 6
+                Return 0
+            End if
+        End if
+    End if
+    If result of exfat move ent with (vid, dir clus, dir nfc, old ptr, old len, dir clus, dir nfc, dst buf, dst len) is 0
+        Return 0
+    End if
+    Run fops undo push with 1, vid, dir clus, dir nfc, dir clus, dir nfc, old ptr, old len, dst buf, dst len
+    Return 1
+End definition
+
+Define fops move with vid as whole number and src dir as whole number and src nfc as whole number and name ptr as whole number and name len as whole number and dst dir as whole number and dst nfc as whole number and policy as whole number returning whole number
+    If src dir is dst dir
+        Return 1
+    End if
+    Set b to result of fops base
+    Set dst buf to b plus 2048
+    Run bblk copy with dst buf, name ptr, name len
+    Run mem write u8 with (dst buf plus name len), 0
+    Set dst len to name len
+
+    Set rec to b plus 1536
+    If result of exfat find dir with (vid, dst dir, dst nfc, dst buf, dst len, rec) is 1
+        If policy is 3
+            Return 1
+        Otherwise if policy is 1
+            If result of fops delete permanent with (vid, dst dir, dst nfc, dst buf, dst len, 1) is 0
+                Return 0
+            End if
+        Otherwise if policy is 2
+            Set ulen to result of fops unique name with (vid, dst dir, dst nfc, name ptr, name len, 1, dst buf)
+            If ulen is 0
+                Return 0
+            End if
+            Set dst len to ulen
+        Otherwise
+            Set cf to b plus 3072
+            Run mem write u64 with cf, 1
+            Run mem write u64 with (cf plus 8), 2
+            Run mem write u64 with (cf plus 48), name len
+            Run bblk copy with (cf plus 64), name ptr, name len
+            Run bblk store err with 6
+            Return 0
+        End if
+    End if
+    If result of exfat move ent with (vid, src dir, src nfc, name ptr, name len, dst dir, dst nfc, dst buf, dst len) is 0
+        Return 0
+    End if
+    Run fops undo push with 2, vid, src dir, src nfc, dst dir, dst nfc, name ptr, name len, dst buf, dst len
+    Return 1
+End definition
+
+Define fops trash with vid as whole number and dir clus as whole number and dir nfc as whole number and name ptr as whole number and name len as whole number returning whole number
+    Set tclus to result of fops ensure trash dir with (vid)
+    If tclus is 0
+        Return 0
+    End if
+    Set b to result of fops base
+    Set dst buf to b plus 2048
+    Set dst len to result of fops unique name with (vid, tclus, 0, name ptr, name len, 1, dst buf)
+    If dst len is 0
+        Return 0
+    End if
+    If result of exfat move ent with (vid, dir clus, dir nfc, name ptr, name len, tclus, 0, dst buf, dst len) is 0
+        Return 0
+    End if
+    Run fops trash meta store with vid, dir clus, dir nfc, dst buf, dst len, name ptr, name len
+    Run fops undo push with 3, vid, dir clus, dir nfc, tclus, 0, name ptr, name len, dst buf, dst len
+    Return 1
+End definition
+
+Define fops restore trash with vid as whole number and tname ptr as whole number and tname len as whole number and policy as whole number returning whole number
+    Set tclus to result of fops ensure trash dir with (vid)
+    If tclus is 0
+        Return 0
+    End if
+    Set v to result of exfat vol ptr with (vid)
+    Set dst dir to result of mem read u64 with (v plus 64)
+    Set dst nfc to 0
+    Set b to result of fops base
+    Set oname buf to b plus 2560
+    Run bblk copy with oname buf, tname ptr, tname len
+    Set oname len to tname len
+
+    Set ep to result of fops trash meta find with (vid, tname ptr, tname len)
+    If ep is not 0
+        Set dst dir to result of mem read u64 with (ep plus 16)
+        Set dst nfc to result of mem read u64 with (ep plus 24)
+        Set oname len to result of mem read u64 with (ep plus 40)
+        Run bblk copy with oname buf, (ep plus 288), oname len
+    End if
+
+    Set final buf to b plus 2048
+    Run bblk copy with final buf, oname buf, oname len
+    Set final len to oname len
+    Set rec to b plus 1536
+    If result of exfat find dir with (vid, dst dir, dst nfc, final buf, final len, rec) is 1
+        If policy is 3
+            Return 1
+        Otherwise if policy is 1
+            If result of fops delete permanent with (vid, dst dir, dst nfc, final buf, final len, 1) is 0
+                Return 0
+            End if
+        Otherwise if policy is 2
+            Set final len to result of fops unique name with (vid, dst dir, dst nfc, oname buf, oname len, 1, final buf)
+            If final len is 0
+                Return 0
+            End if
+        Otherwise
+            Run bblk store err with 6
+            Return 0
+        End if
+    End if
+    If result of exfat move ent with (vid, tclus, 0, tname ptr, tname len, dst dir, dst nfc, final buf, final len) is 0
+        Return 0
+    End if
+    If ep is not 0
+        Run mem write u64 with ep, 0
+    End if
+    Return 1
+End definition
+
+Define fops undo returning whole number
+    Set b to result of fops base
+    Set cnt to result of mem read u64 with (b plus 400)
+    If cnt is below 1
+        Return 0
+    End if
+    Set head to result of mem read u64 with (b plus 408)
+    Set prev to result of bblk mod with (head plus 31, 32)
+    Set ep to b plus 69632 plus prev multiplied by 1024
+    If result of mem read u64 with (ep) is 0
+        Return 0
+    End if
+    Set kind to result of mem read u64 with (ep plus 8)
+    Set vid to result of mem read u64 with (ep plus 16)
+    Set sdir to result of mem read u64 with (ep plus 24)
+    Set snfc to result of mem read u64 with (ep plus 32)
+    Set ddir to result of mem read u64 with (ep plus 40)
+    Set dnfc to result of mem read u64 with (ep plus 48)
+    Set ol to result of mem read u64 with (ep plus 56)
+    Set nl to result of mem read u64 with (ep plus 64)
+    Set ok to 0
+    If kind is 1 or kind is 2 or kind is 3
+        Set ok to result of exfat move ent with (vid, ddir, dnfc, (ep plus 384), nl, sdir, snfc, (ep plus 128), ol)
+        If ok is 1 and kind is 3
+            Set tep to result of fops trash meta find with (vid, (ep plus 384), nl)
+            If tep is not 0
+                Run mem write u64 with tep, 0
+            End if
+        End if
+    End if
+    If ok is 1
+        Run mem write u64 with ep, 0
+        Run mem write u64 with (b plus 408), prev
+        Run mem write u64 with (b plus 400), (cnt minus 1)
+    End if
+    Return ok
+End definition
+
+# --- Cooperative Non-Blocking File Copy / Duplicate (never freezes desktop!) ---
+# Copy job state at fops_base +0..+255:
+#   +0: active (1=running, 0=idle)
+#   +8: src_vid          +16: src_fclus       +24: src_nfc
+#   +32: total_bytes     +40: done_bytes      +48: dst_vid
+#   +56: cancelled (1/0) +64: finished (1/0)  +72: last_err
+
+Define fops copy start with svid as whole number and sdir as whole number and snfc as whole number and sname as whole number and slen as whole number and dvid as whole number and ddir as whole number and dnfc as whole number and dname as whole number and dlen as whole number and policy as whole number returning whole number
+    Set b to result of fops base
+    If result of mem read u64 with (b) is 1
+        Return 0
+    End if
+    Set srec to b plus 1024
+    If result of exfat find dir with (svid, sdir, snfc, sname, slen, srec) is 0
+        Run bblk store err with 7
+        Return 0
+    End if
+    Set attr to result of mem read u64 with (srec)
+    If result of band with (attr, 16) is not 0
+        # For folders, create target dir immediately (recursive folder copy can be added on top)
+        Set outc to b plus 472
+        Return result of fops new folder with (dvid, ddir, dnfc, dname, dlen, outc)
+    End if
+    Set sfclus to result of mem read u64 with (srec plus 8)
+    Set fsize to result of mem read u64 with (srec plus 16)
+    Set snfc f to result of mem read u64 with (srec plus 32)
+
+    Set final buf to b plus 2048
+    Run bblk copy with final buf, dname, dlen
+    Run mem write u8 with (final buf plus dlen), 0
+    Set final len to dlen
+
+    Set drec to b plus 1536
+    If result of exfat find dir with (dvid, ddir, dnfc, final buf, final len, drec) is 1
+        If policy is 3
+            Run mem write u64 with (b plus 64), 1
+            Return 1
+        Otherwise if policy is 1
+            If result of fops delete permanent with (dvid, ddir, dnfc, final buf, final len, 1) is 0
+                Return 0
+            End if
+        Otherwise if policy is 2
+            Set final len to result of fops unique name with (dvid, ddir, dnfc, dname, dlen, 1, final buf)
+            If final len is 0
+                Return 0
+            End if
+        Otherwise
+            Set cf to b plus 3072
+            Run mem write u64 with cf, 1
+            Run mem write u64 with (cf plus 8), 3
+            Run mem write u64 with (cf plus 48), dlen
+            Run bblk copy with (cf plus 64), dname, dlen
+            Run bblk store err with 6
+            Return 0
+        End if
+    End if
+
+    Set st to b plus 512
+    If result of exfat stream begin with (dvid, ddir, dnfc, final buf, final len, fsize, st) is 0
+        Return 0
+    End if
+
+    Run mem write u64 with b, 1
+    Run mem write u64 with (b plus 8), svid
+    Run mem write u64 with (b plus 16), sfclus
+    Run mem write u64 with (b plus 24), snfc f
+    Run mem write u64 with (b plus 32), fsize
+    Run mem write u64 with (b plus 40), 0
+    Run mem write u64 with (b plus 48), dvid
+    Run mem write u64 with (b plus 56), 0
+    Run mem write u64 with (b plus 64), 0
+    Run mem write u64 with (b plus 72), 0
+    Return 1
+End definition
+
+# Advances cooperative copy by ONE cluster (e.g. 4 KiB..32 KiB) so UI stays responsive.
+# Returns: 0 = still in progress, 1 = finished cleanly, -1 = error/cancelled.
+Define fops copy tick returning whole number
+    Set b to result of fops base
+    If result of mem read u64 with (b) is 0
+        Return 1
+    End if
+    Set st to b plus 512
+    If result of mem read u64 with (b plus 56) is 1
+        Set ign0 to result of exfat stream abort with (st)
+        Run mem write u64 with b, 0
+        Run mem write u64 with (b plus 72), 10
+        Return 0 minus 1
+    End if
+    Set total to result of mem read u64 with (b plus 32)
+    Set done to result of mem read u64 with (b plus 40)
+    If done is at least total
+        Set okf to result of exfat stream finish with (st)
+        Run mem write u64 with b, 0
+        If okf is 1
+            Run mem write u64 with (b plus 64), 1
+            Return 1
+        End if
+        Run mem write u64 with (b plus 72), (result of bblk last err)
+        Return 0 minus 1
+    End if
+    Set svid to result of mem read u64 with (b plus 8)
+    Set sfclus to result of mem read u64 with (b plus 16)
+    Set snfc to result of mem read u64 with (b plus 24)
+    Set dvid to result of mem read u64 with (b plus 48)
+    Set dv to result of exfat vol ptr with (dvid)
+    Set spc to result of mem read u64 with (dv plus 80)
+    Set cbytes to spc multiplied by 512
+    If cbytes is greater than 65536
+        Set cbytes to 65536
+    End if
+    Set take to total minus done
+    If take is greater than cbytes
+        Set take to cbytes
+    End if
+    Set cbuf to b plus 4096
+    Set got to result of exfat read range with (svid, sfclus, snfc, total, done, take, cbuf)
+    If got is not take
+        Set ign1 to result of exfat stream abort with (st)
+        Run mem write u64 with b, 0
+        Run mem write u64 with (b plus 72), (result of bblk last err)
+        Return 0 minus 1
+    End if
+    If result of exfat stream write cluster with (st, cbuf, take) is 0
+        Set ign2 to result of exfat stream abort with (st)
+        Run mem write u64 with b, 0
+        Run mem write u64 with (b plus 72), (result of bblk last err)
+        Return 0 minus 1
+    End if
+    Run mem write u64 with (b plus 40), (done plus take)
+    If done plus take is at least total
+        Set okf2 to result of exfat stream finish with (st)
+        Run mem write u64 with b, 0
+        If okf2 is 1
+            Run mem write u64 with (b plus 64), 1
+            Return 1
+        End if
+        Run mem write u64 with (b plus 72), (result of bblk last err)
+        Return 0 minus 1
+    End if
+    Return 0
+End definition
+
+Define fops copy cancel
+    Set b to result of fops base
+    If result of mem read u64 with (b) is 1
+        Run mem write u64 with (b plus 56), 1
+    End if
+End definition
+
+Define fops duplicate start with vid as whole number and dir clus as whole number and dir nfc as whole number and name ptr as whole number and name len as whole number returning whole number
+    Set b to result of fops base
+    Set ubuf to b plus 2560
+    Set ulen to result of fops unique name with (vid, dir clus, dir nfc, name ptr, name len, 2, ubuf)
+    If ulen is 0
+        Return 0
+    End if
+    Return result of fops copy start with (vid, dir clus, dir nfc, name ptr, name len, vid, dir clus, dir nfc, ubuf, ulen, 0)
+End definition
