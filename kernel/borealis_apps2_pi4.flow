@@ -51,8 +51,8 @@ Define bapp2 browser draw with ctx as whole number and slot as whole number and 
     # Address toolbar
     Run bui fill alpha rect clip with ctx, x, y, w, 56, (result of bwm col with (4)), 255, cx0, cy0, cx1, cy1
     Run bui fill alpha rect clip with ctx, x, (y plus 55), w, 1, (result of bwm col with (8)), 56, cx0, cy0, cx1, cy1
-    Run bui comp textfield with ctx, (x plus 16), (y plus 10), (w minus 172), 36, "flowos://welcome", 0, cx0, cy0, cx1, cy1
-    Run bui comp button with ctx, (x plus w minus 144), (y plus 10), 128, 36, "Open Settings", 1, cx0, cy0, cx1, cy1
+    Run bui comp textfield with ctx, (x plus 16), (y plus 10), (w minus 196), 36, "flowos://welcome", 0, cx0, cy0, cx1, cy1
+    Run bui comp button with ctx, (x plus w minus 168), (y plus 10), 152, 36, "Open Settings", 1, cx0, cy0, cx1, cy1
 
     # Connection summary card (plain English)
     Set px to x plus 24
@@ -84,7 +84,7 @@ Define bapp2 browser draw with ctx as whole number and slot as whole number and 
 End definition
 
 Define bapp2 browser click with rx as whole number and ry as whole number and w as whole number returning whole number
-    If ry is at least 10 and ry is below 46 and rx is at least (w minus 144) and rx is below (w minus 16)
+    If ry is at least 10 and ry is below 46 and rx is at least (w minus 168) and rx is below (w minus 16)
         Set ig to result of bwm launch focus app with (1)
         Return 1
     End if
@@ -133,7 +133,7 @@ Define bapp2 flowcode draw with ctx as whole number and slot as whole number and
     Set ptr to result of ed buf with (edst, 0)
     Set n to result of ed len with (edst, 0)
     Set caret to result of ed caret with (edst, 0)
-    Run bapp2 draw buf clip with ctx, ptr, n, (result of bwm font face with (5)), (ex plus 16), (ey plus 14), (ex plus ew minus 20), (ey plus eh minus 28), 24, caret, cx0, cy0, cx1, cy1
+    Run bapp2 draw buf clip with ctx, ptr, n, 6, (ex plus 16), (ey plus 14), (ex plus ew minus 20), (ey plus eh minus 28), 24, caret, cx0, cy0, cx1, cy1
 
     # VM Output card
     Set oy to ey plus eh plus 12
@@ -154,7 +154,7 @@ Define bapp2 flowcode draw with ctx as whole number and slot as whole number and
             While ln is below 120 and result of mem read u8 with (lptr plus ln) is not 0
                 Increase ln by 1
             End while
-            Run bapp2 draw buf clip with ctx, lptr, ln, (result of bwm font face with (5)), (ex plus 18), (oy plus 48 plus li multiplied by 22), (ex plus ew minus 18), (oy plus outh minus 12), 22, (0 minus 1), cx0, cy0, cx1, cy1
+            Run bapp2 draw buf clip with ctx, lptr, ln, 6, (ex plus 18), (oy plus 48 plus li multiplied by 22), (ex plus ew minus 18), (oy plus outh minus 12), 22, (0 minus 1), cx0, cy0, cx1, cy1
             Increase li by 1
         End while
     End if
@@ -223,9 +223,10 @@ Define bapp2 flowword draw with ctx as whole number and slot as whole number and
         Set ph to 80
     End if
     Run bui comp card with ctx, px, py, pw, ph, "", cx0, cy0, cx1, cy1
-    Set ptr to result of ed buf with (edst, 1)
-    Set n to result of ed len with (edst, 1)
-    Set caret to result of ed caret with (edst, 1)
+    Set wdoc to result of ed doc with (edst, 11)
+    Set ptr to result of ed buf with (edst, wdoc)
+    Set n to result of ed len with (edst, wdoc)
+    Set caret to result of ed caret with (edst, wdoc)
     Run bapp2 draw buf clip with ctx, ptr, n, (result of bwm font face with (1)), (px plus 28), (py plus 24), (px plus pw minus 28), (py plus ph minus 30), 28, caret, cx0, cy0, cx1, cy1
 
     # Footer character count
@@ -269,7 +270,7 @@ Define bapp2 market draw with ctx as whole number and slot as whole number and x
     Run bui fill alpha rect clip with ctx, x, y, w, 56, (result of bwm col with (4)), 255, cx0, cy0, cx1, cy1
     Run bui fill alpha rect clip with ctx, x, (y plus 55), w, 1, (result of bwm col with (8)), 56, cx0, cy0, cx1, cy1
     Set ti to 0
-    While ti is below 4
+    While ti is below 3
         Set tlbl to result of ui marketplace tab label with (ti)
         Set tsty to 0
         If ti is tab
@@ -304,7 +305,7 @@ Define bapp2 market click with rx as whole number and ry as whole number returni
     Set mst to appbase plus 16384
     If ry is at least 11 and ry is below 45
         Set ti to 0
-        While ti is below 4
+        While ti is below 3
             Set bx to 18 plus ti multiplied by 144
             If rx is at least bx and rx is below bx plus 132
                 Run mem write u64 with mst, ti

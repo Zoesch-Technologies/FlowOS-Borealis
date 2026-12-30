@@ -204,6 +204,22 @@ Define kernel main
     Run wm eq with rc2, 1, "clean window closes immediately"
     Run wm eq with (result of mem read u64 with (wpd)), 0, "closed slot marked unused"
 
+    # Start search suffix ('guard' -> FlowGuard 9) and exact-length ('help' -> Help 21)
+    Run bwm start toggle
+    Set sk to result of bwm start handle key with (103)
+    Set sk to result of bwm start handle key with (117)
+    Set sk to result of bwm start handle key with (97)
+    Set sk to result of bwm start handle key with (114)
+    Set sk to result of bwm start handle key with (100)
+    Run wm eq with (result of bwm start filtered app with (0)), 9, "Start search 'guard' matches FlowGuard (9)"
+    Run bwm start toggle
+    Run bwm start toggle
+    Set sk to result of bwm start handle key with (104)
+    Set sk to result of bwm start handle key with (101)
+    Set sk to result of bwm start handle key with (108)
+    Set sk to result of bwm start handle key with (112)
+    Run wm eq with (result of bwm start filtered app with (0)), 21, "Start search 'help' matches Help (21)"
+    Run bwm close overlays
     Run uart putln with "BOREALIS_WM_DONE"
     While 1 is 1
         Run arm wfi
