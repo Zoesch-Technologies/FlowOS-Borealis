@@ -357,6 +357,19 @@ Define kernel main
         Run uart puts with " BASE=0x"
         Run uart put hex64 with (result of mem read u64 with (gfx ctx plus 8))
         Run uart putln with ""
+        If result of pi mmu boot enable is 1
+            Set fb base mmu to result of mem read u64 with (bss plus 25128)
+            Set fb sz mmu to result of mem read u64 with (bss plus 25160)
+            If result of pi mmu enable safe with (mmu buf, arm mem, fb base mmu, fb sz mmu) is 1
+                Run uart puts with "[FLOW-PI4] MMU_CACHE_ENABLED SCTLR=0x"
+                Run uart put hex64 with (result of arm sctlr read)
+                Run uart putln with ""
+            Otherwise
+                Run uart putln with "[FLOW-PI4] MMU_CACHE_FALLBACK_UNCACHED"
+            End if
+        Otherwise
+            Run uart putln with "[FLOW-PI4] MMU_CACHE_DISABLED_BY_BUILD"
+        End if
         Set bootw to result of mem read u64 with (gfx ctx plus 16)
         Set booth to result of mem read u64 with (gfx ctx plus 24)
         If result of pi astral splash with (gfx ctx) is 0
@@ -886,6 +899,7 @@ Define kernel main
                 Run ui wifi cancel with wifi ui st, 0
             End if
             Set cur view to requested view
+            Set win t0 to result of pi timer us
             If cur view is 1 and app ok is 1 and result of mem read u64 with (scan st) is 0
                 Set scan requested to result of wifi scan request with (wifi st, wifi work, scan st)
                 Set old scan status to result of mem read u64 with (scan st)
@@ -899,7 +913,30 @@ Define kernel main
                 End if
             End if
             If fb ok is 1
+                Set win t1 to result of pi timer us
+                Set win tbuf to bss plus 31232
+                Run mem write u64 with (win tbuf plus 32), 0
                 Run ui routed screen with gfx ctx, cur view, appbase, wifi work, arm mem, board rev, pqc ok
+                Set win t2 to result of pi timer us
+                Set win prep to 0
+                If win t1 is greater than win t0
+                    Set win prep to win t1 minus win t0
+                End if
+                Set win draw to 0
+                If win t2 is greater than win t1
+                    Set win draw to win t2 minus win t1
+                End if
+                Set win tot to win prep plus win draw
+                Run mem write u64 with win tbuf, cur view
+                Run mem write u64 with (win tbuf plus 8), win tot
+                Run mem write u64 with (win tbuf plus 16), win prep
+                Run mem write u64 with (win tbuf plus 24), win draw
+                Set win opens to (result of mem read u64 with (win tbuf plus 56)) plus 1
+                Run mem write u64 with (win tbuf plus 56), win opens
+                If win tot is greater than result of mem read u64 with (win tbuf plus 40)
+                    Run mem write u64 with (win tbuf plus 40), win tot
+                    Run mem write u64 with (win tbuf plus 48), cur view
+                End if
                 If cur view is 0
                     Run uart putln with "[FLOW-PI4] VIEW_DESKTOP_OK"
                 Otherwise if cur view is 1
@@ -909,6 +946,17 @@ Define kernel main
                     Run uart put dec with cur view
                     Run uart putln with ""
                 End if
+                Run uart puts with "[FLOW-PI4] WIN_OPEN_TIMING view="
+                Run uart put dec with cur view
+                Run uart puts with " total_us="
+                Run uart put dec with win tot
+                Run uart puts with " prep_us="
+                Run uart put dec with win prep
+                Run uart puts with " draw_us="
+                Run uart put dec with win draw
+                Run uart puts with " cache="
+                Run uart put dec with (result of mem read u64 with (win tbuf plus 32))
+                Run uart putln with ""
             End if
         Otherwise if app changed is 1 and fb ok is 1
             Run ui cursor hide with gfx ctx, cursor st

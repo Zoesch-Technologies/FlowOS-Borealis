@@ -66,6 +66,14 @@ Define builtin sig with nm as text returning list of text
         Return list of text ("0", "1", "1")
     Otherwise if nm is "mem write u64"
         Return list of text ("0", "1", "1")
+    Otherwise if nm is "arm gfx fill span"
+        Return list of text ("0", "1", "1", "1")
+    Otherwise if nm is "arm gfx copy span"
+        Return list of text ("0", "1", "1", "1")
+    Otherwise if nm is "arm gfx convert span"
+        Return list of text ("0", "1", "1", "1", "1")
+    Otherwise if nm is "arm gfx blend span"
+        Return list of text ("0", "1", "1", "1", "1")
     Otherwise if nm is "port inb"
         Return list of text ("1", "1")
     Otherwise if nm is "port inw"
@@ -177,6 +185,20 @@ Define builtin sig with nm as text returning list of text
     Otherwise if nm is "arm sctlr write"
         Return list of text ("0", "1")
     Otherwise if nm is "arm tlbi all"
+        Return list of text ("0")
+    Otherwise if nm is "arm ic iallu"
+        Return list of text ("0")
+    Otherwise if nm is "arm dc cvau"
+        Return list of text ("0", "1")
+    Otherwise if nm is "arm dc ivac"
+        Return list of text ("0", "1")
+    Otherwise if nm is "arm id mmfr0 read"
+        Return list of text ("1")
+    Otherwise if nm is "arm trans s1e1r"
+        Return list of text ("1", "1")
+    Otherwise if nm is "arm dcache inv all"
+        Return list of text ("0")
+    Otherwise if nm is "arm dcache clean inv all"
         Return list of text ("0")
     End if
     Return list of text ()

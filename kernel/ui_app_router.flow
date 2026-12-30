@@ -336,7 +336,7 @@ End definition
 Define ui app base with ctx as whole number and title as text
     Set w to result of mem read u64 with (ctx plus 16)
     Set h to result of mem read u64 with (ctx plus 24)
-    Run gfx fill rect with ctx, 0, 0, w, h, (result of gfx rgb with (ctx, 659475))
+    Run gfx fill rect with ctx, 0, 44, w, (h minus 44), (result of gfx rgb with (ctx, 659475))
     Run gfx fill rect with ctx, 0, 0, w, 44, (result of gfx rgb with (ctx, 1385517))
     Run ui draw pill with ctx, 8, 7, 96, 30, 2195140, 15660543, "Home"
     Run gfx draw str2x with ctx, 126, 12, title, (result of gfx rgb with (ctx, 15660543))
@@ -443,12 +443,119 @@ Define ui hdmi audio status label with code as whole number returning text
     Return "Audio is unavailable."
 End definition
 
+# Plain-English text for each HDMI audio detail code. Kept short so the line
+# fits inside the settings panel even at 1024x768.
+Define ui hdmi audio detail label with d as whole number returning text
+    If d is 21
+        Return "D21 Firmware reports no displays."
+    Otherwise if d is 22
+        Return "D22 Firmware display count is out of range."
+    Otherwise if d is 23
+        Return "D23 HDMI 0 (display ID 2) is not listed."
+    Otherwise if d is 26
+        Return "D26 Timing reply is not for HDMI 0."
+    Otherwise if d is 27
+        Return "D27 Timing pixel clock is outside 25-300 MHz."
+    Otherwise if d is 28
+        Return "D28 Timing is interlaced, DVI or double-clock."
+    Otherwise if d is 40
+        Return "D40 Firmware replies stopped earlier. Reboot."
+    Otherwise if d is 41
+        Return "D41 Firmware mailbox stayed busy."
+    Otherwise if d is 42
+        Return "D42 No firmware reply in time. Reboot."
+    Otherwise if d is 43
+        Return "D43 Firmware replied for another buffer. Reboot."
+    Otherwise if d is 44
+        Return "D44 Firmware reported the query failed."
+    Otherwise if d is 45
+        Return "D45 Firmware reply length did not match."
+    Otherwise if d is 50
+        Return "D50 Display EDID block 0 unreadable or damaged."
+    Otherwise if d is 51
+        Return "D51 Display EDID header is invalid."
+    Otherwise if d is 52
+        Return "D52 Display EDID lists no 48 kHz stereo PCM."
+    Otherwise if d is 53
+        Return "D53 HDMI packet engine is off."
+    Otherwise if d is 54
+        Return "D54 HDMI audio packets already in use."
+    Otherwise if d is 55
+        Return "D55 HDMI audio packet still active."
+    Otherwise if d is 56
+        Return "D56 HDMI audio output already enabled."
+    Otherwise if d is 57
+        Return "D57 Firmware DMA channel query failed."
+    Otherwise if d is 58
+        Return "D58 No allowed, enabled and idle DMA channel."
+    Otherwise if d is 60
+        Return "D60 Cleanup: DMA channel did not stop. Reboot."
+    Otherwise if d is 61
+        Return "D61 Cleanup: display timing changed. Reboot."
+    End if
+    Return ""
+End definition
+
+Define ui hdmi audio details with ctx as whole number and code as whole number and muted as whole number and mint as whole number
+    If code is below 11 or code is greater than 17
+        Return
+    End if
+    Set d to result of mem read u32 with (17825952)
+    If code is not 11
+        Set d to result of mem read u32 with (17826008)
+    End if
+    Set label to result of ui hdmi audio detail label with (d)
+    If length of label is 0
+        Return
+    End if
+    Run gfx draw str with ctx, 296, 408, label, mint
+    Set nx to 296
+    Run gfx draw str with ctx, nx, 436, "Displays:", muted
+    Set nx to result of gfx draw dec with (ctx, 372, 436, (result of mem read u32 with (17825956)), mint)
+    Run gfx draw str with ctx, (nx plus 12), 436, "HDMI 0 index:", muted
+    Set idx to result of mem read u32 with (17825960)
+    If idx is 4294967295
+        Run gfx draw str with ctx, (nx plus 116), 436, "none", mint
+        Set nx to nx plus 150
+    Otherwise
+        Set nx to result of gfx draw dec with (ctx, (nx plus 116), 436, idx, mint)
+    End if
+    Run gfx draw str with ctx, (nx plus 12), 436, "Last ID:", muted
+    Set nx to result of gfx draw dec with (ctx, (nx plus 76), 436, (result of mem read u32 with (17825964)), mint)
+    Run gfx draw str with ctx, (nx plus 12), 436, "Tag:", muted
+    Set nx to result of gfx draw dec with (ctx, (nx plus 46), 436, (result of mem read u32 with (17826004)), mint)
+    Set nx to 296
+    Run gfx draw str with ctx, nx, 464, "Timing kHz:", muted
+    Set nx to result of gfx draw dec with (ctx, 384, 464, (result of mem read u32 with (17825968)), mint)
+    Run gfx draw str with ctx, (nx plus 12), 464, "flags:", muted
+    Set nx to result of gfx draw dec with (ctx, (nx plus 56), 464, (result of mem read u32 with (17825972)), mint)
+    Run gfx draw str with ctx, (nx plus 12), 464, "byte:", muted
+    Set nx to result of gfx draw dec with (ctx, (nx plus 52), 464, (result of mem read u32 with (17825976)), mint)
+    Run gfx draw str with ctx, (nx plus 12), 464, "reply:", muted
+    Set nx to result of gfx draw dec with (ctx, (nx plus 56), 464, (result of mem read u32 with (17825980)), mint)
+    Set nx to 296
+    Run gfx draw str with ctx, nx, 492, "Clock 14 BVB Hz:", muted
+    Set c14 to result of mem read u32 with (17825992)
+    If c14 is 4294967295
+        Run gfx draw str with ctx, 420, 492, "unread", mint
+        Set nx to 470
+    Otherwise
+        Set nx to result of gfx draw dec with (ctx, 420, 492, c14, mint)
+    End if
+    Run gfx draw str with ctx, (nx plus 12), 492, "state:", muted
+    Set nx to result of gfx draw dec with (ctx, (nx plus 58), 492, (result of mem read u32 with (17825988)), mint)
+    Run gfx draw str with ctx, (nx plus 12), 492, "A:", muted
+    Set nx to result of gfx draw dec with (ctx, (nx plus 30), 492, (result of mem read u32 with (17825996)), mint)
+    Run gfx draw str with ctx, (nx plus 12), 492, "B:", muted
+    Set nx to result of gfx draw dec with (ctx, (nx plus 30), 492, (result of mem read u32 with (17826000)), mint)
+End definition
+
 Define ui draw other settings with ctx as whole number and id as whole number and wifi st as whole number and eth st as whole number and arm mem as whole number and board rev as whole number
     Set w to result of mem read u64 with (ctx plus 16)
     Set h to result of mem read u64 with (ctx plus 24)
-    Run gfx fill rect with ctx, 0, 0, w, h, (result of gfx rgb with (ctx, 596816))
-    Run ui draw topbar with ctx, wifi st, eth st, 1
-    Run ui draw card with ctx, 48, 56, (w minus 96), (h minus 132), "FlowOS-Pi Settings"
+    Run gfx fill rect outside with ctx, 0, 0, w, h, 48, 56, (w minus 96), (h minus 132), (result of gfx rgb with (ctx, 596816))
+    Run ui draw topbar with ctx, wifi st, eth st, id
+    Run ui draw card with ctx, 48, 56, (w minus 96), (h minus 132), "Settings"
     Set white to result of gfx rgb with (ctx, 15660543)
     Set muted to result of gfx rgb with (ctx, 10205916)
     Set mint to result of gfx rgb with (ctx, 4911780)
@@ -502,16 +609,49 @@ Define ui draw other settings with ctx as whole number and id as whole number an
         Run gfx draw str with ctx, 296, 324, audlabel, mint
         Run ui draw pill with ctx, 296, 350, 220, 40, 2195140, 15660543, "Test startup sound (T)"
         Run ui draw pill with ctx, 530, 350, 132, 40, 1188918, 15660543, "Stop (S)"
-        Run gfx draw str with ctx, 296, 408, "Keep the display connected during the test.", muted
-        Run gfx draw str with ctx, 296, 436, "H opens HDMI & Audio from Settings.", muted
+        Run ui hdmi audio details with ctx, audcode, muted, mint
+        Run gfx draw str with ctx, 296, 524, "Keep the display connected during the test. H opens this page from Settings.", muted
     Otherwise
         Run gfx draw str with ctx, 296, 158, "FlowOS 1 Astral - native Pi 4 candidate", white
-        Run gfx draw str with ctx, 296, 188, "BCM2711 ARM64 · 100% Flow kernel", muted
+        Run gfx draw str with ctx, 296, 188, "BCM2711 ARM64", muted
         Run gfx draw str with ctx, 296, 218, "Firmware-visible ARM memory MiB:", muted
         Set nx to result of gfx draw dec with (ctx, 540, 218, (result of idiv with (arm mem, 1048576)), mint)
         Run gfx draw str with ctx, 296, 248, "Board revision:", muted
         Set nx to result of gfx draw dec with (ctx, 464, 248, board rev, mint)
         Run gfx draw str with ctx, 296, 278, "Zoesch Technologies - Lucas John Zoesch", muted
+        Set tbuf to result of bss addr plus 31232
+        Run gfx draw str with ctx, 296, 314, "Last window open (ms):", muted
+        Set nx to result of gfx draw dec with (ctx, 486, 314, (result of idiv with ((result of mem read u64 with (tbuf plus 8)), 1000)), mint)
+        Run gfx draw str with ctx, (nx plus 12), 314, "draw:", muted
+        Set nx to result of gfx draw dec with (ctx, (nx plus 58), 314, (result of idiv with ((result of mem read u64 with (tbuf plus 24)), 1000)), mint)
+        Run gfx draw str with ctx, (nx plus 12), 314, "prep:", muted
+        Set nx to result of gfx draw dec with (ctx, (nx plus 58), 314, (result of idiv with ((result of mem read u64 with (tbuf plus 16)), 1000)), mint)
+        Run gfx draw str with ctx, 296, 342, "Slowest open (ms):", muted
+        Set nx to result of gfx draw dec with (ctx, 454, 342, (result of idiv with ((result of mem read u64 with (tbuf plus 40)), 1000)), mint)
+        Run gfx draw str with ctx, (nx plus 12), 342, "view:", muted
+        Set nx to result of gfx draw dec with (ctx, (nx plus 58), 342, (result of mem read u64 with (tbuf plus 48)), mint)
+        Run gfx draw str with ctx, (nx plus 12), 342, "opens:", muted
+        Set nx to result of gfx draw dec with (ctx, (nx plus 66), 342, (result of mem read u64 with (tbuf plus 56)), mint)
+        Set sctlr live to result of arm sctlr read
+        Set mmu txt to "OFF"
+        If result of band with (sctlr live, 1) is not 0
+            Set mmu txt to "ON"
+        End if
+        Set dc txt to "OFF"
+        If result of band with (sctlr live, 4) is not 0
+            Set dc txt to "ON"
+        End if
+        Set ic txt to "OFF"
+        If result of band with (sctlr live, 4096) is not 0
+            Set ic txt to "ON"
+        End if
+        Run gfx draw str with ctx, 296, 370, "CPU cache: MMU", muted
+        Run gfx draw str with ctx, 424, 370, mmu txt, mint
+        Run gfx draw str with ctx, 462, 370, "D-cache", muted
+        Run gfx draw str with ctx, 530, 370, dc txt, mint
+        Run gfx draw str with ctx, 568, 370, "I-cache", muted
+        Run gfx draw str with ctx, 636, 370, ic txt, mint
+        Run gfx draw str with ctx, 296, 398, "Build: borealis-ui-stage1-20261230", muted
     End if
     Run ui draw dock with ctx, 4
     Run gfx present view with ctx
@@ -603,6 +743,14 @@ Define ui static signature with ptr as whole number and viewid as whole number r
         Run mem write u64 with (ptr plus 440 plus i multiplied by 8), (result of mem read u64 with (bss plus 24928 plus i multiplied by 8))
         Increase i by 1
     End while
+    If viewid is 16
+        Set tbuf to bss plus 31232
+        Run mem write u64 with (ptr plus 472), (result of mem read u64 with (tbuf plus 8))
+        Run mem write u64 with (ptr plus 480), (result of mem read u64 with (tbuf plus 24))
+        Run mem write u64 with (ptr plus 488), (result of mem read u64 with (tbuf plus 40))
+        Run mem write u64 with (ptr plus 496), (result of mem read u64 with (tbuf plus 56))
+        Return 63
+    End if
     Return 59
 End definition
 
@@ -635,6 +783,7 @@ Define ui routed screen with ctx as whole number and id as whole number and appb
                 Run ui wifi status refresh with ctx, wifi, (appbase plus 786432), (appbase plus 802816), (result of ui wifi portal current)
                 Run ui wifi topbar refresh with ctx, wifi, (appbase plus 786432), (result of ui wifi portal current)
             End if
+            Run mem write u64 with (bss plus 31264), 1
             Run uart putln with "[FLOW-PI4] VIEW_CACHE_HIT"
             Return
         End if

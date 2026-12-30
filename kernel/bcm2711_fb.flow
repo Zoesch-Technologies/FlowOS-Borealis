@@ -8,34 +8,35 @@
 #   WRITE  = +0x20 (4261460128)
 
 Define mbox call with buf addr as whole number and chan as whole number returning whole number
-    # Clean cache line / memory barrier before VC reads mailbox buffer
-    Run arm dsb
+    # Clean & invalidate mailbox buffer (dedicated 4 KiB page) before VideoCore DMA read
+    Set msz to result of mem read u32 with (buf addr)
+    If msz is below 32 or msz is greater than 4096
+        Set msz to 256
+    End if
+    Run pi cache clean inv range with buf addr, msz
     Set msg to result of bor with (result of band with (buf addr, 4294967280), result of band with (chan, 15))
-    # Wait until mailbox not full
-    Set tries to 0
-    While tries is below 2000000
-        Set st to result of mem read u32 with (4261460120)
-        If result of band with (st, 2147483648) is 0
-            Break
+    # Wait until mailbox not full (500 ms hardware timer deadline)
+    Set deadline to (result of pi timer us) plus 500000
+    While result of band with (result of mem read u32 with (4261460120), 2147483648) is not 0
+        If result of pi timer us is at least deadline
+            Return 0
         End if
-        Increase tries by 1
     End while
     Run mem write u32 with 4261460128, msg
-    # Wait for matching channel response
-    Set tries to 0
-    While tries is below 2000000
+    # Wait for matching channel response (500 ms hardware timer deadline)
+    Set deadline to (result of pi timer us) plus 500000
+    While result of pi timer us is below deadline
         Set st to result of mem read u32 with (4261460120)
         If result of band with (st, 1073741824) is 0
             Set resp to result of mem read u32 with (4261460096)
             If result of band with (resp, 15) is result of band with (chan, 15)
-                Run arm dsb
+                Run pi cache clean inv range with buf addr, msz
                 If result of mem read u32 with (buf addr plus 4) is 2147483648
                     Return 1
                 End if
                 Return 0
             End if
         End if
-        Increase tries by 1
     End while
     Return 0
 End definition
@@ -213,6 +214,7 @@ Define pi fb try mode with mbox buf as whole number and req w as whole number an
     Run mem write u64 with (meta plus 16), 0
     Run mem write u64 with (meta plus 24), mbox buf
     Run mem write u64 with (meta plus 32), pagebytes
+    Run mem write u64 with (meta plus 40), fb sz
     If virt h is at least act h multiplied by 2 and fb sz is at least pagebytes multiplied by 2
         Run mem write u64 with meta, 1
         Run mem write u64 with out ctx, (fb phys plus pagebytes)

@@ -36,8 +36,8 @@ Define emmc2 wr with off as whole number and val as whole number
 End definition
 
 Define emmc2 wait int with mask as whole number returning whole number
-    Set tries to 0
-    While tries is below 500000
+    Set deadline to (result of pi timer us) plus 500000
+    While result of pi timer us is below deadline
         Set ir to result of emmc2 rd with (48)
         If result of band with (ir, 32768) is not 0
             # Error interrupt bit 15
@@ -48,19 +48,17 @@ Define emmc2 wait int with mask as whole number returning whole number
             Run emmc2 wr with 48, mask
             Return 1
         End if
-        Increase tries by 1
     End while
     Return 0
 End definition
 
 Define emmc2 cmd with cmdtm as whole number and arg as whole number returning whole number
     # Wait for CMD_INHIBIT (bit 0) and DAT_INHIBIT (bit 1) to clear
-    Set tries to 0
-    While tries is below 200000
+    Set deadline to (result of pi timer us) plus 200000
+    While result of pi timer us is below deadline
         If result of band with (result of emmc2 rd with (36), 3) is 0
             Break
         End if
-        Increase tries by 1
     End while
     # Clear pending interrupts
     Run emmc2 wr with 48, 4294967295
@@ -116,24 +114,22 @@ Define emmc2 probe host with st as whole number returning whole number
     Run mem write u64 with (st plus 0), 0
     # Reset host circuit (CONTROL1 SRST_HC = bit 24 = 0x01000000)
     Run emmc2 wr with 44, 16777216
-    Set tries to 0
-    While tries is below 100000
+    Set deadline to (result of pi timer us) plus 100000
+    While result of pi timer us is below deadline
         If result of band with (result of emmc2 rd with (44), 16777216) is 0
             Break
         End if
-        Increase tries by 1
     End while
     # Power on SD bus (3.3V = 0x0F00 in POWER_CONTROL byte of CONTROL0 at +0x28)
     Run emmc2 wr with 40, 3840
     # Enable internal clock + SD clock (400 kHz init divider, timeout=0xE)
     # CONTROL1 = (0xE << 16) | (0x40 << 8) | 0x01 -> enable internal clock
     Run emmc2 wr with 44, 933889
-    Set tries to 0
-    While tries is below 100000
+    Set deadline to (result of pi timer us) plus 100000
+    While result of pi timer us is below deadline
         If result of band with (result of emmc2 rd with (44), 2) is not 0
             Break
         End if
-        Increase tries by 1
     End while
     # Enable SD clock (bit 2 = 4)
     Run emmc2 wr with 44, (result of bor with (result of emmc2 rd with (44), 4))

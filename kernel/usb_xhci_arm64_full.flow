@@ -1,7 +1,7 @@
 # Adapted from Lucas's original FlowOS kernel/usb_xhci.flow, for ARM64 Pi 4.
 # Experimental: physical VL805 enumeration and input are not verified.
 # FlowOS Bare-Metal Multi-Controller USB xHCI Host Controller, Hub & HID Driver
-# FlowOS Native — zero C, zero Rust, zero external ASM.
+# FlowOS native AArch64 xHCI driver.
 #
 # Supports real Intel Lewisburg / C620 / Xeon-D xHCI silicon:
 #   - Scans & drives up to 4 PCI xHCI controllers (Class 0x0C:03:30) via dynamic PMM
@@ -205,9 +205,9 @@ Define xhci submit cmd with xst as whole number and d0 as whole number and d1 as
     Run mem write u32 with db base, 0
     Run xhci mmio barrier with xst
 
-    # Poll Event Ring for Command Completion Event (TRB Type 33)
-    Set tries to 0
-    While tries is below 1200000
+    # Poll Event Ring for Command Completion Event (TRB Type 33; 2.0 s hardware timer deadline)
+    Set deadline to (result of pi timer us) plus 2000000
+    While result of pi timer us is below deadline
         Set eidx to result of mem read u64 with (xst plus 72)
         Set ecyc to result of mem read u64 with (xst plus 80)
         Set etrb to evt ring plus eidx multiplied by 16
@@ -238,7 +238,6 @@ Define xhci submit cmd with xst as whole number and d0 as whole number and d1 as
             End if
         End if
         Run cpu pause
-        Increase tries by 1
     End while
     Run xhci record cc with xst, 0
     Return 0
@@ -267,11 +266,11 @@ Define xhci ep0 push with xst as whole number and slot id as whole number and d0
 End definition
 
 # Poll Event Ring for Transfer Event (TRB Type 32) belonging to (slot_id, DCI=1)
-Define xhci poll ep0 event with xst as whole number and slot id as whole number and max spins as whole number returning whole number
+Define xhci poll ep0 event with xst as whole number and slot id as whole number and timeout us as whole number returning whole number
     Set evt ring to xst plus 12288
     Set rt base to result of mem read u64 with (xst plus 24)
-    Set tries to 0
-    While tries is below max spins
+    Set deadline to (result of pi timer us) plus timeout us
+    While result of pi timer us is below deadline
         Set eidx to result of mem read u64 with (xst plus 72)
         Set ecyc to result of mem read u64 with (xst plus 80)
         Set etrb to evt ring plus eidx multiplied by 16
@@ -297,7 +296,6 @@ Define xhci poll ep0 event with xst as whole number and slot id as whole number 
             End if
         End if
         Run cpu pause
-        Increase tries by 1
     End while
     Return 0
 End definition
@@ -355,7 +353,7 @@ Define xhci ep0 ctrl with xst as whole number and slot id as whole number and bm
     Run xhci ep0 push with xst, slot id, 0, 0, 0, stctrl
 
     Run xhci ring doorbell with xst, slot id, 1
-    Set cc to result of xhci poll ep0 event with (xst, slot id, 1200000)
+    Set cc to result of xhci poll ep0 event with (xst, slot id, 2000000)
     If cc is 1 or cc is 13
         Return 1
     End if

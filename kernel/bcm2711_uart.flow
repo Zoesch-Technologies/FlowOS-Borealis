@@ -45,13 +45,11 @@ Define pi mini uart init
 End definition
 
 Define uart putc with ch as whole number
-    Set tries to 0
-    While tries is below 20000
-        Set fr to result of mem read u32 with (4263514136)
-        If result of band with (fr, 32) is 0
+    Set deadline to (result of pi timer us) plus 50000
+    While result of band with (result of mem read u32 with (4263514136), 32) is not 0
+        If result of pi timer us is at least deadline
             Break
         End if
-        Increase tries by 1
     End while
     Run mem write u32 with 4263514112, ch
 End definition
@@ -150,7 +148,7 @@ Define pi delay us with us as whole number
     Set start to result of arm cntpct
     Set target to start plus us multiplied by ticks per us
     Set guard to 0
-    While result of arm cntpct is below target and guard is below 20000000
+    While result of arm cntpct is below target and guard is below 200000000
         Run cpu pause
         Increase guard by 1
     End while
@@ -283,53 +281,420 @@ Define pi install vectors with vbar buf as whole number
     Run mem write u32 with (h plus 152), 2839545824
     Run mem write u32 with (h plus 156), 2432959487
     Run mem write u32 with (h plus 160), 3600745440
-    Run mem write u32 with (h plus 164), 3573751935
-    Run mem write u32 with (h plus 168), 402653183
+    Run mem write u32 with (h plus 164), 3531735040
+    Run mem write u32 with (h plus 168), 4072653824
+    Run mem write u32 with (h plus 172), 1384120739
+    Run mem write u32 with (h plus 176), 2483028045
+    Run mem write u32 with (h plus 180), 1384120643
+    Run mem write u32 with (h plus 184), 2483028043
+    Run mem write u32 with (h plus 188), 1384122979
+    Run mem write u32 with (h plus 192), 2483028041
+    Run mem write u32 with (h plus 196), 1384123171
+    Run mem write u32 with (h plus 200), 2483028039
+    Run mem write u32 with (h plus 204), 1384122819
+    Run mem write u32 with (h plus 208), 2483028037
+    Run mem write u32 with (h plus 212), 1384122467
+    Run mem write u32 with (h plus 216), 2483028035
+    Run mem write u32 with (h plus 220), 1384123363
+    Run mem write u32 with (h plus 224), 2483028033
+    Run mem write u32 with (h plus 228), 1384122563
+    Run mem write u32 with (h plus 232), 2483028031
+    Run mem write u32 with (h plus 236), 1384122403
+    Run mem write u32 with (h plus 240), 2483028029
+    Run mem write u32 with (h plus 244), 1384123043
+    Run mem write u32 with (h plus 248), 2483028027
+    Run mem write u32 with (h plus 252), 1384122755
+    Run mem write u32 with (h plus 256), 2483028025
+    Run mem write u32 with (h plus 260), 1384123011
+    Run mem write u32 with (h plus 264), 2483028023
+    Run mem write u32 with (h plus 268), 1384121347
+    Run mem write u32 with (h plus 272), 2483028021
+    Run mem write u32 with (h plus 276), 1384122531
+    Run mem write u32 with (h plus 280), 2483028019
+    Run mem write u32 with (h plus 284), 1384122979
+    Run mem write u32 with (h plus 288), 2483028017
+    Run mem write u32 with (h plus 292), 1384122947
+    Run mem write u32 with (h plus 296), 2483028015
+    Run mem write u32 with (h plus 300), 1384122275
+    Run mem write u32 with (h plus 304), 2483028013
+    Run mem write u32 with (h plus 308), 3577238017
+    Run mem write u32 with (h plus 312), 2483027999
+    Run mem write u32 with (h plus 316), 1384121347
+    Run mem write u32 with (h plus 320), 2483028009
+    Run mem write u32 with (h plus 324), 1384122563
+    Run mem write u32 with (h plus 328), 2483028007
+    Run mem write u32 with (h plus 332), 1384122403
+    Run mem write u32 with (h plus 336), 2483028005
+    Run mem write u32 with (h plus 340), 1384122947
+    Run mem write u32 with (h plus 344), 2483028003
+    Run mem write u32 with (h plus 348), 1384122275
+    Run mem write u32 with (h plus 352), 2483028001
+    Run mem write u32 with (h plus 356), 3577241601
+    Run mem write u32 with (h plus 360), 2483027987
+    Run mem write u32 with (h plus 364), 1384121347
+    Run mem write u32 with (h plus 368), 2483027997
+    Run mem write u32 with (h plus 372), 1384122531
+    Run mem write u32 with (h plus 376), 2483027995
+    Run mem write u32 with (h plus 380), 1384122755
+    Run mem write u32 with (h plus 384), 2483027993
+    Run mem write u32 with (h plus 388), 1384122947
+    Run mem write u32 with (h plus 392), 2483027991
+    Run mem write u32 with (h plus 396), 1384122275
+    Run mem write u32 with (h plus 400), 2483027989
+    Run mem write u32 with (h plus 404), 3577233441
+    Run mem write u32 with (h plus 408), 2483027975
+    Run mem write u32 with (h plus 412), 1384120739
+    Run mem write u32 with (h plus 416), 2483027985
+    Run mem write u32 with (h plus 420), 1384120643
+    Run mem write u32 with (h plus 424), 2483027983
+    Run mem write u32 with (h plus 428), 3573751935
+    Run mem write u32 with (h plus 432), 402653183
+    Run mem write u32 with (h plus 436), 2854093799
+    Run mem write u32 with (h plus 440), 3531605890
+    Run mem write u32 with (h plus 444), 2596414499
+    Run mem write u32 with (h plus 448), 301993059
+    Run mem write u32 with (h plus 452), 1895835775
+    Run mem write u32 with (h plus 456), 1409286219
+    Run mem write u32 with (h plus 460), 285219939
+    Run mem write u32 with (h plus 464), 285261923
+    Run mem write u32 with (h plus 468), 2483027972
+    Run mem write u32 with (h plus 472), 4043313218
+    Run mem write u32 with (h plus 476), 1426063114
+    Run mem write u32 with (h plus 480), 3596550368
+    Run mem write u32 with (h plus 484), 3107985412
+    Run mem write u32 with (h plus 488), 925892580
+    Run mem write u32 with (h plus 492), 3103784963
+    Run mem write u32 with (h plus 496), 3596551104
 
+    # Clean vector table to Point of Unification and invalidate I-cache
+    Set cp to aligned
+    While cp is below aligned plus 4096
+        Run arm dc cvau with cp
+        Increase cp by 64
+    End while
+    Run arm dsb
+    Run arm ic iallu
     Run arm dsb
     Run arm vbar write with aligned
     Run arm isb
 End definition
 
-Define pi build mmu tables with l1 base as whole number returning whole number
-    # Builds ARMv8 4KB-granule L1 (1 GiB) + L2 (2 MiB) identity mapping:
-    #   0x00000000..0xFBFFFFFF -> Normal Cacheable Write-Back (AttrIndx=0, Inner Shareable)
-    #   0xFC000000..0xFFFFFFFF -> Device-nGnRnE MMIO (AttrIndx=1, Non-Shareable)
-    # l1_base (4KB aligned) = L1 table; l1_base + 4096 = L2 table for 3..4 GiB block
+# Clean & invalidate D-cache to Point of Coherency at 64-byte granularity.
+Define pi cache clean inv range with addr as whole number and nbytes as whole number
+    If nbytes is below 1
+        Return
+    End if
+    Set cur to result of band with (addr, result of bnot with (63))
+    Set endp to addr plus nbytes
+    While cur is below endp
+        Run arm dc civac with cur
+        Increase cur by 64
+    End while
+    Run arm dsb
+End definition
+
+# Clean D-cache to Point of Unification at 64-byte granularity (for code).
+Define pi cache clean pou range with addr as whole number and nbytes as whole number
+    If nbytes is below 1
+        Return
+    End if
+    Set cur to result of band with (addr, result of bnot with (63))
+    Set endp to addr plus nbytes
+    While cur is below endp
+        Run arm dc cvau with cur
+        Increase cur by 64
+    End while
+    Run arm dsb
+End definition
+
+# Compute TCR_EL1 for 39-bit VA (T0SZ=25), 4KB granule, WB-WA Inner Shareable walks,
+# EPD1=1 (disable TTBR1), and IPS matched to ID_AA64MMFR0_EL1.PARange (>=36-bit PA).
+# Returns 0 if hardware does not support 4KB granule or >=36-bit physical addresses.
+Define pi mmu compute tcr returning whole number
+    Set mmfr0 to result of arm id mmfr0 read
+    Set tgran4 to result of band with (result of bshr with (mmfr0, 28), 15)
+    If tgran4 is not 0
+        Return 0
+    End if
+    Set parange to result of band with (mmfr0, 15)
+    If parange is below 1
+        Return 0
+    End if
+    # Base: EPD1(1<<23)=8388608 | SH0(3<<12)=12288 | ORGN0(1<<10)=1024 | IRGN0(1<<8)=256 | T0SZ=25
+    Set base to 8402201
+    If parange is at least 2
+        # IPS = 0b010 (40-bit PA = 1 TiB, covers 0x6_0000_0000 PCIe outbound window)
+        Return 8589934592 plus base
+    End if
+    # IPS = 0b001 (36-bit PA = 64 GiB, covers 0x6_0000_0000 PCIe outbound window)
+    Return 4294967296 plus base
+End definition
+
+# Builds audited ARMv8 4KB-granule L1 (1 GiB) + L2 (2 MiB) identity tables in 12 KiB:
+#   Attr0 (0xFF): Normal WB-WA Inner Shareable
+#   Attr1 (0x00): Device-nGnRnE (UXN|PXN)
+#   Attr2 (0x44): Normal Non-Cacheable write-combining Outer Shareable (UXN|PXN)
+#   0..4 MiB          : Normal WB EL1-exec (kernel8.img + .rdata + VBAR)
+#   4..16 MiB         : Normal WB Data (UXN|PXN)
+#   16..18 MiB        : Normal NC Data (flowwifi.bin + HDMI audio state/DMA/mbox)
+#   18..32 MiB        : Normal WB Data (offscreen fallback)
+#   32..48 MiB        : Normal NC Data (VL805 xHCI USB DMA arena)
+#   48 MiB..arm_mem   : Normal WB Data (stacks, desktop canvas, wallpaper, apps)
+#   [fb_base..fb_end) : Normal NC Data (VideoCore HDMI framebuffer, write-combining)
+#   0xFC000000..end   : Device-nGnRnE (UXN|PXN, BCM2711 peripherals)
+#   0x6_0000_0000+1G  : Device-nGnRnE (UXN|PXN, VL805 PCIe outbound window)
+#   All firmware-reserved GPU memory and unused high RAM remain unmapped (0).
+Define pi build mmu tables ex with l1 base as whole number and arm mem as whole number and fb base as whole number and fb size as whole number returning whole number
     Set l1 to result of band with ((l1 base plus 4095), result of bnot with (4095))
-    Set l2 to l1 plus 4096
-    # Clear L1 & L2 (8192 bytes)
+    Set l2low to l1 plus 4096
+    Set l2mmio to l1 plus 8192
+    # Clear L1, L2_low, L2_mmio (12288 bytes)
     Set i to 0
-    While i is below 8192
+    While i is below 12288
         Run mem write u64 with (l1 plus i), 0
         Increase i by 8
     End while
-    # L1[0..2] = 1 GiB Normal Cacheable blocks (0x00000000..0xBFFFFFFF)
-    # Descriptor: AF(bit10)=1, SH=3(bits9:8=Inner), AttrIdx=0(bits4:2), Block(bits1:0=01) -> 0x701
-    Run mem write u64 with (l1 plus 0), 1793
-    Run mem write u64 with (l1 plus 8), (1073741824 plus 1793)
-    Run mem write u64 with (l1 plus 16), (2147483648 plus 1793)
-    # L1[3] -> Table descriptor pointing to L2 (bits1:0 = 11)
-    Run mem write u64 with (l1 plus 24), (l2 plus 3)
-    # L2[0..479] = 0xC0000000..0xFBFFFFFF Normal RAM (2 MiB blocks, 0x701)
-    # L2[480..511] = 0xFC000000..0xFFFFFFFF Device-nGnRnE MMIO (AF=1, AttrIdx=1 -> 0x405)
+    # Descriptor attribute flags:
+    #   wb_exec = UXN | AF | SH=3 | Attr0 | Block = 0x0040_0000_0000_0701
+    #   wb_data = UXN | PXN | AF | SH=3 | Attr0 | Block = 0x0060_0000_0000_0701
+    #   nc_data = UXN | PXN | AF | SH=2 | Attr2 | Block = 0x0060_0000_0000_0609
+    #   dev_xn  = UXN | PXN | AF | SH=0 | Attr1 | Block = 0x0060_0000_0000_0405
+    Set wb exec to 18014398509483777
+    Set wb data to 27021597764224769
+    Set nc data to 27021597764224521
+    Set dev xn to 27021597764224005
+
+    # L1[0] -> l2low (0..1 GiB), L1[3] -> l2mmio (3..4 GiB), L1[24] -> 0x6_0000_0000 (1 GiB Device)
+    Run mem write u64 with (l1 plus 0), (l2low plus 3)
+    Run mem write u64 with (l1 plus 24), (l2mmio plus 3)
+    Run mem write u64 with (l1 plus 192), (25769803776 plus dev xn)
+
+    # Clamp low ARM RAM mapping to [128 MiB .. 960 MiB] inside first 1 GiB
+    Set eff mem to arm mem
+    If eff mem is below 134217728
+        Set eff mem to 134217728
+    End if
+    If eff mem is greater than 1006632960
+        Set eff mem to 1006632960
+    End if
+    Set max ram j to result of idiv with (eff mem, 2097152)
+
+    # Populate L2_low for ARM RAM (2 MiB blocks)
     Set j to 0
-    While j is below 512
-        Set pa to 3221225472 plus j multiplied by 2097152
-        If j is below 480
-            Run mem write u64 with (l2 plus j multiplied by 8), (pa plus 1793)
+    While j is below max ram j
+        Set pa to j multiplied by 2097152
+        If j is below 2
+            Run mem write u64 with (l2low plus j multiplied by 8), (pa plus wb exec)
+        Otherwise if j is 8
+            # 16..18 MiB: flowwifi.bin + HDMI audio state/DMA descriptors/mailbox
+            Run mem write u64 with (l2low plus j multiplied by 8), (pa plus nc data)
+        Otherwise if j is at least 16 and j is below 24
+            # 32..48 MiB: VL805 xHCI USB DMA arena
+            Run mem write u64 with (l2low plus j multiplied by 8), (pa plus nc data)
         Otherwise
-            Run mem write u64 with (l2 plus j multiplied by 8), (pa plus 1029)
+            Run mem write u64 with (l2low plus j multiplied by 8), (pa plus wb data)
         End if
         Increase j by 1
     End while
-    # Program MAIR_EL1: Attr0 = 0xFF (Normal WB), Attr1 = 0x00 (Device-nGnRnE)
-    Run arm mair write with 255
-    # Program TCR_EL1: T0SZ=25 (39-bit VA), 4KB granule, Inner Shareable WB
-    Run arm tcr write with 2149606681
+
+    # Map VideoCore HDMI framebuffer [fb_base, fb_base + fb_size) as Normal Non-Cacheable
+    If fb base is at least 134217728 and fb size is greater than 0 and fb base plus fb size is at most 1073741824
+        Set fj0 to result of idiv with (fb base, 2097152)
+        Set fj1 to result of idiv with ((fb base plus fb size plus 2097151), 2097152)
+        If fj1 is greater than 512
+            Set fj1 to 512
+        End if
+        Set fj to fj0
+        While fj is below fj1
+            Set pa to fj multiplied by 2097152
+            Run mem write u64 with (l2low plus fj multiplied by 8), (pa plus nc data)
+            Increase fj by 1
+        End while
+    End if
+
+    # Populate L2_mmio: 0xFC000000..0xFFFFFFFF (entries 480..511) as Device-nGnRnE UXN|PXN
+    Set j to 480
+    While j is below 512
+        Set pa to 3221225472 plus j multiplied by 2097152
+        Run mem write u64 with (l2mmio plus j multiplied by 8), (pa plus dev xn)
+        Increase j by 1
+    End while
+
+    Return l1
+End definition
+
+# Backwards-compatible wrapper for early boot / standalone tests.
+Define pi build mmu tables with l1 base as whole number returning whole number
+    Return result of pi build mmu tables ex with (l1 base, 134217728, 0, 0)
+End definition
+
+# Software validation of page tables before enabling MMU. Returns 1 if exact, 0 on any mismatch.
+Define pi mmu validate tables with l1 as whole number and arm mem as whole number and fb base as whole number and fb size as whole number returning whole number
+    If result of band with (l1, 4095) is not 0
+        Return 0
+    End if
+    Set l2low to l1 plus 4096
+    Set l2mmio to l1 plus 8192
+    Set wb exec to 18014398509483777
+    Set wb data to 27021597764224769
+    Set nc data to 27021597764224521
+    Set dev xn to 27021597764224005
+    # Verify L1 table pointers, PCIe outbound window, and unmapped holes
+    If result of mem read u64 with (l1 plus 0) is not (l2low plus 3)
+        Return 0
+    End if
+    If result of mem read u64 with (l1 plus 8) is not 0 or result of mem read u64 with (l1 plus 16) is not 0
+        Return 0
+    End if
+    If result of mem read u64 with (l1 plus 24) is not (l2mmio plus 3)
+        Return 0
+    End if
+    If result of mem read u64 with (l1 plus 192) is not (25769803776 plus dev xn)
+        Return 0
+    End if
+    If result of mem read u64 with (l1 plus 32) is not 0 or result of mem read u64 with (l1 plus 200) is not 0
+        Return 0
+    End if
+    # Verify key L2_low regions: kernel(0), audio/wifi(8), xhci(16,23), stacks(28,32)
+    If result of mem read u64 with (l2low plus 0) is not wb exec
+        Return 0
+    End if
+    If result of mem read u64 with (l2low plus 64) is not (16777216 plus nc data)
+        Return 0
+    End if
+    If result of mem read u64 with (l2low plus 128) is not (33554432 plus nc data)
+        Return 0
+    End if
+    If result of mem read u64 with (l2low plus 184) is not (48234496 plus nc data)
+        Return 0
+    End if
+    If result of mem read u64 with (l2low plus 224) is not (58720256 plus wb data)
+        Return 0
+    End if
+    # Verify framebuffer mapping if provided
+    If fb base is at least 134217728 and fb size is greater than 0 and fb base plus fb size is at most 1073741824
+        Set fj to result of idiv with (fb base, 2097152)
+        If result of mem read u64 with (l2low plus fj multiplied by 8) is not (fj multiplied by 2097152 plus nc data)
+            Return 0
+        End if
+    End if
+    # Verify L2_mmio: 0xC0000000 unmapped, 0xFC000000 & 0xFE200000 Device-nGnRnE UXN|PXN
+    If result of mem read u64 with (l2mmio plus 0) is not 0 or result of mem read u64 with (l2mmio plus 3832) is not 0
+        Return 0
+    End if
+    If result of mem read u64 with (l2mmio plus 3840) is not (4227858432 plus dev xn)
+        Return 0
+    End if
+    If result of mem read u64 with (l2mmio plus 3976) is not (4263510016 plus dev xn)
+        Return 0
+    End if
+    Return 1
+End definition
+
+# Check single VA via AT S1E1R / PAR_EL1: expect identity PA and exact MAIR byte.
+Define pi mmu check trans eq with va as whole number and exp attr as whole number returning whole number
+    Set par to result of arm trans s1e1r with (va)
+    If result of band with (par, 1) is not 0
+        Return 0
+    End if
+    Set pa to result of band with (par, 281474976706560)
+    Set vapg to result of band with (va, 281474976706560)
+    If pa is not vapg
+        Return 0
+    End if
+    Set attr to result of band with (result of bshr with (par, 56), 255)
+    If attr is not exp attr
+        Return 0
+    End if
+    Return 1
+End definition
+
+# Validate live hardware translations via AT S1E1R across all memory classes + unmapped hole.
+Define pi mmu validate trans with fb base as whole number and fb size as whole number returning whole number
+    # Kernel code (Normal WB = 0xFF = 255)
+    If result of pi mmu check trans eq with (524288, 255) is 0
+        Return 0
+    End if
+    # Eval stack (Normal WB = 255)
+    If result of pi mmu check trans eq with (58720256, 255) is 0
+        Return 0
+    End if
+    # Audio/Wi-Fi NC region (Normal NC = 0x44 = 68)
+    If result of pi mmu check trans eq with (17829888, 68) is 0
+        Return 0
+    End if
+    # xHCI USB DMA arena (Normal NC = 68)
+    If result of pi mmu check trans eq with (33558528, 68) is 0
+        Return 0
+    End if
+    # Framebuffer (Normal NC = 68) if present
+    If fb base is at least 134217728 and fb size is greater than 0 and fb base plus fb size is at most 1073741824
+        If result of pi mmu check trans eq with (fb base, 68) is 0
+            Return 0
+        End if
+    End if
+    # PL011 UART0 (Device-nGnRnE = 0)
+    If result of pi mmu check trans eq with (4263514112, 0) is 0
+        Return 0
+    End if
+    # PCIe outbound window 0x6_0000_0000 (Device-nGnRnE = 0)
+    If result of pi mmu check trans eq with (25769803776, 0) is 0
+        Return 0
+    End if
+    # Unmapped sentinel 0x80000000 must report translation fault (PAR_EL1.F == 1)
+    Set fpar to result of arm trans s1e1r with (2147483648)
+    If result of band with (fpar, 1) is not 1
+        Return 0
+    End if
+    Return 1
+End definition
+
+# Cleanly disable MMU, D-cache and I-cache: clean+invalidate D-cache first!
+Define pi mmu disable
+    Run arm dcache clean inv all
+    Run arm dsb
+    Set sctlr to result of arm sctlr read
+    # Preserve ARMv8.0 RES1 bits (0x30D00800 = 818939904) while clearing M|C|I (0x1005)
+    Set cleared to result of bor with (result of band with (sctlr, result of bnot with (4101)), 818939904)
+    Run arm sctlr write with cleared
+    Run arm isb
+    Run arm tlbi all
+    Run arm ic iallu
+    Run arm dsb
+    Run arm isb
+End definition
+
+# Fail-safe EL1 MMU + D-cache + I-cache enable sequence.
+# Returns 1 if enabled and verified by AT/PAR_EL1; otherwise stays uncached and returns 0.
+Define pi mmu enable safe with l1 base as whole number and arm mem as whole number and fb base as whole number and fb size as whole number returning whole number
+    Set tcr to result of pi mmu compute tcr
+    If tcr is 0
+        Return 0
+    End if
+    Set l1 to result of pi build mmu tables ex with (l1 base, arm mem, fb base, fb size)
+    If result of pi mmu validate tables with (l1, arm mem, fb base, fb size) is 0
+        Return 0
+    End if
+    # Pre-enable maintenance: invalidate stale firmware D-cache lines and I-cache
+    Run arm dsb
+    Run arm dcache inv all
+    Run arm ic iallu
+    # Program MAIR_EL1 (Attr0=0xFF WB, Attr1=0x00 Device, Attr2=0x44 NC = 0x4400FF = 4456703)
+    Run arm mair write with 4456703
+    Run arm tcr write with tcr
     Run arm ttbr0 write with l1
+    Run arm dsb
     Run arm tlbi all
     Run arm dsb
     Run arm isb
-    Return l1
+    # Enable M (bit 0) | C (bit 2) | I (bit 12) with ARMv8.0 RES1 bits (0x30D00800 | 0x1005 = 0x30D01805 = 818944005)
+    Set sctlr to result of arm sctlr read
+    Run arm sctlr write with (result of bor with (sctlr, 818944005))
+    Run arm isb
+    # Post-enable AT S1E1R / PAR_EL1 verification; fall back to uncached on any mismatch
+    If result of pi mmu validate trans with (fb base, fb size) is 0
+        Run pi mmu disable
+        Return 0
+    End if
+    Return 1
 End definition

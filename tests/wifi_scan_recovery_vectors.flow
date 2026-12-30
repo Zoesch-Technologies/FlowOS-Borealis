@@ -1,0 +1,376 @@
+# Hardware boundary mocks are explicitly separate from real codec/request logic.
+# Test harness substitutes definitions for transport calls only.
+Define mock log step with mock as whole number and code as whole number
+    Set cnt to result of mem read u64 with (mock plus 88)
+    If cnt is below 30
+        Run mem write u64 with (mock plus 256 plus cnt multiplied by 8), code
+        Run mem write u64 with (mock plus 88), (cnt plus 1)
+    End if
+End definition
+
+Define brcm control exchange with wifi st as whole number and txbuf as whole number and rxbuf as whole number and cmd as whole number and wrflag as whole number and pay as whole number and n as whole number returning whole number
+    Set mock to 65011712
+    Set scene to result of mem read u64 with (mock)
+    Set diag to result of bss addr plus 29120
+    Run mem write u64 with diag,0
+    Run mem write u64 with (diag plus 16),cmd
+    # WLC_GET_UP (162)
+    If cmd is 162
+        Run mock log step with mock, 162
+        Run mem write u8 with (rxbuf plus 7),12
+        Set simup to 1
+        If scene is 11
+            Set simup to 0
+        Otherwise if scene is 12 or scene is 13 or scene is 14 or scene is 15
+            Set simup to result of mem read u64 with (mock plus 96)
+        End if
+        Run wifi scan put le32 with (rxbuf plus 28),simup
+        Return 4
+    End if
+    # WLC_GET_RADIO (37)
+    If cmd is 37
+        Run mock log step with mock, 37
+        Run mem write u8 with (rxbuf plus 7),12
+        Run wifi scan put le32 with (rxbuf plus 28),0
+        Return 4
+    End if
+    # WLC_UP (2)
+    If cmd is 2
+        Run mock log step with mock, 2
+        Run mem write u64 with (mock plus 48),((result of mem read u64 with (mock plus 48)) plus 1)
+        If scene is 12 or scene is 13
+            If result of mem read u64 with (mock plus 72) is 0
+                Run mem write u64 with (mock plus 80),1
+            End if
+        End if
+        If scene is 12 or scene is 14 or scene is 15
+            Run mem write u64 with (mock plus 96),1
+        End if
+        Return 0
+    End if
+    # WLC_DOWN (3)
+    If cmd is 3
+        Run mem write u64 with (mock plus 56),((result of mem read u64 with (mock plus 56)) plus 1)
+        Return 0
+    End if
+    # Scan timing (185, 187, 258), PM (86), INFRA (20), PASSIVE_SCAN (49)
+    If cmd is 185 or cmd is 187 or cmd is 258 or cmd is 86 or cmd is 20 or cmd is 49
+        Run mock log step with mock, cmd
+        Return 0
+    End if
+    Set namebyte to result of mem read u8 with (pay)
+    # mpc ('m' = 109)
+    If namebyte is 109
+        Run mock log step with mock, 1001
+        Run mem write u64 with (mock plus 64),((result of mem read u64 with (mock plus 64)) plus 1)
+        Return 0
+    End if
+    # roam_off ('r' = 114)
+    If namebyte is 114
+        Run mock log step with mock, 1002
+        Return 0
+    End if
+    # clmload / clmload_status ('c' = 99, second byte 'l' = 108)
+    If namebyte is 99 and (result of mem read u8 with (pay plus 1)) is 108
+        If wrflag is 1
+            Run mock log step with mock, 1003
+            If scene is 13
+                Run mem write u64 with diag,(0 minus 2)
+                Return 0 minus 3
+            End if
+            Run mem write u64 with (mock plus 72),1
+            Return 0
+        End if
+        # clmload_status GET returns 0 (success)
+        Run mem write u8 with (rxbuf plus 7),12
+        Run wifi scan put le32 with (rxbuf plus 28),0
+        Return 4
+    End if
+    # country ('c' = 99, second byte 'o' = 111)
+    If namebyte is 99 and (result of mem read u8 with (pay plus 1)) is 111
+        Run mock log step with mock, 1004
+        If wrflag is 0
+            Run mem write u8 with (rxbuf plus 7),12
+            Run wifi scan clear with (rxbuf plus 28),12
+            Run mem write u8 with (rxbuf plus 28),48
+            Run mem write u8 with (rxbuf plus 29),48
+            Return 12
+        End if
+        Return 0
+    End if
+    If namebyte is 98
+        If wrflag is 1
+            If scene is 1 or scene is 2
+                Run mem write u64 with diag,(0 minus 23)
+                Return 0 minus 3
+            Otherwise if scene is 3
+                Return 0 minus 4
+            End if
+            Return 0
+        End if
+        Run mem write u64 with (mock plus 8),1
+        If scene is 1
+            Run mem write u64 with diag,(0 minus 23)
+            Return 0 minus 3
+        End if
+        Run mem write u8 with (rxbuf plus 7),12
+        Run wifi scan put le32 with (rxbuf plus 28),1
+        Return 4
+    End if
+    If namebyte is 101
+        If wrflag is 1
+            If scene is 5
+                Run mem write u64 with diag,(0 minus 2)
+                Return 0 minus 3
+            End if
+            Run wifi scan copy with (mock plus 128),(pay plus 11),18
+            Run mem write u64 with (mock plus 16),1
+            Return 0
+        End if
+        If scene is 4 and n is 29
+            Run mem write u64 with diag,(0 minus 14)
+            Return 0 minus 3
+        End if
+        If scene is 10
+            Run mem write u64 with diag,(0 minus 23)
+            Return 0 minus 3
+        End if
+        If n is 18
+            Run mem write u64 with (mock plus 24),1
+        End if
+        Run mem write u8 with (rxbuf plus 7),12
+        Run wifi scan copy with (rxbuf plus 28),(mock plus 128),18
+        If scene is 6 and result of mem read u64 with (mock plus 16) is 1
+            Run mem write u8 with (rxbuf plus 36),0
+        End if
+        Return 18
+    End if
+    Return 0 minus 1
+End definition
+
+Define brcm cfg backplane window with value as whole number returning whole number
+    Return 1
+End definition
+
+Define sdio cmd53 write bytes with func as whole number and addr as whole number and src as whole number and nbytes as whole number returning whole number
+    Set mock to 65011712
+    If result of mem read u64 with (mock) is 7
+        Return 0
+    End if
+    If func is 2 and addr is 32768 and nbytes is 108 and result of wifi scan le32 with (src plus 12) is 263 and result of wifi scan le32 with (src plus 16) is 78 and result of mem read u8 with (src plus 84) is 2 and result of mem read u8 with (src plus 85) is 1
+        Run mem write u64 with (mock plus 32),1
+        Run mem write u64 with (mock plus 40),((result of mem read u64 with (mock plus 40)) plus 1)
+    End if
+    Return 1
+End definition
+
+Define brcm services receive frame with wifi st as whole number and work as whole number returning whole number
+    Set mock to 65011712
+    Set scene to result of mem read u64 with (mock)
+    Set rx to work plus 860160
+    If scene is 8
+        Set n to result of brcm build ioctl frame with (rx,0,(result of mem read u64 with (wifi st plus 80)),263,1,mock,0)
+        Run mem write u32 with (rx plus 20),(result of bor with ((result of mem read u32 with (rx plus 20)),1))
+        Run mem write u32 with (rx plus 24),4294967294
+        Return n
+    Otherwise if scene is 9
+        Run wifi scan clear with rx,28
+        Run mem write u8 with (rx plus 5),3
+        Return 28
+    Otherwise if scene is 14
+        # First escan reply returns BCME_NOTUP (-4); second reply succeeds (status 0)
+        Set rcnt to result of mem read u64 with (mock plus 104)
+        Run mem write u64 with (mock plus 104),(rcnt plus 1)
+        Set n to result of brcm build ioctl frame with (rx,0,(result of mem read u64 with (wifi st plus 80)),263,1,mock,0)
+        If rcnt is 0
+            Run mem write u32 with (rx plus 20),(result of bor with ((result of mem read u32 with (rx plus 20)),1))
+            Run mem write u32 with (rx plus 24),4294967292
+        End if
+        Return n
+    Otherwise if scene is 15 or scene is 16
+        # Persistent BCME_NOTUP (-4) on every escan reply
+        Set n to result of brcm build ioctl frame with (rx,0,(result of mem read u64 with (wifi st plus 80)),263,1,mock,0)
+        Run mem write u32 with (rx plus 20),(result of bor with ((result of mem read u32 with (rx plus 20)),1))
+        Run mem write u32 with (rx plus 24),4294967292
+        Return n
+    End if
+    Return 0
+End definition
+
+Define scan check with label as text and actual as whole number and wanted as whole number
+    If actual is wanted
+        Run uart puts with "PASS "
+    Otherwise
+        Run uart puts with "FAIL "
+    End if
+    Run uart putln with label
+End definition
+
+Define scan test reset with wifi as whole number and work as whole number and st as whole number and scene as whole number
+    Run wifi scan clear with 65011712,512
+    Run mem write u64 with 65011712,scene
+    Run wifi scan clear with wifi,160
+    Run mem write u64 with wifi,1
+    Run mem write u64 with (wifi plus 8),17221
+    Run mem write u64 with (wifi plus 56),1
+    Run mem write u64 with (wifi plus 104),6
+    Run wifi scan clear with (result of brcm services base with (work)),1024
+    Run wifi scan init with st
+End definition
+
+Define kernel main
+    Run pi uart0 init
+    Set st to 33554432
+    Set wifi to 35651584
+    Set work to 37748736
+    Set mock to 65011712
+    Run scan test reset with wifi,work,st,0
+    Run scan check with "full native scan setup accepts normal firmware ack",(result of wifi scan request with (wifi,work,st)),1
+    Run scan check with "actual serialized escan command matches V1 ANY passive layout",(result of mem read u64 with (mock plus 32)),1
+    Run scan check with "aggregation ACK policy",(result of mem read u64 with (st plus 216)),1
+    Run scan check with "scan enters pending state only after command send",(result of mem read u64 with (st)),1
+    Run scan test reset with wifi,work,st,1
+    Run scan check with "explicitly unsupported SET/GET permits bounded unverified trial",(result of wifi scan request with (wifi,work,st)),1
+    Run scan check with "unsupported mode not falsely reported disabled",(result of mem read u64 with (st plus 216)),3
+    Run scan test reset with wifi,work,st,2
+    Run scan check with "aggregation enabled GET rejects scan",(result of wifi scan request with (wifi,work,st)),0
+    Run scan check with "aggregation reason code",(result of mem read u64 with (st plus 16)),10
+    Run scan check with "actual signed firmware rejection preserved",(result of mem read u64 with (st plus 184)),(0 minus 23)
+    Run scan test reset with wifi,work,st,3
+    Run scan check with "transport timeout cannot enable fallback",(result of wifi scan request with (wifi,work,st)),0
+    Run scan check with "transport timeout never sends GET",(result of mem read u64 with (mock plus 8)),0
+    Run scan check with "timeout detail preserved",(result of mem read u64 with (st plus 184)),(0 minus 4)
+    Run scan test reset with wifi,work,st,4
+    Run scan check with "explicit firmware short-buffer error permits legacy GET retry",(result of wifi scan request with (wifi,work,st)),1
+    Run scan check with "legacy 18 byte GET actually used",(result of mem read u64 with (mock plus 24)),1
+    Run scan test reset with wifi,work,st,5
+    Run scan check with "mask SET failure denies scan",(result of wifi scan request with (wifi,work,st)),0
+    Run scan check with "mask SET phase visible",(result of mem read u64 with (st plus 16)),12
+    Run scan check with "mask SET firmware detail visible",(result of mem read u64 with (st plus 184)),(0 minus 2)
+    Run scan test reset with wifi,work,st,6
+    Run scan check with "missing mask bit cannot start scan",(result of wifi scan request with (wifi,work,st)),0
+    Run scan check with "mask verify phase visible",(result of mem read u64 with (st plus 16)),14
+    Run scan test reset with wifi,work,st,7
+    Run scan check with "failed SDPCM send cannot start scan",(result of wifi scan request with (wifi,work,st)),0
+    Run scan check with "send phase visible",(result of mem read u64 with (st plus 16)),15
+    Run scan test reset with wifi,work,st,10
+    Run scan check with "mask GET firmware rejection denies scan",(result of wifi scan request with (wifi,work,st)),0
+    Run scan check with "mask GET phase visible",(result of mem read u64 with (st plus 16)),11
+    Run scan test reset with wifi,work,st,8
+    Run scan check with "scan start before asynchronous reject",(result of wifi scan request with (wifi,work,st)),1
+    Run mem write u64 with (st plus 80),0
+    Run wifi scan tick with wifi,work,st
+    Run scan check with "asynchronous firmware rejection fails closed",(result of mem read u64 with (st)),3
+    Run scan check with "asynchronous BCDC failure phase visible",(result of mem read u64 with (st plus 16)),16
+    Run scan check with "actual BCDC status sign decoded",(result of mem read u64 with (st plus 184)),(0 minus 2)
+    Run scan test reset with wifi,work,st,9
+    Run scan check with "scan start before unexpected glom",(result of wifi scan request with (wifi,work,st)),1
+    Run mem write u64 with (st plus 80),0
+    Run wifi scan tick with wifi,work,st
+    Run scan check with "aggregate frame invalidates radio",(result of mem read u64 with (wifi plus 104)),5
+    Run scan check with "aggregate frame specific reason",(result of mem read u64 with (st plus 16)),18
+    Run scan check with "getter verified zero permits only safe policy",(result of wifi scan aggregation policy with ((0 minus 3),(0 minus 23),4,0,0)),2
+
+    # Real Cortex-AArch64 parser from compiled source, synthetic BSS packet.
+    Run wifi scan init with st
+    Run mem write u64 with (st plus 64),7
+    Set p to mock plus 512
+    Run wifi scan clear with p,256
+    Run wifi scan put le32 with p,140
+    Run wifi scan put le32 with (p plus 4),1
+    Run wifi scan put le16 with (p plus 8),7
+    Run wifi scan put le16 with (p plus 10),1
+    Set rec to p plus 12
+    Run wifi scan put le32 with rec,109
+    Run wifi scan put le32 with (rec plus 4),128
+    Run mem write u8 with (rec plus 8),2
+    Run wifi scan put le16 with (rec plus 16),1
+    Run mem write u8 with (rec plus 18),3
+    Run mem write u8 with (rec plus 19),84
+    Run mem write u8 with (rec plus 20),69
+    Run mem write u8 with (rec plus 21),83
+    Run wifi scan put le16 with (rec plus 78),65486
+    Run mem write u8 with (rec plus 88),6
+    Run wifi scan put le16 with (rec plus 116),128
+    Run wifi scan put le32 with (rec plus 120),0
+    Run scan check with "valid declared partial with extra transport bytes",(result of wifi scan event data with (st,8,p,144)),1
+    Run scan check with "valid synthetic access point parsed once",(result of mem read u64 with (st plus 8)),1
+    Run scan check with "actual SSID length",(result of mem read u64 with (st plus 256)),3
+    Run wifi scan put le32 with rec,108
+    Run scan check with "unsupported BSS layout rejected individually",(result of wifi scan event data with (st,8,p,144)),5
+    Run scan check with "rejected record preserves validated row",(result of mem read u64 with (st plus 8)),1
+    Run wifi scan put le32 with rec,109
+    Run wifi scan put le32 with p,160
+    Run scan check with "out-of-bounds declared partial denied",(result of wifi scan event data with (st,8,p,144)),5
+    Run wifi scan put le32 with p,12
+    Run wifi scan put le32 with (p plus 4),0
+    Run wifi scan put le16 with (p plus 10),0
+    Run scan check with "matched empty completion version zero accepted",(result of wifi scan event data with (st,0,p,12)),2
+    Run scan check with "matched failed terminal remains failure",(result of wifi scan event data with (st,4,p,12)),4
+    Run wifi scan put le16 with (p plus 8),6
+    Run scan check with "stale terminal ignored",(result of wifi scan event data with (st,0,p,12)),0
+    Run scan check with "missing sync token never grants completion",(result of wifi scan event data with (st,0,p,0)),3
+
+    # New vectors (item 8): UP readback, CLM-before-UP order, -4 single retry, -4 persistent, active link untouched
+    # Scene 11: firmware acks WLC_UP (rc=0) but WLC_GET_UP reports down (0)
+    Run scan test reset with wifi,work,st,11
+    Run scan check with "UP ack with GET_UP down fails scan request",(result of wifi scan request with (wifi,work,st)),0
+    Run scan check with "UP ack with GET_UP down reports reason 23",(result of mem read u64 with (st plus 16)),23
+    Run scan check with "UP ack with GET_UP down attempted bounded recovery",(result of mem read u64 with (mock plus 48)),2
+
+    # Scene 12: full brcm radio bringup order (CLM strictly before WLC_UP -> GET_UP -> PM -> roam_off -> INFRA)
+    Run scan test reset with wifi,work,st,12
+    Set clmdummy to 65020000
+    Run wifi scan clear with clmdummy,64
+    Run scan check with "radio bringup succeeds in upstream order",(result of brcm radio bringup with (wifi,work,clmdummy,64)),1
+    Run scan check with "CLM loaded strictly before WLC_UP",(result of mem read u64 with (mock plus 80)),0
+    Run scan check with "bringup first control step is clmload",(result of mem read u64 with (mock plus 256)),1003
+    Run scan check with "bringup checks country after CLM",(result of mem read u64 with (mock plus 264)),1004
+    Run scan check with "bringup disables mpc before UP",(result of mem read u64 with (mock plus 272)),1001
+    Run scan check with "bringup sets scan channel time before UP",(result of mem read u64 with (mock plus 280)),185
+    Run scan check with "bringup ends with WLC_SET_INFRA",(result of mem read u64 with (mock plus 256 plus ((result of mem read u64 with (mock plus 88)) minus 1) multiplied by 8)),20
+
+    # Scene 13: CLM failure never sends WLC_UP
+    Run scan test reset with wifi,work,st,13
+    Run scan check with "CLM failure aborts radio bringup",(result of brcm radio bringup with (wifi,work,clmdummy,64)),0
+    Run scan check with "CLM failure never sends WLC_UP",(result of mem read u64 with (mock plus 48)),0
+
+    # Scene 14: scan returns -4 (BCME_NOTUP) once, automatic up-and-retry succeeds
+    Run scan test reset with wifi,work,st,14
+    Run mem write u64 with (mock plus 96),1
+    Run scan check with "scene 14 scan starts",(result of wifi scan request with (wifi,work,st)),1
+    Run mem write u64 with (st plus 80),0
+    Run wifi scan tick with wifi,work,st
+    Run scan check with "single -4 triggers exactly one escan retry",(result of mem read u64 with (mock plus 40)),2
+    Run scan check with "single -4 retry keeps scan active",(result of mem read u64 with (st)),1
+    Run mem write u64 with (st plus 80),0
+    Run wifi scan tick with wifi,work,st
+    Run scan check with "retried escan receives success ack",(result of mem read u64 with (st plus 88)),1
+
+    # Scene 15: scan returns -4 persistently -> retries once, never loops, fails with reason 16 detail -4
+    Run scan test reset with wifi,work,st,15
+    Run mem write u64 with (mock plus 96),1
+    Run scan check with "scene 15 scan starts",(result of wifi scan request with (wifi,work,st)),1
+    Run mem write u64 with (st plus 80),0
+    Run wifi scan tick with wifi,work,st
+    Run mem write u64 with (st plus 80),0
+    Run wifi scan tick with wifi,work,st
+    Run scan check with "persistent -4 retries at most once",(result of mem read u64 with (mock plus 40)),2
+    Run scan check with "persistent -4 fails with reason 16",(result of mem read u64 with (st plus 16)),16
+    Run scan check with "persistent -4 preserves detail -4",(result of mem read u64 with (st plus 184)),(0 minus 4)
+
+    # Scene 16: active connection (link == 3) is never disturbed by pre-scan or -4
+    Run scan test reset with wifi,work,st,16
+    Run mem write u64 with (wifi plus 56),3
+    Run scan check with "connected scan starts without disturbing link",(result of wifi scan request with (wifi,work,st)),1
+    Run scan check with "connected pre-scan sends zero WLC_UP",(result of mem read u64 with (mock plus 48)),0
+    Run scan check with "connected pre-scan sends zero WLC_DOWN",(result of mem read u64 with (mock plus 56)),0
+    Run mem write u64 with (st plus 80),0
+    Run wifi scan tick with wifi,work,st
+    Run scan check with "connected -4 does not loop or retry",(result of mem read u64 with (mock plus 40)),1
+    Run scan check with "connected link state remains 3",(result of mem read u64 with (wifi plus 56)),3
+    Run uart putln with "WIFI_SCAN_RECOVERY_DONE"
+    While 1 is 1
+        Run cpu pause
+    End while
+End definition

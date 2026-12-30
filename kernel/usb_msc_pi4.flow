@@ -371,11 +371,10 @@ End definition
 Define pi usb bulk poll with xst as whole number and sid as whole number and dci as whole number and trb as whole number and nbytes as whole number returning whole number
     Set st to xst plus 3072
     Set rt to result of mem read u64 with (xst plus 24)
-    Set endtime to result of pi timer us plus 750000
-    Set spins to 0
+    Set endtime to result of pi timer us plus 1500000
     Run mem write u64 with (st plus 120), 0
     Run mem write u64 with (st plus 128), 0
-    While spins is below 4000000 and result of pi timer us is below endtime
+    While result of pi timer us is below endtime
         Set idx to result of mem read u64 with (xst plus 72)
         Set cyc to result of mem read u64 with (xst plus 80)
         Set ev to xst plus 12288 plus idx multiplied by 16
@@ -415,7 +414,6 @@ Define pi usb bulk poll with xst as whole number and sid as whole number and dci
                 Return 0
             End if
         End if
-        Increase spins by 1
         Run cpu pause
     End while
     Return 0

@@ -436,7 +436,7 @@ Define ui wifi signal glyph with ctx as whole number and x as whole number and y
     End while
 End definition
 Define ui wifi draw rate with ctx as whole number and x as whole number and y as whole number and rate as whole number and tag as text
-    Set muted to result of gfx rgb with (ctx, 10995919)
+    Set muted to result of gfx rgb with (ctx, 10205916)
     Set white to result of gfx rgb with (ctx, 15660543)
     Run gfx draw str with ctx, x, y, tag, muted
     Set r to result of ui wifi rate bucket with (rate)
@@ -455,9 +455,9 @@ Define ui wifi topbar with ctx as whole number and wifi as whole number and ss a
     Set w to result of mem read u64 with (ctx plus 16)
     Set x to w minus 390
     Set white to result of gfx rgb with (ctx, 15660543)
-    Set muted to result of gfx rgb with (ctx, 10995919)
+    Set muted to result of gfx rgb with (ctx, 10205916)
     Set amber to result of gfx rgb with (ctx, 16763218)
-    Run gfx fill rect with ctx, x, 0, 310, 40, (result of gfx rgb with (ctx, 665648))
+    Run gfx fill rect with ctx, x, 0, 310, 40, (result of gfx rgb with (ctx, 661036))
     Set link to result of mem read u64 with (wifi plus 56)
     Set dbm to 0 minus 128
     Set rx to 0 minus 1
@@ -542,11 +542,11 @@ Define ui wifi status card with ctx as whole number and wifi as whole number and
     Set px to 296
     Set rw to w minus px minus 64
     Set white to result of gfx rgb with (ctx, 15660543)
-    Set muted to result of gfx rgb with (ctx, 10995919)
+    Set muted to result of gfx rgb with (ctx, 10205916)
     Set mint to result of gfx rgb with (ctx, 4911780)
     Set amber to result of gfx rgb with (ctx, 16763218)
-    Run gfx fill rect with ctx, px, 148, rw, 64, (result of gfx rgb with (ctx, 729644))
-    Run gfx stroke rect with ctx, px, 148, rw, 64, (result of gfx rgb with (ctx, 2317404))
+    Run gfx fill rect with ctx, px, 148, rw, 64, (result of gfx rgb with (ctx, 859454))
+    Run gfx stroke rect with ctx, px, 148, rw, 64, (result of gfx rgb with (ctx, 3102836))
     Set link to result of mem read u64 with (wifi plus 56)
     Set ipaddr to result of mem read u64 with (wifi plus 96)
     Set probe to result of mem read u64 with (wifi plus 128)
@@ -604,19 +604,75 @@ Define ui wifi status refresh with ctx as whole number and wifi as whole number 
     Run mem write u64 with ctx, oldbase
     Run mem write u64 with (ctx plus 32), oldpitch
 End definition
+# Explain the actual failing stage without exposing credentials or SSIDs.
+
+Define ui wifi brcm detail label with code as whole number returning text
+    If code is 0 minus 4
+        Return "Wi-Fi radio is not switched on (BCME_NOTUP)"
+    Otherwise if code is 0 minus 2
+        Return "Invalid scan parameter (BCME_BADARG)"
+    Otherwise if code is 0 minus 14
+        Return "Command buffer too short (BCME_BUFTOOSHORT)"
+    Otherwise if code is 0 minus 16
+        Return "Wi-Fi radio is busy (BCME_BUSY)"
+    Otherwise if code is 0 minus 19
+        Return "Channel out of regulatory range (BCME_BADCHAN)"
+    Otherwise if code is 0 minus 23
+        Return "Unsupported radio command (BCME_UNSUPPORTED)"
+    Otherwise if code is 0 minus 24
+        Return "Invalid command length (BCME_BADLEN)"
+    Otherwise if code is 0 minus 25
+        Return "Wi-Fi radio is not ready (BCME_NOTREADY)"
+    Otherwise if code is 0 minus 26
+        Return "Not permitted in current regulatory region (BCME_EPERM)"
+    End if
+    Return "Firmware control error"
+End definition
+
+Define ui wifi scan error label with reason as whole number returning text
+    If reason is 10
+        Return "Radio aggregation setup denied"
+    Otherwise if reason is 11
+        Return "Read event mask failed"
+    Otherwise if reason is 12
+        Return "Write event mask failed"
+    Otherwise if reason is 13
+        Return "Read back event mask failed"
+    Otherwise if reason is 14
+        Return "Required scan event not enabled"
+    Otherwise if reason is 15
+        Return "Scan command transport send failed"
+    Otherwise if reason is 16
+        Return "Wireless firmware rejected scan command"
+    Otherwise if reason is 22
+        Return "Wi-Fi radio is disabled"
+    Otherwise if reason is 23
+        Return "Wi-Fi radio did not come up"
+    Otherwise if reason is 17
+        Return "Receive transport failed"
+    Otherwise if reason is 18
+        Return "Unsupported aggregate frame received"
+    Otherwise if reason is 19
+        Return "Scan or abort reply timed out"
+    Otherwise if reason is 21
+        Return "Wireless firmware returned failed scan status"
+    End if
+    Return "Scan operation did not complete"
+End definition
+
 Define ui wifi body with ctx as whole number and wifi as whole number and ss as whole number and us as whole number
     Set w to result of mem read u64 with (ctx plus 16)
     Set rightedge to w minus 64
     Set pw to rightedge minus 296
     Set white to result of gfx rgb with (ctx, 15660543)
-    Set muted to result of gfx rgb with (ctx, 10995919)
+    Set muted to result of gfx rgb with (ctx, 10205916)
     Set mint to result of gfx rgb with (ctx, 4911780)
     Set amber to result of gfx rgb with (ctx, 16763218)
     Set mode to result of mem read u64 with (us)
-    Run gfx fill rect with ctx, 296, 218, pw, 382, (result of gfx rgb with (ctx, 1059894))
+    Run gfx fill rect with ctx, 296, 218, pw, 382, (result of gfx rgb with (ctx, 1188918))
     If mode is 3
-        Run gfx fill rect with ctx, 296, 218, pw, 294, (result of gfx rgb with (ctx, 729644))
-        Run gfx stroke rect with ctx, 296, 218, pw, 294, (result of gfx rgb with (ctx, 2317404))
+        Run gfx fill rect with ctx, 296, 218, pw, 294, (result of gfx rgb with (ctx, 859454))
+        Run gfx stroke rect with ctx, 296, 218, pw, 294, (result of gfx rgb with (ctx, 3102836))
         Run gfx draw str2x with ctx, 318, 240, "Connect to an open network?", white
         Set rec to result of ui wifi current selection with (us, ss)
         If rec is not 0
@@ -635,8 +691,8 @@ Define ui wifi body with ctx as whole number and wifi as whole number and ss as 
         Return
     End if
     If mode is 1 or mode is 2
-        Run gfx fill rect with ctx, 296, 218, pw, 294, (result of gfx rgb with (ctx, 729644))
-        Run gfx stroke rect with ctx, 296, 218, pw, 294, (result of gfx rgb with (ctx, 2317404))
+        Run gfx fill rect with ctx, 296, 218, pw, 294, (result of gfx rgb with (ctx, 859454))
+        Run gfx stroke rect with ctx, 296, 218, pw, 294, (result of gfx rgb with (ctx, 3102836))
         If mode is 2
             Run gfx draw str2x with ctx, 318, 248, "Connecting...", white
             Run gfx draw str with ctx, 318, 290, "Waiting for radio authentication and DHCP.", muted
@@ -651,7 +707,7 @@ Define ui wifi body with ctx as whole number and wifi as whole number and ss as 
             Run ui wifi draw ssid with ctx, 318, 274, rec, 32, mint
         End if
         Run gfx draw str with ctx, 318, 302, "WPA2 Personal. Local USB keyboard only; not saved to disk.", muted
-        Run gfx fill rect with ctx, 318, 330, (pw minus 44), 42, (result of gfx rgb with (ctx, 662566))
+        Run gfx fill rect with ctx, 318, 330, (pw minus 44), 42, (result of gfx rgb with (ctx, 596816))
         Run gfx stroke rect with ctx, 318, 330, (pw minus 44), 42, (result of gfx rgb with (ctx, 3762580))
         Set n to result of mem read u64 with (us plus 32)
         Set i to 0
@@ -685,10 +741,10 @@ Define ui wifi body with ctx as whole number and wifi as whole number and ss as 
     Otherwise if status is 2
         Set nx to result of gfx draw dec with (ctx, 310, 224, count, white)
         Run gfx draw str with ctx, (nx plus 5), 224, "nearby network records", muted
+    Otherwise if status is 3
+        Run gfx draw str with ctx, 310, 224, "Scan failed. See reason below.", amber
     Otherwise if status is 4 or result of mem read u64 with (wifi plus 104) is not 6
         Run gfx draw str with ctx, 310, 224, "Scan unavailable - radio not verified.", amber
-    Otherwise if status is 3
-        Run gfx draw str with ctx, 310, 224, "Scan failed. Try Scan again.", amber
     Otherwise if status is 5
         Run gfx draw str with ctx, 310, 224, "Radio is busy. Try again.", amber
     Otherwise
@@ -705,7 +761,7 @@ Define ui wifi body with ctx as whole number and wifi as whole number and ss as 
             Set shade to 2195140
         End if
         Run gfx fill rect with ctx, 296, py, pw, 34, (result of gfx rgb with (ctx, shade))
-        Run gfx stroke rect with ctx, 296, py, pw, 34, (result of gfx rgb with (ctx, 2317404))
+        Run gfx stroke rect with ctx, 296, py, pw, 34, (result of gfx rgb with (ctx, 3102836))
         Run ui wifi draw ssid with ctx, 310, (py plus 9), rec, 32, white
         Set security to result of mem read u64 with (rec plus 56)
         Set secname to result of ui wifi security label with (security)
@@ -718,8 +774,30 @@ Define ui wifi body with ctx as whole number and wifi as whole number and ss as 
         End if
         Increase row by 1
     End while
-    If count is 0 and status is 2
+    If status is 3
+        Set reason to result of mem read u64 with (ss plus 16)
+        Run gfx draw str with ctx, 310, 274, (result of ui wifi scan error label with (reason)), amber
+        Set dx to result of gfx draw styled with (ctx, 310, 304, "Scan reason code: ", muted, 0)
+        Set dx to result of gfx draw dec with (ctx, dx, 304, reason, white)
+        Set hinty to 356
+        If result of mem read u64 with (ss plus 208) is 1
+            Set dcode to result of mem read u64 with (ss plus 184)
+            Set dx to result of gfx draw styled with (ctx, 310, 330, "Control / result code: ", muted, 0)
+            Set dx to result of gfx draw dec with (ctx, dx, 330, dcode, white)
+            Run gfx draw str with ctx, 310, 356, (result of ui wifi brcm detail label with (dcode)), amber
+            Set hinty to 382
+        End if
+        If result of mem read u64 with (wifi plus 104) is not 6
+            Run gfx draw str with ctx, 310, hinty, "Radio needs recovery. Reboot before retrying.", amber
+        Otherwise
+            Run gfx draw str with ctx, 310, hinty, "Use Scan to retry or report these codes.", muted
+        End if
+    Otherwise if count is 0 and status is 2
         Run gfx draw str with ctx, 310, 274, "No network returned by radio scan.", muted
+        If result of mem read u64 with (ss plus 200) is greater than 0
+            Set dx to result of gfx draw styled with (ctx, 310, 300, "Rejected individual records: ", muted, 0)
+            Set dx to result of gfx draw dec with (ctx, dx, 300, (result of mem read u64 with (ss plus 200)), white)
+        End if
     Otherwise if status is 4 or result of mem read u64 with (wifi plus 104) is not 6
         Run gfx draw str2x with ctx, 310, 268, "No available Wi-Fi radio", white
         Run gfx draw str with ctx, 310, 306, "The radio has not acknowledged wireless control.", muted
@@ -754,17 +832,17 @@ Define ui wifi body with ctx as whole number and wifi as whole number and ss as 
 End definition
 
 Define ui wifi nav with ctx as whole number and y as whole number and label as text and active as whole number
-    Set col to result of gfx rgb with (ctx, 10995919)
+    Set col to result of gfx rgb with (ctx, 10205916)
     If active is 1
         Run gfx fill rect with ctx, 64, y, 192, 30, (result of gfx rgb with (ctx, 2195140))
-        Run gfx fill rect with ctx, 64, y, 3, 30, (result of gfx rgb with (ctx, 8248791))
+        Run gfx fill rect with ctx, 64, y, 3, 30, (result of gfx rgb with (ctx, 6416127))
         Set col to result of gfx rgb with (ctx, 15660543)
     End if
     Run gfx draw str with ctx, 78, (y plus 8), label, col
 End definition
 Define ui wifi portal button with vc as whole number
     Set vw to result of mem read u64 with (vc plus 16)
-    Run gfx fill rect with vc, (vw minus 356), 108, 152, 30, (result of gfx rgb with (vc, 1059894))
+    Run gfx fill rect with vc, (vw minus 356), 108, 152, 30, (result of gfx rgb with (vc, 1188918))
     If result of ui wifi portal can check is 1
         If result of ui wifi portal preview ready is 1
             Run ui app button with vc, (vw minus 356), 108, 152, 30, "Preview page (V)", 1
@@ -778,17 +856,19 @@ Define ui wifi draw with ctx as whole number and wifi as whole number and eth as
     Set w to result of mem read u64 with (ctx plus 16)
     Set h to result of mem read u64 with (ctx plus 24)
     Set white to result of gfx rgb with (ctx, 15660543)
-    Run gfx fill rect with ctx, 0, 0, w, h, (result of gfx rgb with (ctx, 399392))
-    Run gfx fill rect with ctx, 0, 0, w, 40, (result of gfx rgb with (ctx, 665648))
+    Set ox to result of ui wifi offset x with (w)
+    Set oy to result of ui wifi offset y with (h)
+    Set vw to result of ui wifi width with (w)
+    Run gfx fill rect outside with ctx, 0, 40, w, (h minus 40), (ox plus 48), (oy plus 56), (vw minus 96), 548, (result of gfx rgb with (ctx, 659475))
+    Run gfx fill rect with ctx, 0, 0, w, 40, (result of gfx rgb with (ctx, 661036))
     Run ui app button with ctx, 12, 4, 100, 32, "< Home", 0
-    Run gfx draw str with ctx, 132, 12, "FlowOS Borealis / Settings", white
+    Run gfx draw str with ctx, 132, 12, "FlowOS 2 Borealis / Settings", white
     Run ui wifi topbar with ctx, wifi, ss, portal
     Run gfx draw str with ctx, (w minus 58), 12, "Pi 4", white
     Set vc to result of ui wifi viewport with (ctx, us)
-    Set vw to result of mem read u64 with (vc plus 16)
-    Run gfx fill rect with vc, 48, 56, (vw minus 96), 548, (result of gfx rgb with (vc, 1059894))
-    Run gfx stroke rect with vc, 48, 56, (vw minus 96), 548, (result of gfx rgb with (vc, 2317404))
-    Run gfx fill rect with vc, 49, 57, 221, 546, (result of gfx rgb with (vc, 729644))
+    Run gfx fill rect with vc, 270, 56, (vw minus 318), 548, (result of gfx rgb with (vc, 1188918))
+    Run gfx stroke rect with vc, 48, 56, (vw minus 96), 548, (result of gfx rgb with (vc, 3102836))
+    Run gfx fill rect with vc, 49, 57, 221, 546, (result of gfx rgb with (vc, 859454))
     Run gfx draw str2x with vc, 64, 72, "Settings", white
     Run ui wifi nav with vc, 110, "Wi-Fi", 1
     Run ui wifi nav with vc, 150, "Ethernet", 0

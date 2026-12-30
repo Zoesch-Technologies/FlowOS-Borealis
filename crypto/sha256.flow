@@ -1,5 +1,5 @@
 # FlowOS NIST FIPS 180-4 SHA-256, HMAC-SHA256, and RFC 5869 HKDF-SHA256
-# FlowOS Native — zero C, zero Rust, zero external libraries.
+# FlowOS native AArch64 SHA-256 implementation.
 # Uses 32-bit unsigned arithmetic masked with 4294967295 (0xFFFFFFFF).
 
 Define sha256 u32 with x as whole number returning whole number

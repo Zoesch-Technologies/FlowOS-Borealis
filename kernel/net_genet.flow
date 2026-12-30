@@ -23,13 +23,12 @@ Define genet mdio read with phy addr as whole number and reg as whole number ret
     Set cmd to result of bor with (cmd, result of bshl with (result of band with (phy addr, 31), 21))
     Set cmd to result of bor with (cmd, result of bshl with (result of band with (reg, 31), 16))
     Run genet wr32 with 3604, cmd
-    Set tries to 0
-    While tries is below 20000
+    Set deadline to (result of pi timer us) plus 100000
+    While result of pi timer us is below deadline
         Set v to result of genet rd32 with (3604)
         If result of band with (v, 536870912) is 0
             Return result of band with (v, 65535)
         End if
-        Increase tries by 1
     End while
     Return 0
 End definition

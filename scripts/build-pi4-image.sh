@@ -27,7 +27,7 @@ grep -q '^FLOW_ELF_HEX_BEGIN$' build/pi4/flowc_pi4.hex || { grep -v '^$' build/p
 "$HEX2BIN" FLOW_ELF_HEX_BEGIN FLOW_ELF_HEX_END < build/pi4/flowc_pi4.hex > build/bin/flowc_pi4
 chmod +x build/bin/flowc_pi4
 
-echo "=== [2/4] Compiling FlowOS-Pi AArch64 kernel8.img (100% Flow, zero C/Rust/ASM) ==="
+echo "=== [2/4] Compiling FlowOS 2 Borealis AArch64 kernel8.img ==="
 cat \
     crypto/sha3.flow \
     crypto/sha256.flow \
@@ -114,6 +114,7 @@ cat \
     kernel/ui_service_apps.flow \
     kernel/ui_marketplace_pi4.flow \
     kernel/borealis_scheduler.flow \
+    kernel/mmu_mode_cached.flow \
     kernel/flow_kernel_pi4.flow \
     > build/pi4/kernel_pi4_all.flow
 
@@ -124,7 +125,24 @@ grep -q '^FLOW_ARM64_HEX_BEGIN$' build/pi4/kernel_pi4.hex || { grep -v '^$' buil
 python3 scripts/pack_wifi_firmware.py build/pi4/kernel8.raw "$WIFI_FW" build/kernel8.img
 python3 scripts/pack_astral_audio.py build/kernel8.img assets/audio/Astral-Celestial-Hum-3.5s.wav
 python3 scripts/pack_astral_art.py build/kernel8.img assets/borealis
-ls -lh build/kernel8.img
+
+# Build matching uncached fallback kernel (one-line config.txt swap to opt out)
+python3 - << 'PYUNCACHED'
+from pathlib import Path
+src = Path("build/pi4/kernel_pi4_all.flow").read_text()
+old = "Define pi mmu boot enable returning whole number\n    Return 1\nEnd definition"
+new = "Define pi mmu boot enable returning whole number\n    Return 0\nEnd definition"
+assert old in src, "Missing pi mmu boot enable in combined kernel source"
+Path("build/pi4/kernel_pi4_uncached_all.flow").write_text(src.replace(old, new, 1))
+PYUNCACHED
+{ printf 'arm64-pi4\n1\n'; wc -l < build/pi4/kernel_pi4_uncached_all.flow | tr -d ' '; cat build/pi4/kernel_pi4_uncached_all.flow; } > build/pi4/kernel_pi4_uncached.in
+env -i PATH="" build/bin/flowc_pi4 < build/pi4/kernel_pi4_uncached.in > build/pi4/kernel_pi4_uncached.hex
+grep -q '^FLOW_ARM64_HEX_BEGIN$' build/pi4/kernel_pi4_uncached.hex || { grep -v '^$' build/pi4/kernel_pi4_uncached.hex | head -30 >&2; exit 1; }
+"$HEX2BIN" FLOW_ARM64_HEX_BEGIN FLOW_ARM64_HEX_END < build/pi4/kernel_pi4_uncached.hex > build/pi4/kernel8-uncached.raw
+python3 scripts/pack_wifi_firmware.py build/pi4/kernel8-uncached.raw "$WIFI_FW" build/kernel8-uncached.img
+python3 scripts/pack_astral_audio.py build/kernel8-uncached.img assets/audio/Astral-Celestial-Hum-3.5s.wav
+python3 scripts/pack_astral_art.py build/kernel8-uncached.img assets/borealis
+ls -lh build/kernel8.img build/kernel8-uncached.img
 
 echo "=== [3/4] Writing Raspberry Pi 4 config.txt ==="
 cat > build/bootfs/config.txt << 'EOF'
@@ -182,6 +200,7 @@ mcopy -i build/flowos-pi4.img@@1048576 firmware/boot/LICENCE.broadcom ::/LICENCE
 mcopy -i build/flowos-pi4.img@@1048576 build/bootfs/config.txt ::/config.txt
 mcopy -i build/flowos-pi4.img@@1048576 build/bootfs/flowwifi.bin ::/flowwifi.bin
 mcopy -i build/flowos-pi4.img@@1048576 build/kernel8.img ::/kernel8.img
+mcopy -i build/flowos-pi4.img@@1048576 build/kernel8-uncached.img ::/kernel8-uncached.img
 
 # Copy official Broadcom CYW43455 Wi-Fi firmware blobs (both canonical Linux names and 8.3 bare-metal aliases)
 mcopy -i build/flowos-pi4.img@@1048576 "$WIFI_FW/brcmfmac43455-sdio.bin" ::/firmware/brcm/brcmfmac43455-sdio.bin

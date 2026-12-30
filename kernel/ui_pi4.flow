@@ -34,11 +34,23 @@ Define ui draw topbar with ctx as whole number and wifi st as whole number and e
     Run gfx fill rect with ctx, 0, 35, w, 1, (result of gfx rgb with (ctx, 2906772))
     Run gfx draw str with ctx, 16, 10, "FlowOS 2 Borealis", (result of gfx rgb with (ctx, 8248791))
     Run gfx draw str with ctx, 164, 10, "BCM2711 ARM64", (result of gfx rgb with (ctx, 10075632))
+    Set crumb to "Settings"
     If view mode is 0
-        Run gfx draw str with ctx, 296, 10, "Desktop", (result of gfx rgb with (ctx, 15660543))
-    Otherwise
-        Run gfx draw str with ctx, 296, 10, "Settings > Wi-Fi", (result of gfx rgb with (ctx, 15660543))
+        Set crumb to "Desktop"
+    Otherwise if view mode is 1
+        Set crumb to "Settings > Wi-Fi"
+    Otherwise if view mode is 13
+        Set crumb to "Settings > Ethernet"
+    Otherwise if view mode is 14
+        Set crumb to "Settings > USB devices"
+    Otherwise if view mode is 15
+        Set crumb to "Settings > HDMI & Audio"
+    Otherwise if view mode is 16
+        Set crumb to "Settings > About"
+    Otherwise if view mode is 20
+        Set crumb to "Settings > Wi-Fi Advanced"
     End if
+    Run gfx draw str with ctx, 296, 10, crumb, (result of gfx rgb with (ctx, 15660543))
 
     # Right-side status indicators (Wi-Fi + Ethernet + Clock)
     Set rx to w minus 360
@@ -126,7 +138,7 @@ Define ui draw wifi advanced view with ctx as whole number and wifi st as whole 
         Set sh to h minus 132
     End if
     Run gfx fill vgrad outside with ctx, w, h, 48, 56, sw, sh, 596816, 1524604
-    Run ui draw topbar with ctx, wifi st, eth st, 1
+    Run ui draw topbar with ctx, wifi st, eth st, 20
 
     Set white to result of gfx rgb with (ctx, 15660543)
     Set cyan to result of gfx rgb with (ctx, 8248791)
@@ -239,7 +251,7 @@ Define ui draw wifi advanced view with ctx as whole number and wifi st as whole 
     Run gfx fill rect with ctx, px, 476, rw, 68, (result of gfx rgb with (ctx, 729644))
     Run gfx stroke rect with ctx, px, 476, rw, 68, (result of gfx rgb with (ctx, 2317404))
     Run gfx draw str with ctx, (px plus 16), 488, "System About:  Raspberry Pi 4 Model B · BCM2711 ARM64 · 4 GB", cyan
-    Run gfx draw str with ctx, (px plus 16), 512, "OS: FlowOS 2 Borealis · 100% Native Flow · MIT License (Lucas John Zoesch)", muted
+    Run gfx draw str with ctx, (px plus 16), 512, "OS: FlowOS 2 Borealis · MIT License (Lucas John Zoesch)", muted
 
     Set usbst to result of bss addr plus 24992
     Run gfx draw str with ctx, (px plus 16), 556, "USB HID: keyboards / mice", cyan
@@ -275,10 +287,43 @@ Define ui draw wifi advanced view with ctx as whole number and wifi st as whole 
     Run gfx draw str with ctx, (dn plus 12), dy, "Firmware SSID len:", muted
     Set dn to result of gfx draw dec with (ctx, (dn plus 172), dy, (result of mem read u64 with (diag plus 128)), mint)
     Increase dy by gap
-    Run gfx draw str with ctx, (px plus 16), dy, "Radio flag:", cyan
-    Set dn to result of gfx draw dec with (ctx, (px plus 132), dy, (result of mem read u64 with (diag plus 136)), mint)
-    Run gfx draw str with ctx, (dn plus 12), dy, "US country set:", muted
-    Set dn to result of gfx draw dec with (ctx, (dn plus 150), dy, (result of mem read u64 with (diag plus 144)), mint)
+    Run gfx draw str with ctx, (px plus 16), dy, "Iface up:", cyan
+    Set dn to result of gfx draw dec with (ctx, (px plus 106), dy, (result of mem read u64 with (diag plus 152)), mint)
+    Run gfx draw str with ctx, (dn plus 12), dy, "Radio dis:", muted
+    Set dn to result of gfx draw dec with (ctx, (dn plus 100), dy, (result of mem read u64 with (diag plus 160)), mint)
+    Run gfx draw str with ctx, (dn plus 12), dy, "CLM:", muted
+    Set clms to result of mem read u64 with (diag plus 168)
+    Set clmtxt to "PENDING"
+    If clms is 1
+        Set clmtxt to "OK"
+    Otherwise if clms is 0 minus 1
+        Set clmtxt to "FAIL"
+    End if
+    Run gfx draw str with ctx, (dn plus 52), dy, clmtxt, mint
+    Increase dy by gap
+    Run gfx draw str with ctx, (px plus 16), dy, "Country:", cyan
+    Set cpack to result of mem read u64 with (diag plus 176)
+    Set cx to px plus 100
+    If cpack is greater than 0
+        Set cstr to "SET"
+        If cpack is 12336
+            Set cstr to "00"
+        Otherwise if cpack is 23128
+            Set cstr to "XZ"
+        Otherwise if cpack is 21333
+            Set cstr to "US"
+        End if
+        Run gfx draw str with ctx, cx, dy, cstr, mint
+        Run gfx draw str with ctx, (cx plus 26), dy, "/", muted
+        Set dn to result of gfx draw dec with (ctx, (cx plus 36), dy, (result of mem read u64 with (diag plus 184)), mint)
+    Otherwise
+        Run gfx draw str with ctx, cx, dy, "--", muted
+        Set dn to cx plus 24
+    End if
+    Run gfx draw str with ctx, (dn plus 12), dy, "Last cmd:", muted
+    Set dn to result of gfx draw dec with (ctx, (dn plus 92), dy, (result of mem read u64 with (diag plus 16)), mint)
+    Run gfx draw str with ctx, (dn plus 12), dy, "rc:", muted
+    Set dn to result of gfx draw dec with (ctx, (dn plus 40), dy, (result of mem read u64 with (diag plus 0)), mint)
 
     Run ui draw dock with ctx, 4
     Run gfx present view with ctx

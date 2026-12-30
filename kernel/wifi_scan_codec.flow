@@ -295,10 +295,14 @@ Define wifi scan partial with st as whole number and p as whole number and n as 
     If (result of wifi scan le16 with (p plus 8)) is not (result of mem read u64 with (st plus 64))
         Return 2
     End if
-    If (result of wifi scan le32 with (p)) is not n or (result of wifi scan le32 with (p plus 4)) is not 109 or (result of wifi scan le16 with (p plus 10)) is not 1
+    # The declared escan body may be shorter than its containing firmware
+    # event. Only accept exactly one complete in-bounds record. Validate
+    # the BSS layout version on that record itself, not the envelope.
+    Set declared to result of wifi scan le32 with (p)
+    If declared is below 140 or declared is greater than n or declared is greater than 4008 or (result of wifi scan le16 with (p plus 10)) is not 1
         Return 0
     End if
-    Return result of wifi scan parse bss with (st,(p plus 12),(n minus 12))
+    Return result of wifi scan parse bss with (st,(p plus 12),(declared minus 12))
 End definition
 Define wifi scan build escan with p as whole number and sync as whole number returning whole number
     If sync is below 1 or sync is greater than 65535
@@ -319,7 +323,8 @@ Define wifi scan build escan with p as whole number and sync as whole number ret
         Run mem write u8 with (q plus 44 plus i), 255
         Increase i by 1
     End while
-    Run mem write u8 with (q plus 50), 0
+    # DOT11_BSSTYPE_ANY=2 (Broadcom escan V1); parse only infrastructure BSS records.
+    Run mem write u8 with (q plus 50), 2
     Run mem write u8 with (q plus 51), 1
     Set i to 0
     While i is below 4
@@ -328,6 +333,9 @@ Define wifi scan build escan with p as whole number and sync as whole number ret
     End while
     Return 78
 End definition
+# Return 0 unrelated/stale; 1 valid partial; 2 successful terminal; 3
+# malformed terminal/envelope; 4 verified failed terminal; 5 rejected
+# contained partial (do not destroy radio or credit an invalid access point).
 Define wifi scan event data with st as whole number and stat as whole number and p as whole number and n as whole number returning whole number
     If n is below 12
         Return 3
@@ -340,9 +348,12 @@ Define wifi scan event data with st as whole number and stat as whole number and
         If rc is 1
             Return 1
         End if
-        Return 3
+        Return 5
     End if
-    If n is 12 and (result of wifi scan le32 with (p)) is 12 and (result of wifi scan le32 with (p plus 4)) is 109 and (result of wifi scan le16 with (p plus 10)) is 0
+    # A terminal event contains no BSS record. Its envelope version does
+    # not describe one; matching generation and declared empty body remain
+    # mandatory. Never accept a terminal from a stale or absent sync ID.
+    If (result of wifi scan le32 with (p)) is 12 and (result of wifi scan le16 with (p plus 10)) is 0
         If stat is 0
             Return 2
         End if

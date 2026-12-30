@@ -1,0 +1,98 @@
+# Native AArch64 MMU, page-table, AT/PAR_EL1, cache maintenance & fallback tests
+Define mmu test eq with name as text and got as whole number and exp as whole number
+    If got is exp
+        Run uart puts with "PASS "
+        Run uart putln with name
+    Otherwise
+        Run uart puts with "FAIL "
+        Run uart puts with name
+        Run uart puts with " got="
+        Run uart put dec with got
+        Run uart puts with " exp="
+        Run uart put dec with exp
+        Run uart putln with ""
+    End if
+End definition
+
+Define kernel main
+    Run pi uart0 init
+    Set bss to result of bss addr
+    Set vbar to bss
+    Set mmubuf to bss plus 4096
+    Run pi install vectors with vbar
+
+    # 1. Verify TCR_EL1 computation (T0SZ=25, EPD1=1, IPS>=1)
+    Set tcr to result of pi mmu compute tcr
+    Set tcr nz to 0
+    If tcr is greater than 0
+        Set tcr nz to 1
+    End if
+    Run mmu test eq with "tcr nonzero", tcr nz, 1
+    Run mmu test eq with "tcr T0SZ=25", (result of band with (tcr, 63)), 25
+    Run mmu test eq with "tcr EPD1=1", (result of band with (result of bshr with (tcr, 23), 1)), 1
+    Set ips ok to 0
+    If result of band with (result of bshr with (tcr, 32), 7) is at least 1
+        Set ips ok to 1
+    End if
+    Run mmu test eq with "tcr IPS>=1", ips ok, 1
+
+    # 2. Build & validate page tables for 948 MiB ARM RAM + FB @ 0x3C100000 (16 MiB)
+    Set armmem to 994050048
+    Set fbbase to 1007681536
+    Set fbsz to 16777216
+    Set l1 to result of pi build mmu tables ex with (mmubuf, armmem, fbbase, fbsz)
+    Run mmu test eq with "tables 4KB aligned", (result of band with (l1, 4095)), 0
+    Run mmu test eq with "tables software validate", (result of pi mmu validate tables with (l1, armmem, fbbase, fbsz)), 1
+
+    # Check exact region descriptors
+    Set l2low to l1 plus 4096
+    Set l2mmio to l1 plus 8192
+    Run mmu test eq with "L1[0] table", (result of mem read u64 with (l1)), (l2low plus 3)
+    Run mmu test eq with "L1[1] unmapped", (result of mem read u64 with (l1 plus 8)), 0
+    Run mmu test eq with "L1[2] unmapped", (result of mem read u64 with (l1 plus 16)), 0
+    Run mmu test eq with "L1[3] mmio table", (result of mem read u64 with (l1 plus 24)), (l2mmio plus 3)
+    Run mmu test eq with "L1[24] PCIe 0x6_0000_0000 Device XN", (result of mem read u64 with (l1 plus 192)), (25769803776 plus 27021597764224005)
+    Run mmu test eq with "L2_low[0] kernel WB exec", (result of mem read u64 with (l2low)), 18014398509483777
+    Run mmu test eq with "L2_low[2] data WB XN", (result of mem read u64 with (l2low plus 16)), (4194304 plus 27021597764224769)
+    Run mmu test eq with "L2_low[8] audio+wifi NC XN", (result of mem read u64 with (l2low plus 64)), (16777216 plus 27021597764224521)
+    Run mmu test eq with "L2_low[16] xHCI start NC XN", (result of mem read u64 with (l2low plus 128)), (33554432 plus 27021597764224521)
+    Run mmu test eq with "L2_low[23] xHCI end NC XN", (result of mem read u64 with (l2low plus 184)), (48234496 plus 27021597764224521)
+    Run mmu test eq with "L2_low[475] VideoCore private unmapped", (result of mem read u64 with (l2low plus 3800)), 0
+    Run mmu test eq with "L2_low[480] FB NC XN", (result of mem read u64 with (l2low plus 3840)), (1006632960 plus 27021597764224521)
+    Run mmu test eq with "L2_mmio[479] pre-MMIO unmapped", (result of mem read u64 with (l2mmio plus 3832)), 0
+    Run mmu test eq with "L2_mmio[480] 0xFC000000 Device XN", (result of mem read u64 with (l2mmio plus 3840)), (4227858432 plus 27021597764224005)
+    Run mmu test eq with "L2_mmio[497] UART0 Device XN", (result of mem read u64 with (l2mmio plus 3976)), (4263510016 plus 27021597764224005)
+
+    # 3. Enable MMU + D-cache + I-cache and verify live AT S1E1R / PAR_EL1
+    Set ok to result of pi mmu enable safe with (mmubuf, armmem, fbbase, fbsz)
+    Run mmu test eq with "mmu enable safe", ok, 1
+    Run mmu test eq with "SCTLR M|C|I+RES1 on", (result of band with (result of arm sctlr read, 818944005)), 818944005
+    Run mmu test eq with "AT kernel WB(0xFF)", (result of pi mmu check trans eq with (524288, 255)), 1
+    Run mmu test eq with "AT stack WB(0xFF)", (result of pi mmu check trans eq with (58720256, 255)), 1
+    Run mmu test eq with "AT audio NC(0x44)", (result of pi mmu check trans eq with (17829888, 68)), 1
+    Run mmu test eq with "AT xHCI NC(0x44)", (result of pi mmu check trans eq with (33558528, 68)), 1
+    Run mmu test eq with "AT FB NC(0x44)", (result of pi mmu check trans eq with (fbbase, 68)), 1
+    Run mmu test eq with "AT UART Device(0x00)", (result of pi mmu check trans eq with (4263514112, 0)), 1
+    Run mmu test eq with "AT PCIe 0x6_0000_0000 Device(0x00)", (result of pi mmu check trans eq with (25769803776, 0)), 1
+    Run mmu test eq with "AT unmapped 0x80000000 faults", (result of band with (result of arm trans s1e1r with (2147483648), 1)), 1
+    Run mmu test eq with "AT unmapped GPU gap faults", (result of band with (result of arm trans s1e1r with (996147200), 1)), 1
+
+    # 4. Cache maintenance range test across unaligned multi-line buffer
+    Set testbuf to bss plus 24576
+    Run mem write u64 with (testbuf plus 8), 3735928559
+    Run mem write u64 with (testbuf plus 72), 3405691582
+    Run pi cache clean inv range with (testbuf plus 8), 80
+    Run pi cache clean pou range with (testbuf plus 8), 80
+    Run mmu test eq with "cache range word0 intact", (result of mem read u64 with (testbuf plus 8)), 3735928559
+    Run mmu test eq with "cache range word1 intact", (result of mem read u64 with (testbuf plus 72)), 3405691582
+
+    # 5. Clean disable & fallback validation
+    Run pi mmu disable
+    Run mmu test eq with "SCTLR M|C|I off after disable", (result of band with (result of arm sctlr read, 4101)), 0
+    Run mmu test eq with "SCTLR RES1 kept after disable", (result of band with (result of arm sctlr read, 818939904)), 818939904
+    Run mmu test eq with "RAM intact after clean disable", (result of mem read u64 with (testbuf plus 8)), 3735928559
+    Run mem write u64 with (l1 plus 192), 0
+    Run mmu test eq with "corrupt table rejected by validator", (result of pi mmu validate tables with (l1, armmem, fbbase, fbsz)), 0
+
+    Run uart putln with "MMU_CACHE_VECTORS_DONE"
+End definition

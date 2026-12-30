@@ -1,5 +1,5 @@
 # FlowOS RFC 8439 ChaCha20-Poly1305 AEAD
-# Freestanding FlowOS native (zero C, zero Rust, zero heap allocation).
+# Freestanding FlowOS native ChaCha20-Poly1305 (no heap allocation).
 # Poly1305 uses exact five 26-bit limb arithmetic mod (2^130 - 5), zero 64-bit overflow.
 # Scratch layout (512 bytes at scratch ptr):
 #   +0..63    : ChaCha20 initial state (16 x u32)

@@ -800,11 +800,11 @@ Define ui app draw with ctx as whole number and st as whole number and appid as 
     Set rim to result of gfx rgb with (ctx, 3762580)
     Set white to result of gfx rgb with (ctx, 15660543)
     Set muted to result of gfx rgb with (ctx, 10995919)
-    Run gfx fill rect with ctx, 0, 0, w, h, bg
+    Run gfx fill rect outside with ctx, 0, 36, w, (h minus 36), x, y, pw, ph, bg
     Run gfx fill rect with ctx, 0, 0, w, 36, (result of gfx rgb with (ctx, 665648))
     Run ui app button with ctx, 12, 4, 88, 28, "< Home", 1
     Run gfx draw str with ctx, 118, 10, "FlowOS Borealis", muted
-    Run gfx fill rect with ctx, x, y, pw, ph, panel
+    Run gfx fill rect with ctx, x, (y plus 48), pw, (ph minus 48), panel
     Run gfx fill rect with ctx, x, y, pw, 48, heading
     Run gfx stroke rect with ctx, x, y, pw, ph, rim
     Run ui app button with ctx, (x plus pw minus 102), (y plus 10), 92, 30, "Close", 0

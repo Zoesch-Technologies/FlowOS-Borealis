@@ -33,8 +33,8 @@ Define sdio gpio route sd1
 End definition
 
 Define sdio wait int with mask as whole number returning whole number
-    Set tries to 0
-    While tries is below 120000
+    Set deadline to (result of pi timer us) plus 250000
+    While result of pi timer us is below deadline
         Set ir to result of sdio rd with (48)
         If result of band with (ir, 32768) is not 0
             Run sdio wr with 48, ir
@@ -44,22 +44,17 @@ Define sdio wait int with mask as whole number returning whole number
             Run sdio wr with 48, mask
             Return 1
         End if
-        Increase tries by 1
     End while
     Return 0
 End definition
 
 Define sdio send cmd with cmdtm as whole number and arg as whole number returning whole number
-    Set tries to 0
-    While tries is below 50000
-        If result of band with (result of sdio rd with (36), 3) is 0
-            Break
+    Set deadline to (result of pi timer us) plus 100000
+    While result of band with (result of sdio rd with (36), 3) is not 0
+        If result of pi timer us is at least deadline
+            Return 0
         End if
-        Increase tries by 1
     End while
-    If tries is at least 50000
-        Return 0
-    End if
     Run sdio wr with 48, 4294967295
     Run sdio wr with 8, arg
     Run sdio wr with 12, cmdtm
@@ -253,16 +248,12 @@ Define sdio bcm2711 init with out rca ptr as whole number returning whole number
     Run pi boot stage with "04b: Reset SDIO host"
     # Software reset Arasan SDHCI
     Run sdio wr with 44, 16777216
-    Set tries to 0
-    While tries is below 50000
-        If result of band with (result of sdio rd with (44), 16777216) is 0
-            Break
+    Set deadline to (result of pi timer us) plus 100000
+    While result of band with (result of sdio rd with (44), 16777216) is not 0
+        If result of pi timer us is at least deadline
+            Return 0
         End if
-        Increase tries by 1
     End while
-    If tries is at least 50000
-        Return 0
-    End if
     Run pi boot stage with "04c: SDIO clock and power"
     # Host power control: 3.3 V, power on. Preserve other host control bits.
     Run sdio wr with 40, (result of bor with (result of band with (result of sdio rd with (40), 4294902015), 3840))

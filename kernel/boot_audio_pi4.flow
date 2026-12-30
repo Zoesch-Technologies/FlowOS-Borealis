@@ -50,36 +50,66 @@ End definition
 # Mailbox private scratch; all queries verify exact tag-response length.
 # Only used on the single active kernel thread, never from IRQ. Unlike the
 # framebuffer helper, do not write after a FULL timeout or accept wrong buffer.
-Define pi audio mbox with b as whole number returning whole number
-    Set deadline to (result of pi timer us) plus 100000
-    While result of band with (result of mem read u32 with (4261460120), 2147483648) is not 0
-        If result of pi timer us is at least deadline
-            Return 0
-        End if
+#
+# Diagnostic record, audio state 0x01100000 offsets (addresses in comments).
+# Existing state ends at the drain deadline u64 +152..+159. Saved registers use
+# +28, +64..+136 and +144. The record below uses +160..+216 only, and the
+# state region ends at 0x01101000 (DMA descriptors).
+#   +160 17825952 detail code (0 = display/timing checks passed)
+#   +164 17825956 firmware display count
+#   +168 17825960 index of HDMI 0 (display ID 2), 0xFFFFFFFF if not found
+#   +172 17825964 last display ID read while searching
+#   +176 17825968 timing pixel clock, kHz
+#   +180 17825972 timing flags
+#   +184 17825976 timing display byte
+#   +188 17825980 last tag response word (b31 set + response length)
+#   +192 17825984 last mailbox buffer status word
+#   +196 17825988 clock 14 (PIXEL_BVB) state word, diagnostic only
+#   +200 17825992 clock 14 (PIXEL_BVB) rate in Hz, diagnostic only
+#   +204 17825996 later-stage measured value A
+#   +208 17826000 later-stage measured value B
+#   +212 17826004 last firmware tag queried
+#   +216 17826008 later-stage detail code
+#
+# Detail codes (one per distinct failure):
+#   21 firmware reports no displays
+#   22 firmware display count above 8
+#   23 HDMI 0 (display ID 2) not listed
+#   26 timing reply is not for HDMI 0
+#   27 timing pixel clock outside 25-300 MHz
+#   28 timing is interlaced, DVI or double-clock
+#   40 firmware replies stopped after an earlier timeout (reboot)
+#   41 firmware mailbox busy for 100 ms
+#   42 no firmware reply within 100 ms (reboot)
+#   43 firmware replied for a different buffer (reboot)
+#   44 firmware reported the query failed
+#   45 firmware reply length did not match
+#   50 EDID block 0 unreadable or bad checksum
+#   51 EDID block 0 header invalid
+#   52 display EDID lists no 48 kHz 16-bit stereo PCM
+#   53 HDMI packet engine is off
+#   54 HDMI audio packets already enabled by another owner
+#   55 HDMI audio packet still active
+#   56 HDMI audio output (MAI) already enabled
+#   57 firmware DMA channel query failed
+#   58 no firmware-allowed, enabled and idle DMA channel
+#   60 cleanup: DMA channel did not stop
+#   61 cleanup: display timing changed or unreadable
+Define pi audio diag clear
+    Set p to 17825952
+    While p is at most 17826008
+        Run mem write u32 with p, 0
+        Increase p by 4
     End while
-    Run arm dsb
-    Run mem write u32 with 4261460128, (b plus 8)
-    Set deadline to (result of pi timer us) plus 100000
-    While result of pi timer us is below deadline
-        If result of band with (result of mem read u32 with (4261460120), 1073741824) is 0
-            Set resp to result of mem read u32 with (4261460096)
-            If resp is (b plus 8)
-                Run arm dsb
-                If result of mem read u32 with (b plus 4) is 2147483648
-                    Return 1
-                End if
-                Return 0
-            End if
-        End if
-    End while
-    # A delayed response can still arrive. Never submit more queries using
-    # this buffer until reboot (and never attempt HDMI access without a reply).
-    Run mem write u32 with 17825800, 1
-    Return 0
+    Run mem write u32 with 17825960, 4294967295
 End definition
 
-Define pi audio tag with tag as whole number and size as whole number and req as whole number and arg as whole number returning whole number
+# One firmware property query. Returns 1 on success, otherwise 0 and records
+# the query failure in +160 (40..45) unless an earlier display detail is kept.
+Define pi audio query with tag as whole number and size as whole number and req as whole number and arg as whole number returning whole number
+    Run mem write u32 with 17826004, tag
     If result of mem read u32 with (17825800) is not 0
+        Run mem write u32 with 17825952, 40
         Return 0
     End if
     Set b to 17833984
@@ -93,58 +123,174 @@ Define pi audio tag with tag as whole number and size as whole number and req as
     Run mem write u32 with (b plus 12), size
     Run mem write u32 with (b plus 16), req
     Run mem write u32 with (b plus 20), arg
-    If result of pi audio mbox with (b) is 0
+    # The audio mailbox page 0x01102000 is Normal Non-Cacheable with caches on,
+    # and uncached with caches off. The low 4 bits of b+8 select channel 8.
+    Run arm dsb
+    Set deadline to (result of pi timer us) plus 100000
+    While result of band with (result of mem read u32 with (4261460120), 2147483648) is not 0
+        If result of pi timer us is at least deadline
+            Run mem write u32 with 17825952, 41
+            Return 0
+        End if
+    End while
+    Run mem write u32 with 4261460128, (b plus 8)
+    Set deadline to (result of pi timer us) plus 100000
+    Set seen to 0
+    While result of pi timer us is below deadline
+        If result of band with (result of mem read u32 with (4261460120), 1073741824) is 0
+            Set resp to result of mem read u32 with (4261460096)
+            If resp is (b plus 8)
+                Run arm dsb
+                Set seen to 1
+                Break
+            End if
+        End if
+    End while
+    If seen is 0
+        # A delayed response can still arrive. Never submit more queries using
+        # this buffer until reboot (and never attempt HDMI access without a reply).
+        Run mem write u32 with 17825800, 1
+        Run mem write u32 with 17825952, 42
+        If result of band with (result of mem read u32 with (4261460120), 1073741824) is 0
+            Run mem write u32 with 17825952, 43
+        End if
+        Return 0
+    End if
+    Return result of pi audio reply check with (size)
+End definition
+
+# Validate the firmware reply in the audio mailbox buffer: buffer status
+# success and exact tag response length (b31 set + length).
+Define pi audio reply check with size as whole number returning whole number
+    Set b to 17833984
+    Run mem write u32 with 17825980, result of mem read u32 with (b plus 16)
+    Run mem write u32 with 17825984, result of mem read u32 with (b plus 4)
+    If result of mem read u32 with (b plus 4) is not 2147483648
+        Run mem write u32 with 17825952, 44
         Return 0
     End if
     If result of mem read u32 with (b plus 16) is not (2147483648 plus size)
+        Run mem write u32 with 17825952, 45
         Return 0
     End if
     Return 1
 End definition
 
-Define pi audio pixel rate returning whole number
+# Pure timing check. Returns 0 when HDMI 0 timing can carry 48 kHz stereo PCM,
+# otherwise the detail code. The firmware timing clock is in kHz and is the
+# pixel clock the display is actually running; it is the authority for CTS.
+Define pi audio timing check with disp as whole number and khz as whole number and flags as whole number returning whole number
+    If disp is not 2
+        Return 26
+    End if
+    If khz is below 25000 or khz is greater than 300000
+        Return 27
+    End if
+    # Refuse interlaced (bit 2), DVI (bit 9) and double-clock (bit 10) modes.
+    If result of band with (flags, 1540) is not 0
+        Return 28
+    End if
+    Return 0
+End definition
+
+# Pure display-count check: at least one firmware display, and a sane count.
+# Pi 4 firmware lists both HDMI outputs, so 2 is normal.
+Define pi audio displays listed with total as whole number returning whole number
+    If total is 0
+        Return 21
+    End if
+    If total is greater than 8
+        Return 22
+    End if
+    Return 0
+End definition
+
+# Record clock 14 (PIXEL_BVB) state and rate for diagnosis only. On Pi 4 this
+# is a bus clock that firmware sets in 75/150/300 MHz steps, not the pixel
+# clock, so it never decides whether playback may start. A failed diagnostic
+# read is recorded as 0xFFFFFFFF and does not change the detail code, unless
+# it timed out and stopped further firmware replies.
+Define pi audio clock diag
     Set b to 17833984
-    # Single firmware display, HDMI0 specifically (display ID 2).
-    If result of pi audio tag with (262163, 4, 0, 0) is 0
+    Set saved to result of mem read u32 with (17825952)
+    If result of pi audio query with (196609, 8, 4, 14) is 1 and result of mem read u32 with (b plus 20) is 14
+        Run mem write u32 with 17825988, result of mem read u32 with (b plus 24)
+    Otherwise
+        Run mem write u32 with 17825988, 4294967295
+    End if
+    If result of mem read u32 with (17825800) is 0
+        If result of pi audio query with (196610, 8, 4, 14) is 1 and result of mem read u32 with (b plus 20) is 14
+            Run mem write u32 with 17825992, result of mem read u32 with (b plus 24)
+        Otherwise
+            Run mem write u32 with 17825992, 4294967295
+        End if
+    Otherwise
+        Run mem write u32 with 17825992, 4294967295
+    End if
+    If result of mem read u32 with (17825800) is 0
+        Run mem write u32 with 17825952, saved
+    End if
+End definition
+
+# Returns the HDMI 0 pixel clock in Hz from the firmware display timing, or 0
+# with a detail code at state +160. Pi 4 HDMI 0 has no firmware "pixel" clock
+# (ID 9); firmware clock 14 is PIXEL_BVB, so neither is compared with timing.
+Define pi audio pixel rate returning whole number
+    Run pi audio diag clear
+    Set b to 17833984
+    If result of pi audio query with (262163, 4, 0, 0) is 0
         Return 0
     End if
-    If result of mem read u32 with (b plus 20) is not 1
+    Set count to result of mem read u32 with (b plus 20)
+    Run mem write u32 with 17825956, count
+    Set bad to result of pi audio displays listed with (count)
+    If bad is not 0
+        Run mem write u32 with 17825952, bad
+        Run pi audio clock diag
         Return 0
     End if
-    If result of pi audio tag with (262166, 4, 4, 0) is 0
-        Return 0
-    End if
-    If result of mem read u32 with (b plus 20) is not 2
-        Return 0
-    End if
-    If result of pi audio tag with (196609, 8, 4, 14) is 0
-        Return 0
-    End if
-    If result of mem read u32 with (b plus 20) is not 14 or result of band with (result of mem read u32 with (b plus 24), 3) is not 1
-        Return 0
-    End if
-    If result of pi audio tag with (196610, 8, 4, 14) is 0
-        Return 0
-    End if
-    Set rate to result of mem read u32 with (b plus 24)
-    If result of mem read u32 with (b plus 20) is not 14 or rate is below 25000000 or rate is greater than 300000000
+    # Find the firmware display whose DispmanX ID is 2 (HDMI 0).
+    Set found to 0
+    Set i to 0
+    While i is below count
+        If result of pi audio query with (262166, 4, 4, i) is 0
+            Return 0
+        End if
+        Set did to result of mem read u32 with (b plus 20)
+        Run mem write u32 with 17825964, did
+        If did is 2
+            Set found to 1
+            Run mem write u32 with 17825960, i
+            Break
+        End if
+        Increase i by 1
+    End while
+    If found is 0
+        Run mem write u32 with 17825952, 23
+        Run pi audio clock diag
         Return 0
     End if
     # Firmware display timing structure is 36 bytes (pixel clock in kHz,
     # flags at offset 32). Refuse DVI, interlaced, double-clock modes.
-    If result of pi audio tag with (262167, 36, 4, 2) is 0
+    If result of pi audio query with (262167, 36, 4, 2) is 0
         Return 0
     End if
-    If result of mem read u8 with (b plus 20) is not 2
+    Set disp to result of mem read u8 with (b plus 20)
+    Set khz to result of mem read u32 with (b plus 24)
+    Set flags to result of mem read u32 with (b plus 52)
+    Run mem write u32 with 17825968, khz
+    Run mem write u32 with 17825972, flags
+    Run mem write u32 with 17825976, disp
+    Set bad to result of pi audio timing check with (disp, khz, flags)
+    Run pi audio clock diag
+    If bad is not 0
+        Run mem write u32 with 17825952, bad
         Return 0
     End if
-    If result of mem read u32 with (b plus 24) is not result of idiv with (rate, 1000)
+    If result of mem read u32 with (17825800) is not 0
         Return 0
     End if
-    If result of band with (result of mem read u32 with (b plus 52), 1540) is not 0
-        Return 0
-    End if
-    Return rate
+    Return khz multiplied by 1000
 End definition
 
 Define pi audio edid valid with p as whole number returning whole number
@@ -199,22 +345,40 @@ Define pi audio cta supports with p as whole number returning whole number
 End definition
 
 Define pi audio edid block with n as whole number returning whole number
-    If result of pi audio tag with (196640, 136, 4, n) is 0
+    If result of pi audio query with (196640, 136, 4, n) is 0
+        Run mem write u32 with 17825996, n
         Return 0
     End if
     Set b to 17833984
     If result of mem read u32 with (b plus 20) is not n or result of mem read u32 with (b plus 24) is not 0
+        Run mem write u32 with 17825996, n
+        Run mem write u32 with 17826000, result of mem read u32 with (b plus 24)
         Return 0
     End if
-    Return result of pi audio edid valid with (b plus 28)
+    If result of pi audio edid valid with (b plus 28) is 0
+        Run mem write u32 with 17825996, n
+        Return 0
+    End if
+    Return 1
 End definition
 
+# Returns 1 if the display EDID lists 48 kHz 16-bit stereo PCM, otherwise 0
+# with a later-stage detail at +216 (query codes 40..45, or 50..52).
 Define pi audio edid supports returning whole number
+    Run mem write u32 with 17826008, 0
+    Run mem write u32 with 17825996, 0
+    Run mem write u32 with 17826000, 0
     If result of pi audio edid block with (0) is 0
+        Set d to result of mem read u32 with (17825952)
+        If d is below 40 or d is greater than 45
+            Set d to 50
+        End if
+        Run mem write u32 with 17826008, d
         Return 0
     End if
     Set p to 17834012
     If result of mem read u32 with (p) is not 4294967040 or result of mem read u32 with (p plus 4) is not 16777215
+        Run mem write u32 with 17826008, 51
         Return 0
     End if
     Set n to result of mem read u8 with (p plus 126)
@@ -230,6 +394,13 @@ Define pi audio edid supports returning whole number
         End if
         Increase i by 1
     End while
+    Set d to result of mem read u32 with (17825952)
+    If result of mem read u32 with (17825800) is not 0 and d is at least 40 and d is at most 45
+        Run mem write u32 with 17826008, d
+    Otherwise
+        Run mem write u32 with 17826008, 52
+        Run mem write u32 with 17825996, n
+    End if
     Return 0
 End definition
 
@@ -263,9 +434,17 @@ Define pi audio descriptors with base as whole number and src as whole number
 End definition
 
 Define pi audio dma choose returning whole number
-    If result of pi audio tag with (393217, 4, 0, 0) is 0
+    Run mem write u32 with 17826008, 0
+    If result of pi audio query with (393217, 4, 0, 0) is 0
+        Set d to result of mem read u32 with (17825952)
+        If d is below 40 or d is greater than 45
+            Set d to 57
+        End if
+        Run mem write u32 with 17826008, d
         Return 0 minus 1
     End if
+    Run mem write u32 with 17825996, result of mem read u32 with (17834004)
+    Run mem write u32 with 17826000, result of mem read u32 with (4261445616)
     Set mask to result of band with (result of mem read u32 with (17834004), 245)
     Set mask to result of band with (mask, result of mem read u32 with (4261445616))
     Set c to 7
@@ -279,6 +458,7 @@ Define pi audio dma choose returning whole number
         End if
         Decrease c by 1
     End while
+    Run mem write u32 with 17826008, 58
     Return 0 minus 1
 End definition
 
@@ -342,6 +522,9 @@ Define pi audio configure with rate as whole number returning whole number
     Set hdmi to 4277143296
     Set ram to 4277148416
     Run mem write u32 with (hd plus 16), 33287
+    # MAI sample-rate divider: source is the Pi 4 HDMI audio clock, the DVP
+    # clock fed from the fixed 108 MHz clock (not the pixel clock).
+    # 108000000 / 48000 = 2250 exactly: N = 2250 << 8, M - 1 = 0.
     Run mem write u32 with (hd plus 32), 576000
     Run mem write u32 with (hd plus 24), 133376
     Run mem write u32 with (hd plus 20), 269488144
@@ -349,6 +532,8 @@ Define pi audio configure with rate as whole number returning whole number
     Run mem write u32 with (hdmi plus 160), 201326595
     Run mem write u32 with (hdmi plus 184), 553656323
     Run mem write u32 with (hdmi plus 200), 16783360
+    # N = 128 * 48000 / 1000 = 6144; CTS = pixel clock Hz * N / (128 * 48000)
+    # = pixel clock in kHz. rate is the HDMI 0 timing pixel clock in Hz.
     Set cts to result of idiv with (rate, 1000)
     Run mem write u32 with (hdmi plus 204), cts
     Run mem write u32 with (hdmi plus 208), cts
@@ -384,6 +569,8 @@ Define pi audio finish with final code as whole number
     Set deadline to (result of pi timer us) plus 20000
     While result of band with (result of mem read u32 with (dma), 2147483649) is not 0
         If result of pi timer us is at least deadline
+            Run mem write u32 with 17826008, 60
+            Run mem write u32 with 17825996, result of mem read u32 with (dma)
             Run mem write u32 with 17825796, 17
             Return
         End if
@@ -391,7 +578,11 @@ Define pi audio finish with final code as whole number
     Run mem write u32 with (dma plus 4), 0
     Run mem write u32 with dma, 6
     Run mem write u32 with 17825804, 4294967295
-    If result of pi audio pixel rate is not result of mem read u32 with (17825816)
+    Set now rate to result of pi audio pixel rate
+    If now rate is not result of mem read u32 with (17825816)
+        Run mem write u32 with 17826008, 61
+        Run mem write u32 with 17825996, result of mem read u32 with (17825816)
+        Run mem write u32 with 17826000, now rate
         Run mem write u32 with 17825796, 17
         Return
     End if
@@ -412,7 +603,7 @@ Define pi audio replay with arm mem as whole number and board rev as whole numbe
         Run mem write u32 with 17825796, 0
         Return 0
     End if
-    If result of band with (result of bshr with (board rev, 4), 255) is not 17 or result of band with (result of bshr with (board rev, 12), 15) is not 3 or result of band with (result of arm sctlr read, 5) is not 0
+    If result of band with (result of bshr with (board rev, 4), 255) is not 17 or result of band with (result of bshr with (board rev, 12), 15) is not 3
         Run mem write u32 with 17825796, 10
         Return 10
     End if
@@ -427,7 +618,22 @@ Define pi audio replay with arm mem as whole number and board rev as whole numbe
     End if
     # Refuse if HDMI packet engine disabled or another owner uses MAI/audio.
     Set cfg to result of mem read u32 with (4277143484)
-    If result of band with (cfg, 65552) is not 65536 or result of band with (result of mem read u32 with (4277143492), 16) is not 0 or result of band with (result of mem read u32 with (4277272592), 8) is not 0
+    Set pst to result of mem read u32 with (4277143492)
+    Set mai to result of mem read u32 with (4277272592)
+    Run mem write u32 with 17825996, cfg
+    Run mem write u32 with 17826000, pst
+    Run mem write u32 with 17826008, 0
+    If result of band with (cfg, 65536) is 0
+        Run mem write u32 with 17826008, 53
+    Otherwise if result of band with (cfg, 16) is not 0
+        Run mem write u32 with 17826008, 54
+    Otherwise if result of band with (pst, 16) is not 0
+        Run mem write u32 with 17826008, 55
+    Otherwise if result of band with (mai, 8) is not 0
+        Run mem write u32 with 17826008, 56
+        Run mem write u32 with 17826000, mai
+    End if
+    If result of mem read u32 with (17826008) is not 0
         Run mem write u32 with 17825796, 13
         Return 13
     End if
@@ -439,6 +645,8 @@ Define pi audio replay with arm mem as whole number and board rev as whole numbe
     Run mem write u32 with 17825804, c
     Run mem write u32 with 17825816, rate
     Run pi audio snapshot regs
+    # Descriptors at 0x01101000 are Normal Non-Cacheable; clean PCM payload in cached RAM for DMA
+    Run pi cache clean inv range with 9109504, 1344128
     Run pi audio descriptors with 17829888, 9109568
     If result of pi audio configure with (rate) is 0
         Run pi audio finish with 15
@@ -463,6 +671,7 @@ Define pi audio prepare with arm mem as whole number and board rev as whole numb
     Run mem write u32 with 17825796, 0
     Run mem write u32 with 17825800, 0
     Run mem write u32 with 17825804, 4294967295
+    Run pi audio diag clear
     If result of pi audio header valid is 0
         Return 0
     End if

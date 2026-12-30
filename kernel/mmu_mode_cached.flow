@@ -1,0 +1,4 @@
+# Boot-time cache mode: enabled (validated EL1 MMU + I/D caches)
+Define pi mmu boot enable returning whole number
+    Return 1
+End definition

@@ -1,0 +1,4 @@
+# Boot-time cache mode: uncached fallback (safe opt-out kernel)
+Define pi mmu boot enable returning whole number
+    Return 0
+End definition

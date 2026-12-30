@@ -136,7 +136,7 @@ Define kernel main
     Set ep0pos to evpos plus 16
     Run mem write u32 with (ep0pos plus 8), 16777216
     Run mem write u32 with (ep0pos plus 12), 16875521
-    Run hid verify with "EP0_COMPLETION_WITH_MOUSE", (result of xhci poll ep0 event with (st, 1, 20)), 1
+    Run hid verify with "EP0_COMPLETION_WITH_MOUSE", (result of xhci poll ep0 event with (st, 1, 200000)), 1
     Run hid verify with "EP0_DEFERRED_MOUSE", (result of mem read u64 with (st plus 440)), 2
     Run hid verify with "INVALID_MOUSE_LENGTH_NO_MOTION", (result of xhci poll ctrl with (st, st, mstate, 1280, 720)), 0
     Run hid verify with "MOUSE_BAD_RESIDUAL_COUNT", (result of mem read u64 with (st plus 496)), 1

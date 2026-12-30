@@ -1358,6 +1358,252 @@ End definition
 # Loads official firmware blobs from microSD FAT32 Partition 1 (firmware/brcm/*),
 # packs NVRAM with Broadcom trailer, computes SHA3-256 over firmware binary,
 # probes Arasan SDIO (0xFE300000), and if CYW43455 is present uploads firmware & brings WLAN UP.
+
+# Read firmware interface-up state via WLC_GET_UP (cmd 162).
+# Returns 1 (up), 0 (down), or -1 (transport/control failure).
+Define brcm read up state with wifi st as whole number and work as whole number returning whole number
+    Set txbuf to work plus 851968
+    Set rxbuf to work plus 860160
+    Set args to work plus 868352
+    Set diag to result of bss addr plus 29120
+    Run mem write u32 with args, 0
+    Set got to result of brcm control exchange with (wifi st, txbuf, rxbuf, 162, 0, args, 4)
+    If got is below 4
+        Run mem write u64 with (diag plus 152), (0 minus 1)
+        Return 0 minus 1
+    End if
+    Set off to result of mem read u8 with (rxbuf plus 7)
+    Set upval to result of brcm read le status with (rxbuf plus off plus 16)
+    If upval is not 0
+        Set upval to 1
+    End if
+    Run mem write u64 with (diag plus 152), upval
+    Return upval
+End definition
+
+# Read firmware radio-disable bitmask via WLC_GET_RADIO (cmd 37).
+# Returns >= 0 (0 = radio enabled, nonzero = HW/SW disabled bits) or -1 on error.
+Define brcm read radio state with wifi st as whole number and work as whole number returning whole number
+    Set txbuf to work plus 851968
+    Set rxbuf to work plus 860160
+    Set args to work plus 868352
+    Set diag to result of bss addr plus 29120
+    Run mem write u32 with args, 0
+    Set got to result of brcm control exchange with (wifi st, txbuf, rxbuf, 37, 0, args, 4)
+    If got is below 4
+        Run mem write u64 with (diag plus 160), (0 minus 1)
+        Return 0 minus 1
+    End if
+    Set off to result of mem read u8 with (rxbuf plus 7)
+    Set rval to result of brcm read le status with (rxbuf plus off plus 16)
+    Run mem write u64 with (diag plus 160), rval
+    Run mem write u64 with (diag plus 136), rval
+    Return rval
+End definition
+
+# Query current firmware regulatory country (ccode + regrev) without inventing a country.
+Define brcm query country with wifi st as whole number and work as whole number returning whole number
+    Set txbuf to work plus 851968
+    Set rxbuf to work plus 860160
+    Set args to work plus 868352
+    Set diag to result of bss addr plus 29120
+    Run net clear bytes with args, 20
+    Set cname to "country"
+    Set i to 0
+    While i is below 7
+        Run mem write u8 with (args plus i), (byte (i plus 1) of cname)
+        Increase i by 1
+    End while
+    Set got to result of brcm control exchange with (wifi st, txbuf, rxbuf, 262, 0, args, 20)
+    If got is below 8
+        Return 0
+    End if
+    Set off to result of mem read u8 with (rxbuf plus 7)
+    Set p to rxbuf plus off plus 16
+    Set c0 to result of mem read u8 with (p)
+    Set c1 to result of mem read u8 with (p plus 1)
+    Set rev to result of brcm read le status with (p plus 4)
+    If rev is greater than 2147483647
+        Decrease rev by 4294967296
+    End if
+    If c0 is at least 48 and c0 is at most 90 and c1 is at least 48 and c1 is at most 90
+        Run mem write u64 with (diag plus 176), (c0 plus c1 multiplied by 256)
+        Run mem write u64 with (diag plus 184), rev
+        Return 1
+    End if
+    Run mem write u64 with (diag plus 176), 0
+    Run mem write u64 with (diag plus 184), (0 minus 1)
+    Return 0
+End definition
+
+# Apply a conservative worldwide regulatory domain ("00" rev 0, fallback "XZ" rev 0)
+# and passive scanning when NVRAM/CLM leaves country unset. Never invents a regional code.
+Define brcm apply worldwide country with wifi st as whole number and work as whole number returning whole number
+    Set txbuf to work plus 851968
+    Set rxbuf to work plus 860160
+    Set args to work plus 868352
+    Set cname to "country"
+    # Try "00" (0x3030 = 12336) rev 0 first
+    Run net clear bytes with args, 20
+    Set i to 0
+    While i is below 7
+        Run mem write u8 with (args plus i), (byte (i plus 1) of cname)
+        Increase i by 1
+    End while
+    Run mem write u32 with (args plus 8), 12336
+    Run mem write u32 with (args plus 12), 0
+    Run mem write u32 with (args plus 16), 12336
+    Set rc to result of brcm control exchange with (wifi st, txbuf, rxbuf, 263, 1, args, 20)
+    If rc is below 0
+        # Fallback: "XZ" (0x5A58 = 23128) rev 0
+        Run mem write u32 with (args plus 8), 23128
+        Run mem write u32 with (args plus 12), 0
+        Run mem write u32 with (args plus 16), 23128
+        Set rc to result of brcm control exchange with (wifi st, txbuf, rxbuf, 263, 1, args, 20)
+    End if
+    If rc is at least 0
+        # Enforce passive scanning under worldwide domain (WLC_SET_PASSIVE_SCAN = 49).
+        Set prc to result of brcm command u32 with (wifi st, txbuf, rxbuf, args, 49, 1)
+        Set qrc to result of brcm query country with (wifi st, work)
+        Return 1
+    End if
+    Return 0
+End definition
+
+# Configure Minimum Power Consumption (mpc) IOVAR.
+# Upstream brcmfmac disables mpc before escan because mpc=1 can power the radio down
+# when idle and unassociated, causing BCME_NOTUP (-4).
+Define brcm write mpc with wifi st as whole number and work as whole number and val as whole number returning whole number
+    Set txbuf to work plus 851968
+    Set rxbuf to work plus 860160
+    Set args to work plus 868352
+    Set diag to result of bss addr plus 29120
+    Set rc to result of brcm named iovar write with (wifi st, txbuf, rxbuf, args, "mpc", 0, val)
+    If rc is at least 0
+        Run mem write u64 with (diag plus 208), val
+    End if
+    Return rc
+End definition
+
+# Verify interface is up (WLC_GET_UP == 1) and radio enabled (WLC_GET_RADIO == 0).
+# If down and unassociated, performs WLC_UP + bounded hardware-timer wait (500 ms)
+# and at most one bounded recovery. Never disturbs an active connection (link == 3).
+# Returns: 1 = verified UP, -1 = radio HW/SW disabled, -2 = still down after recovery.
+Define brcm ensure interface up with wifi st as whole number and work as whole number and allow recovery as whole number returning whole number
+    Set txbuf to work plus 851968
+    Set rxbuf to work plus 860160
+    Set args to work plus 868352
+    Set diag to result of bss addr plus 29120
+    Set up to result of brcm read up state with (wifi st, work)
+    Set rflag to result of brcm read radio state with (wifi st, work)
+    If rflag is greater than 0
+        Return 0 minus 1
+    End if
+    If up is 1
+        Return 1
+    End if
+    # Do not reset or toggle interface while actively associated.
+    If (result of mem read u64 with (wifi st plus 56)) is 3
+        Return 0 minus 2
+    End if
+    Set max attempts to 1
+    If allow recovery is 1
+        Set max attempts to 2
+    End if
+    Set attempt to 0
+    While attempt is below max attempts
+        If attempt is 1
+            # Single bounded recovery: disable mpc and ensure worldwide country if unset.
+            Set mrc to result of brcm write mpc with (wifi st, work, 0)
+            If result of mem read u64 with (diag plus 176) is 0
+                Set crc to result of brcm apply worldwide country with (wifi st, work)
+            End if
+        End if
+        Set uprc to result of brcm command u32 with (wifi st, txbuf, rxbuf, args, 2, 1)
+        Set deadline to (result of pi timer us) plus 500000
+        While 1 is 1
+            Set up to result of brcm read up state with (wifi st, work)
+            Set rflag to result of brcm read radio state with (wifi st, work)
+            If rflag is greater than 0
+                Return 0 minus 1
+            End if
+            If up is 1
+                Return 1
+            End if
+            If result of pi timer us is at least deadline
+                Break
+            End if
+            Run pi delay ms with 20
+        End while
+        Increase attempt by 1
+    End while
+    Return 0 minus 2
+End definition
+
+# Post-F2 dongle bring-up in upstream brcmfmac / Circle ether4330 order:
+# 1) CLM regulatory blob (interface down)
+# 2) Country query (apply conservative worldwide domain + passive scan if unset)
+# 3) Pre-UP settings: mpc=0, bus:txglom=0, scan channel/unassoc/passive times
+# 4) WLC_UP (2) + verified WLC_GET_UP (162) / WLC_GET_RADIO (37) with 1 bounded recovery
+# 5) Post-UP settings: WLC_SET_PM (86)=0, roam_off=1, WLC_SET_INFRA (20)=1
+Define brcm radio bringup with wifi st as whole number and work as whole number and clm buf as whole number and clm sz as whole number returning whole number
+    Set txbuf to work plus 851968
+    Set rxbuf to work plus 860160
+    Set args to work plus 868352
+    Set diag to result of bss addr plus 29120
+    Run mem write u64 with (diag plus 152), (0 minus 1)
+    Run mem write u64 with (diag plus 160), (0 minus 1)
+    Run mem write u64 with (diag plus 168), 0
+    Run mem write u64 with (diag plus 176), 0
+    Run mem write u64 with (diag plus 184), (0 minus 1)
+    Run mem write u64 with (diag plus 208), (0 minus 1)
+
+    # Step 1: Load and verify CLM regulatory blob BEFORE WLC_UP (brcmfmac common.c).
+    Run mem write u64 with (wifi st plus 152), 51
+    If result of brcm clm provision with (wifi st, work, clm buf, clm sz) is 0
+        Run mem write u64 with (diag plus 168), (0 minus 1)
+        Run uart putln with "[FLOW-PI4] WIFI_CLM_NOT_CONFIRMED"
+        Return 0
+    End if
+    Run mem write u64 with (diag plus 168), 1
+    Run uart putln with "[FLOW-PI4] WIFI_CLM_ACK"
+
+    # Step 2: Check default regulatory country; if unset, apply conservative worldwide domain.
+    Run mem write u64 with (wifi st plus 152), 52
+    If result of brcm query country with (wifi st, work) is 0
+        Set wrc to result of brcm apply worldwide country with (wifi st, work)
+    End if
+
+    # Step 3: Pre-UP settings (mpc=0, single-frame bus:txglom=0, scan timing defaults).
+    Set mrc to result of brcm write mpc with (wifi st, work, 0)
+    Set grc to result of brcm named iovar write with (wifi st, txbuf, rxbuf, args, "bus:txglom", 0, 0)
+    If grc is at least 0
+        Run mem write u64 with (diag plus 64), 1
+    End if
+    Set st1 to result of brcm command u32 with (wifi st, txbuf, rxbuf, args, 185, 40)
+    Set st2 to result of brcm command u32 with (wifi st, txbuf, rxbuf, args, 187, 40)
+    Set st3 to result of brcm command u32 with (wifi st, txbuf, rxbuf, args, 258, 130)
+
+    # Step 4: Bring interface UP and verify WLC_GET_UP == 1 and WLC_GET_RADIO == 0.
+    Run mem write u64 with (wifi st plus 152), 53
+    Set upok to result of brcm ensure interface up with (wifi st, work, 1)
+    If upok is not 1
+        Run uart putln with "[FLOW-PI4] WIFI_WLC_UP_NOT_CONFIRMED"
+        Return 0
+    End if
+
+    # Step 5: Post-UP settings (PM_OFF, roam_off=1, WLC_SET_INFRA=1).
+    Run mem write u64 with (wifi st plus 152), 54
+    Set pmrc to result of brcm command u32 with (wifi st, txbuf, rxbuf, args, 86, 0)
+    Set rmrc to result of brcm named iovar write with (wifi st, txbuf, rxbuf, args, "roam_off", 0, 1)
+    Set resultinfra to result of brcm command u32 with (wifi st, txbuf, rxbuf, args, 20, 1)
+    If resultinfra is below 0
+        Run uart putln with "[FLOW-PI4] WIFI_INFRA_NO_ACK"
+        Return 0
+    End if
+    Return 1
+End definition
+
 Define wifi brcmfmac init with wifi st as whole number and emmc st as whole number and work base as whole number and pqc scr as whole number returning whole number
     # Memory layout inside work_base (1.5 MiB region):
     #   +0x000000 : sec_buf (4 KiB)
@@ -1698,29 +1944,10 @@ Define wifi brcmfmac init with wifi st as whole number and emmc st as whole numb
     End if
 
     Run pi boot stage with "10b: Firmware control and regulatory data"
-    Set txbuf to work base plus 851968
-    Set rxbuf to work base plus 860160
-    Run mem write u32 with pay4, 1
-    # WLC_UP and infrastructure mode must receive valid BCDC replies.
-    Run mem write u64 with (wifi st plus 152), 51
-    Set resultup to result of brcm control exchange with (wifi st, txbuf, rxbuf, 2, 1, pay4, 4)
-    If resultup is below 0
-        Run uart putln with "[FLOW-PI4] WIFI_WLC_UP_NO_ACK"
-        Return 0
-    End if
-    Run mem write u64 with (wifi st plus 152), 52
-    Set resultinfra to result of brcm control exchange with (wifi st, txbuf, rxbuf, 20, 1, pay4, 4)
-    If resultinfra is below 0
-        Run uart putln with "[FLOW-PI4] WIFI_INFRA_NO_ACK"
-        Return 0
-    End if
-    Run mem write u64 with (wifi st plus 152), 53
     Set clm sz to result of mem read u64 with (wifi st plus 40)
-    If result of brcm clm provision with (wifi st, work base, clm buf, clm sz) is 0
-        Run uart putln with "[FLOW-PI4] WIFI_CLM_NOT_CONFIRMED"
+    If result of brcm radio bringup with (wifi st, work base, clm buf, clm sz) is 0
         Return 0
     End if
-    Run uart putln with "[FLOW-PI4] WIFI_CLM_ACK"
     Run mem write u64 with (wifi st plus 104), 6
     Run mem write u64 with (wifi st plus 56), 1
     Run mem write u64 with (wifi st plus 152), 0

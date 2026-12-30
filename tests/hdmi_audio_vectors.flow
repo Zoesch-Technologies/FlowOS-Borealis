@@ -1,0 +1,211 @@
+# HDMI 0 startup-sound display/timing regression vectors.
+# The firmware property query is replaced by a mock that returns realistic
+# Pi 4 firmware replies; the decision logic under test is the real kernel code.
+# Mock control block at 0x03000000: +0 scenario, +4 calls, +8 log base.
+
+Define mock reply ok with b as whole number and size as whole number
+    Run mem write u32 with (b plus 4), 2147483648
+    Run mem write u32 with (b plus 16), (2147483648 plus size)
+End definition
+
+Define mock timing full hd with b as whole number and disp as whole number and khz as whole number and flags as whole number
+    # CEA 1920x1080p60: h 1920/2008/2052/2200, v 1080/1084/1089/1125, 60 Hz.
+    Run mem write u8 with (b plus 20), disp
+    Run mem write u32 with (b plus 24), khz
+    Run mem write u16 with (b plus 28), 1920
+    Run mem write u16 with (b plus 30), 2008
+    Run mem write u16 with (b plus 32), 2052
+    Run mem write u16 with (b plus 34), 2200
+    Run mem write u16 with (b plus 38), 1080
+    Run mem write u16 with (b plus 40), 1084
+    Run mem write u16 with (b plus 42), 1089
+    Run mem write u16 with (b plus 44), 1125
+    Run mem write u16 with (b plus 48), 60
+    Run mem write u32 with (b plus 52), flags
+End definition
+
+Define pi audio query with tag as whole number and size as whole number and req as whole number and arg as whole number returning whole number
+    Set m to 50331648
+    Set b to 17833984
+    Set sc to result of mem read u64 with (m)
+    Set calls to result of mem read u64 with (m plus 8)
+    Run mem write u64 with (m plus 16 plus calls multiplied by 8), tag
+    Run mem write u64 with (m plus 8), (calls plus 1)
+    Run mem write u32 with 17826004, tag
+    If result of mem read u32 with (17825800) is not 0
+        Run mem write u32 with 17825952, 40
+        Return 0
+    End if
+    Set p to 0
+    While p is below (size plus 32)
+        Run mem write u32 with (b plus p), 0
+        Increase p by 4
+    End while
+    Run mock reply ok with b, size
+    If tag is 262163
+        # GET_NUM_DISPLAYS
+        If sc is 4
+            Run mem write u32 with (b plus 20), 0
+        Otherwise if sc is 5
+            Run mem write u32 with (b plus 20), 9
+        Otherwise if sc is 3 or sc is 12
+            Run mem write u32 with (b plus 20), 1
+        Otherwise
+            Run mem write u32 with (b plus 20), 2
+        End if
+        If sc is 9
+            Run mem write u32 with (b plus 16), (2147483648 plus 8)
+        Otherwise if sc is 10
+            Run mem write u32 with (b plus 4), 2147483649
+        Otherwise if sc is 11
+            Run mem write u32 with 17825800, 1
+            Run mem write u32 with 17825952, 42
+            Return 0
+        End if
+        Return result of pi audio reply check with (size)
+    Otherwise if tag is 262166
+        # GET_DISPLAY_ID: index in, DispmanX ID out. Pi 4: 2 = HDMI0, 7 = HDMI1.
+        If sc is 2
+            If arg is 0
+                Run mem write u32 with (b plus 20), 7
+            Otherwise
+                Run mem write u32 with (b plus 20), 2
+            End if
+        Otherwise if sc is 6
+            If arg is 0
+                Run mem write u32 with (b plus 20), 7
+            Otherwise
+                Run mem write u32 with (b plus 20), 3
+            End if
+        Otherwise if sc is 12
+            Run mem write u32 with (b plus 20), 2
+        Otherwise
+            If arg is 0
+                Run mem write u32 with (b plus 20), 2
+            Otherwise
+                Run mem write u32 with (b plus 20), 7
+            End if
+        End if
+        Return result of pi audio reply check with (size)
+    Otherwise if tag is 262167
+        # GET_DISPLAY_TIMING for the requested display.
+        If sc is 7
+            Run mock timing full hd with b, 7, 148500, 3
+        Otherwise if sc is 8
+            Run mock timing full hd with b, 2, 0, 3
+        Otherwise if sc is 13
+            Run mock timing full hd with b, 2, 148500, 7
+        Otherwise if sc is 14
+            Run mock timing full hd with b, 2, 148500, 515
+        Otherwise if sc is 15
+            Run mock timing full hd with b, 2, 148500, 1027
+        Otherwise if sc is 16
+            Run mock timing full hd with b, 2, 297000, 3
+        Otherwise if sc is 17
+            Run mock timing full hd with b, 2, 300001, 3
+        Otherwise if sc is 18
+            Run mock timing full hd with b, 2, 25000, 3
+        Otherwise if sc is 19
+            Run mock timing full hd with b, 2, 74176, 3
+        Otherwise
+            # 1080p60, positive syncs, 16:9 (flags 0x23 is not used: 3 = syncs).
+            Run mock timing full hd with b, 2, 148500, 3
+        End if
+        Return result of pi audio reply check with (size)
+    Otherwise if tag is 196609
+        # GET_CLOCK_STATE clock 14 PIXEL_BVB: exists and on.
+        Run mem write u32 with (b plus 20), 14
+        Run mem write u32 with (b plus 24), 1
+        Return result of pi audio reply check with (size)
+    Otherwise if tag is 196610
+        # GET_CLOCK_RATE clock 14 PIXEL_BVB: 75 MHz bus step at 1080p60.
+        Run mem write u32 with (b plus 20), 14
+        Run mem write u32 with (b plus 24), 75000000
+        If sc is 20
+            Run mem write u32 with (b plus 4), 2147483649
+        End if
+        If sc is 21
+            Run mem write u32 with 17825800, 1
+            Run mem write u32 with 17825952, 42
+            Return 0
+        End if
+        Return result of pi audio reply check with (size)
+    End if
+    Return 0
+End definition
+
+Define audio test eq with name as text and got as whole number and exp as whole number
+    If got is exp
+        Run uart puts with "PASS "
+        Run uart putln with name
+    Otherwise
+        Run uart puts with "FAIL "
+        Run uart puts with name
+        Run uart puts with " got="
+        Run uart put dec with got
+        Run uart puts with " exp="
+        Run uart put dec with exp
+        Run uart putln with ""
+    End if
+End definition
+
+Define audio test case with name as text and sc as whole number and exp rate as whole number and exp detail as whole number
+    Run mem write u64 with 50331648, sc
+    Run mem write u64 with 50331656, 0
+    Run mem write u32 with 17825800, 0
+    Set rate to result of pi audio pixel rate
+    Run audio test eq with name, rate, exp rate
+    Run audio test eq with name, (result of mem read u32 with (17825952)), exp detail
+End definition
+
+Define kernel main
+    Run pi uart0 init
+    Run mem write u32 with 17825800, 0
+    # Realistic Pi 4 replies: two displays listed, HDMI 0 first, 1080p60.
+    Run audio test case with "two displays 1080p60 rate", 1, 148500000, 0
+    Run audio test eq with "two displays count recorded", (result of mem read u32 with (17825956)), 2
+    Run audio test eq with "hdmi0 index recorded", (result of mem read u32 with (17825960)), 0
+    Run audio test eq with "timing kHz recorded", (result of mem read u32 with (17825968)), 148500
+    Run audio test eq with "BVB 75 MHz recorded only as diagnostic", (result of mem read u32 with (17825992)), 75000000
+    Run audio test eq with "BVB state recorded", (result of mem read u32 with (17825988)), 1
+    Run audio test case with "hdmi0 second index", 2, 148500000, 0
+    Run audio test eq with "hdmi0 second index recorded", (result of mem read u32 with (17825960)), 1
+    Run audio test case with "single display hdmi0", 3, 148500000, 0
+    Run audio test case with "single display hdmi0 alt", 12, 148500000, 0
+    Run audio test case with "no displays", 4, 0, 21
+    Run audio test case with "display count out of range", 5, 0, 22
+    Run audio test case with "hdmi0 absent", 6, 0, 23
+    Run audio test eq with "hdmi0 absent index", (result of mem read u32 with (17825960)), 4294967295
+    Run audio test case with "timing not hdmi0", 7, 0, 26
+    Run audio test case with "timing clock zero", 8, 0, 27
+    Run audio test case with "reply length mismatch", 9, 0, 45
+    Run audio test case with "firmware reported failure", 10, 0, 44
+    Run audio test case with "no firmware reply", 11, 0, 42
+    Run audio test case with "interlaced refused", 13, 0, 28
+    Run audio test case with "dvi refused", 14, 0, 28
+    Run audio test case with "double clock refused", 15, 0, 28
+    Run audio test case with "300 MHz accepted", 16, 297000000, 0
+    Run audio test case with "above 300 MHz refused", 17, 0, 27
+    Run audio test case with "25 MHz accepted", 18, 25000000, 0
+    Run audio test case with "720p 74.176 MHz accepted", 19, 74176000, 0
+    Run audio test case with "BVB read failure ignored", 20, 148500000, 0
+    Run audio test eq with "BVB read failure recorded unread", (result of mem read u32 with (17825992)), 4294967295
+    Run audio test case with "BVB read timeout stops replies", 21, 0, 42
+    # Sticky flag from an earlier timeout.
+    Run mem write u64 with 50331648, 1
+    Run mem write u32 with 17825800, 1
+    Run audio test eq with "sticky timeout rate", (result of pi audio pixel rate), 0
+    Run audio test eq with "sticky timeout detail", (result of mem read u32 with (17825952)), 40
+    Run mem write u32 with 17825800, 0
+    # Pure checks.
+    Run audio test eq with "timing check 1080p60", (result of pi audio timing check with (2, 148500, 3)), 0
+    Run audio test eq with "timing check 300000 kHz", (result of pi audio timing check with (2, 300000, 0)), 0
+    Run audio test eq with "timing check 24999 kHz", (result of pi audio timing check with (2, 24999, 0)), 27
+    Run audio test eq with "displays listed 1", (result of pi audio displays listed with (1)), 0
+    Run audio test eq with "displays listed 2", (result of pi audio displays listed with (2)), 0
+    Run audio test eq with "displays listed 0", (result of pi audio displays listed with (0)), 21
+    # N/CTS from the timing-derived rate: 148500000 Hz -> CTS 148500; N = 6144.
+    Run audio test eq with "CTS 1080p60", (result of idiv with (148500000, 1000)), 148500
+    Run audio test eq with "MAI divider 108 MHz / 48 kHz", (result of bshl with ((result of idiv with (108000000, 48000)), 8)), 576000
+    Run uart putln with "HDMI_AUDIO_VECTORS_DONE"
+End definition

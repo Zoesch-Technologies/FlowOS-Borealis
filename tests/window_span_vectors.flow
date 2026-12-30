@@ -1,0 +1,131 @@
+# Native graphics row spans: guard checks, exact color math and framebuffer canaries.
+Define span eq with name as text and got as whole number and expected as whole number
+    If got is expected
+        Run uart puts with "PASS "
+    Otherwise
+        Run uart puts with "FAIL "
+    End if
+    Run uart putln with name
+End definition
+
+Define span color with v as whole number returning whole number
+    Return result of band with (v multiplied by 1256437 plus 37, 16777215)
+End definition
+
+Define span blend reference with bg as whole number and col as whole number and alphaval as whole number returning whole number
+    Set inv to 255 minus alphaval
+    Set fr to result of band with (result of bshr with (col, 16), 255)
+    Set fg to result of band with (result of bshr with (col, 8), 255)
+    Set fb to result of band with (col, 255)
+    Set br to result of band with (result of bshr with (bg, 16), 255)
+    Set bgc to result of band with (result of bshr with (bg, 8), 255)
+    Set bb to result of band with (bg, 255)
+    Set rr to result of bshr with (fr multiplied by alphaval plus br multiplied by inv plus 128, 8)
+    Set gg to result of bshr with (fg multiplied by alphaval plus bgc multiplied by inv plus 128, 8)
+    Set b2 to result of bshr with (fb multiplied by alphaval plus bb multiplied by inv plus 128, 8)
+    Return result of bor with (result of bor with (result of bshl with (rr, 16), result of bshl with (gg, 8)), b2)
+End definition
+
+Define span test with n as whole number and offset as whole number and src offset as whole number
+    Set dst to 33554432 plus offset
+    Set src to 50331648 plus src offset
+    Set fails to 0
+    Set i to 0
+    While i is below n
+        Run mem write u32 with (src plus i multiplied by 4), (result of span color with (i))
+        Increase i by 1
+    End while
+    Run mem write u32 with (dst minus 4), 424242
+    Run mem write u32 with (dst plus n multiplied by 4), 424242
+    Run arm gfx fill span with dst, n, 4294967295
+    Set i to 0
+    While i is below n
+        If result of mem read u32 with (dst plus i multiplied by 4) is not 4294967295
+            Increase fails by 1
+        End if
+        Increase i by 1
+    End while
+    Run span eq with "fill exact", fails, 0
+    Run arm gfx copy span with src, dst, n
+    Set fails to 0
+    Set i to 0
+    While i is below n
+        If result of mem read u32 with (dst plus i multiplied by 4) is not result of span color with (i)
+            Increase fails by 1
+        End if
+        Increase i by 1
+    End while
+    Run span eq with "copy exact", fails, 0
+    Run arm gfx convert span with src, dst, n, 1
+    Set fails to 0
+    Set i to 0
+    While i is below n
+        Set v to result of span color with (i)
+        Set red to result of bshr with (v, 16)
+        Set green to result of band with (v, 65280)
+        Set blue to result of bshl with ((result of band with (v, 255)), 16)
+        Set expected to result of bor with (red, green)
+        Set expected to result of bor with (expected, blue)
+        Set expected to result of bor with (expected, 4278190080)
+        If result of mem read u32 with (dst plus i multiplied by 4) is not expected
+            Increase fails by 1
+        End if
+        Increase i by 1
+    End while
+    Run span eq with "RGB conversion exact", fails, 0
+    Run arm gfx convert span with src, dst, n, 0
+    Set fails to 0
+    Set i to 0
+    While i is below n
+        Set expected to result of bor with ((result of span color with (i)), 4278190080)
+        If result of mem read u32 with (dst plus i multiplied by 4) is not expected
+            Increase fails by 1
+        End if
+        Increase i by 1
+    End while
+    Run span eq with "BGR conversion exact", fails, 0
+    Set alphaval to 1
+    While alphaval is at most 255
+        Run arm gfx copy span with src, dst, n
+        Run arm gfx blend span with dst, n, 16725437, alphaval
+        Set fails to 0
+        Set i to 0
+        While i is below n
+            Set expected to result of span blend reference with ((result of span color with (i)), 16725437, alphaval)
+            If result of mem read u32 with (dst plus i multiplied by 4) is not expected
+                Increase fails by 1
+            End if
+            Increase i by 1
+        End while
+        Run span eq with "alpha blend exact", fails, 0
+        Increase alphaval by 127
+    End while
+    Run span eq with "left canary", (result of mem read u32 with (dst minus 4)), 424242
+    Run span eq with "right canary", (result of mem read u32 with (dst plus n multiplied by 4)), 424242
+End definition
+
+Define kernel main
+    Run pi uart0 init
+    Run span test with 1, 8, 8
+    Run span test with 17, 12, 12
+    Run span test with 33, 8, 12
+    Run span test with 1920, 12, 8
+    Run span test with 4096, 8, 8
+    Set dst to 33554440
+    Set src to 50331656
+    Run mem write u32 with dst, 4444
+    Run arm gfx fill span with dst, 0, 2222
+    Run arm gfx fill span with dst, (0 minus 1), 2222
+    Run arm gfx fill span with dst, 4097, 2222
+    Run arm gfx fill span with (dst plus 1), 1, 2222
+    Run arm gfx copy span with src, dst, 4097
+    Run arm gfx copy span with (src plus 1), dst, 1
+    Run arm gfx convert span with src, dst, 4097, 1
+    Run arm gfx blend span with dst, 1, 0, 256
+    Run arm gfx blend span with dst, 1, 0, 0
+    Run span eq with "invalid count, address and alpha no writes", (result of mem read u32 with (dst)), 4444
+    Run uart putln with "WINDOW_SPANS_DONE"
+    While 1 is 1
+        Run cpu pause
+    End while
+End definition

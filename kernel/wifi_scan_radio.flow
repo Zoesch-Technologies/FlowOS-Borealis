@@ -1,10 +1,22 @@
-# Recovered explicit escan V1, bounded C14 BCDC radio adapter.
+# Escan V1, bounded BCDC radio adapter.
+# Extra diagnostics: +184 signed firmware error or host transport rc;
+# +192 terminal escan status, +200 rejected partial count,
+# +208 diagnostic detail valid, +216 optional aggregation policy.
+# Policy: 1 SET acked, 2 GET confirmed zero, 3 both explicitly unsupported
+# (not verified non-aggregated; strict ingress rejects any glom).
 Define wifi scan deny with st as whole number and status as whole number and err as whole number
     Run wifi scan erase records with st
     Run mem write u64 with st, status
     Run mem write u64 with (st plus 16), err
     Run mem write u64 with (st plus 88), 0
     Run mem write u64 with (st plus 104), 0
+    Run uart puts with "[FLOW-PI4] WIFI_SCAN_STOP reason="
+    Run uart put dec with err
+    If result of mem read u64 with (st plus 208) is 1
+        Run uart puts with " detail="
+        Run uart put dec with (result of mem read u64 with (st plus 184))
+    End if
+    Run uart putln with ""
 End definition
 Define wifi scan usable radio with wifi st as whole number returning whole number
     If (result of mem read u64 with (wifi st)) is not 1 or (result of mem read u64 with (wifi st plus 104)) is not 6
@@ -121,7 +133,84 @@ Define wifi scan telemetry rssi with wifi st as whole number and work as whole n
     Set off to result of mem read u8 with (rx plus 7)
     Run mem write u64 with (st plus 32),(result of wifi scan rssi value with ((rx plus off plus 16),got))
 End definition
-Define wifi scan event mask with wifi st as whole number and work as whole number returning whole number
+Define wifi scan fault detail with st as whole number and value as whole number
+    Run mem write u64 with (st plus 184), value
+    Run mem write u64 with (st plus 208), 1
+End definition
+Define wifi scan control detail with st as whole number and rc as whole number
+    If rc is 0 minus 3
+        Run wifi scan fault detail with st, (result of mem read u64 with (result of bss addr plus 29120))
+    Otherwise
+        Run wifi scan fault detail with st, rc
+    End if
+End definition
+
+# Optional behavior is limited to the exact same unsupported result on both
+# firmware SET and GET; never treat unknown state as disabled. An observed
+# glom causes bounded fail-closed radio resynchronization instead of parsing.
+Define wifi scan aggregation policy with setrc as whole number and setdetail as whole number and getrc as whole number and getdetail as whole number and value as whole number returning whole number
+    If setrc is at least 0
+        Return 1
+    End if
+    If setrc is not (0 minus 3)
+        Return 0
+    End if
+    If getrc is at least 4 and value is 0
+        Return 2
+    End if
+    If setdetail is (0 minus 23) and getrc is (0 minus 3) and getdetail is (0 minus 23)
+        Return 3
+    End if
+    Return 0
+End definition
+
+Define wifi scan single frame mode with wifi st as whole number and work as whole number and st as whole number returning whole number
+    Set tx to work plus 851968
+    Set rx to work plus 860160
+    Set args to work plus 868352
+    Set setrc to result of brcm named iovar write with (wifi st,tx,rx,args,"bus:txglom",0,0)
+    Set diag to result of bss addr plus 29120
+    Set setdetail to result of mem read u64 with (diag)
+    Set getrc to 0 minus 1
+    Set getdetail to 0
+    Set value to 0 minus 1
+    If setrc is (0 minus 3)
+        Set n to result of brcm named iovar payload with (args,"bus:txglom",0,0)
+        Set getrc to result of brcm control exchange with (wifi st,tx,rx,262,0,args,n)
+        Set getdetail to result of mem read u64 with (diag)
+        If getrc is at least 4
+            Set off to result of mem read u8 with (rx plus 7)
+            Set value to result of wifi scan le32 with (rx plus off plus 16)
+        End if
+    End if
+    Set policy to result of wifi scan aggregation policy with (setrc,setdetail,getrc,getdetail,value)
+    Run mem write u64 with (st plus 216),policy
+    If policy is 0
+        If setrc is (0 minus 3)
+            Run wifi scan fault detail with st,setdetail
+        Otherwise
+            Run wifi scan fault detail with st,setrc
+        End if
+        Return 0
+    End if
+    Return 1
+End definition
+# Standard IOVAR GET includes NUL-terminated name plus requested 18-byte
+# output span. Keep legacy 18-byte wire fallback for firmware which explicitly
+# rejects the expanded length; do not retry a transport timeout.
+Define wifi scan get mask with wifi st as whole number and tx as whole number and rx as whole number and args as whole number returning whole number
+    Run wifi scan clear with (args plus 11),18
+    Set got to result of brcm control exchange with (wifi st,tx,rx,262,0,args,29)
+    If got is (0 minus 3)
+        Set fw to result of mem read u64 with (result of bss addr plus 29120)
+        If fw is (0 minus 2) or fw is (0 minus 14) or fw is (0 minus 24)
+            Run wifi scan clear with (args plus 11),18
+            Set got to result of brcm control exchange with (wifi st,tx,rx,262,0,args,18)
+        End if
+    End if
+    Return got
+End definition
+Define wifi scan event mask with wifi st as whole number and work as whole number and st as whole number returning whole number
     Set tx to work plus 851968
     Set rx to work plus 860160
     Set args to work plus 868352
@@ -132,9 +221,10 @@ Define wifi scan event mask with wifi st as whole number and work as whole numbe
         Run mem write u8 with (args plus i),(byte (i plus 1) of nm)
         Increase i by 1
     End while
-    Set got to result of brcm control exchange with (wifi st,tx,rx,262,0,args,18)
+    Set got to result of wifi scan get mask with (wifi st,tx,rx,args)
     If got is below 18
-        Return 0
+        Run wifi scan control detail with st,got
+        Return 11
     End if
     Set off to result of mem read u8 with (rx plus 7)
     Run wifi scan copy with (args plus 11),(rx plus off plus 16),18
@@ -142,17 +232,19 @@ Define wifi scan event mask with wifi st as whole number and work as whole numbe
     Run mem write u8 with (args plus 11),(result of bor with ((result of mem read u8 with (args plus 11)),97))
     Run mem write u8 with (args plus 12),(result of bor with ((result of mem read u8 with (args plus 12)),24))
     Run mem write u8 with (args plus 13),(result of bor with ((result of mem read u8 with (args plus 13)),1))
-    If result of brcm control exchange with (wifi st,tx,rx,263,1,args,29) is below 0
-        Return 0
+    Set status to result of brcm control exchange with (wifi st,tx,rx,263,1,args,29)
+    If status is below 0
+        Run wifi scan control detail with st,status
+        Return 12
     End if
-    Run wifi scan clear with (args plus 11),18
-    Set got to result of brcm control exchange with (wifi st,tx,rx,262,0,args,18)
+    Set got to result of wifi scan get mask with (wifi st,tx,rx,args)
     If got is below 18
-        Return 0
+        Run wifi scan control detail with st,got
+        Return 13
     End if
     Set off to result of mem read u8 with (rx plus 7)
     If (result of band with ((result of mem read u8 with (rx plus off plus 24)),32)) is 0 or (result of band with ((result of mem read u8 with (rx plus off plus 16)),97)) is not 97 or (result of band with ((result of mem read u8 with (rx plus off plus 17)),24)) is not 24 or (result of band with ((result of mem read u8 with (rx plus off plus 18)),1)) is 0
-        Return 0
+        Return 14
     End if
     Return 1
 End definition
@@ -185,6 +277,7 @@ Define wifi scan request with wifi st as whole number and work as whole number a
     If result of mem read u64 with (st) is 1
         Return 0
     End if
+    Run wifi scan clear with (st plus 184),40
     If result of wifi scan usable radio with (wifi st) is 0
         Run wifi scan deny with st,4,1
         Return 0
@@ -193,15 +286,27 @@ Define wifi scan request with wifi st as whole number and work as whole number a
         Run wifi scan deny with st,5,2
         Return 0
     End if
-    Set tx to work plus 851968
-    Set rx to work plus 860160
-    Set args to work plus 868352
-    If result of brcm named iovar write with (wifi st,tx,rx,args,"bus:txglom",0,0) is below 0
-        Run wifi scan deny with st,3,3
+    Run mem write u64 with (st plus 224),0
+    If (result of mem read u64 with (wifi st plus 56)) is not 3
+        Set mrc to result of brcm write mpc with (wifi st,work,0)
+    End if
+    Set upok to result of brcm ensure interface up with (wifi st,work,1)
+    If upok is 0 minus 1
+        Run wifi scan fault detail with st,(0 minus 4)
+        Run wifi scan deny with st,3,22
+        Return 0
+    Otherwise if upok is not 1
+        Run wifi scan fault detail with st,(0 minus 4)
+        Run wifi scan deny with st,3,23
         Return 0
     End if
-    If result of wifi scan event mask with (wifi st,work) is 0
-        Run wifi scan deny with st,3,3
+    If result of wifi scan single frame mode with (wifi st,work,st) is 0
+        Run wifi scan deny with st,3,10
+        Return 0
+    End if
+    Set maskrc to result of wifi scan event mask with (wifi st,work,st)
+    If maskrc is not 1
+        Run wifi scan deny with st,3,maskrc
         Return 0
     End if
     Run wifi scan erase records with st
@@ -221,7 +326,7 @@ Define wifi scan request with wifi st as whole number and work as whole number a
     Run mem write u64 with (st plus 72),(now plus 20000000)
     Run mem write u64 with (st plus 80),now
     If result of wifi scan send action with (wifi st,work,st,1) is 0
-        Run wifi scan deny with st,3,4
+        Run wifi scan deny with st,3,15
         Return 0
     End if
     Run mem write u64 with st,1
@@ -243,14 +348,22 @@ Define wifi scan event frame with st as whole number and frame as whole number a
     If n is greater than got minus off minus 72
         Return 3
     End if
-    Return result of wifi scan event data with (st,(result of wifi scan be32 with (eth plus 32)),(eth plus 72),n)
+    Set stat to result of wifi scan be32 with (eth plus 32)
+    Set parsed to result of wifi scan event data with (st,stat,(eth plus 72),n)
+    If parsed is 2 or parsed is 4
+        Run mem write u64 with (st plus 192),stat
+        If parsed is 4
+            Run wifi scan fault detail with st,stat
+        End if
+    End if
+    Return parsed
 End definition
-Define wifi scan radio desync with wifi st as whole number and st as whole number
+Define wifi scan radio desync with wifi st as whole number and st as whole number and why as whole number
     Run mem write u64 with (wifi st plus 104),5
     Run mem write u64 with (wifi st plus 56),1
     Run mem write u64 with (wifi st plus 96),0
     Run mem write u64 with (wifi st plus 128),0
-    Run wifi scan deny with st,3,8
+    Run wifi scan deny with st,3,why
 End definition
 Define wifi scan tick with wifi st as whole number and work as whole number and st as whole number
     Set now to result of pi timer us
@@ -269,7 +382,7 @@ Define wifi scan tick with wifi st as whole number and work as whole number and 
                 Return
             End if
         End if
-        Run wifi scan radio desync with wifi st,st
+        Run wifi scan radio desync with wifi st,st,19
         Return
     End if
     If now is below (result of mem read u64 with (st plus 80))
@@ -278,7 +391,7 @@ Define wifi scan tick with wifi st as whole number and work as whole number and 
     Run mem write u64 with (st plus 80),(now plus 20000)
     Set got to result of brcm services receive frame with (wifi st,work)
     If got is below 0
-        Run wifi scan radio desync with wifi st,st
+        Run wifi scan radio desync with wifi st,st,17
         Return
     End if
     If got is 0
@@ -289,7 +402,36 @@ Define wifi scan tick with wifi st as whole number and work as whole number and 
     If chan is 0
         Set rc to result of brcm control reply with (rx,got,(result of mem read u64 with (st plus 96)),263)
         If rc is 0 minus 3
-            Run wifi scan deny with st,3,4
+            Set off to result of mem read u8 with (rx plus 7)
+            Set detail to result of wifi scan le32 with (rx plus off plus 12)
+            If detail is greater than 2147483647
+                Decrease detail by 4294967296
+            End if
+            # If firmware returned BCME_NOTUP (-4), perform at most one bounded
+            # up-and-retry when unassociated; never loop or disturb an active link.
+            If detail is (0 minus 4) and (result of mem read u64 with (st plus 224)) is 0 and (result of mem read u64 with (wifi st plus 56)) is not 3
+                Run mem write u64 with (st plus 224),1
+                Set mrc to result of brcm write mpc with (wifi st,work,0)
+                Set upok to result of brcm ensure interface up with (wifi st,work,1)
+                If upok is 1
+                    Set generation to (result of mem read u64 with (st plus 24)) plus 1
+                    Set sync to result of band with (generation,65535)
+                    If sync is 0
+                        Increase generation by 1
+                        Set sync to 1
+                    End if
+                    Run mem write u64 with (st plus 24),generation
+                    Run mem write u64 with (st plus 64),sync
+                    Run mem write u64 with (st plus 88),0
+                    Run mem write u64 with (st plus 104),0
+                    Run mem write u64 with (st plus 72),(now plus 20000000)
+                    If result of wifi scan send action with (wifi st,work,st,1) is 1
+                        Return
+                    End if
+                End if
+            End if
+            Run wifi scan fault detail with st,detail
+            Run wifi scan deny with st,3,16
             Return
         End if
         If rc is at least 0
@@ -303,17 +445,21 @@ Define wifi scan tick with wifi st as whole number and work as whole number and 
             Run mem write u64 with (st plus 104),1
         Otherwise if rc is 4
             Run mem write u64 with (st plus 104),2
-        Otherwise if rc is 3
-            Run wifi scan radio desync with wifi st,st
-            Return
+        Otherwise if rc is 3 or rc is 5
+            # Complete SDPCM frame consumed; malformed event/individual BSS
+            # is not an out-of-sync bus. Drop it, preserve validated records.
+            Set dropped to result of mem read u64 with (st plus 200)
+            If dropped is below 1000000
+                Run mem write u64 with (st plus 200),(dropped plus 1)
+            End if
         End if
     Otherwise if chan is 3
-        Run wifi scan radio desync with wifi st,st
+        Run wifi scan radio desync with wifi st,st,18
         Return
     End if
     If (result of mem read u64 with (st plus 88)) is 1 and (result of mem read u64 with (st plus 104)) is not 0
         If (result of mem read u64 with (st plus 160)) is 1 or (result of mem read u64 with (st plus 104)) is 2
-            Run wifi scan deny with st,3,6
+            Run wifi scan deny with st,3,21
         Otherwise
             Run mem write u64 with st,2
         End if

@@ -670,7 +670,7 @@ Define ou desktop dock with ctx as whole number and ds as whole number
     Set white to result of og rgb with (255, 255, 255)
     Set gold to result of og rgb with (131, 246, 207)
     Set recent to result of mem read u64 with (ds)
-    Run ou desktop card with ctx, dx, dy, 640, 78
+    # Icons float directly on the wallpaper with no tray panel or border.
     Set i to 0
     While i is below 8
         Set id to result of ui dock app with (i)
@@ -686,15 +686,9 @@ Define ou desktop dock with ctx as whole number and ds as whole number
             Set color to gold
             Run og hline alpha with ctx, (x plus 24), (dy plus 73), 24, gold, 255
         End if
-        Run og draw str with ctx, (x plus result of idiv with (74 minus tw, 2)), (dy plus 53), label, color
+        Run og draw str shadow with ctx, (x plus result of idiv with (74 minus tw, 2)), (dy plus 53), label, color
         Increase i by 1
     End while
-    If recent is greater than 0
-        Set label to "Last opened: " followed by result of ou desktop label with (recent)
-        Set tw to result of og measure str with (ctx, label, 0)
-        Run og fill rrect alpha with ctx, (dx plus 320 minus result of idiv with (tw plus 24, 2)), (dy minus 27), (tw plus 24), 22, (result of og rgb with (8, 27, 38)), 210
-        Run og draw str with ctx, (dx plus 320 minus result of idiv with (tw, 2)), (dy minus 24), label, gold
-    End if
 End definition
 
 Define ou desktop widgets with ctx as whole number and wifi as whole number and base as whole number
