@@ -546,9 +546,12 @@ Define kernel main
                 Run fat32l init
                 Run fops init
                 # Test-only RAM disk descriptor at 0x039F0000 (magic 0x4246545354303031 = "BFTST001", off in release)
-                If result of mem read u64 with (60751872) is 4775599420329930801
+                If result of mem read u32 with (60751872) is 1111905364
                     Set tdev to result of bblk register drive with (3, (result of mem read u64 with (60751880)), (result of mem read u64 with (60751888)), 0, 0, "TestDisk")
                     Set tnp to result of bblk scan drive with (tdev)
+                    Run uart puts with "[FLOW-PI4] BFILES_TEST_DISK_PARTS="
+                    Run uart put dec with tnp
+                    Run uart putln with ""
                 Otherwise
                     If result of pi usb storage link present with (fullusb st) is 1 and result of mem read u64 with (fullusb st plus 3072 plus 88) is 1
                         Set udev to result of bblk register drive with (1, fullusb st, ((result of mem read u64 with (fullusb st plus 3072 plus 96)) plus 1), 0, 1, "USB Drive")
@@ -675,6 +678,15 @@ Define kernel main
             Set old probe to probenow
             Set old address to addressnow
         End if
+        If bwm ok is 1 and fb ok is 1
+            If result of bfiles tick is 1
+                Set fslot to result of bwm find app slot with (6)
+                If fslot is not 0
+                    Run bwm damage window with fslot
+                    Set dft to result of bwm render frame with (gfx ctx, 0)
+                End if
+            End if
+        End if
         If usb ready is 1
             Run mem write u64 with key out, 0
             Set mouseflags to result of xhci full poll hid with (fullusb st, mstate, key out, (result of mem read u64 with (gfx ctx plus 16)), (result of mem read u64 with (gfx ctx plus 24)))
@@ -685,16 +697,7 @@ Define kernel main
                 Set mx to result of mem read u64 with (mstate)
                 Set my to result of mem read u64 with (mstate plus 8)
                 Set buttons to result of mem read u64 with (mstate plus 16)
-                If bwm ok is 1 and fb ok is 1
-            If result of bfiles tick is 1
-                Set fslot to result of bwm find app slot with (6)
-                If fslot is not 0
-                    Run bwm damage window with fslot
-                    Set dft to result of bwm render frame with (gfx ctx, 0)
-                End if
-            End if
-        End if
-        If cur view is 0 and bwm ok is 1
+                If cur view is 0 and bwm ok is 1
                     Run ui cursor hide with gfx ctx, cursor st
                     Set hidleg to result of bwm handle mouse with (gfx ctx, mx, my, buttons)
                     If hidleg is greater than 0

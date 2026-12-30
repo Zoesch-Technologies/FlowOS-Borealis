@@ -153,28 +153,28 @@ End definition
 
 Define bfiles draw size str with ctx as whole number and x as whole number and y as whole number and sz bytes as whole number and hex24 as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
     If sz bytes is below 1024
-        Set w0 to result of bui draw dec clip with (ctx, x, y, 0, sz bytes, hex24, cx0, cy0, cx1, cy1)
-        Set w1 to result of bui draw str clip with (ctx, (x plus w0), y, 0, " B", hex24, cx0, cy0, cx1, cy1)
+        Set nx0 to result of bui draw dec clip with (ctx, x, y, 0, sz bytes, hex24, cx0, cy0, cx1, cy1)
+        Set nx1 to result of bui draw str clip with (ctx, nx0, y, 0, " B", hex24, cx0, cy0, cx1, cy1)
     Otherwise if sz bytes is below 1048576
         Set kb to result of idiv with (sz bytes plus 512, 1024)
-        Set w2 to result of bui draw dec clip with (ctx, x, y, 0, kb, hex24, cx0, cy0, cx1, cy1)
-        Set w3 to result of bui draw str clip with (ctx, (x plus w2), y, 0, " KB", hex24, cx0, cy0, cx1, cy1)
+        Set nx2 to result of bui draw dec clip with (ctx, x, y, 0, kb, hex24, cx0, cy0, cx1, cy1)
+        Set nx3 to result of bui draw str clip with (ctx, nx2, y, 0, " KB", hex24, cx0, cy0, cx1, cy1)
     Otherwise if sz bytes is below 1073741824
         Set mb10 to result of idiv with (sz bytes multiplied by 10, 1048576)
         Set mbw to result of idiv with (mb10, 10)
         Set mbf to result of bblk mod with (mb10, 10)
-        Set w4 to result of bui draw dec clip with (ctx, x, y, 0, mbw, hex24, cx0, cy0, cx1, cy1)
-        Set w5 to result of bui draw str clip with (ctx, (x plus w4), y, 0, ".", hex24, cx0, cy0, cx1, cy1)
-        Set w6 to result of bui draw dec clip with (ctx, (x plus w4 plus w5), y, 0, mbf, hex24, cx0, cy0, cx1, cy1)
-        Set w7 to result of bui draw str clip with (ctx, (x plus w4 plus w5 plus w6), y, 0, " MB", hex24, cx0, cy0, cx1, cy1)
+        Set nx4 to result of bui draw dec clip with (ctx, x, y, 0, mbw, hex24, cx0, cy0, cx1, cy1)
+        Set nx5 to result of bui draw str clip with (ctx, nx4, y, 0, ".", hex24, cx0, cy0, cx1, cy1)
+        Set nx6 to result of bui draw dec clip with (ctx, nx5, y, 0, mbf, hex24, cx0, cy0, cx1, cy1)
+        Set nx7 to result of bui draw str clip with (ctx, nx6, y, 0, " MB", hex24, cx0, cy0, cx1, cy1)
     Otherwise
         Set gb10 to result of idiv with (sz bytes multiplied by 10, 1073741824)
         Set gbw to result of idiv with (gb10, 10)
         Set gbf to result of bblk mod with (gb10, 10)
-        Set w8 to result of bui draw dec clip with (ctx, x, y, 0, gbw, hex24, cx0, cy0, cx1, cy1)
-        Set w9 to result of bui draw str clip with (ctx, (x plus w8), y, 0, ".", hex24, cx0, cy0, cx1, cy1)
-        Set w10 to result of bui draw dec clip with (ctx, (x plus w8 plus w9), y, 0, gbf, hex24, cx0, cy0, cx1, cy1)
-        Set w11 to result of bui draw str clip with (ctx, (x plus w8 plus w9 plus w10), y, 0, " GB", hex24, cx0, cy0, cx1, cy1)
+        Set nx8 to result of bui draw dec clip with (ctx, x, y, 0, gbw, hex24, cx0, cy0, cx1, cy1)
+        Set nx9 to result of bui draw str clip with (ctx, nx8, y, 0, ".", hex24, cx0, cy0, cx1, cy1)
+        Set nx10 to result of bui draw dec clip with (ctx, nx9, y, 0, gbf, hex24, cx0, cy0, cx1, cy1)
+        Set nx11 to result of bui draw str clip with (ctx, nx10, y, 0, " GB", hex24, cx0, cy0, cx1, cy1)
     End if
 End definition
 
@@ -1078,8 +1078,7 @@ Define bapp files draw with ctx as whole number and slot as whole number and x a
         Set bi to 0
         While bi is below dep2 and bx is below (px0 plus pw minus 24)
             If bi is greater than 0
-                Set dsep to result of bui draw str clip with (ctx, bx, (ny plus 10), 0, " > ", ct3, cx0, cy0, (px0 plus pw minus 6), cy1)
-                Increase bx by dsep
+                Set bx to result of bui draw str clip with (ctx, bx, (ny plus 10), 0, " > ", ct3, cx0, cy0, (px0 plus pw minus 6), cy1)
             End if
             Set lp to tab plus 320 plus bi multiplied by 32 plus 16
             Set dl to result of bfiles draw cstr clip with (ctx, bx, (ny plus 10), 0, lp, 15, ct1, cx0, cy0, (px0 plus pw minus 6), cy1)
@@ -1113,15 +1112,15 @@ Define bapp files draw with ctx as whole number and slot as whole number and x a
         Set compact to 1
     End if
     If compact is 0
-        Run bui comp button with ctx, (x plus 8), (ty plus 4), 96, 26, "+ New folder", 0, cx0, cy0, cx1, cy1
-        Run bui comp button with ctx, (x plus 110), (ty plus 4), 48, 26, "Cut", 0, cx0, cy0, cx1, cy1
-        Run bui comp button with ctx, (x plus 164), (ty plus 4), 54, 26, "Copy", 0, cx0, cy0, cx1, cy1
-        Run bui comp button with ctx, (x plus 224), (ty plus 4), 56, 26, "Paste", 0, cx0, cy0, cx1, cy1
-        Run bui comp button with ctx, (x plus 286), (ty plus 4), 68, 26, "Rename", 0, cx0, cy0, cx1, cy1
+        Run bui comp button with ctx, (x plus 8), (ty plus 4), 112, 26, "+ New folder", 0, cx0, cy0, cx1, cy1
+        Run bui comp button with ctx, (x plus 126), (ty plus 4), 50, 26, "Cut", 0, cx0, cy0, cx1, cy1
+        Run bui comp button with ctx, (x plus 182), (ty plus 4), 60, 26, "Copy", 0, cx0, cy0, cx1, cy1
+        Run bui comp button with ctx, (x plus 248), (ty plus 4), 64, 26, "Paste", 0, cx0, cy0, cx1, cy1
+        Run bui comp button with ctx, (x plus 318), (ty plus 4), 76, 26, "Rename", 0, cx0, cy0, cx1, cy1
         If result of mem read u64 with (tab plus 40) is 1
-            Run bui comp button with ctx, (x plus 360), (ty plus 4), 76, 26, "Restore", 1, cx0, cy0, cx1, cy1
+            Run bui comp button with ctx, (x plus 400), (ty plus 4), 80, 26, "Restore", 1, cx0, cy0, cx1, cy1
         Otherwise
-            Run bui comp button with ctx, (x plus 360), (ty plus 4), 60, 26, "Trash", 0, cx0, cy0, cx1, cy1
+            Run bui comp button with ctx, (x plus 400), (ty plus 4), 66, 26, "Trash", 0, cx0, cy0, cx1, cy1
         End if
         # Right side: Sort, Grid/List toggle, Details pane toggle
         Set vmode to result of mem read u64 with (tab plus 48)
@@ -1288,7 +1287,7 @@ Define bapp files draw with ctx as whole number and slot as whole number and x a
                     Run bui fill alpha rect clip with ctx, (mx0 plus 4), (ry plus 1), (mw minus 16), (rowh minus 2), ccard, 110, cx0, cy0, cx1, cy1
                 End if
                 Set ic to result of bfiles icon rec with (rec)
-                Set di2 to result of bui draw icon clip with (ctx, (mx0 plus 10), (ry plus 4), ic, 24, cx0, cy0, cx1, cy1)
+                Set di2 to result of bui draw icon clip with (ctx, (mx0 plus 12), (ry plus 6), ic, 20, cx0, cy0, cx1, cy1)
                 # Inline rename box if editing this row!
                 Set ed to b plus 5120
                 If result of mem read u64 with (ed) is 1 and idx is result of mem read u64 with (tab plus 80)
@@ -1483,13 +1482,13 @@ Define bapp files draw with ctx as whole number and slot as whole number and x a
     Run bui fill alpha rect clip with ctx, x, stby, w, 26, csb, 255, cx0, cy0, cx1, cy1
     Run bui fill alpha rect clip with ctx, x, stby, w, 1, 7905490, 48, cx0, cy0, cx1, cy1
     Set tot it to result of mem read u64 with (tab plus 136)
-    Set dw0 to result of bui draw dec clip with (ctx, (x plus 12), (stby plus 6), 0, tot it, ct2, cx0, cy0, (x plus w), cy1)
-    Set dw1 to result of bui draw str clip with (ctx, (x plus 12 plus dw0), (stby plus 6), 0, " items", ct2, cx0, cy0, (x plus w), cy1)
+    Set sx1 to result of bui draw dec clip with (ctx, (x plus 12), (stby plus 6), 0, tot it, ct2, cx0, cy0, (x plus w), cy1)
+    Set sx2 to result of bui draw str clip with (ctx, sx1, (stby plus 6), 0, " items", ct2, cx0, cy0, (x plus w), cy1)
     Set scnt to result of bfiles sel count with (cnt)
     If scnt is greater than 0
-        Set dw2 to result of bui draw str clip with (ctx, (x plus 24 plus dw0 plus dw1), (stby plus 6), 0, "  ", ct3, cx0, cy0, (x plus w), cy1)
-        Set dw3 to result of bui draw dec clip with (ctx, (x plus 24 plus dw0 plus dw1 plus dw2), (stby plus 6), 0, scnt, ct2, cx0, cy0, (x plus w), cy1)
-        Set dw4 to result of bui draw str clip with (ctx, (x plus 24 plus dw0 plus dw1 plus dw2 plus dw3), (stby plus 6), 0, " selected", ct2, cx0, cy0, (x plus w), cy1)
+        Set sx3 to result of bui draw str clip with (ctx, (sx2 plus 12), (stby plus 6), 0, "  ", ct3, cx0, cy0, (x plus w), cy1)
+        Set sx4 to result of bui draw dec clip with (ctx, sx3, (stby plus 6), 0, scnt, ct2, cx0, cy0, (x plus w), cy1)
+        Set sx5 to result of bui draw str clip with (ctx, sx4, (stby plus 6), 0, " selected", ct2, cx0, cy0, (x plus w), cy1)
     End if
     # Toast message if active
     Set tp to b plus 5632
@@ -1499,9 +1498,9 @@ Define bapp files draw with ctx as whole number and slot as whole number and x a
         Set dt0 to result of bfiles draw cstr clip with (ctx, (x plus 220), (stby plus 6), 0, (tp plus 16), (result of mem read u64 with (tp plus 8)), cacc, cx0, cy0, (x plus w minus 100), cy1)
     End if
     If result of mem read u64 with (tab plus 48) is 0
-        Set dv0 to result of bui draw str clip with (ctx, (x plus w minus 92), (stby plus 6), 0, "Details view", ct3, cx0, cy0, (x plus w minus 6), cy1)
+        Set dv0 to result of bui draw str clip with (ctx, (x plus w minus 108), (stby plus 6), 0, "Details view", ct3, cx0, cy0, (x plus w minus 6), cy1)
     Otherwise
-        Set dv1 to result of bui draw str clip with (ctx, (x plus w minus 80), (stby plus 6), 0, "Grid view", ct3, cx0, cy0, (x plus w minus 6), cy1)
+        Set dv1 to result of bui draw str clip with (ctx, (x plus w minus 92), (stby plus 6), 0, "Grid view", ct3, cx0, cy0, (x plus w minus 6), cy1)
     End if
 End definition
 
@@ -1717,22 +1716,22 @@ Define bapp files click with slot as whole number and rx as whole number and ry 
     If ry is below 104
         Run mem write u64 with (b plus 88), 0
         If w is at least 620
-            If rx is at least 8 and rx is below 104
+            If rx is at least 8 and rx is below 120
                 Run bfiles action new folder with tab
                 Return 1
-            Otherwise if rx is at least 110 and rx is below 158
+            Otherwise if rx is at least 126 and rx is below 176
                 Run bfiles action clip with tab, 2
                 Return 1
-            Otherwise if rx is at least 164 and rx is below 218
+            Otherwise if rx is at least 182 and rx is below 242
                 Run bfiles action clip with tab, 1
                 Return 1
-            Otherwise if rx is at least 224 and rx is below 280
+            Otherwise if rx is at least 248 and rx is below 312
                 Run bfiles action paste with tab, 0
                 Return 1
-            Otherwise if rx is at least 286 and rx is below 354
+            Otherwise if rx is at least 318 and rx is below 394
                 Run bfiles begin rename with tab
                 Return 1
-            Otherwise if rx is at least 360 and rx is below 436
+            Otherwise if rx is at least 400 and rx is below 480
                 Run bfiles action trash with tab
                 Return 1
             Otherwise if rx is at least (w minus 186) and rx is below (w minus 132)

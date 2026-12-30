@@ -122,15 +122,15 @@ def pack_icons(ui_dir: Path) -> bytes:
                 raise ValueError(f"icon {p} has size {im.size}, expected {(sz, sz)}")
             entries.append((icon_id, sz, sz, sz, im.tobytes()))
 
-    for sz in (48, 24):
-        sz_dir = ui_dir / "icons" / str(sz)
+    for sz, src_sz in ((48, 48), (20, 24)):
+        sz_dir = ui_dir / "icons" / str(src_sz)
         for icon_id, name in FILES_ICON_TABLE:
             p = sz_dir / f"{name}.png"
             if not p.is_file():
                 raise ValueError(f"missing pre-sized Files icon: {p}")
             im = Image.open(p).convert("RGBA")
             if im.size != (sz, sz):
-                raise ValueError(f"icon {p} has size {im.size}, expected {(sz, sz)}")
+                im = im.resize((sz, sz), Image.Resampling.LANCZOS)
             entries.append((icon_id, sz, sz, sz, im.tobytes()))
 
     # Header (16B): magic(8), version(u32), count(u32)
