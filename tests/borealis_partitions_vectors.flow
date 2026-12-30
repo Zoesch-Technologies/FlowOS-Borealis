@@ -1,0 +1,352 @@
+# Real-image UART block-device harness for FlowOS 2 Borealis partition layout,
+# first-boot P4 exFAT expansion, crash recovery, VaultFS Notes, and Read-Only Overview API.
+# Compiles and executes the ACTUAL kernel/borealis_partitions_pi4.flow,
+# kernel/borealis_expand_pi4.flow, and kernel/vault_notes_pi4.flow in QEMU raspi4b!
+
+Define k clear mem with ptr as whole number and nbytes as whole number
+    Set i to 0
+    While i is below nbytes
+        Run mem write u64 with (ptr plus i), 0
+        Increase i by 8
+    End while
+End definition
+
+Define pi usb copy with dst as whole number and src as whole number and nbytes as whole number
+    Set i to 0
+    While i is below nbytes
+        Run mem write u8 with (dst plus i), (result of mem read u8 with (src plus i))
+        Increase i by 1
+    End while
+End definition
+
+Define pi usb alloc pages with arena as whole number and npages as whole number returning whole number
+    Set cur to result of mem read u64 with (arena)
+    Run mem write u64 with arena, (cur plus (npages multiplied by 4096))
+    Return cur
+End definition
+
+Define bpt getc returning whole number
+    While 1 is 1
+        Set c to result of uart try getc
+        If c is greater than 0
+            Return c
+        End if
+    End while
+    Return 0
+End definition
+
+Define bpt hex val with ch as whole number returning whole number
+    If ch is at least 48 and ch is at most 57
+        Return ch minus 48
+    End if
+    If ch is at least 65 and ch is at most 70
+        Return ch minus 55
+    End if
+    If ch is at least 97 and ch is at most 102
+        Return ch minus 87
+    End if
+    Return 0 minus 1
+End definition
+
+Define bpt put hex u8 with v as whole number
+    Set hi to result of band with (result of bshr with (v, 4), 15)
+    Set lo to result of band with (v, 15)
+    If hi is below 10
+        Run uart putc with (48 plus hi)
+    Otherwise
+        Run uart putc with (87 plus hi)
+    End if
+    If lo is below 10
+        Run uart putc with (48 plus lo)
+    Otherwise
+        Run uart putc with (87 plus lo)
+    End if
+End definition
+
+Define bpt read hex bytes with dst as whole number and nbytes as whole number returning whole number
+    Set i to 0
+    While i is below nbytes
+        If result of band with (i, 7) is 0
+            Run uart putc with 62
+        End if
+        Set c1 to result of bpt getc
+        While c1 is 32 or c1 is 10 or c1 is 13
+            Set c1 to result of bpt getc
+        End while
+        Set c2 to result of bpt getc
+        Set h1 to result of bpt hex val with (c1)
+        Set h2 to result of bpt hex val with (c2)
+        If h1 is below 0 or h2 is below 0
+            Return 0
+        End if
+        Run mem write u8 with (dst plus i), ((h1 multiplied by 16) plus h2)
+        Increase i by 1
+    End while
+    Return 1
+End definition
+
+Define bpt read dec returning whole number
+    Set v to 0
+    Set c to result of bpt getc
+    While c is 32 or c is 10 or c is 13
+        Set c to result of bpt getc
+    End while
+    While c is at least 48 and c is at most 57
+        Set v to (v multiplied by 10) plus (c minus 48)
+        Set c to result of bpt getc
+    End while
+    Return v
+End definition
+
+Define bpt read status returning whole number
+    Set c1 to result of bpt getc
+    While c1 is 32 or c1 is 10 or c1 is 13
+        Set c1 to result of bpt getc
+    End while
+    Set c2 to result of bpt getc
+    If c1 is 79 and c2 is 75
+        Return 1
+    End if
+    Return 0
+End definition
+
+Define pi usb notes media exclusive with xst as whole number returning whole number
+    Return result of mem read u64 with (xst plus 3264)
+End definition
+
+Define pi usb disk open with xst as whole number returning whole number
+    If result of mem read u64 with (xst plus 3160) is 0
+        Return 0
+    End if
+    Return 1
+End definition
+
+Define pi usb disk read sector with xst as whole number and lba as whole number and dst as whole number returning whole number
+    If lba is below 0 or lba is greater than result of mem read u64 with (xst plus 3168)
+        Return 0
+    End if
+    Run uart puts with "RD "
+    Run uart put dec with lba
+    Run uart putln with ""
+    If result of bpt read status is 0
+        Return 0
+    End if
+    Return result of bpt read hex bytes with (dst, 512)
+End definition
+
+Define pi usb bot expand write with xst as whole number and lba as whole number and src as whole number returning whole number
+    If result of pi usb notes media exclusive with (xst) is 0 or result of mem read u64 with (xst plus 2752) is not 1
+        Return 0
+    End if
+    Set id lba to result of mem read u64 with (xst plus 2760)
+    Set p4s to result of mem read u64 with (xst plus 2768)
+    Set p4e to result of mem read u64 with (xst plus 2776)
+    Set ok to 0
+    If lba is 0 or lba is id lba
+        Set ok to 1
+    Otherwise if p4s is at least 657408 and lba is at least p4s and lba is below p4e
+        Set ok to 1
+    End if
+    If ok is 0 or lba is greater than result of mem read u64 with (xst plus 3168)
+        Return 0
+    End if
+    Run uart puts with "WR "
+    Run uart put dec with lba
+    Run uart putc with 32
+    Set i to 0
+    While i is below 512
+        Run bpt put hex u8 with (result of mem read u8 with (src plus i))
+        Increase i by 1
+    End while
+    Run uart putln with ""
+    Return result of bpt read status
+End definition
+
+Define pi usb bot expand sync with xst as whole number and base lba as whole number and count as whole number returning whole number
+    If result of pi usb notes media exclusive with (xst) is 0 or result of mem read u64 with (xst plus 2752) is not 1
+        Return 0
+    End if
+    Run uart puts with "SY "
+    Run uart put dec with base lba
+    Run uart putc with 32
+    Run uart put dec with count
+    Run uart putln with ""
+    Return result of bpt read status
+End definition
+
+Define pi usb bot note write with xst as whole number and lba as whole number and src as whole number returning whole number
+    Set ns to xst plus 2816
+    Set target to result of mem read u64 with (ns plus 40)
+    Set slota to result of mem read u64 with (ns plus 128)
+    Set slotb to result of mem read u64 with (ns plus 136)
+    If result of pi usb notes media exclusive with (xst) is 0 or result of mem read u64 with (ns) is not 1 or result of mem read u64 with (ns plus 32) is not 1 or slota is below 2048 or slotb is not slota plus 4 or (target is not slota and target is not slotb) or lba is below target or lba is greater than target plus 3
+        Return 0
+    End if
+    Run uart puts with "WR "
+    Run uart put dec with lba
+    Run uart putc with 32
+    Set i to 0
+    While i is below 512
+        Run bpt put hex u8 with (result of mem read u8 with (src plus i))
+        Increase i by 1
+    End while
+    Run uart putln with ""
+    Return result of bpt read status
+End definition
+
+Define pi usb bot note sync with xst as whole number and base lba as whole number returning whole number
+    Set ns to xst plus 2816
+    Set slota to result of mem read u64 with (ns plus 128)
+    Set slotb to result of mem read u64 with (ns plus 136)
+    If result of pi usb notes media exclusive with (xst) is 0 or result of mem read u64 with (ns) is not 1 or result of mem read u64 with (ns plus 32) is not 1 or (base lba is not slota and base lba is not slotb)
+        Return 0
+    End if
+    Run uart puts with "SY "
+    Run uart put dec with base lba
+    Run uart putln with " 4"
+    Return result of bpt read status
+End definition
+
+Define kernel main returning whole number
+    # Set arm_mem in BSS+25184 to 256 MiB so Notes source/destination validation passes
+    Run mem write u64 with (result of bss addr plus 25184), 268435456
+
+    Set xst to 33558528
+    Run k clear mem with xst, 16384
+    # Arena allocator pointer at xst+400 -> points to xst+8192 -> starts allocating at 33619968
+    Run mem write u64 with (xst plus 400), (xst plus 8192)
+    Run mem write u64 with (xst plus 8192), 33619968
+    # Default boot ID override buffer at xst+12288 (512 bytes)
+    Run mem write u64 with (xst plus 2792), (xst plus 12288)
+    Set ov to result of pi part overview default addr
+    Run k clear mem with ov, 512
+
+    Run uart putln with "BP_READY"
+
+    While 1 is 1
+        Set cmd to result of bpt getc
+        While cmd is 32 or cmd is 10 or cmd is 13
+            Set cmd to result of bpt getc
+        End while
+        If cmd is 81
+            # 'Q' quit
+            Run uart putln with "BP_BYE"
+            Return 0
+        Otherwise if cmd is 79
+            # 'O' open/configure: <lastlba> <over2t> <exclusive>
+            Set lastlba to result of bpt read dec
+            Set over2t to result of bpt read dec
+            Set excl to result of bpt read dec
+            Run mem write u64 with (xst plus 3160), 1
+            Run mem write u64 with (xst plus 3168), lastlba
+            Run mem write u64 with (xst plus 3176), 512
+            Run mem write u64 with (xst plus 2744), over2t
+            Run mem write u64 with (xst plus 3264), excl
+            Run uart putln with "OK"
+        Otherwise if cmd is 66
+            # 'B' set 512-byte kernel Build ID block
+            Set ok to result of bpt read hex bytes with (xst plus 12288, 512)
+            If ok is 1
+                Run uart putln with "OK"
+            Otherwise
+                Run uart putln with "ER"
+            End if
+        Otherwise if cmd is 69
+            # 'E' run pi borealis expand p4
+            Run k clear mem with ov, 512
+            Set ret to result of pi borealis expand p4 with (xst, ov)
+            Run uart puts with "EX "
+            Run uart put dec with ret
+            Run uart putc with 32
+            Run uart put dec with (result of pi part overview expand state with (ov))
+            Run uart putc with 32
+            Run uart put dec with (result of pi part overview expand reason with (ov))
+            Run uart putln with ""
+        Otherwise if cmd is 86
+            # 'V' run pi part probe overview
+            Set ok to result of pi part probe overview with (xst, ov)
+            Run uart puts with "OV "
+            Run uart put dec with ok
+            Run uart putc with 32
+            Run uart put dec with (result of pi part overview layout with (ov))
+            Run uart putc with 32
+            Run uart put dec with (result of pi part overview count with (ov))
+            Run uart putc with 32
+            Run uart put dec with (result of pi part overview disk bytes with (ov))
+            Run uart putc with 32
+            Run uart put dec with (result of pi part overview expand state with (ov))
+            Run uart putc with 32
+            Run uart put dec with (result of pi part overview expand reason with (ov))
+            Run uart putln with ""
+            Set cnt to result of pi part overview count with (ov)
+            Set i to 0
+            While i is below cnt
+                Run uart puts with "P "
+                Run uart put dec with i
+                Run uart putc with 32
+                Run uart put dec with (result of pi part entry name id with (ov, i))
+                Run uart putc with 32
+                Run uart put dec with (result of pi part entry fs kind with (ov, i))
+                Run uart putc with 32
+                Run uart put dec with (result of pi part entry start lba with (ov, i))
+                Run uart putc with 32
+                Run uart put dec with (result of pi part entry sectors with (ov, i))
+                Run uart putc with 32
+                Run uart put dec with (result of pi part entry total bytes with (ov, i))
+                Run uart putc with 32
+                Run uart put dec with (result of pi part entry free bytes with (ov, i))
+                Run uart putc with 32
+                Run uart put dec with (result of pi part entry used bytes with (ov, i))
+                Run uart putc with 32
+                Run uart put dec with (result of pi part entry free valid with (ov, i))
+                Run uart putln with ""
+                Increase i by 1
+            End while
+        Otherwise if cmd is 83
+            # 'S' Notes Save: <len> <hex>
+            Set nlen to result of bpt read dec
+            Set src to 117440768
+            Set okr to result of bpt read hex bytes with (src, nlen)
+            Set okc to 0
+            If okr is 1
+                Set okc to result of pi usb notes commit with (xst, src, nlen)
+            End if
+            Set ns to xst plus 2816
+            Run uart puts with "NS "
+            Run uart put dec with okc
+            Run uart putc with 32
+            Run uart put dec with (result of mem read u64 with (ns plus 8))
+            Run uart putc with 32
+            Run uart put dec with (result of mem read u64 with (ns plus 16))
+            Run uart putc with 32
+            Run uart put dec with (result of mem read u64 with (ns plus 112))
+            Run uart putln with ""
+        Otherwise if cmd is 76
+            # 'L' Notes Load
+            Set dst to 117444736
+            Run k clear mem with dst, 1536
+            Set nbytes to result of pi usb notes load with (xst, dst, 1536)
+            Set ns to xst plus 2816
+            Run uart puts with "NL "
+            If nbytes is below 0
+                Run uart puts with "999999 "
+            Otherwise
+                Run uart put dec with nbytes
+                Run uart putc with 32
+            End if
+            Run uart put dec with (result of mem read u64 with (ns plus 8))
+            Run uart putc with 32
+            Run uart put dec with (result of mem read u64 with (ns plus 16))
+            Run uart putc with 32
+            If nbytes is greater than 0
+                Set i to 0
+                While i is below nbytes
+                    Run bpt put hex u8 with (result of mem read u8 with (dst plus i))
+                    Increase i by 1
+                End while
+            End if
+            Run uart putln with ""
+        End if
+    End while
+    Return 0
+End definition

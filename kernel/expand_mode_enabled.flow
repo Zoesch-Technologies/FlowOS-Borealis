@@ -1,0 +1,4 @@
+# Build setting: first-boot Borealis P4 ("My Files") exFAT expansion ENABLED.
+Define pi borealis expand build enable returning whole number
+    Return 1
+End definition

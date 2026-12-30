@@ -530,6 +530,8 @@ Define kernel main
             Run mem write u64 with (usb st plus 8), (result of mem read u64 with (fullusb st plus 200))
             Run mem write u64 with (usb st plus 16), (result of mem read u64 with (fullusb st plus 208))
             Run uart putln with "[FLOW-PI4] USB_CONTROLLER_ACK"
+            Run pi boot stage with "Storage: Preparing My Files partition"
+            Set borealis stor ok to result of pi borealis storage boot with (fullusb st)
         Otherwise
             Run uart putln with "[FLOW-PI4] USB_CONTROLLER_UNVERIFIED"
         End if
