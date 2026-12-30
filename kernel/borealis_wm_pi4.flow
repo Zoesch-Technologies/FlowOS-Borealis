@@ -572,6 +572,34 @@ Define bwm open window with appid as whole number and x as whole number and y as
         Return 0
     End if
     Set st to result of bwm base
+    # Every newly opened window starts fully inside the desktop work area.
+    Set osw to result of mem read u64 with (st plus 8)
+    Set otop to result of bwm topbar h
+    Set obottom to (result of mem read u64 with (st plus 16)) minus 104
+    If w is below 420
+        Set w to 420
+    End if
+    If h is below 300
+        Set h to 300
+    End if
+    If w is greater than osw
+        Set w to osw
+    End if
+    If h is greater than (obottom minus otop)
+        Set h to obottom minus otop
+    End if
+    If x plus w is greater than osw
+        Set x to osw minus w
+    End if
+    If x is below 0
+        Set x to 0
+    End if
+    If y plus h is greater than obottom
+        Set y to obottom minus h
+    End if
+    If y is below otop
+        Set y to otop
+    End if
     Set wid to result of mem read u64 with (st plus 40)
     Run mem write u64 with (st plus 40), (wid plus 1)
     Set wp to result of bwm slot ptr with (slot)
@@ -1527,7 +1555,13 @@ Define bwm default x with appid as whole number and sw as whole number returning
         Set cx to 48
     End if
     If cx plus w is greater than sw minus 48
-        Set cx to 72 plus (result of band with (cidx, 3)) multiplied by 40
+        Set cx to sw plus 1
+        If result of mem read u64 with (st plus 320) is 0
+            Set cx to sw minus w
+            If cx is below 0
+                Set cx to 0
+            End if
+        End if
     End if
     Return cx
 End definition
@@ -1556,10 +1590,21 @@ Define bwm launch focus app with appid as whole number returning whole number
     Set st to result of bwm base
     Set sw to result of mem read u64 with (st plus 8)
     Set sh to result of mem read u64 with (st plus 16)
-    Set dx to result of bwm default x with (appid, sw)
-    Set dy to result of bwm default y with (appid)
+    Set cidx to result of mem read u64 with (st plus 320)
+    If cidx is below 0 or cidx is at least 6
+        Run mem write u64 with (st plus 320), 0
+    End if
     Set dw to result of bwm default w with (appid, sw)
     Set dh to result of bwm default h with (appid, sh)
+    Set dx to result of bwm default x with (appid, sw)
+    Set cidx to result of mem read u64 with (st plus 320)
+    Set wanted y to 82 plus cidx multiplied by 38
+    # Restart the cascade when this window would cross the work area.
+    If wanted y plus dh is greater than (sh minus 104) or dx plus dw is greater than sw or dx is below 0
+        Run mem write u64 with (st plus 320), 0
+        Set dx to result of bwm default x with (appid, sw)
+    End if
+    Set dy to result of bwm default y with (appid)
     Set slot to result of bwm open window with (appid, dx, dy, dw, dh)
     If slot is 0
         Run uart putln with "[FLOW-PI4] BWM_WINDOW_LIMIT_REACHED"

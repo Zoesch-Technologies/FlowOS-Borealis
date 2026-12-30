@@ -220,6 +220,94 @@ Define kernel main
     Set sk to result of bwm start handle key with (112)
     Run wm eq with (result of bwm start filtered app with (0)), 21, "Start search 'help' matches Help (21)"
     Run bwm close overlays
+    # 14. New windows stay inside the work area and the cascade wraps.
+    Run bwm close overlays
+    Set cci to 1
+    While cci is at most 8
+        Run bwm close with cci
+        Increase cci by 1
+    End while
+    Set cres to 0
+    While cres is below 3
+        Set csw to 1920
+        Set csh to 1080
+        If cres is 1
+            Set csw to 1280
+            Set csh to 720
+        Otherwise if cres is 2
+            Set csw to 1024
+            Set csh to 600
+        End if
+        Run mem write u64 with (st plus 8), csw
+        Run mem write u64 with (st plus 16), csh
+        Run mem write u64 with (st plus 320), 0
+        Set cinside to 1
+        Set cwrap to 0
+        Set cfirsty to 0
+        Set cnext to 1
+        Set cn to 0
+        While cn is below 24
+            Set capp to cnext
+            Increase cnext by 1
+            If cnext is greater than 6
+                Set cnext to 1
+            End if
+            Set cbefore to result of mem read u64 with (st plus 320)
+            Set clr to result of bwm launch focus app with (capp)
+            Set cs to result of bwm find app slot with (capp)
+            If cs is 0
+                Set cinside to 0
+            Otherwise
+                Set cwp to result of bwm slot ptr with (cs)
+                Set cwx to result of mem read u64 with (cwp plus 32)
+                Set cwy to result of mem read u64 with (cwp plus 40)
+                Set cww to result of mem read u64 with (cwp plus 48)
+                Set cwh to result of mem read u64 with (cwp plus 56)
+                If cwx is below 0 or cwy is below 44
+                    Set cinside to 0
+                End if
+                If cwx plus cww is greater than csw or cwy plus cwh is greater than (csh minus 104)
+                    Set cinside to 0
+                End if
+                If result of mem read u64 with (cwp plus 72) is not cwy
+                    Set cinside to 0
+                End if
+                If cn is 0
+                    Set cfirsty to cwy
+                Otherwise if cbefore is greater than 0 and cwy is cfirsty
+                    Set cwrap to 1
+                End if
+                Run bwm close with cs
+            End if
+            Increase cn by 1
+        End while
+        If cres is 0
+            Run wm chk with cinside, "24 cascaded windows stay inside 1920x1080 work area"
+            Run wm chk with cwrap, "1080p cascade wraps before overlapping tray"
+        Otherwise if cres is 1
+            Run wm chk with cinside, "24 cascaded windows stay inside 1280x720 work area"
+            Run wm chk with cwrap, "720p cascade wraps before overlapping tray"
+        Otherwise
+            Run wm chk with cinside, "24 cascaded windows stay inside 1024x600 work area"
+        End if
+        Increase cres by 1
+    End while
+
+    Run mem write u64 with (st plus 8), 1280
+    Run mem write u64 with (st plus 16), 720
+    Set cbig to result of bwm open window with (1, 1200, 700, 3000, 2000)
+    Set cbwp to result of bwm slot ptr with (cbig)
+    Set cbound to 0
+    If result of mem read u64 with (cbwp plus 32) is 0 and result of mem read u64 with (cbwp plus 40) is 44 and result of mem read u64 with (cbwp plus 48) is 1280 and result of mem read u64 with (cbwp plus 56) is 572
+        Set cbound to 1
+    End if
+    Run wm chk with cbound, "oversized new window is fitted above tray"
+    Run bwm close with cbig
+    Set cneg to result of bwm open window with (1, (0 minus 50), (0 minus 20), 600, 400)
+    Set cnwp to result of bwm slot ptr with (cneg)
+    Run wm eq with (result of mem read u64 with (cnwp plus 32)), 0, "new window cannot start left of screen"
+    Run wm eq with (result of mem read u64 with (cnwp plus 40)), 44, "new window cannot start above top bar"
+
     Run uart putln with "BOREALIS_WM_DONE"
     While 1 is 1
         Run arm wfi

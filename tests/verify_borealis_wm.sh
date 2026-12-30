@@ -14,5 +14,5 @@ python3 scripts/pack_borealis_ui.py build/pi4/borealis_wm.raw assets/borealis-ui
 timeout 12 "$QEMU_PI4" -M raspi4b -kernel build/pi4/borealis_wm.raw -display none -serial stdio -monitor none > build/pi4/borealis_wm.log 2>&1 || test "$?" = 124
 cat build/pi4/borealis_wm.log
 grep -q BOREALIS_WM_DONE build/pi4/borealis_wm.log
-test "$(grep -c '^PASS ' build/pi4/borealis_wm.log)" = 54
+test "$(grep -c '^PASS ' build/pi4/borealis_wm.log)" = 62
 ! grep -q '^FAIL ' build/pi4/borealis_wm.log
