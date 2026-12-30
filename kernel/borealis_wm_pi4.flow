@@ -63,7 +63,7 @@ End definition
 
 Define bwm windowed app with appid as whole number returning whole number
     # Stage 1 windowed apps: Settings (1), Notes (3), Terminal (4), Calculator (2)
-    If appid is 1 or appid is 3 or appid is 4 or appid is 2
+    If appid is 1 or appid is 3 or appid is 4 or appid is 2 or appid is 6
         Return 1
     End if
     Return 0
@@ -1489,6 +1489,31 @@ Define bwm handle mouse with ctx as whole number and mx as whole number and my a
         Set d1 to result of bwm render frame with (ctx, 0)
     End if
 
+    # Right-click press edge or scroll wheel routed directly to hit window client area
+    Set rdown to result of band with (buttons, 2)
+    Set prdown to result of band with (prev, 2)
+    If (rdown is not 0 and prdown is 0) or buttons is 16 or buttons is 32
+        Set rhit to result of bwm hit test window with (mx, my)
+        If rhit is not 0
+            Run bwm focus with rhit
+            Set rwp to result of bwm slot ptr with (rhit)
+            Set rwx to result of mem read u64 with (rwp plus 32)
+            Set rwy to result of mem read u64 with (rwp plus 40)
+            Set rww to result of mem read u64 with (rwp plus 48)
+            Set rwh to result of mem read u64 with (rwp plus 56)
+            Set rth to result of bwm titlebar h
+            If my is at least (rwy plus rth)
+                Set rapp to result of mem read u64 with (rwp plus 16)
+                Set rch to result of bwm app click with (rhit, rapp, (mx minus rwx minus 1), (my minus rwy minus rth), (rww minus 2), (rwh minus rth minus 1))
+                If rch is 1
+                    Run bwm damage window with rhit
+                End if
+                Set dr0 to result of bwm render frame with (ctx, 0)
+            End if
+            Return 0
+        End if
+    End if
+
     # Press edge (mouse button 1 just pressed)
     If down is 1 and pdown is 0
         # 1. Check floating bottom tray first (always accessible)
@@ -1658,10 +1683,29 @@ Define bwm uart decode esc with ctx as whole number and mstate as whole number r
     If c1 is 120 or c1 is 88
         Return 242
     End if
+    If c1 is 79
+        Set co to result of bwm uart wait ch with (20000)
+        If co is 81
+            Return 248
+        End if
+        Return 27
+    End if
     If c1 is not 91
         Return 27
     End if
     Set c2 to result of bwm uart wait ch with (20000)
+    If c2 is 65
+        Return 243
+    Otherwise if c2 is 66
+        Return 244
+    Otherwise if c2 is 67
+        Return 245
+    Otherwise if c2 is 68
+        Return 246
+    Otherwise if c2 is 51
+        Set c3 to result of bwm uart wait ch with (20000)
+        Return 247
+    End if
     If c2 is not 60
         Return 27
     End if
@@ -1717,8 +1761,23 @@ Define bwm uart decode esc with ctx as whole number and mstate as whole number r
     # SGR btn: 0=left press, 32=left drag, 35=move (no button), term 'm'=release
     Set btns to 0
     If term is 77
-        If p0 is 0 or p0 is 32
-            Set btns to 1
+        If p0 is 64
+            Set btns to 16
+        Otherwise if p0 is 65
+            Set btns to 32
+        Otherwise
+            Set bcode to result of band with (p0, 3)
+            If bcode is 0
+                Set btns to 1
+            Otherwise if bcode is 2
+                Set btns to 2
+            End if
+            If result of band with (p0, 4) is not 0
+                Set btns to result of bor with (btns, 4)
+            End if
+            If result of band with (p0, 16) is not 0
+                Set btns to result of bor with (btns, 8)
+            End if
         End if
     End if
     Run mem write u64 with (mstate plus 0), mx

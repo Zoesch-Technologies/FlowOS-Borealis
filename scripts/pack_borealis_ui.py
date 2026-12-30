@@ -63,6 +63,23 @@ ICON_TABLE = [
 ]
 
 
+
+FILES_ICON_TABLE = [
+    (30, "file-folder"),
+    (31, "file-document"),
+    (32, "file-text"),
+    (33, "file-picture"),
+    (34, "file-music"),
+    (35, "file-video"),
+    (36, "file-zip"),
+    (37, "file-package"),
+    (38, "file-myfilesdrive"),
+    (39, "file-usbdrive"),
+    (40, "file-systemdrive"),
+    (41, "file-trashempty"),
+    (42, "file-trashfull"),
+]
+
 def check_memory_map(regions: list[tuple[str, int, int]]) -> None:
     """Verify every (name, start, end) region is valid and strictly non-overlapping."""
     ordered = sorted(regions, key=lambda r: r[1])
@@ -100,6 +117,17 @@ def pack_icons(ui_dir: Path) -> bytes:
             p = sz_dir / f"{name}.png"
             if not p.is_file():
                 raise ValueError(f"missing pre-sized icon: {p}")
+            im = Image.open(p).convert("RGBA")
+            if im.size != (sz, sz):
+                raise ValueError(f"icon {p} has size {im.size}, expected {(sz, sz)}")
+            entries.append((icon_id, sz, sz, sz, im.tobytes()))
+
+    for sz in (48, 24):
+        sz_dir = ui_dir / "icons" / str(sz)
+        for icon_id, name in FILES_ICON_TABLE:
+            p = sz_dir / f"{name}.png"
+            if not p.is_file():
+                raise ValueError(f"missing pre-sized Files icon: {p}")
             im = Image.open(p).convert("RGBA")
             if im.size != (sz, sz):
                 raise ValueError(f"icon {p} has size {im.size}, expected {(sz, sz)}")

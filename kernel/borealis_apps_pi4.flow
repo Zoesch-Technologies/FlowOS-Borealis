@@ -497,6 +497,8 @@ Define bwm draw app content with ctx as whole number and slot as whole number an
         Run bapp term draw with ctx, x, y, w, h, cx0, cy0, cx1, cy1
     Otherwise if appid is 2
         Run bapp calc draw with ctx, x, y, w, h, cx0, cy0, cx1, cy1
+    Otherwise if appid is 6
+        Run bapp files draw with ctx, slot, x, y, w, h, cx0, cy0, cx1, cy1
     End if
 End definition
 
@@ -507,6 +509,8 @@ Define bwm app click with slot as whole number and appid as whole number and rx 
         Return result of bapp notes click with (rx, ry)
     Otherwise if appid is 2
         Return result of bapp calc click with (rx, ry, w)
+    Otherwise if appid is 6
+        Return result of bapp files click with (slot, rx, ry, w, h)
     End if
     Return 0
 End definition
@@ -523,6 +527,8 @@ Define bwm app key with slot as whole number and appid as whole number and ch as
         Return result of ui term key with (appbase, ch)
     Otherwise if appid is 2
         Return result of ui calc key with (appbase, ch)
+    Otherwise if appid is 6
+        Return result of bapp files key with (slot, ch)
     End if
     Return 0
 End definition

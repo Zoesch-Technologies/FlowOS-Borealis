@@ -117,6 +117,12 @@ cat \
     kernel/borealis_assets_pi4.flow \
     kernel/borealis_wm_pi4.flow \
     kernel/borealis_components_pi4.flow \
+    kernel/borealis_block_pi4.flow \
+    kernel/borealis_block_hw_pi4.flow \
+    kernel/borealis_exfat_pi4.flow \
+    kernel/borealis_fat32_lfn_pi4.flow \
+    kernel/borealis_fileops_pi4.flow \
+    kernel/borealis_files_app_pi4.flow \
     kernel/borealis_apps_pi4.flow \
     kernel/mmu_mode_cached.flow \
     kernel/flow_kernel_pi4.flow \
