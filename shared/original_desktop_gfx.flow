@@ -62,32 +62,13 @@ Define og fill rect with ctx as whole number and x as whole number and y as whol
     If y1 is greater than h
         Set y1 to h
     End if
-    Set col64 to result of bor with (col, result of bshl with (col, 32))
+    If x0 is at least x1 or y0 is at least y1
+        Return
+    End if
     Set cy to y0
     While cy is below y1
-        Set row to buf plus cy multiplied by pitch
-        Set cx to x0
-        # ARM64 bare-metal normal-memory alignment: align pair stores.
-        If result of band with (cx, 1) is 1 and cx is below x1
-            Run mem write u32 with (row plus cx multiplied by 4), col
-            Increase cx by 1
-        End if
-        While cx plus 8 is at most x1
-            Set rp to row plus cx multiplied by 4
-            Run mem write u64 with (rp plus 0), col64
-            Run mem write u64 with (rp plus 8), col64
-            Run mem write u64 with (rp plus 16), col64
-            Run mem write u64 with (rp plus 24), col64
-            Increase cx by 8
-        End while
-        While cx plus 2 is at most x1
-            Run mem write u64 with (row plus cx multiplied by 4), col64
-            Increase cx by 2
-        End while
-        While cx is below x1
-            Run mem write u32 with (row plus cx multiplied by 4), col
-            Increase cx by 1
-        End while
+        Set row to buf plus cy multiplied by pitch plus x0 multiplied by 4
+        Run arm gfx fill span with row, (x1 minus x0), col
         Increase cy by 1
     End while
 End definition
@@ -150,26 +131,13 @@ Define og fill rect alpha with ctx as whole number and x as whole number and y a
     If y1 is greater than h
         Set y1 to h
     End if
-    Set inv to 255 minus alpha
-    Set fr to result of band with (result of bshr with (col, 16), 255)
-    Set fg to result of band with (result of bshr with (col, 8), 255)
-    Set fb to result of band with (col, 255)
+    If x0 is at least x1 or y0 is at least y1 or alpha is greater than 255
+        Return
+    End if
     Set cy to y0
     While cy is below y1
-        Set row to buf plus cy multiplied by pitch
-        Set cx to x0
-        While cx is below x1
-            Set addr to row plus cx multiplied by 4
-            Set bg to result of mem read u32 with (addr)
-            Set br to result of band with (result of bshr with (bg, 16), 255)
-            Set bgc to result of band with (result of bshr with (bg, 8), 255)
-            Set bb to result of band with (bg, 255)
-            Set rr to result of bshr with (fr multiplied by alpha plus br multiplied by inv plus 128, 8)
-            Set gg to result of bshr with (fg multiplied by alpha plus bgc multiplied by inv plus 128, 8)
-            Set b2 to result of bshr with (fb multiplied by alpha plus bb multiplied by inv plus 128, 8)
-            Run mem write u32 with addr, (result of bor with (result of bor with (result of bshl with (rr, 16), result of bshl with (gg, 8)), b2))
-            Increase cx by 1
-        End while
+        Set row to buf plus cy multiplied by pitch plus x0 multiplied by 4
+        Run arm gfx blend span with row, (x1 minus x0), col, alpha
         Increase cy by 1
     End while
 End definition
@@ -825,18 +793,10 @@ Define og blit fast with ctx as whole number and src buf as whole number
     Set dst to result of mem read u64 with (ctx plus 0)
     Set w to result of mem read u64 with (ctx plus 16)
     Set h to result of mem read u64 with (ctx plus 24)
-    Set tot bytes to w multiplied by h multiplied by 4
-    Set off to 0
-    While off plus 32 is at most tot bytes
-        Run mem write u64 with (dst plus off), (result of mem read u64 with (src buf plus off))
-        Run mem write u64 with (dst plus off plus 8), (result of mem read u64 with (src buf plus off plus 8))
-        Run mem write u64 with (dst plus off plus 16), (result of mem read u64 with (src buf plus off plus 16))
-        Run mem write u64 with (dst plus off plus 24), (result of mem read u64 with (src buf plus off plus 24))
-        Increase off by 32
-    End while
-    While off plus 8 is at most tot bytes
-        Run mem write u64 with (dst plus off), (result of mem read u64 with (src buf plus off))
-        Increase off by 8
+    Set py to 0
+    While py is below h
+        Run arm gfx copy span with (src buf plus py multiplied by w multiplied by 4), (dst plus py multiplied by w multiplied by 4), w
+        Increase py by 1
     End while
 End definition
 
@@ -867,23 +827,7 @@ Define og hline alpha with ctx as whole number and x as whole number and y as wh
     Set buf to result of mem read u64 with (ctx plus 0)
     Set pitch to result of mem read u64 with (ctx plus 32)
     Set row to buf plus py multiplied by pitch
-    Set inv to 255 minus alpha
-    Set fr to result of band with (result of bshr with (col, 16), 255)
-    Set fg to result of band with (result of bshr with (col, 8), 255)
-    Set fb to result of band with (col, 255)
-    Set cx to x0
-    While cx is below x1
-        Set addr to row plus cx multiplied by 4
-        Set bg to result of mem read u32 with (addr)
-        Set br to result of band with (result of bshr with (bg, 16), 255)
-        Set bgc to result of band with (result of bshr with (bg, 8), 255)
-        Set bb to result of band with (bg, 255)
-        Set rr to result of bshr with (fr multiplied by alpha plus br multiplied by inv plus 128, 8)
-        Set gg to result of bshr with (fg multiplied by alpha plus bgc multiplied by inv plus 128, 8)
-        Set b2 to result of bshr with (fb multiplied by alpha plus bb multiplied by inv plus 128, 8)
-        Run mem write u32 with addr, (result of bor with (result of bor with (result of bshl with (rr, 16), result of bshl with (gg, 8)), b2))
-        Increase cx by 1
-    End while
+    Run arm gfx blend span with (row plus x0 multiplied by 4), (x1 minus x0), col, alpha
 End definition
 
 # Multi-layer feathered soft rounded drop shadow under floating 3D cards, windows & dock

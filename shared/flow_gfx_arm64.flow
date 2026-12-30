@@ -54,33 +54,10 @@ Define gfx fill rect with ctx as whole number and x as whole number and y as who
     End if
     Set buf to result of mem read u64 with (ctx plus 0)
     Set pitch to result of mem read u64 with (ctx plus 32)
-    Set pair to result of bor with (col, result of bshl with (col, 32))
     Set py to y0
     While py is below y1
         Set addr to buf plus py multiplied by pitch plus x0 multiplied by 4
-        Set endaddr to addr plus (x1 minus x0) multiplied by 4
-        If result of band with (addr, 7) is not 0
-            Run mem write u32 with addr, col
-            Increase addr by 4
-        End if
-        While addr plus 64 is at most endaddr
-            Run mem write u64 with (addr plus 0), pair
-            Run mem write u64 with (addr plus 8), pair
-            Run mem write u64 with (addr plus 16), pair
-            Run mem write u64 with (addr plus 24), pair
-            Run mem write u64 with (addr plus 32), pair
-            Run mem write u64 with (addr plus 40), pair
-            Run mem write u64 with (addr plus 48), pair
-            Run mem write u64 with (addr plus 56), pair
-            Increase addr by 64
-        End while
-        While addr plus 8 is at most endaddr
-            Run mem write u64 with addr, pair
-            Increase addr by 8
-        End while
-        If addr plus 4 is at most endaddr
-            Run mem write u32 with addr, col
-        End if
+        Run arm gfx fill span with addr, (x1 minus x0), col
         Increase py by 1
     End while
 End definition
@@ -297,38 +274,7 @@ Define gfx copy region with srcbase as whole number and dstbase as whole number 
     While row is below y plus rh
         Set src to srcbase plus row multiplied by spitch plus x multiplied by 4
         Set dst to dstbase plus row multiplied by dpitch plus x multiplied by 4
-        Set last to dst plus rw multiplied by 4
-        # Device memory must remain naturally aligned. If modulo-8 differs,
-        # the u32 fallback is required for this row.
-        If result of band with (src, 7) is result of band with (dst, 7)
-            If result of band with (dst, 7) is not 0
-                Run mem write u32 with dst, (result of mem read u32 with (src))
-                Increase src by 4
-                Increase dst by 4
-            End if
-            While dst plus 64 is at most last
-                Run mem write u64 with (dst plus 0), (result of mem read u64 with (src plus 0))
-                Run mem write u64 with (dst plus 8), (result of mem read u64 with (src plus 8))
-                Run mem write u64 with (dst plus 16), (result of mem read u64 with (src plus 16))
-                Run mem write u64 with (dst plus 24), (result of mem read u64 with (src plus 24))
-                Run mem write u64 with (dst plus 32), (result of mem read u64 with (src plus 32))
-                Run mem write u64 with (dst plus 40), (result of mem read u64 with (src plus 40))
-                Run mem write u64 with (dst plus 48), (result of mem read u64 with (src plus 48))
-                Run mem write u64 with (dst plus 56), (result of mem read u64 with (src plus 56))
-                Increase src by 64
-                Increase dst by 64
-            End while
-            While dst plus 8 is at most last
-                Run mem write u64 with dst, (result of mem read u64 with (src))
-                Increase src by 8
-                Increase dst by 8
-            End while
-        End if
-        While dst plus 4 is at most last
-            Run mem write u32 with dst, (result of mem read u32 with (src))
-            Increase src by 4
-            Increase dst by 4
-        End while
+        Run arm gfx copy span with src, dst, rw
         Increase row by 1
     End while
     Run arm dsb
@@ -536,53 +482,11 @@ Define gfx blit canonical with ctx as whole number and canvas as whole number
     Set dst to result of mem read u64 with (ctx)
     Set pitch to result of mem read u64 with (ctx plus 32)
     Set order to result of mem read u64 with (ctx plus 56)
-    Set alpha to result of bor with (4278190080, result of bshl with (4278190080, 32))
-    Set red to result of bor with (16711680, result of bshl with (16711680, 32))
-    Set green to result of bor with (65280, result of bshl with (65280, 32))
-    Set blue to result of bor with (255, result of bshl with (255, 32))
     Set y to 0
     While y is below h
         Set src to canvas plus y multiplied by w multiplied by 4
         Set dp to dst plus y multiplied by pitch
-        Set edge to dp plus w multiplied by 4
-        If result of band with (src, 7) is result of band with (dp, 7)
-            If result of band with (dp, 7) is not 0
-                Run mem write u32 with dp, (result of gfx canonical pixel with ((result of mem read u32 with (src)), order))
-                Increase src by 4
-                Increase dp by 4
-            End if
-            If order is 1
-                While dp plus 8 is at most edge
-                    Set pair to result of mem read u64 with (src)
-                    Set rb to result of bshr with ((result of band with (pair, red)), 16)
-                    Set br to result of bshl with ((result of band with (pair, blue)), 16)
-                    Set pair to result of bor with (result of bor with (result of band with (pair, green), alpha), result of bor with (rb, br))
-                    Run mem write u64 with dp, pair
-                    Increase src by 8
-                    Increase dp by 8
-                End while
-            Otherwise
-                While dp plus 32 is at most edge
-                    Run mem write u64 with dp, (result of bor with ((result of mem read u64 with (src)), alpha))
-                    Run mem write u64 with (dp plus 8), (result of bor with ((result of mem read u64 with (src plus 8)), alpha))
-                    Run mem write u64 with (dp plus 16), (result of bor with ((result of mem read u64 with (src plus 16)), alpha))
-                    Run mem write u64 with (dp plus 24), (result of bor with ((result of mem read u64 with (src plus 24)), alpha))
-                    Increase src by 32
-                    Increase dp by 32
-                End while
-                While dp plus 8 is at most edge
-                    Run mem write u64 with dp, (result of bor with ((result of mem read u64 with (src)), alpha))
-                    Increase src by 8
-                    Increase dp by 8
-                End while
-            End if
-        End if
-        # Different modulo-8 pitches or a trailing pixel use natural u32.
-        While dp plus 4 is at most edge
-            Run mem write u32 with dp, (result of gfx canonical pixel with ((result of mem read u32 with (src)), order))
-            Increase src by 4
-            Increase dp by 4
-        End while
+        Run arm gfx convert span with src, dp, w, order
         Increase y by 1
     End while
 End definition

@@ -1,0 +1,17 @@
+Run baseline-kernel.img: [FLOW-PI4] FB_OK 1920x1080 BASE=0x000000003C100000, {'Settings': 0.09807869000042047, 'Home from Settings': 0.6780997209998532, 'Calculator': 0.06558717200005049, 'Home from Calculator': 0.6673094630000378, 'Notes': 0.07583631600027729, 'Home from Notes': 0.6733100469996316, 'Terminal': 0.06951427300009527, 'Home from Terminal': 1.129537423000329, 'Launcher': 0.0704512329998579, 'Home from Launcher': 0.0021316570000635693}
+Run kernel8.img: [FLOW-PI4] FB_OK 1920x1080 BASE=0x000000003C100000, {'Settings': 0.026432121000198094, 'Home from Settings': 0.25925262500004465, 'Calculator': 0.010478407999926276, 'Home from Calculator': 0.2499298650000128, 'Notes': 0.009843638999882387, 'Home from Notes': 0.2604869100000542, 'Terminal': 0.009170724999876256, 'Home from Terminal': 0.2596006779999698, 'Launcher': 0.01836078999986057, 'Home from Launcher': 0.002351866000026348}
+Run kernel8.img: [FLOW-PI4] FB_OK 1920x1080 BASE=0x000000003C100000, {'Settings': 0.056906314000116254, 'Home from Settings': 0.5685788870000579, 'Calculator': 0.021034942000369483, 'Home from Calculator': 0.5226004580003973, 'Notes': 0.0274638060000143, 'Home from Notes': 0.5307082469998932, 'Terminal': 0.023319385000377224, 'Home from Terminal': 0.5317010809999374, 'Launcher': 0.025372642999627715, 'Home from Launcher': 0.002915353999924264}
+Run baseline-kernel.img: [FLOW-PI4] FB_OK 1920x1080 BASE=0x000000003C100000, {'Settings': 0.17286875299987514, 'Home from Settings': 1.1725173149998227, 'Calculator': 0.13299397700029658, 'Home from Calculator': 1.1084363949998988, 'Notes': 0.07699396199996045, 'Home from Notes': 0.6936938809999447, 'Terminal': 0.06763001099989197, 'Home from Terminal': 0.7691643399998611, 'Launcher': 0.08058129800019742, 'Home from Launcher': 0.008441849999599071}
+Run baseline-kernel.img: [FLOW-PI4] FB_OK 1920x1080 BASE=0x000000003C100000, {'Settings': 0.056024224999873695, 'Home from Settings': 0.333513991000018, 'Calculator': 0.031906661999983044, 'Home from Calculator': 0.342230648000168, 'Notes': 0.03510452199998326, 'Home from Notes': 0.32297669000035967, 'Terminal': 0.03810558700024558, 'Home from Terminal': 0.3631246919999285, 'Launcher': 0.03637179399993329, 'Home from Launcher': 0.003107413000179804}
+Run kernel8.img: [FLOW-PI4] FB_OK 1920x1080 BASE=0x000000003C100000, {'Settings': 0.11699088200020924, 'Home from Settings': 1.053583921000154, 'Calculator': 0.03741894600034357, 'Home from Calculator': 1.0190052420002758, 'Notes': 0.038907250999727694, 'Home from Notes': 0.2717130700002599, 'Terminal': 0.0099179189996903, 'Home from Terminal': 0.25530932400033635, 'Launcher': 0.010524320000058651, 'Home from Launcher': 0.0015026940000097966}
+Transition | baseline median ms | candidate median ms | ratio
+Settings | 98.1 | 56.9 | 1.72x
+Home from Settings | 678.1 | 568.6 | 1.19x
+Calculator | 65.6 | 21.0 | 3.12x
+Home from Calculator | 667.3 | 522.6 | 1.28x
+Notes | 75.8 | 27.5 | 2.76x
+Home from Notes | 673.3 | 271.7 | 2.48x
+Terminal | 67.6 | 9.9 | 6.82x
+Home from Terminal | 769.2 | 259.6 | 2.96x
+Launcher | 70.5 | 18.4 | 3.84x
+Home from Launcher | 3.1 | 2.4 | 1.32x

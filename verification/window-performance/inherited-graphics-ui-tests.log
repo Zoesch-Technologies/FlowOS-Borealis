@@ -1,0 +1,87 @@
+=== verify_gfx_vectors ===
+PASS fill rect odd stride and clipped boundary
+PASS copy aligned region
+PASS copy respects outside
+PASS copy misaligned row
+PASS cursor draws on visible page
+PASS cursor leaves offscreen unchanged
+PASS cursor restores prior visible pixels
+PASS cursor clipped at bottom right
+PASS single-buffer full view fallback
+GFX_VECTOR_DONE
+qemu-system-aarch64: terminating on signal 15 from pid 17 (timeout)
+=== verify_viewcache ===
+PASS remember initial visible page
+PASS arbitrary app id remembered
+PASS changed diagnostic rejected
+PASS miss keeps current page
+PASS same visual state instant cached flip
+PASS visible pointer restored
+PASS no framebuffer copies
+PASS cursor hide restores pristine page
+PASS cursor state reset
+PASS redraw invalidates target page
+PASS failed mailbox ack returns miss
+PASS fallback retains confirmed visible page
+PASS failed ack disables hardware cache
+PASS failed ack invalidates first page
+PASS failed ack invalidates second page
+PASS cache metadata bounds
+VIEWCACHE_VECTOR_DONE
+
+PASS 16 native page-cache, exact signature, cursor hide, bounds and fallback assertions
+=== verify_blit ===
+PASS 1920x1080 order 0 ticks 93911862 -> 9430326
+PASS 1920x1080 order 1 ticks 149607390 -> 9562133
+PASS 33x3 order 0 ticks 5320 -> 734
+PASS 33x3 order 1 ticks 4276 -> 513
+BLIT_VECTOR_DONE
+
+PASS 4 exact native canonical framebuffer blits (both channel orders, full HD and odd stride)
+=== verify_pulse ===
+PASS stage advances one frame
+PASS moving light pixels drawn
+PASS original logo preserved
+PASS original tagline preserved
+PASS dirty flip mirrors moving light
+PASS next checkpoint moves phase
+PASS former glow core cleared
+PASS new glow core rendered
+PASS short message clears old long label
+PASS pulse wraps without delay
+PASS invalid bounds do not draw or mutate
+PULSE_VECTOR_DONE
+
+PASS 11 native boot pulse, label clearing, logo preservation and bounds assertions
+=== verify_app_runtime ===
+PASS Settings QEMU 0.025s
+PASS Home QEMU 0.290s
+PASS Settings repeat QEMU 0.002s
+PASS Home repeat QEMU 0.002s
+PASS Session detail toggle QEMU 0.000s
+PASS Session detail restore QEMU 0.149s
+PASS Refresh snapshot QEMU 0.000s
+PASS Keyboard All apps QEMU 0.166s
+PASS Keyboard Bench via All apps QEMU 0.007s
+PASS Bench exits QEMU 0.263s
+PASS Calculator QEMU 0.008s
+PASS Calculator exits QEMU 0.269s
+PASS Notes QEMU 0.014s
+PASS Notes exits QEMU 0.271s
+PASS Terminal QEMU 0.017s
+PASS Terminal exits QEMU 0.264s
+PASS Files no-device handling QEMU 0.014s
+PASS Files exits QEMU 0.267s
+PASS Network diagnostic QEMU 0.010s
+PASS Network diagnostic exits QEMU 0.260s
+PASS Marketplace catalog QEMU 0.027s
+PASS Marketplace exits QEMU 0.317s
+PASS FlowCode editor QEMU 0.021s
+PASS FlowCode returns Home QEMU 0.270s
+PASS FlowWord editor QEMU 0.013s
+PASS FlowWord returns Home QEMU 0.267s
+PASS Shutdown confirmation QEMU 0.010s
+PASS Shutdown cancel QEMU 0.002s
+PASS Shutdown confirmation again QEMU 0.008s
+PASS Explicit safe halt QEMU 0.009s
+PASS native full-kernel launcher, caching, no-device app navigation and halt

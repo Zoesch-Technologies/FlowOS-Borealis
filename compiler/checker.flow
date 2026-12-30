@@ -66,6 +66,14 @@ Define builtin sig with nm as text returning list of text
         Return list of text ("0", "1", "1")
     Otherwise if nm is "mem write u64"
         Return list of text ("0", "1", "1")
+    Otherwise if nm is "arm gfx fill span"
+        Return list of text ("0", "1", "1", "1")
+    Otherwise if nm is "arm gfx copy span"
+        Return list of text ("0", "1", "1", "1")
+    Otherwise if nm is "arm gfx convert span"
+        Return list of text ("0", "1", "1", "1", "1")
+    Otherwise if nm is "arm gfx blend span"
+        Return list of text ("0", "1", "1", "1", "1")
     Otherwise if nm is "port inb"
         Return list of text ("1", "1")
     Otherwise if nm is "port inw"

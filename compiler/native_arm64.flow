@@ -963,6 +963,163 @@ Define emit native arm64 with ir as list of text and mode as text
                 Append "808740f8" to chunks
                 Append "010000f9" to chunks
                 Increase code len by 12
+            # Native bounded row spans (1..4096 naturally aligned pixels).
+            # These inline scalar loops consume their declared eval-stack
+            # arguments once and retain the original pixel math. No caches,
+            # MMU, SIMD, DMA or device register policy changes.
+            Otherwise if s1 is "arm gfx fill span"
+                Append "828740f8" to chunks
+                Append "818740f8" to chunks
+                Append "808740f8" to chunks
+                Append "3f0000f1" to chunks
+                Append "cd030054" to chunks
+                Append "3f0440f1" to chunks
+                Append "8c030054" to chunks
+                Append "1f0440f2" to chunks
+                Append "41030054" to chunks
+                Append "e203022a" to chunks
+                Append "428002aa" to chunks
+                Append "60001036" to chunks
+                Append "024400b8" to chunks
+                Append "210400d1" to chunks
+                Append "3f4000f1" to chunks
+                Append "8b010054" to chunks
+                Append "020000f9" to chunks
+                Append "020400f9" to chunks
+                Append "020800f9" to chunks
+                Append "020c00f9" to chunks
+                Append "021000f9" to chunks
+                Append "021400f9" to chunks
+                Append "021800f9" to chunks
+                Append "021c00f9" to chunks
+                Append "00000191" to chunks
+                Append "214000d1" to chunks
+                Append "f4ffff17" to chunks
+                Append "3f0800f1" to chunks
+                Append "8b000054" to chunks
+                Append "028400f8" to chunks
+                Append "210800d1" to chunks
+                Append "fcffff17" to chunks
+                Append "410000b4" to chunks
+                Append "020000b9" to chunks
+                Increase code len by 136
+            Otherwise if s1 is "arm gfx copy span"
+                Append "828740f8" to chunks
+                Append "818740f8" to chunks
+                Append "808740f8" to chunks
+                Append "5f0000f1" to chunks
+                Append "ad040054" to chunks
+                Append "5f0440f1" to chunks
+                Append "6c040054" to chunks
+                Append "030001aa" to chunks
+                Append "7f0440f2" to chunks
+                Append "01040054" to chunks
+                Append "030001ca" to chunks
+                Append "23031037" to chunks
+                Append "80001036" to chunks
+                Append "034440b8" to chunks
+                Append "234400b8" to chunks
+                Append "420400d1" to chunks
+                Append "5f2000f1" to chunks
+                Append "ab010054" to chunks
+                Append "030040f9" to chunks
+                Append "230000f9" to chunks
+                Append "030440f9" to chunks
+                Append "230400f9" to chunks
+                Append "030840f9" to chunks
+                Append "230800f9" to chunks
+                Append "030c40f9" to chunks
+                Append "230c00f9" to chunks
+                Append "00800091" to chunks
+                Append "21800091" to chunks
+                Append "422000d1" to chunks
+                Append "f3ffff17" to chunks
+                Append "5f0800f1" to chunks
+                Append "ab000054" to chunks
+                Append "038440f8" to chunks
+                Append "238400f8" to chunks
+                Append "420800d1" to chunks
+                Append "fbffff17" to chunks
+                Append "a20000b4" to chunks
+                Append "034440b8" to chunks
+                Append "234400b8" to chunks
+                Append "420400f1" to chunks
+                Append "81ffff54" to chunks
+                Increase code len by 164
+            Otherwise if s1 is "arm gfx convert span"
+                Append "838740f8" to chunks
+                Append "828740f8" to chunks
+                Append "818740f8" to chunks
+                Append "808740f8" to chunks
+                Append "5f0000f1" to chunks
+                Append "2d030054" to chunks
+                Append "5f0440f1" to chunks
+                Append "ec020054" to chunks
+                Append "040001aa" to chunks
+                Append "9f0440f2" to chunks
+                Append "81020054" to chunks
+                Append "7f0400f1" to chunks
+                Append "a1010054" to chunks
+                Append "044440b8" to chunks
+                Append "851c0012" to chunks
+                Append "a53c1053" to chunks
+                Append "865c1053" to chunks
+                Append "841c1812" to chunks
+                Append "8400052a" to chunks
+                Append "8400062a" to chunks
+                Append "841c0832" to chunks
+                Append "244400b8" to chunks
+                Append "420400f1" to chunks
+                Append "c1feff54" to chunks
+                Append "06000014" to chunks
+                Append "044440b8" to chunks
+                Append "841c0832" to chunks
+                Append "244400b8" to chunks
+                Append "420400f1" to chunks
+                Append "81ffff54" to chunks
+                Increase code len by 120
+            Otherwise if s1 is "arm gfx blend span"
+                Append "838740f8" to chunks
+                Append "828740f8" to chunks
+                Append "818740f8" to chunks
+                Append "808740f8" to chunks
+                Append "3f0000f1" to chunks
+                Append "6d040054" to chunks
+                Append "3f0440f1" to chunks
+                Append "2c040054" to chunks
+                Append "1f0440f2" to chunks
+                Append "e1030054" to chunks
+                Append "7f0000f1" to chunks
+                Append "ad030054" to chunks
+                Append "7ffc03f1" to chunks
+                Append "6c030054" to chunks
+                Append "e41f8052" to chunks
+                Append "8400034b" to chunks
+                Append "455c1053" to chunks
+                Append "463c0853" to chunks
+                Append "471c0012" to chunks
+                Append "a57c031b" to chunks
+                Append "c67c031b" to chunks
+                Append "e77c031b" to chunks
+                Append "a5000211" to chunks
+                Append "c6000211" to chunks
+                Append "e7000211" to chunks
+                Append "020040b9" to chunks
+                Append "485c1053" to chunks
+                Append "493c0853" to chunks
+                Append "4a1c0012" to chunks
+                Append "0815041b" to chunks
+                Append "2919041b" to chunks
+                Append "4a1d041b" to chunks
+                Append "087d0853" to chunks
+                Append "297d0853" to chunks
+                Append "4a7d0853" to chunks
+                Append "4a41082a" to chunks
+                Append "4a21092a" to chunks
+                Append "0a4400b8" to chunks
+                Append "210400f1" to chunks
+                Append "41feff54" to chunks
+                Increase code len by 160
             # Bitwise & remainder intrinsics
             Otherwise if s1 is "band"
                 Append "818740f8" to chunks
