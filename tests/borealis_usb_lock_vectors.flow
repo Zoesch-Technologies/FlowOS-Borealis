@@ -19,7 +19,19 @@ Define blk setup with xst as whole number
     Run mem write u32 with (op plus 1024), 3
     Set dc to 50343936
     Run k clear mem with dc, 1024
-    Run mem write u32 with (dc plus 12), 50331648
+    # Slot context: root port 1 (bits 16..23 of dword 1), slot state 3 = Configured (bits 27..31 of dword 3)
+    Run mem write u32 with (dc plus 4), 65536
+    Run mem write u32 with (dc plus 12), 402653184
+    # RAM model has no controller to keep endpoint state: mark bulk IN (DCI 2) and OUT (DCI 3) Running (3)
+    Run mem write u32 with (dc plus 64), 3
+    Run mem write u32 with (dc plus 96), 3
+    # RAM model: EP0 ring for slot 1 so bulk-only reset / clear-halt can run
+    Run mem write u64 with (xst plus 1024 plus 32), 49299456
+    Run mem write u64 with (xst plus 1024 plus 32 plus 8), 0
+    Run mem write u64 with (xst plus 1024 plus 32 plus 16), 1
+    Run k clear mem with 49299456, 1024
+    Run mem write u64 with (st plus 144), 129
+    Run mem write u64 with (st plus 152), 2
     Run mem write u64 with (xst plus 1024 plus 32 plus 24), dc
     Run mem write u64 with st, 1
     Run mem write u64 with (st plus 8), 1
@@ -90,6 +102,14 @@ Define blk report with name as text and r as whole number and xst as whole numbe
     Run uart put dec with (result of mem read u64 with (xst plus 2800))
     Run uart puts with " BLOCKED "
     Run uart put dec with (result of mem read u64 with (xst plus 3072 plus 168))
+    Run uart puts with " READY "
+    Run uart put dec with (result of mem read u64 with (xst plus 3072 plus 88))
+    Run uart puts with " NOTES "
+    Run uart put dec with (result of mem read u64 with (xst plus 2816))
+    Run uart puts with " ATTEMPTS "
+    Run uart put dec with (result of mem read u64 with (xst plus 3072 plus 136))
+    Run uart puts with " EVIDX "
+    Run uart put dec with (result of mem read u64 with (xst plus 72))
     Run uart putln with ""
 End definition
 
@@ -116,7 +136,7 @@ Define kernel main returning whole number
             Run blk report with "STATE", 1, xst
         Otherwise if cmd is 78
             Set lba to result of blk dec
-            Set r to result of pi usb bot note write with (xst, lba, ((result of mem read u64 with (xst plus 3072 plus 72)) plus 1024))
+            Set r to result of pi usb bot note write with (xst, lba, (result of mem read u64 with (xst plus 2816 plus 48)))
             Run blk report with "NW", r, xst
         Otherwise if cmd is 77
             Set lba to result of blk dec
@@ -168,6 +188,26 @@ Define kernel main returning whole number
             Run mem write u32 with (cp plus 8), residue
             Run mem write u8 with (cp plus 12), status
             Run blk report with "CSW", tag, xst
+        Otherwise if cmd is 67
+            Set hv to result of blk dec
+            Run mem write u64 with (xst plus 2808), hv
+            Run blk report with "HOOKOFF", hv, xst
+        Otherwise if cmd is 79
+            Set r to result of pi usb disk open with (xst)
+            Run blk report with "OPEN", r, xst
+        Otherwise if cmd is 68
+            Set eidx to result of blk dec
+            Set cc to result of blk dec
+            Set cidx to result of blk dec
+            Set ev to xst plus 12288 plus eidx multiplied by 16
+            Run mem write u64 with ev, (xst plus 8192 plus cidx multiplied by 16)
+            Run mem write u32 with (ev plus 8), (cc multiplied by 16777216)
+            Run mem write u32 with (ev plus 12), (1 plus 33792 plus 16777216)
+            Run blk report with "CEV", eidx, xst
+        Otherwise if cmd is 86
+            Run mem write u64 with (xst plus 2816), 1
+            Run mem write u64 with (xst plus 2816 plus 32), 1
+            Run blk report with "NREVAL", 1, xst
         Otherwise if cmd is 80
             Run mem write u64 with (xst plus 72), 0
             Run mem write u64 with (xst plus 80), 1
