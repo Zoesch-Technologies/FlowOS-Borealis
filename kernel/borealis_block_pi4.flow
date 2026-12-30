@@ -35,10 +35,13 @@ End definition
 
 Define bblk clear with ptr as whole number and nbytes as whole number
     Set i to 0
-    While i plus 8 is at most nbytes
-        Run mem write u64 with (ptr plus i), 0
-        Increase i by 8
-    End while
+    # Wide stores only when the pointer is 8-byte aligned (unaligned u64 faults on Pi 4 with MMU off)
+    If result of bblk mod with (ptr, 8) is 0
+        While i plus 8 is at most nbytes
+            Run mem write u64 with (ptr plus i), 0
+            Increase i by 8
+        End while
+    End if
     While i is below nbytes
         Run mem write u8 with (ptr plus i), 0
         Increase i by 1
@@ -47,10 +50,13 @@ End definition
 
 Define bblk copy with dst as whole number and src as whole number and nbytes as whole number
     Set i to 0
-    While i plus 8 is at most nbytes
-        Run mem write u64 with (dst plus i), (result of mem read u64 with (src plus i))
-        Increase i by 8
-    End while
+    # Wide copies only when BOTH pointers are 8-byte aligned (e.g. file reads at odd offsets use bytes)
+    If result of bblk mod with (dst, 8) is 0 and result of bblk mod with (src, 8) is 0
+        While i plus 8 is at most nbytes
+            Run mem write u64 with (dst plus i), (result of mem read u64 with (src plus i))
+            Increase i by 8
+        End while
+    End if
     While i is below nbytes
         Run mem write u8 with (dst plus i), (result of mem read u8 with (src plus i))
         Increase i by 1
@@ -59,12 +65,14 @@ End definition
 
 Define bblk mem eq with pa as whole number and pb as whole number and nbytes as whole number returning whole number
     Set i to 0
-    While i plus 8 is at most nbytes
-        If result of mem read u64 with (pa plus i) is not result of mem read u64 with (pb plus i)
-            Return 0
-        End if
-        Increase i by 8
-    End while
+    If result of bblk mod with (pa, 8) is 0 and result of bblk mod with (pb, 8) is 0
+        While i plus 8 is at most nbytes
+            If result of mem read u64 with (pa plus i) is not result of mem read u64 with (pb plus i)
+                Return 0
+            End if
+            Increase i by 8
+        End while
+    End if
     While i is below nbytes
         If result of mem read u8 with (pa plus i) is not result of mem read u8 with (pb plus i)
             Return 0
@@ -506,6 +514,10 @@ Define bblk scan drive with dev as whole number returning whole number
         Set flag borealis to 1
         Run mem write u64 with (dp plus 56), 1
     End if
+    # Legacy two-partition FlowOS drive (P1 Boot FAT32, P2 System, no P3/P4): no My Files space.
+    If (t1 is 11 or t1 is 12) and t2 is 131 and t3 is 0 and t4 is 0
+        Run mem write u64 with (dp plus 120), 1
+    End if
 
     Set nparts to 0
     Set i to 0
@@ -563,7 +575,11 @@ Define bblk scan drive with dev as whole number returning whole number
                     If fsk is 1 and dro is 0
                         Set pro to 0
                     End if
-                    Set ign4 to result of bblk push part with (dev, (i plus 1), ptype, pstart, pcnt, fsk, pro, 0, 0, "USB Drive")
+                    Set hide legacy to 0
+                    If result of mem read u64 with (dp plus 120) is 1
+                        Set hide legacy to 1
+                    End if
+                    Set ign4 to result of bblk push part with (dev, (i plus 1), ptype, pstart, pcnt, fsk, pro, hide legacy, 0, "USB Drive")
                     Increase nparts by 1
                 End if
             End if

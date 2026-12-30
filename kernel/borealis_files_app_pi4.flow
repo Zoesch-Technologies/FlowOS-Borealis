@@ -766,6 +766,20 @@ Define bfiles mount visible returning whole number
     End while
     Run mem write u64 with (b plus 24), ex cnt
     Run mem write u64 with (b plus 32), f32 cnt
+    # Legacy two-partition FlowOS drive present (dp+120) and nothing browsable mounted.
+    Set legacy nf to 0
+    Set dcnt to result of mem read u64 with (blk plus 8)
+    Set di to 0
+    While di is below dcnt and di is below 8
+        If result of mem read u64 with ((result of bblk drv ptr with (di)) plus 120) is 1
+            Set legacy nf to 1
+        End if
+        Increase di by 1
+    End while
+    If def vid is at least 0
+        Set legacy nf to 0
+    End if
+    Run mem write u64 with (b plus 208), legacy nf
     If def vid is at least 0
         Run bfiles init tab with 0, def vid, def fsk, def root
         Run mem write u64 with (b plus 8), 0
@@ -1437,8 +1451,17 @@ Define bapp files draw with ctx as whole number and slot as whole number and x a
         Set cxm to mx0 plus (result of idiv with (mw, 2))
         Set cym to by0 plus (result of idiv with (bh, 2)) minus 30
         Set di0 to result of bui draw icon clip with (ctx, (cxm minus 24), cym, 38, 48, cx0, cy0, cx1, cy1)
-        Set dm0 to result of bui draw str clip with (ctx, (cxm minus 76), (cym plus 58), 1, "No drives connected", ct1, cx0, cy0, (mx0 plus mw), cy1)
-        Set dm1 to result of bui draw str clip with (ctx, (cxm minus 110), (cym plus 82), 0, "Connect a drive to browse files.", ct3, cx0, cy0, (mx0 plus mw), cy1)
+        If result of mem read u64 with (b plus 208) is 1
+            Set lmsg to "This drive has no My Files space yet"
+            Set lw to result of bui measure str with (1, lmsg)
+            Set dm0 to result of bui draw str clip with (ctx, (cxm minus (result of idiv with (lw, 2))), (cym plus 58), 1, lmsg, ct1, cx0, cy0, (mx0 plus mw), cy1)
+            Set lmsg2 to "Files can browse My Files on a Borealis drive."
+            Set lw2 to result of bui measure str with (0, lmsg2)
+            Set dm1 to result of bui draw str clip with (ctx, (cxm minus (result of idiv with (lw2, 2))), (cym plus 82), 0, lmsg2, ct3, cx0, cy0, (mx0 plus mw), cy1)
+        Otherwise
+            Set dm0 to result of bui draw str clip with (ctx, (cxm minus 76), (cym plus 58), 1, "No drives connected", ct1, cx0, cy0, (mx0 plus mw), cy1)
+            Set dm1 to result of bui draw str clip with (ctx, (cxm minus 110), (cym plus 82), 0, "Connect a drive to browse files.", ct3, cx0, cy0, (mx0 plus mw), cy1)
+        End if
     Otherwise if cnt is 0
         # Clean Empty Folder state
         Set cxm2 to mx0 plus (result of idiv with (mw, 2))

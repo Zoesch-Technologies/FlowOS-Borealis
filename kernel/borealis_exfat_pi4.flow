@@ -1781,7 +1781,7 @@ End definition
 # Resolves mid-rename/move duplicate FirstCluster entries and orphaned clusters
 # without data loss. If an unresolvable corruption is found (e.g. out-of-bounds
 # cluster, cycle, or unallocated active cluster), mounts READ-ONLY with header
-# +172 (dirty_unresolvable = 1) so user data is never risked.
+# +240 (dirty_unresolvable = 1, 8-byte aligned; +172 was unaligned and overlapped the label) so user data is never risked.
 # Scratch layout inside volume slot (262144 bytes):
 #   +139264..+143359: BFS dir queue (256 x 16B: dir_clus, dir_nfc)
 #   +143360..+225279: Seen active entries (2048 x 40B: fclus, dclus, dnfc, slot, scnt)
@@ -1843,7 +1843,7 @@ Define exfat recover dirty with vid as whole number returning whole number
     Set pp to result of bblk part ptr with ((result of mem read u64 with (v plus 8)))
     # If read-only, cannot repair dirty volume -> keep read-only & flag unresolvable
     If result of mem read u64 with (v plus 152) is not 0
-        Run mem write u64 with (v plus 172), 1
+        Run mem write u64 with (v plus 240), 1
         Return 0
     End if
     Set qbase to v plus 139264
@@ -1860,7 +1860,7 @@ Define exfat recover dirty with vid as whole number returning whole number
     If result of exfat rec mark chain with (v, rbm, rclus, 0, 0) is 0
         Run mem write u64 with (v plus 152), 1
         Run mem write u64 with (pp plus 56), 1
-        Run mem write u64 with (v plus 172), 1
+        Run mem write u64 with (v plus 240), 1
         Return 0
     End if
     If result of exfat rec mark chain with (v, rbm, bmc, bml, 1) is 0
@@ -1870,7 +1870,7 @@ Define exfat recover dirty with vid as whole number returning whole number
         If okr is 0 or result of exfat rec mark chain with (v, rbm, bmc, bml, 0) is 0
             Run mem write u64 with (v plus 152), 1
             Run mem write u64 with (pp plus 56), 1
-            Run mem write u64 with (v plus 172), 1
+            Run mem write u64 with (v plus 240), 1
             Return 0
         End if
     End if
@@ -1878,7 +1878,7 @@ Define exfat recover dirty with vid as whole number returning whole number
         If result of exfat rec mark chain with (v, rbm, upc, upl, 0) is 0
             Run mem write u64 with (v plus 152), 1
             Run mem write u64 with (pp plus 56), 1
-            Run mem write u64 with (v plus 172), 1
+            Run mem write u64 with (v plus 240), 1
             Return 0
         End if
     End if
@@ -1904,7 +1904,7 @@ Define exfat recover dirty with vid as whole number returning whole number
             If got is below 0
                 Run mem write u64 with (v plus 152), 1
                 Run mem write u64 with (pp plus 56), 1
-                Run mem write u64 with (v plus 172), 1
+                Run mem write u64 with (v plus 240), 1
                 Return 0
             End if
             If got is 0
@@ -1937,7 +1937,7 @@ Define exfat recover dirty with vid as whole number returning whole number
                             If result of exfat clear eset with (v, dclus, dnfc, eslot, escnt) is 0
                                 Run mem write u64 with (v plus 152), 1
                                 Run mem write u64 with (pp plus 56), 1
-                                Run mem write u64 with (v plus 172), 1
+                                Run mem write u64 with (v plus 240), 1
                                 Return 0
                             End if
                         Otherwise
@@ -1945,7 +1945,7 @@ Define exfat recover dirty with vid as whole number returning whole number
                             If result of exfat rec mark chain with (v, rbm, fclus, dlen, nfc) is 0
                                 Run mem write u64 with (v plus 152), 1
                                 Run mem write u64 with (pp plus 56), 1
-                                Run mem write u64 with (v plus 172), 1
+                                Run mem write u64 with (v plus 240), 1
                                 Return 0
                             End if
                             If scount is below 2048

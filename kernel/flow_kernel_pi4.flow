@@ -554,6 +554,13 @@ Define kernel main
                         Set udev to result of bblk register drive with (1, fullusb st, ((result of mem read u64 with (fullusb st plus 3072 plus 96)) plus 1), 0, 1, "USB Drive")
                         Set unp to result of bblk scan drive with (udev)
                     End if
+                    # SD boot drive (read-only): lets Files recognise an older two-partition FlowOS drive.
+                    If sd ok is 1
+                        Set sdev to result of bblk register drive with (2, emmc st, 4294967295, 1, 0, "SD card")
+                        If sdev is at least 0
+                            Set snp to result of bblk scan drive with (sdev)
+                        End if
+                    End if
                 End if
                 Set bwm ok to 1
                 Set bdf to result of bwm render frame with (gfx ctx, 0)
