@@ -14,12 +14,16 @@ Define bwm max windows returning whole number
     Return 8
 End definition
 
+Define bwm corner lut returning whole number
+    Return 125894912
+End definition
+
 Define bwm topbar h returning whole number
-    Return 32
+    Return 44
 End definition
 
 Define bwm titlebar h returning whole number
-    Return 40
+    Return 48
 End definition
 
 Define bwm shadow pad returning whole number
@@ -27,7 +31,7 @@ Define bwm shadow pad returning whole number
 End definition
 
 Define bwm tray pitch returning whole number
-    Return 104
+    Return 116
 End definition
 
 Define bwm slot ptr with slot as whole number returning whole number
@@ -115,7 +119,216 @@ Define bwm init with sw as whole number and sh as whole number and wallbuf as wh
         Run mem write u32 with (lut plus k multiplied by 4), sa
         Increase k by 1
     End while
+    # Precompute rounded-corner inset & AA alpha masks (radii 8, 10, 14, 16, 20)
+    Run bwm init corner radius with 8
+    Run bwm init corner radius with 10
+    Run bwm init corner radius with 14
+    Run bwm init corner radius with 16
+    Run bwm init corner radius with 20
+    Run mem write u64 with (st plus 440), 1
+    Run mem write u64 with (st plus 448), 62
     Return 1
+End definition
+
+Define bwm isqrt with n as whole number returning whole number
+    If n is at most 0
+        Return 0
+    End if
+    Set x to n
+    Set y to result of idiv with (x plus 1, 2)
+    While y is below x
+        Set x to y
+        Set y to result of idiv with (x plus result of idiv with (n, x), 2)
+    End while
+    Return x
+End definition
+
+Define bwm init corner radius with r as whole number
+    Set base to (result of bwm corner lut) plus r multiplied by 256
+    Set r16 to r multiplied by 16
+    Set r2 to r16 multiplied by r16
+    Set row to 0
+    While row is below r
+        Set dy to (r minus row) multiplied by 16 minus 8
+        Set rem to r2 minus dy multiplied by dy
+        Set dx to result of bwm isqrt with (rem)
+        Set ins16 to r16 minus dx
+        If ins16 is below 0
+            Set ins16 to 0
+        End if
+        Set ins to result of bshr with (ins16, 4)
+        Set frac to result of band with (ins16, 15)
+        Set aa to (16 minus frac) multiplied by 16
+        If aa is greater than 255
+            Set aa to 255
+        End if
+        Run mem write u32 with (base plus row multiplied by 8), ins
+        Run mem write u32 with (base plus row multiplied by 8 plus 4), aa
+        Increase row by 1
+    End while
+End definition
+
+Define bwm corner inset with r as whole number and row as whole number returning whole number
+    If r is at most 0 or row is below 0 or row is at least r
+        Return 0
+    End if
+    Return result of mem read u32 with ((result of bwm corner lut) plus r multiplied by 256 plus row multiplied by 8)
+End definition
+
+Define bwm corner aa with r as whole number and row as whole number returning whole number
+    If r is at most 0 or row is below 0 or row is at least r
+        Return 255
+    End if
+    Return result of mem read u32 with ((result of bwm corner lut) plus r multiplied by 256 plus row multiplied by 8 plus 4)
+End definition
+
+Define bwm fill rrect clip with ctx as whole number and x as whole number and y as whole number and w as whole number and h as whole number and r as whole number and hex24 as whole number and al as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
+    If w is at most 0 or h is at most 0 or al is at most 0
+        Return
+    End if
+    If r is at most 0
+        Run bui fill alpha rect clip with ctx, x, y, w, h, hex24, al, cx0, cy0, cx1, cy1
+        Return
+    End if
+    If r multiplied by 2 is greater than h
+        Set r to result of idiv with (h, 2)
+    End if
+    If r multiplied by 2 is greater than w
+        Set r to result of idiv with (w, 2)
+    End if
+    # Top rounded rows
+    Set row to 0
+    While row is below r
+        Set ins to result of bwm corner inset with (r, row)
+        Set aa to result of bwm corner aa with (r, row)
+        Set eal to result of bshr with (al multiplied by aa, 8)
+        Set rx to x plus ins
+        Set rw to w minus ins multiplied by 2
+        If rw is greater than 0
+            Run bui fill alpha rect clip with ctx, rx, (y plus row), rw, 1, hex24, al, cx0, cy0, cx1, cy1
+        End if
+        If ins is greater than 0 and eal is greater than 8
+            Run bui fill alpha rect clip with ctx, (rx minus 1), (y plus row), 1, 1, hex24, eal, cx0, cy0, cx1, cy1
+            Run bui fill alpha rect clip with ctx, (rx plus rw), (y plus row), 1, 1, hex24, eal, cx0, cy0, cx1, cy1
+        End if
+        Increase row by 1
+    End while
+    # Middle straight band (single fast span call)
+    Set midh to h minus r multiplied by 2
+    If midh is greater than 0
+        Run bui fill alpha rect clip with ctx, x, (y plus r), w, midh, hex24, al, cx0, cy0, cx1, cy1
+    End if
+    # Bottom rounded rows
+    Set row to 0
+    While row is below r
+        Set ins to result of bwm corner inset with (r, row)
+        Set aa to result of bwm corner aa with (r, row)
+        Set eal to result of bshr with (al multiplied by aa, 8)
+        Set rx to x plus ins
+        Set rw to w minus ins multiplied by 2
+        Set boty to y plus h minus 1 minus row
+        If rw is greater than 0
+            Run bui fill alpha rect clip with ctx, rx, boty, rw, 1, hex24, al, cx0, cy0, cx1, cy1
+        End if
+        If ins is greater than 0 and eal is greater than 8
+            Run bui fill alpha rect clip with ctx, (rx minus 1), boty, 1, 1, hex24, eal, cx0, cy0, cx1, cy1
+            Run bui fill alpha rect clip with ctx, (rx plus rw), boty, 1, 1, hex24, eal, cx0, cy0, cx1, cy1
+        End if
+        Increase row by 1
+    End while
+End definition
+
+Define bwm fill rrect top clip with ctx as whole number and x as whole number and y as whole number and w as whole number and h as whole number and r as whole number and hex24 as whole number and al as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
+    If r is at most 0
+        Run bui fill alpha rect clip with ctx, x, y, w, h, hex24, al, cx0, cy0, cx1, cy1
+        Return
+    End if
+    Set row to 0
+    While row is below r and row is below h
+        Set ins to result of bwm corner inset with (r, row)
+        Set aa to result of bwm corner aa with (r, row)
+        Set eal to result of bshr with (al multiplied by aa, 8)
+        Set rx to x plus ins
+        Set rw to w minus ins multiplied by 2
+        If rw is greater than 0
+            Run bui fill alpha rect clip with ctx, rx, (y plus row), rw, 1, hex24, al, cx0, cy0, cx1, cy1
+        End if
+        If ins is greater than 0 and eal is greater than 8
+            Run bui fill alpha rect clip with ctx, (rx minus 1), (y plus row), 1, 1, hex24, eal, cx0, cy0, cx1, cy1
+            Run bui fill alpha rect clip with ctx, (rx plus rw), (y plus row), 1, 1, hex24, eal, cx0, cy0, cx1, cy1
+        End if
+        Increase row by 1
+    End while
+    If h is greater than r
+        Run bui fill alpha rect clip with ctx, x, (y plus r), w, (h minus r), hex24, al, cx0, cy0, cx1, cy1
+    End if
+End definition
+
+Define bwm fill rrect bot clip with ctx as whole number and x as whole number and y as whole number and w as whole number and h as whole number and r as whole number and hex24 as whole number and al as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
+    If r is at most 0
+        Run bui fill alpha rect clip with ctx, x, y, w, h, hex24, al, cx0, cy0, cx1, cy1
+        Return
+    End if
+    If h is greater than r
+        Run bui fill alpha rect clip with ctx, x, y, w, (h minus r), hex24, al, cx0, cy0, cx1, cy1
+    End if
+    Set row to 0
+    While row is below r and row is below h
+        Set ins to result of bwm corner inset with (r, row)
+        Set aa to result of bwm corner aa with (r, row)
+        Set eal to result of bshr with (al multiplied by aa, 8)
+        Set rx to x plus ins
+        Set rw to w minus ins multiplied by 2
+        Set boty to y plus h minus 1 minus row
+        If rw is greater than 0
+            Run bui fill alpha rect clip with ctx, rx, boty, rw, 1, hex24, al, cx0, cy0, cx1, cy1
+        End if
+        If ins is greater than 0 and eal is greater than 8
+            Run bui fill alpha rect clip with ctx, (rx minus 1), boty, 1, 1, hex24, eal, cx0, cy0, cx1, cy1
+            Run bui fill alpha rect clip with ctx, (rx plus rw), boty, 1, 1, hex24, eal, cx0, cy0, cx1, cy1
+        End if
+        Increase row by 1
+    End while
+End definition
+
+Define bwm border rrect clip with ctx as whole number and x as whole number and y as whole number and w as whole number and h as whole number and r as whole number and hex24 as whole number and al as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
+    If w is at most 2 or h is at most 2 or al is at most 0
+        Return
+    End if
+    If r is at most 0
+        Run bui fill alpha rect clip with ctx, x, y, w, 1, hex24, al, cx0, cy0, cx1, cy1
+        Run bui fill alpha rect clip with ctx, x, (y plus h minus 1), w, 1, hex24, al, cx0, cy0, cx1, cy1
+        Run bui fill alpha rect clip with ctx, x, y, 1, h, hex24, al, cx0, cy0, cx1, cy1
+        Run bui fill alpha rect clip with ctx, (x plus w minus 1), y, 1, h, hex24, al, cx0, cy0, cx1, cy1
+        Return
+    End if
+    # Top and bottom straight segments
+    Set i0 to result of bwm corner inset with (r, 0)
+    Run bui fill alpha rect clip with ctx, (x plus i0), y, (w minus i0 multiplied by 2), 1, hex24, al, cx0, cy0, cx1, cy1
+    Run bui fill alpha rect clip with ctx, (x plus i0), (y plus h minus 1), (w minus i0 multiplied by 2), 1, hex24, al, cx0, cy0, cx1, cy1
+    # Left and right straight segments
+    If h is greater than r multiplied by 2
+        Run bui fill alpha rect clip with ctx, x, (y plus r), 1, (h minus r multiplied by 2), hex24, al, cx0, cy0, cx1, cy1
+        Run bui fill alpha rect clip with ctx, (x plus w minus 1), (y plus r), 1, (h minus r multiplied by 2), hex24, al, cx0, cy0, cx1, cy1
+    End if
+    # Corner curve pixels
+    Set row to 1
+    While row is below r
+        Set ins to result of bwm corner inset with (r, row)
+        Set prev to result of bwm corner inset with (r, row minus 1)
+        Set span to prev minus ins
+        If span is below 1
+            Set span to 1
+        End if
+        # Top-left & top-right
+        Run bui fill alpha rect clip with ctx, (x plus ins), (y plus row), span, 1, hex24, al, cx0, cy0, cx1, cy1
+        Run bui fill alpha rect clip with ctx, (x plus w minus ins minus span), (y plus row), span, 1, hex24, al, cx0, cy0, cx1, cy1
+        # Bottom-left & bottom-right
+        Set boty to y plus h minus 1 minus row
+        Run bui fill alpha rect clip with ctx, (x plus ins), boty, span, 1, hex24, al, cx0, cy0, cx1, cy1
+        Run bui fill alpha rect clip with ctx, (x plus w minus ins minus span), boty, span, 1, hex24, al, cx0, cy0, cx1, cy1
+        Increase row by 1
+    End while
 End definition
 
 # --- Damage Region Queue (bounded to 32 rects; overflow coalesces to full screen) ---
@@ -528,13 +741,13 @@ Define bwm hit caption btn with slot as whole number and mx as whole number and 
     If my is below wy or my is at least (wy plus result of bwm titlebar h)
         Return 0
     End if
-    If mx is at least (wx plus ww minus 46) and mx is below (wx plus ww minus 2)
+    If mx is at least (wx plus ww minus 48) and mx is below (wx plus ww)
         Return 3
     End if
-    If mx is at least (wx plus ww minus 90) and mx is below (wx plus ww minus 46)
+    If mx is at least (wx plus ww minus 96) and mx is below (wx plus ww minus 48)
         Return 2
     End if
-    If mx is at least (wx plus ww minus 134) and mx is below (wx plus ww minus 90)
+    If mx is at least (wx plus ww minus 144) and mx is below (wx plus ww minus 96)
         Return 1
     End if
     Return 0
@@ -630,13 +843,150 @@ Define bwm step drag with mx as whole number and my as whole number returning wh
         Run mem write u64 with (wp plus 48), nw
         Run mem write u64 with (wp plus 56), nh
     End if
+    If mode is 1
+        Set oldz to result of mem read u64 with (st plus 328)
+        Set newz to result of bwm snap zone for pos with (mx, my)
+        If newz is not oldz
+            If oldz is not 0
+                Run bwm damage snap zone with oldz
+            End if
+            Run mem write u64 with (st plus 328), newz
+            If newz is not 0
+                Run bwm damage snap zone with newz
+            End if
+        End if
+    End if
     Run bwm clamp rect with slot
     Run bwm damage window with slot
     Return 1
 End definition
 
+Define bwm snap zone for pos with mx as whole number and my as whole number returning whole number
+    Set st to result of bwm base
+    Set sw to result of mem read u64 with (st plus 8)
+    Set sh to result of mem read u64 with (st plus 16)
+    Set top to result of bwm topbar h
+    Set bot to sh minus 104
+    # Corners first (quarters: 3=TL, 4=BL, 5=TR, 6=BR)
+    If mx is at most 40 and my is at most (top plus 64)
+        Return 3
+    End if
+    If mx is at most 40 and my is at least (bot minus 64)
+        Return 4
+    End if
+    If mx is at least (sw minus 40) and my is at most (top plus 64)
+        Return 5
+    End if
+    If mx is at least (sw minus 40) and my is at least (bot minus 64)
+        Return 6
+    End if
+    # Left / Right halves (1=Left, 2=Right)
+    If mx is at most 20
+        Return 1
+    End if
+    If mx is at least (sw minus 20)
+        Return 2
+    End if
+    # Top center maximize (7=Max)
+    If my is at most (top plus 12)
+        Return 7
+    End if
+    Return 0
+End definition
+
+Define bwm snap rect x with zone as whole number returning whole number
+    Set sw to result of mem read u64 with ((result of bwm base) plus 8)
+    If zone is 2 or zone is 5 or zone is 6
+        Return result of idiv with (sw, 2)
+    End if
+    Return 0
+End definition
+
+Define bwm snap rect y with zone as whole number returning whole number
+    Set st to result of bwm base
+    Set top to result of bwm topbar h
+    Set sh to result of mem read u64 with (st plus 16)
+    Set wh to sh minus top minus 104
+    If zone is 4 or zone is 6
+        Return top plus result of idiv with (wh, 2)
+    End if
+    Return top
+End definition
+
+Define bwm snap rect w with zone as whole number returning whole number
+    Set sw to result of mem read u64 with ((result of bwm base) plus 8)
+    If zone is 7
+        Return sw
+    End if
+    Return result of idiv with (sw, 2)
+End definition
+
+Define bwm snap rect h with zone as whole number returning whole number
+    Set st to result of bwm base
+    Set top to result of bwm topbar h
+    Set sh to result of mem read u64 with (st plus 16)
+    Set wh to sh minus top minus 104
+    If zone is 3 or zone is 4 or zone is 5 or zone is 6
+        Return result of idiv with (wh, 2)
+    End if
+    Return wh
+End definition
+
+Define bwm damage snap zone with zone as whole number
+    If zone is 0
+        Return
+    End if
+    Set sx to result of bwm snap rect x with (zone)
+    Set sy to result of bwm snap rect y with (zone)
+    Set sw to result of bwm snap rect w with (zone)
+    Set sh to result of bwm snap rect h with (zone)
+    Run bwm damage rect with sx, sy, (sx plus sw), (sy plus sh)
+End definition
+
+Define bwm draw snap preview clip with ctx as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
+    Set st to result of bwm base
+    If result of mem read u64 with (st plus 48) is not 1
+        Return
+    End if
+    Set zone to result of mem read u64 with (st plus 328)
+    If zone is 0
+        Return
+    End if
+    Set sx to (result of bwm snap rect x with (zone)) plus 8
+    Set sy to (result of bwm snap rect y with (zone)) plus 8
+    Set sw to (result of bwm snap rect w with (zone)) minus 16
+    Set sh to (result of bwm snap rect h with (zone)) minus 16
+    Run bwm fill rrect clip with ctx, sx, sy, sw, sh, 16, 4182254, 38, cx0, cy0, cx1, cy1
+    Run bwm border rrect clip with ctx, sx, sy, sw, sh, 16, 4182254, 210, cx0, cy0, cx1, cy1
+    Run bwm border rrect clip with ctx, (sx plus 1), (sy plus 1), (sw minus 2), (sh minus 2), 14, 4182254, 140, cx0, cy0, cx1, cy1
+End definition
+
 Define bwm finish drag
     Set st to result of bwm base
+    Set mode to result of mem read u64 with (st plus 48)
+    Set slot to result of mem read u64 with (st plus 56)
+    Set zone to result of mem read u64 with (st plus 328)
+    If mode is 1 and slot is not 0 and zone is not 0
+        Set wp to result of bwm slot ptr with (slot)
+        Run bwm damage window with slot
+        Run bwm damage snap zone with zone
+        # Save pre-snap normal rect
+        Run mem write u64 with (wp plus 64), (result of mem read u64 with (st plus 88))
+        Run mem write u64 with (wp plus 72), (result of mem read u64 with (st plus 96))
+        Run mem write u64 with (wp plus 80), (result of mem read u64 with (st plus 104))
+        Run mem write u64 with (wp plus 88), (result of mem read u64 with (st plus 112))
+        Run mem write u64 with (wp plus 32), (result of bwm snap rect x with (zone))
+        Run mem write u64 with (wp plus 40), (result of bwm snap rect y with (zone))
+        Run mem write u64 with (wp plus 48), (result of bwm snap rect w with (zone))
+        Run mem write u64 with (wp plus 56), (result of bwm snap rect h with (zone))
+        If zone is 7
+            Run mem write u64 with (wp plus 24), 3
+        Otherwise
+            Run mem write u64 with (wp plus 24), 1
+        End if
+        Run bwm damage window with slot
+    End if
+    Run mem write u64 with (st plus 328), 0
     Run mem write u64 with (st plus 48), 0
     Run mem write u64 with (st plus 56), 0
     Run mem write u64 with (st plus 64), 0
@@ -678,16 +1028,16 @@ Define bwm draw topbar clip with ctx as whole number and cx0 as whole number and
     # Frosted pre-blurred aurora top bar (rgba(4,11,28,0.46)) + 1px divider
     Run bui fill frosted rect clip with ctx, 0, 0, sw, tbh, 265004, 117, cx0, cy0, cx1, cy1
     Run bui fill alpha rect clip with ctx, 0, (tbh minus 1), sw, 1, 7905490, 46, cx0, cy0, cx1, cy1
-    # Real FlowOS wave logo (20x20) + "FlowOS" label
-    Set d0 to result of bui draw icon clip with (ctx, 14, 6, 0, 20, cx0, cy0, cx1, cy1)
-    Set nx to result of bui draw str clip with (ctx, 42, 4, 2, "FlowOS", 15923199, cx0, cy0, cx1, cy1)
+    # Real FlowOS wave logo (20x20) + "FlowOS" label centered in 44 px top bar
+    Set d0 to result of bui draw icon clip with (ctx, 16, 12, 0, 20, cx0, cy0, cx1, cy1)
+    Set nx to result of bui draw str clip with (ctx, 44, 10, 2, "FlowOS", 15923199, cx0, cy0, cx1, cy1)
     # Active app name in top bar when a window is focused
     Set foc to result of mem read u64 with (st plus 32)
     If foc is not 0
         Set wp to result of bwm slot ptr with (foc)
         Set appid to result of mem read u64 with (wp plus 16)
         Set title to result of bwm app title with (appid)
-        Set d1 to result of bui draw str clip with (ctx, (nx plus 20), 4, 1, title, 11913181, cx0, cy0, cx1, cy1)
+        Set d1 to result of bui draw str clip with (ctx, (nx plus 22), 10, 1, title, 11913181, cx0, cy0, cx1, cy1)
     End if
     # Right-side real status icons (Wi-Fi + Sound). No fake clock (Pi 4 has no RTC).
     Set wifi st to result of mem read u64 with (st plus 200)
@@ -697,15 +1047,15 @@ Define bwm draw topbar clip with ctx as whole number and cx0 as whole number and
             Set wdot to 6024129
         End if
     End if
-    Set d2 to result of bui draw icon clip with (ctx, (sw minus 64), 6, 20, 20, cx0, cy0, cx1, cy1)
-    Run bui fill alpha rect clip with ctx, (sw minus 42), 13, 6, 6, wdot, 255, cx0, cy0, cx1, cy1
-    Set d3 to result of bui draw icon clip with (ctx, (sw minus 32), 6, 15, 20, cx0, cy0, cx1, cy1)
+    Set d2 to result of bui draw icon clip with (ctx, (sw minus 76), 12, 20, 20, cx0, cy0, cx1, cy1)
+    Run bui fill alpha rect clip with ctx, (sw minus 52), 19, 6, 6, wdot, 255, cx0, cy0, cx1, cy1
+    Set d3 to result of bui draw icon clip with (ctx, (sw minus 38), 12, 15, 20, cx0, cy0, cx1, cy1)
 End definition
 
 Define bwm draw tray clip with ctx as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
     Set sw to result of mem read u64 with (ctx plus 16)
     Set sh to result of mem read u64 with (ctx plus 24)
-    If cy1 is at most (sh minus 96)
+    If cy1 is at most (sh minus 104)
         Return
     End if
     Set st to result of bwm base
@@ -716,9 +1066,9 @@ Define bwm draw tray clip with ctx as whole number and cx0 as whole number and c
     End if
     Set tx0 to result of bwm tray x0 with (sw)
     Set pitch to result of bwm tray pitch
-    Set iy to sh minus 86
-    Set ly to sh minus 34
-    Set indy to sh minus 10
+    Set iy to sh minus 92
+    Set ly to sh minus 38
+    Set indy to sh minus 14
     Set i to 0
     While i is below 8
         Set appid to result of bwm tray app with (i)
@@ -729,13 +1079,13 @@ Define bwm draw tray clip with ctx as whole number and cx0 as whole number and c
         Set lw to result of bui measure str with (0, label)
         Set lx to sx plus result of idiv with (pitch minus lw, 2)
         Set d1 to result of bui draw str shadow clip with (ctx, lx, ly, 0, label, 15923199, cx0, cy0, cx1, cy1)
-        # Open / focused app indicator line (no tray panel, no "Last opened")
+        # Open / focused app indicator line (20x4 open, 30x4 focused; no tray panel)
         Set oslot to result of bwm find app slot with (appid)
         If oslot is not 0
             If appid is foc app
-                Run bui fill alpha rect clip with ctx, (sx plus result of idiv with (pitch minus 36, 2)), indy, 36, 3, 4182254, 255, cx0, cy0, cx1, cy1
+                Run bui fill alpha rect clip with ctx, (sx plus result of idiv with (pitch minus 30, 2)), indy, 30, 4, 4182254, 255, cx0, cy0, cx1, cy1
             Otherwise
-                Run bui fill alpha rect clip with ctx, (sx plus result of idiv with (pitch minus 20, 2)), indy, 20, 3, 4182254, 210, cx0, cy0, cx1, cy1
+                Run bui fill alpha rect clip with ctx, (sx plus result of idiv with (pitch minus 20, 2)), indy, 20, 4, 4182254, 175, cx0, cy0, cx1, cy1
             End if
         End if
         Increase i by 1
@@ -806,53 +1156,61 @@ Define bwm draw window chrome clip with ctx as whole number and slot as whole nu
         Set bdrcol to 7908060
         Set bdralpha to 112
     End if
-    Run bui fill alpha rect clip with ctx, wx, wy, ww, th, tbhex, 255, icx0, icy0, icx1, icy1
-    Run bui fill alpha rect clip with ctx, wx, (wy plus th), ww, (wh minus th), 528936, 255, icx0, icy0, icx1, icy1
+    Set rad to 16
+    If result of mem read u64 with (wp plus 24) is 3
+        Set rad to 0
+    End if
+    Run bwm fill rrect top clip with ctx, wx, wy, ww, th, rad, tbhex, 255, icx0, icy0, icx1, icy1
+    Run bwm fill rrect bot clip with ctx, wx, (wy plus th), ww, (wh minus th), rad, 528936, 255, icx0, icy0, icx1, icy1
     # Title bar bottom divider
     Run bui fill alpha rect clip with ctx, wx, (wy plus th minus 1), ww, 1, 7905490, 46, icx0, icy0, icx1, icy1
 
-    # Title bar icon + app name
-    Set d0 to result of bui draw icon clip with (ctx, (wx plus 12), (wy plus 10), appid, 20, icx0, icy0, icx1, icy1)
+    # Title bar icon + app name (centered in 48 px title bar)
+    Set d0 to result of bui draw icon clip with (ctx, (wx plus 16), (wy plus 14), appid, 20, icx0, icy0, icx1, icy1)
     Set title to result of bwm app title with (appid)
-    Set d1 to result of bui draw str clip with (ctx, (wx plus 40), (wy plus 8), 2, title, ttlcol, icx0, icy0, (wx plus ww minus 142), icy1)
+    Set ttlx1 to wx plus ww minus 152
+    If ttlx1 is greater than icx1
+        Set ttlx1 to icx1
+    End if
+    Set d1 to result of bui draw str clip with (ctx, (wx plus 46), (wy plus 11), 2, title, ttlcol, icx0, icy0, ttlx1, icy1)
 
-    # Windows 11 caption buttons: Minimize, Maximize/Restore, Close
+    # Windows 11 caption buttons (48x48): Minimize, Maximize/Restore, Close
     Set hslot to result of mem read u64 with (st plus 120)
     Set hbtn to result of mem read u64 with (st plus 128)
     Set gcol to ttlcol
 
     # Minimize (-)
-    Set bx to wx plus ww minus 134
+    Set bx to wx plus ww minus 144
     If hslot is slot and hbtn is 1
-        Run bui fill alpha rect clip with ctx, bx, (wy plus 1), 44, (th minus 2), 15923199, 28, icx0, icy0, icx1, icy1
+        Run bui fill alpha rect clip with ctx, bx, (wy plus 1), 48, (th minus 2), 15923199, 28, icx0, icy0, icx1, icy1
     End if
-    Run bui fill alpha rect clip with ctx, (bx plus 16), (wy plus 20), 12, 2, gcol, 255, icx0, icy0, icx1, icy1
+    Run bui fill alpha rect clip with ctx, (bx plus 18), (wy plus 24), 12, 2, gcol, 255, icx0, icy0, icx1, icy1
 
     # Maximize / Restore (box)
-    Set bx to wx plus ww minus 90
+    Set bx to wx plus ww minus 96
     If hslot is slot and hbtn is 2
-        Run bui fill alpha rect clip with ctx, bx, (wy plus 1), 44, (th minus 2), 15923199, 28, icx0, icy0, icx1, icy1
+        Run bui fill alpha rect clip with ctx, bx, (wy plus 1), 48, (th minus 2), 15923199, 28, icx0, icy0, icx1, icy1
     End if
-    Run bui fill alpha rect clip with ctx, (bx plus 16), (wy plus 14), 12, 1, gcol, 255, icx0, icy0, icx1, icy1
-    Run bui fill alpha rect clip with ctx, (bx plus 16), (wy plus 24), 12, 1, gcol, 255, icx0, icy0, icx1, icy1
-    Run bui fill alpha rect clip with ctx, (bx plus 16), (wy plus 14), 1, 11, gcol, 255, icx0, icy0, icx1, icy1
-    Run bui fill alpha rect clip with ctx, (bx plus 27), (wy plus 14), 1, 11, gcol, 255, icx0, icy0, icx1, icy1
+    Run bui fill alpha rect clip with ctx, (bx plus 18), (wy plus 18), 12, 1, gcol, 255, icx0, icy0, icx1, icy1
+    Run bui fill alpha rect clip with ctx, (bx plus 18), (wy plus 29), 12, 1, gcol, 255, icx0, icy0, icx1, icy1
+    Run bui fill alpha rect clip with ctx, (bx plus 18), (wy plus 18), 1, 12, gcol, 255, icx0, icy0, icx1, icy1
+    Run bui fill alpha rect clip with ctx, (bx plus 29), (wy plus 18), 1, 12, gcol, 255, icx0, icy0, icx1, icy1
 
     # Close (X) — red hover #C42B3A
-    Set bx to wx plus ww minus 46
+    Set bx to wx plus ww minus 48
     Set xcol to gcol
     If hslot is slot and hbtn is 3
-        Run bui fill alpha rect clip with ctx, bx, (wy plus 1), 44, (th minus 2), 12856122, 255, icx0, icy0, icx1, icy1
+        Run bui fill alpha rect clip with ctx, bx, (wy plus 1), 47, (th minus 2), 12856122, 255, icx0, icy0, icx1, icy1
         Set xcol to 16777215
     End if
     Set k to 0
-    While k is below 10
-        Run bui fill alpha rect clip with ctx, (bx plus 17 plus k), (wy plus 15 plus k), 2, 1, xcol, 255, icx0, icy0, icx1, icy1
-        Run bui fill alpha rect clip with ctx, (bx plus 26 minus k), (wy plus 15 plus k), 2, 1, xcol, 255, icx0, icy0, icx1, icy1
+    While k is below 11
+        Run bui fill alpha rect clip with ctx, (bx plus 18 plus k), (wy plus 19 plus k), 2, 1, xcol, 255, icx0, icy0, icx1, icy1
+        Run bui fill alpha rect clip with ctx, (bx plus 28 minus k), (wy plus 19 plus k), 2, 1, xcol, 255, icx0, icy0, icx1, icy1
         Increase k by 1
     End while
 
-    # Render app content clipped strictly inside window client area (wx+1, wy+th, wx+ww-1, wy+wh-1)
+    # Render app content clipped strictly inside window client area (respecting bottom corner inset)
     Set ccx0 to icx0
     Set ccy0 to icy0
     Set ccx1 to icx1
@@ -866,18 +1224,15 @@ Define bwm draw window chrome clip with ctx as whole number and slot as whole nu
     If ccx1 is greater than wx plus ww minus 1
         Set ccx1 to wx plus ww minus 1
     End if
-    If ccy1 is greater than wy plus wh minus 1
-        Set ccy1 to wy plus wh minus 1
+    If ccy1 is greater than wy plus wh minus 6
+        Set ccy1 to wy plus wh minus 6
     End if
     If ccx0 is below ccx1 and ccy0 is below ccy1
-        Run bwm draw app content with ctx, slot, appid, (wx plus 1), (wy plus th), (ww minus 2), (wh minus th minus 1), ccx0, ccy0, ccx1, ccy1
+        Run bwm draw app content with ctx, slot, appid, (wx plus 1), (wy plus th), (ww minus 2), (wh minus th minus 6), ccx0, ccy0, ccx1, ccy1
     End if
 
-    # Crisp 1-px window border
-    Run bui fill alpha rect clip with ctx, wx, wy, ww, 1, bdrcol, bdralpha, icx0, icy0, icx1, icy1
-    Run bui fill alpha rect clip with ctx, wx, (wy plus wh minus 1), ww, 1, bdrcol, bdralpha, icx0, icy0, icx1, icy1
-    Run bui fill alpha rect clip with ctx, wx, wy, 1, wh, bdrcol, bdralpha, icx0, icy0, icx1, icy1
-    Run bui fill alpha rect clip with ctx, (wx plus ww minus 1), wy, 1, wh, bdrcol, bdralpha, icx0, icy0, icx1, icy1
+    # Smooth 1-px rounded window border
+    Run bwm border rrect clip with ctx, wx, wy, ww, wh, rad, bdrcol, bdralpha, icx0, icy0, icx1, icy1
 End definition
 
 Define bwm composite rect with ctx as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
@@ -909,7 +1264,9 @@ Define bwm composite rect with ctx as whole number and cx0 as whole number and c
         End if
         Increase i by 1
     End while
-    # 4. Floating bottom tray (if damage intersects bottom 96 px)
+    # 4. Edge-snap preview outline while dragging
+    Run bwm draw snap preview clip with ctx, cx0, cy0, cx1, cy1
+    # 5. Floating bottom tray (if damage intersects bottom 104 px)
     Run bwm draw tray clip with ctx, cx0, cy0, cx1, cy1
 End definition
 
@@ -992,43 +1349,22 @@ Define bwm attach services with wifi st as whole number and eth st as whole numb
     Run mem write u64 with (st plus 248), fullusb st
 End definition
 
-Define bwm default x with appid as whole number and sw as whole number returning whole number
-    Set off to 0
-    If appid is 1
-        Set off to 0
-    Otherwise if appid is 3
-        Set off to 120
-    Otherwise if appid is 4
-        Set off to 240
-    Otherwise if appid is 2
-        Set off to 340
-    End if
-    Set x to 110 plus off
-    If x plus 620 is greater than sw
-        Set x to 40
-    End if
-    Return x
-End definition
-
-Define bwm default y with appid as whole number returning whole number
-    If appid is 1
-        Return 72
-    Otherwise if appid is 3
-        Return 118
-    Otherwise if appid is 4
-        Return 164
-    End if
-    Return 140
-End definition
-
 Define bwm default w with appid as whole number and sw as whole number returning whole number
-    Set w to 880
-    If appid is 3
-        Set w to 680
+    Set w to 1060
+    If appid is 2
+        Set w to 420
+    Otherwise if appid is 3
+        Set w to 860
     Otherwise if appid is 4
-        Set w to 660
-    Otherwise if appid is 2
-        Set w to 440
+        Set w to 920
+    Otherwise if appid is 5
+        Set w to 1180
+    Otherwise if appid is 8
+        Set w to 1140
+    Otherwise if appid is 11
+        Set w to 1040
+    Otherwise if appid is 18
+        Set w to 1080
     End if
     If w is greater than sw minus 80
         Set w to sw minus 80
@@ -1037,18 +1373,49 @@ Define bwm default w with appid as whole number and sw as whole number returning
 End definition
 
 Define bwm default h with appid as whole number and sh as whole number returning whole number
-    Set h to 580
-    If appid is 3
-        Set h to 480
+    Set h to 720
+    If appid is 2
+        Set h to 560
+    Otherwise if appid is 3
+        Set h to 620
     Otherwise if appid is 4
-        Set h to 440
-    Otherwise if appid is 2
-        Set h to 460
+        Set h to 600
+    Otherwise if appid is 5
+        Set h to 760
+    Otherwise if appid is 8
+        Set h to 740
+    Otherwise if appid is 11
+        Set h to 720
     End if
-    If h is greater than sh minus 150
-        Set h to sh minus 150
+    If h is greater than sh minus 172
+        Set h to sh minus 172
     End if
     Return h
+End definition
+
+Define bwm default x with appid as whole number and sw as whole number returning whole number
+    Set st to result of bwm base
+    Set cidx to result of mem read u64 with (st plus 320)
+    Set w to result of bwm default w with (appid, sw)
+    Set cx to result of idiv with (sw minus w, 2) minus 110 plus cidx multiplied by 44
+    If cx is below 48
+        Set cx to 48
+    End if
+    If cx plus w is greater than sw minus 48
+        Set cx to 72 plus (result of band with (cidx, 3)) multiplied by 40
+    End if
+    Return cx
+End definition
+
+Define bwm default y with appid as whole number returning whole number
+    Set st to result of bwm base
+    Set cidx to result of mem read u64 with (st plus 320)
+    Set nextc to cidx plus 1
+    If nextc is at least 6
+        Set nextc to 0
+    End if
+    Run mem write u64 with (st plus 320), nextc
+    Return 82 plus cidx multiplied by 38
 End definition
 
 Define bwm launch focus app with appid as whole number returning whole number
@@ -1097,6 +1464,7 @@ Define bwm handle mouse with ctx as whole number and mx as whole number and my a
             Return 0
         Otherwise
             Run bwm finish drag
+            Set d0b to result of bwm render frame with (ctx, 0)
             Return 0
         End if
     End if

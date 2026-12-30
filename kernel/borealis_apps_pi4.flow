@@ -84,10 +84,10 @@ Define bapp settings draw with ctx as whole number and slot as whole number and 
             Set scount to result of mem read u64 with (scan st plus 8)
         End if
         If scount is at most 0
-            Set d3 to result of bui draw str clip with (ctx, (px plus 18), (y plus 286), 1, "No networks scanned yet.", 9414340, cx0, cy0, (px plus pw minus 18), cy1)
+            Set d3 to result of bui draw str clip with (ctx, (px plus 18), (y plus 286), 1, "No networks scanned yet.", 9414340, cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
         Otherwise
-            Set d4 to result of bui draw str clip with (ctx, (px plus 18), (y plus 286), 1, "Networks found: ", 11913181, cx0, cy0, (px plus pw minus 18), cy1)
-            Set d5 to result of bui draw dec clip with (ctx, d4, (y plus 286), 1, scount, 15923199, cx0, cy0, (px plus pw minus 18), cy1)
+            Set d4 to result of bui draw str clip with (ctx, (px plus 18), (y plus 286), 1, "Networks found: ", 11913181, cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
+            Set d5 to result of bui draw dec clip with (ctx, d4, (y plus 286), 1, scount, 15923199, cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
         End if
     Otherwise if tab is 1
         # --- Ethernet ---
@@ -115,12 +115,12 @@ Define bapp settings draw with ctx as whole number and slot as whole number and 
         Otherwise if ast is 17
             Set albl to "Audio unavailable on this display"
         End if
-        Set d2 to result of bui draw str clip with (ctx, (px plus 18), (y plus 124), 1, albl, 11913181, cx0, cy0, (px plus pw minus 18), cy1)
+        Set d2 to result of bui draw str clip with (ctx, (px plus 18), (y plus 124), 1, albl, 11913181, cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
         Run bui comp button with ctx, (px plus 18), (y plus 162), 230, 38, "Test startup sound", 1, cx0, cy0, cx1, cy1
         # Volume card (honestly disabled: no hardware gain control yet)
         Run bui comp card with ctx, px, (y plus 264), pw, 116, "Output volume (unavailable)", cx0, cy0, cx1, cy1
         Run bui comp slider with ctx, (px plus 18), (y plus 314), (pw minus 100), 62, 0, cx0, cy0, cx1, cy1
-        Set d3 to result of bui draw str clip with (ctx, (px plus pw minus 68), (y plus 312), 0, "N/A", 9414340, cx0, cy0, (px plus pw minus 12), cy1)
+        Set d3 to result of bui draw str clip with (ctx, (px plus pw minus 68), (y plus 312), 0, "N/A", 9414340, cx0, cy0, (result of bui comp min2 with ((px plus pw minus 12), cx1)), cy1)
     Otherwise if tab is 3
         # --- Display ---
         Set d1 to result of bui draw str clip with (ctx, px, (y plus 18), 3, "Display", 15923199, cx0, cy0, cx1, cy1)
@@ -131,8 +131,8 @@ Define bapp settings draw with ctx as whole number and slot as whole number and 
         Set nx to result of bui draw dec clip with (ctx, nx, (y plus 124), 2, sw, 15923199, cx0, cy0, cx1, cy1)
         Set nx to result of bui draw str clip with (ctx, nx, (y plus 124), 1, " x ", 11913181, cx0, cy0, cx1, cy1)
         Set nx to result of bui draw dec clip with (ctx, nx, (y plus 124), 2, sh, 15923199, cx0, cy0, cx1, cy1)
-        Set d2 to result of bui draw str clip with (ctx, (px plus 18), (y plus 160), 1, "Color depth: 32-bit native framebuffer", 11913181, cx0, cy0, (px plus pw minus 18), cy1)
-        Set d3 to result of bui draw str clip with (ctx, (px plus 18), (y plus 196), 0, "Theme: Dark Aurora (Borealis Sans)", 9414340, cx0, cy0, (px plus pw minus 18), cy1)
+        Set d2 to result of bui draw str clip with (ctx, (px plus 18), (y plus 160), 1, "Color depth: 32-bit native framebuffer", 11913181, cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
+        Set d3 to result of bui draw str clip with (ctx, (px plus 18), (y plus 196), 0, "Theme: Dark Aurora (Borealis Sans)", 9414340, cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
     Otherwise if tab is 4
         # --- USB devices ---
         Set d1 to result of bui draw str clip with (ctx, px, (y plus 18), 3, "USB devices", 15923199, cx0, cy0, cx1, cy1)
@@ -145,7 +145,7 @@ Define bapp settings draw with ctx as whole number and slot as whole number and 
         If uready is 1
             Set ulbl to "VL805 xHCI USB controller active"
         End if
-        Set d2 to result of bui draw str clip with (ctx, (px plus 18), (y plus 124), 1, ulbl, 15923199, cx0, cy0, (px plus pw minus 18), cy1)
+        Set d2 to result of bui draw str clip with (ctx, (px plus 18), (y plus 124), 1, ulbl, 15923199, cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
         Set nx to result of bui draw str clip with (ctx, (px plus 18), (y plus 162), 1, "Keyboards detected: ", 11913181, cx0, cy0, cx1, cy1)
         Set nx to result of bui draw dec clip with (ctx, nx, (y plus 162), 2, kbds, 15923199, cx0, cy0, cx1, cy1)
         Set nx to result of bui draw str clip with (ctx, (px plus 18), (y plus 196), 1, "Mice detected: ", 11913181, cx0, cy0, cx1, cy1)
@@ -154,12 +154,12 @@ Define bapp settings draw with ctx as whole number and slot as whole number and 
         # --- About (everyday user-facing info only, NO technical stats) ---
         Set d1 to result of bui draw str clip with (ctx, px, (y plus 18), 3, "About FlowOS", 15923199, cx0, cy0, cx1, cy1)
         Run bui comp card with ctx, px, (y plus 72), pw, 224, "FlowOS 2 Borealis", cx0, cy0, cx1, cy1
-        Set d2 to result of bui draw str clip with (ctx, (px plus 18), (y plus 124), 1, "Device: Raspberry Pi 4 Model B", 15923199, cx0, cy0, (px plus pw minus 18), cy1)
+        Set d2 to result of bui draw str clip with (ctx, (px plus 18), (y plus 124), 1, "Device: Raspberry Pi 4 Model B", 15923199, cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
         Set nx to result of bui draw str clip with (ctx, (px plus 18), (y plus 160), 1, "Memory: ", 11913181, cx0, cy0, cx1, cy1)
         Set nx to result of bui draw dec clip with (ctx, nx, (y plus 160), 2, (result of idiv with (arm mem, 1048576)), 15923199, cx0, cy0, cx1, cy1)
         Set nx to result of bui draw str clip with (ctx, nx, (y plus 160), 1, " MiB ARM RAM", 11913181, cx0, cy0, cx1, cy1)
-        Set d3 to result of bui draw str clip with (ctx, (px plus 18), (y plus 196), 1, "Stage 1 UI development build", 11913181, cx0, cy0, (px plus pw minus 18), cy1)
-        Set d4 to result of bui draw str clip with (ctx, (px plus 18), (y plus 234), 0, "MIT License - Lucas John Zoesch", 9414340, cx0, cy0, (px plus pw minus 18), cy1)
+        Set d3 to result of bui draw str clip with (ctx, (px plus 18), (y plus 196), 1, "Stage 1 UI development build", 11913181, cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
+        Set d4 to result of bui draw str clip with (ctx, (px plus 18), (y plus 234), 0, "MIT License - Lucas John Zoesch", 9414340, cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
     Otherwise
         # --- Advanced > Diagnostics (ALL technical details & live WM timings live ONLY here) ---
         Set d1 to result of bui draw str clip with (ctx, px, (y plus 18), 3, "Advanced > Diagnostics", 15923199, cx0, cy0, cx1, cy1)
@@ -264,7 +264,7 @@ Define bapp notes draw with ctx as whole number and slot as whole number and x a
         Set slbl to "USB VaultFS not attached"
         Set scol to 16761963
     End if
-    Set d0 to result of bui draw str clip with (ctx, (x plus 324), (y plus 16), 0, slbl, scol, cx0, cy0, (x plus w minus 16), cy1)
+    Set d0 to result of bui draw str clip with (ctx, (x plus 324), (y plus 16), 0, slbl, scol, cx0, cy0, (result of bui comp min2 with ((x plus w minus 16), cx1)), cy1)
 
     # Editor surface (#0C1B36)
     Set ex to x plus 16

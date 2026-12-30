@@ -1,5 +1,12 @@
-# FlowOS 2 Borealis Shared UI Components (Stage E)
-# Approved dark-mode palette, strictly clipped to active window client rect.
+# FlowOS 2 Borealis Shared UI Components (Stage 2)
+# Rounded corners, strictly clipped to (cx0, cy0, cx1, cy1). Public signatures stable.
+
+Define bui comp min2 with v1 as whole number and v2 as whole number returning whole number
+    If v1 is below v2
+        Return v1
+    End if
+    Return v2
+End definition
 
 Define bui comp rect border with ctx as whole number and x as whole number and y as whole number and w as whole number and h as whole number and hex24 as whole number and al as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
     Run bui fill alpha rect clip with ctx, x, y, w, 1, hex24, al, cx0, cy0, cx1, cy1
@@ -8,28 +15,30 @@ Define bui comp rect border with ctx as whole number and x as whole number and y
     Run bui fill alpha rect clip with ctx, (x plus w minus 1), y, 1, h, hex24, al, cx0, cy0, cx1, cy1
 End definition
 
-# Card (#0C1B36 fill, 1px line divider border)
+# Card (14px rounded corners, 1px line divider border)
 Define bui comp card with ctx as whole number and x as whole number and y as whole number and w as whole number and h as whole number and title as text and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
-    Run bui fill alpha rect clip with ctx, x, y, w, h, 793398, 255, cx0, cy0, cx1, cy1
-    Run bui comp rect border with ctx, x, y, w, h, 7905490, 48, cx0, cy0, cx1, cy1
+    Run bwm fill rrect clip with ctx, x, y, w, h, 14, 793398, 255, cx0, cy0, cx1, cy1
+    Run bwm border rrect clip with ctx, x, y, w, h, 14, 7905490, 56, cx0, cy0, cx1, cy1
     If length of title is greater than 0
-        Set d0 to result of bui draw str clip with (ctx, (x plus 18), (y plus 14), 2, title, 15923199, cx0, cy0, (x plus w minus 16), cy1)
+        Set tc1 to result of bui comp min2 with ((x plus w minus 16), cx1)
+        Set d0 to result of bui draw str clip with (ctx, (x plus 18), (y plus 14), 2, title, 15923199, cx0, cy0, tc1, cy1)
     End if
 End definition
 
-# Sidebar item (teal accent bar + selection fill when selected)
+# Sidebar item (10px rounded selection fill + 4px teal accent bar when selected)
 Define bui comp sidebar row with ctx as whole number and x as whole number and y as whole number and w as whole number and h as whole number and icon id as whole number and label as text and sel as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
     Set tcol to 11913181
     If sel is 1
-        Run bui fill alpha rect clip with ctx, x, y, w, h, 4182254, 42, cx0, cy0, cx1, cy1
-        Run bui fill alpha rect clip with ctx, x, (y plus 6), 3, (h minus 12), 4182254, 255, cx0, cy0, cx1, cy1
+        Run bwm fill rrect clip with ctx, x, y, w, h, 10, 4182254, 44, cx0, cy0, cx1, cy1
+        Run bui fill alpha rect clip with ctx, (x plus 2), (y plus 8), 4, (h minus 16), 4182254, 255, cx0, cy0, cx1, cy1
         Set tcol to 15923199
     End if
     Set d0 to result of bui draw icon clip with (ctx, (x plus 14), (y plus result of idiv with (h minus 20, 2)), icon id, 20, cx0, cy0, cx1, cy1)
-    Set d1 to result of bui draw str clip with (ctx, (x plus 44), (y plus result of idiv with (h minus 22, 2)), 1, label, tcol, cx0, cy0, (x plus w minus 8), cy1)
+    Set tc1 to result of bui comp min2 with ((x plus w minus 8), cx1)
+    Set d1 to result of bui draw str clip with (ctx, (x plus 44), (y plus result of idiv with (h minus 22, 2)), 1, label, tcol, cx0, cy0, tc1, cy1)
 End definition
 
-# Button: style 0=secondary (#14294A/#3A5374), 1=primary (#15709A/#4CB8DC), 2=disabled
+# Button: style 0=secondary (#14294A/#3A5374), 1=primary (#15709A/#4CB8DC), 2=disabled (10px rounded)
 Define bui comp button with ctx as whole number and x as whole number and y as whole number and w as whole number and h as whole number and label as text and style as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
     Set bg to 1321290
     Set bdr to 3822452
@@ -42,17 +51,18 @@ Define bui comp button with ctx as whole number and x as whole number and y as w
         Set bdr to 2373716
         Set fg to 9414340
     End if
-    Run bui fill alpha rect clip with ctx, x, y, w, h, bg, 255, cx0, cy0, cx1, cy1
-    Run bui comp rect border with ctx, x, y, w, h, bdr, 255, cx0, cy0, cx1, cy1
+    Run bwm fill rrect clip with ctx, x, y, w, h, 10, bg, 255, cx0, cy0, cx1, cy1
+    Run bwm border rrect clip with ctx, x, y, w, h, 10, bdr, 255, cx0, cy0, cx1, cy1
     Set lw to result of bui measure str with (1, label)
     Set lx to x plus result of idiv with (w minus lw, 2)
     If lx is below x plus 8
         Set lx to x plus 8
     End if
-    Set d0 to result of bui draw str clip with (ctx, lx, (y plus result of idiv with (h minus 22, 2)), 1, label, fg, cx0, cy0, (x plus w minus 6), cy1)
+    Set tc1 to result of bui comp min2 with ((x plus w minus 6), cx1)
+    Set d0 to result of bui draw str clip with (ctx, lx, (y plus result of idiv with (h minus 22, 2)), 1, label, fg, cx0, cy0, tc1, cy1)
 End definition
 
-# Toggle switch (44x24)
+# Toggle switch (44x24, rounded pill)
 Define bui comp toggle with ctx as whole number and x as whole number and y as whole number and ison as whole number and enabled as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
     Set bg to 1715791
     Set knob to 15923199
@@ -62,16 +72,16 @@ Define bui comp toggle with ctx as whole number and x as whole number and y as w
     Otherwise if ison is 1
         Set bg to 4182254
     End if
-    Run bui fill alpha rect clip with ctx, x, y, 44, 24, bg, 255, cx0, cy0, cx1, cy1
-    Run bui comp rect border with ctx, x, y, 44, 24, 7905490, 76, cx0, cy0, cx1, cy1
+    Run bwm fill rrect clip with ctx, x, y, 44, 24, 10, bg, 255, cx0, cy0, cx1, cy1
+    Run bwm border rrect clip with ctx, x, y, 44, 24, 10, 7905490, 76, cx0, cy0, cx1, cy1
     Set kx to x plus 4
     If ison is 1
         Set kx to x plus 24
     End if
-    Run bui fill alpha rect clip with ctx, kx, (y plus 4), 16, 16, knob, 255, cx0, cy0, cx1, cy1
+    Run bwm fill rrect clip with ctx, kx, (y plus 4), 16, 16, 8, knob, 255, cx0, cy0, cx1, cy1
 End definition
 
-# Slider (horizontal track + filled portion + thumb; clearly muted when disabled)
+# Slider (horizontal track + filled portion + thumb; muted when disabled)
 Define bui comp slider with ctx as whole number and x as whole number and y as whole number and w as whole number and pct as whole number and enabled as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
     Set p to pct
     If p is below 0
@@ -100,43 +110,43 @@ Define bui comp slider with ctx as whole number and x as whole number and y as w
     If tx is greater than x plus w minus 14
         Set tx to x plus w minus 14
     End if
-    Run bui fill alpha rect clip with ctx, tx, (y plus 4), 14, 14, thumb, 255, cx0, cy0, cx1, cy1
+    Run bwm fill rrect clip with ctx, tx, (y plus 4), 14, 14, 8, thumb, 255, cx0, cy0, cx1, cy1
 End definition
 
-# Text field (#102444 nested surface + accent border when focused)
+# Text field (10px rounded nested surface + accent border when focused)
 Define bui comp textfield with ctx as whole number and x as whole number and y as whole number and w as whole number and h as whole number and content as text and focused as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
-    Run bui fill alpha rect clip with ctx, x, y, w, h, 1057860, 255, cx0, cy0, cx1, cy1
+    Run bwm fill rrect clip with ctx, x, y, w, h, 10, 1057860, 255, cx0, cy0, cx1, cy1
     If focused is 1
-        Run bui comp rect border with ctx, x, y, w, h, 4182254, 220, cx0, cy0, cx1, cy1
+        Run bwm border rrect clip with ctx, x, y, w, h, 10, 4182254, 220, cx0, cy0, cx1, cy1
     Otherwise
-        Run bui comp rect border with ctx, x, y, w, h, 7905490, 76, cx0, cy0, cx1, cy1
+        Run bwm border rrect clip with ctx, x, y, w, h, 10, 7905490, 76, cx0, cy0, cx1, cy1
     End if
     If length of content is greater than 0
-        Set d0 to result of bui draw str clip with (ctx, (x plus 12), (y plus result of idiv with (h minus 22, 2)), 1, content, 15923199, cx0, cy0, (x plus w minus 10), cy1)
+        Set tc1 to result of bui comp min2 with ((x plus w minus 10), cx1)
+        Set d0 to result of bui draw str clip with (ctx, (x plus 12), (y plus result of idiv with (h minus 22, 2)), 1, content, 15923199, cx0, cy0, tc1, cy1)
     End if
 End definition
 
-# List row with title, subtitle, and optional right-side status badge
+# List row (8px rounded corners, strictly clamped text & badge)
 Define bui comp listrow with ctx as whole number and x as whole number and y as whole number and w as whole number and h as whole number and title as text and sub as text and badge as text and badge col as whole number and sel as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
     If sel is 1
-        Run bui fill alpha rect clip with ctx, x, y, w, h, 4182254, 42, cx0, cy0, cx1, cy1
-        Run bui comp rect border with ctx, x, y, w, h, 4182254, 140, cx0, cy0, cx1, cy1
+        Run bwm fill rrect clip with ctx, x, y, w, h, 8, 4182254, 42, cx0, cy0, cx1, cy1
+        Run bwm border rrect clip with ctx, x, y, w, h, 8, 4182254, 140, cx0, cy0, cx1, cy1
     Otherwise
-        Run bui fill alpha rect clip with ctx, x, y, w, h, 1057860, 255, cx0, cy0, cx1, cy1
-        Run bui comp rect border with ctx, x, y, w, h, 7905490, 48, cx0, cy0, cx1, cy1
+        Run bwm fill rrect clip with ctx, x, y, w, h, 8, 1057860, 255, cx0, cy0, cx1, cy1
+        Run bwm border rrect clip with ctx, x, y, w, h, 8, 7905490, 48, cx0, cy0, cx1, cy1
     End if
     Set tclip to x plus w minus 16
     If length of badge is greater than 0
         Set bw to (result of bui measure str with (0, badge)) plus 20
         Set bx to x plus w minus bw minus 14
         Set bgy to y plus result of idiv with (h minus 24, 2)
-        Run bui fill alpha rect clip with ctx, bx, bgy, bw, 24, badge col, 48, cx0, cy0, cx1, cy1
-        Set d2 to result of bui draw str clip with (ctx, (bx plus 10), (bgy plus 2), 0, badge, badge col, cx0, cy0, (bx plus bw), cy1)
+        Run bwm fill rrect clip with ctx, bx, bgy, bw, 24, 8, badge col, 48, cx0, cy0, cx1, cy1
+        Set bc1 to result of bui comp min2 with ((bx plus bw), cx1)
+        Set d2 to result of bui draw str clip with (ctx, (bx plus 10), (bgy plus 2), 0, badge, badge col, cx0, cy0, bc1, cy1)
         Set tclip to bx minus 12
     End if
-    If tclip is greater than cx1
-        Set tclip to cx1
-    End if
+    Set tclip to result of bui comp min2 with (tclip, cx1)
     Set d0 to result of bui draw str clip with (ctx, (x plus 16), (y plus 8), 2, title, 15923199, cx0, cy0, tclip, cy1)
     If length of sub is greater than 0
         Set d1 to result of bui draw str clip with (ctx, (x plus 16), (y plus 30), 0, sub, 9414340, cx0, cy0, tclip, cy1)

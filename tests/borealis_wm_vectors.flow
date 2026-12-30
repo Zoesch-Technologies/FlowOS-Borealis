@@ -89,12 +89,12 @@ Define kernel main
 
     # 4. Drag by title bar + screen bounds clamp + damage regions
     Run bwm damage clear
-    Run bwm begin drag with 1, 1, 0, 200, 90
-    Set dm to result of bwm step drag with (260, 10)
+    Run bwm begin drag with 1, 1, 0, 200, 130
+    Set dm to result of bwm step drag with (260, 80)
     Run wm eq with dm, 1, "drag step returned 1"
     Set wp1 to result of bwm slot ptr with (1)
     Run wm eq with (result of mem read u64 with (wp1 plus 32)), 160, "drag moved x by +60"
-    Run wm eq with (result of mem read u64 with (wp1 plus 40)), 32, "drag clamped y to topbar (32)"
+    Run wm eq with (result of mem read u64 with (wp1 plus 40)), 44, "drag clamped y to topbar (44)"
     Run wm eq with (result of mem read u64 with (st plus 136)), 2, "drag emitted 2 damage rects (old + new)"
     Run bwm finish drag
 
@@ -135,7 +135,7 @@ Define kernel main
     Set rf to result of bwm render frame with (ctx, 0)
     Run wm eq with rf, 1, "render frame drew full frame"
     # Pixel at (10, 40) is below topbar and outside all windows -> must be exact wallpaper color
-    Set bgpx to result of mem read u32 with (fb plus 40 multiplied by 5120 plus 10 multiplied by 4)
+    Set bgpx to result of mem read u32 with (fb plus 50 multiplied by 5120 plus 10 multiplied by 4)
     Run wm eq with bgpx, wcol, "wallpaper intact outside windows"
     # Pixel inside window 2 client area must not be wallpaper color
     Set inpx to result of mem read u32 with (fb plus 200 multiplied by 5120 plus 350 multiplied by 4)
@@ -159,6 +159,18 @@ Define kernel main
     Run wm eq with (result of mem read u64 with (st plus 24)), 7, "close decrements z_count to 7"
     Set s8b to result of bwm open window with (1, 220, 200, 440, 320)
     Run wm eq with s8b, 8, "freed slot 8 cleanly reused"
+
+
+    # 11. Edge snapping to halves, quarters, and maximize
+    Run wm eq with (result of bwm snap zone for pos with (5, 360)), 1, "snap zone left half"
+    Run wm eq with (result of bwm snap zone for pos with (1275, 360)), 2, "snap zone right half"
+    Run wm eq with (result of bwm snap zone for pos with (10, 50)), 3, "snap zone top-left quarter"
+    Run wm eq with (result of bwm snap zone for pos with (1270, 600)), 6, "snap zone bottom-right quarter"
+    Run wm eq with (result of bwm snap zone for pos with (640, 48)), 7, "snap zone top maximize"
+    Run bwm begin drag with 1, 1, 0, 200, 100
+    Set ds2 to result of bwm step drag with (10, 360)
+    Run bwm finish drag
+    Run wm eq with (result of mem read u64 with (wp1 plus 48)), 640, "left-half snap sets width to sw/2"
 
     Run uart putln with "BOREALIS_WM_DONE"
     While 1 is 1
