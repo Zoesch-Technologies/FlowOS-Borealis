@@ -982,13 +982,14 @@ Define bwm prep wallpaper with ctx as whole number returning whole number
     Return natbuf
 End definition
 
-Define bwm attach services with wifi st as whole number and eth st as whole number and appbase as whole number and arm mem as whole number and board rev as whole number
+Define bwm attach services with wifi st as whole number and eth st as whole number and appbase as whole number and arm mem as whole number and board rev as whole number and fullusb st as whole number
     Set st to result of bwm base
     Run mem write u64 with (st plus 200), wifi st
     Run mem write u64 with (st plus 208), eth st
     Run mem write u64 with (st plus 216), appbase
     Run mem write u64 with (st plus 224), arm mem
     Run mem write u64 with (st plus 232), board rev
+    Run mem write u64 with (st plus 248), fullusb st
 End definition
 
 Define bwm default x with appid as whole number and sw as whole number returning whole number

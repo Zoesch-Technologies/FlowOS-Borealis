@@ -1,3 +1,15 @@
+Define pi astral wallpaper with buf as whole number and w as whole number and h as whole number returning whole number
+    Return 0
+End definition
+
+Define bwm app click with slot as whole number and appid as whole number and rx as whole number and ry as whole number and w as whole number and h as whole number returning whole number
+    Return 0
+End definition
+
+Define bwm app key with slot as whole number and appid as whole number and ch as whole number returning whole number
+    Return 0
+End definition
+
 # Native ARM64 verification vectors for FlowOS 2 Borealis Stage C/D Window Manager
 
 Define bwm draw app content with ctx as whole number and slot as whole number and appid as whole number and x as whole number and y as whole number and w as whole number and h as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
