@@ -470,6 +470,7 @@ def main() -> int:
                 "wrong_identity",
                 "astral_2part_layout",
                 "extra_modified_partition",
+                "extra_logical_partition",
                 "data_beyond_p4_immediate",
                 "gpt_header_at_lba1",
                 "backup_gpt_at_end",
@@ -495,6 +496,34 @@ def main() -> int:
                         mbr = bytearray(ov.read_sector(0))
                         struct.pack_into("<I", mbr, 494 + 8, P4_START + 2048)
                         ov.write_sector(0, bytes(mbr))
+                    elif rcase == "extra_logical_partition":
+                        # Standard MBR has four primary entries. Preserve Boot, System and
+                        # Recovery, and use P4 as an extended container with two logical
+                        # partitions: My Files and an actual fifth filesystem partition.
+                        ext_start = P4_START
+                        extra_offset = 65536 + 2048
+                        ext_len = extra_offset + 4096
+                        mbr[494:510] = struct.pack("<BBBBBBBBII", 0, 0xFE, 0xFF, 0xFF, 0x0F,
+                                                   0xFE, 0xFF, 0xFF, ext_start, ext_len)
+                        ebr1 = bytearray(512)
+                        # Logical My Files begins at the second sector of the container.
+                        original_p4 = ov.read_sector(P4_START)
+                        ov.write_sector(P4_START + 1, original_p4)
+                        ebr1[446:462] = struct.pack("<BBBBBBBBII", 0, 0xFE, 0xFF, 0xFF, 0x07,
+                                                    0xFE, 0xFF, 0xFF, 1, 65536)
+                        ebr1[462:478] = struct.pack("<BBBBBBBBII", 0, 0xFE, 0xFF, 0xFF, 0x05,
+                                                    0xFE, 0xFF, 0xFF, extra_offset, 4096)
+                        ebr1[510:512] = b"\x55\xaa"
+                        ebr2 = bytearray(512)
+                        ebr2[446:462] = struct.pack("<BBBBBBBBII", 0, 0xFE, 0xFF, 0xFF, 0x83,
+                                                    0xFE, 0xFF, 0xFF, 2048, 2048)
+                        ebr2[510:512] = b"\x55\xaa"
+                        ov.write_sector(0, bytes(mbr))
+                        ov.write_sector(ext_start, bytes(ebr1))
+                        ov.write_sector(ext_start + extra_offset, bytes(ebr2))
+                        extra_data = bytearray(512)
+                        extra_data[:21] = b"EXTRA_PARTITION_DATA!"
+                        ov.write_sector(ext_start + extra_offset + 2048, bytes(extra_data))
                     elif rcase == "data_beyond_p4_immediate":
                         sec = bytearray(512); sec[:19] = b"USER_DATA_BEYOND_P4"
                         ov.write_sector(ORIG_TOTAL, bytes(sec))
@@ -523,6 +552,21 @@ def main() -> int:
                     res = sess.run_cmd("E", ov, write_log=wlog_r)
                     assert res[0].startswith("EX 0 "), f"{rcase}: expected refusal EX 0 ..., got {res}"
                     assert len(wlog_r) == 0 and ov.dirty == before_dirty, f"{rcase}: modified disk on refusal!"
+                    expected_reasons = {
+                        "wrong_identity": 5,
+                        "astral_2part_layout": 3,
+                        "extra_modified_partition": 3,
+                        "extra_logical_partition": 3,
+                        "data_beyond_p4_immediate": 8,
+                        "gpt_header_at_lba1": 8,
+                        "backup_gpt_at_end": 8,
+                        "p4_already_used_root_file": 7,
+                        "p4_already_used_folder_file": 7,
+                        "p4_wrong_serial": 7,
+                        "wrong_boot_drive_non_exclusive": 1,
+                    }
+                    assert int(res[0].split()[3]) == expected_reasons[rcase], (
+                        f"{rcase}: expected reason {expected_reasons[rcase]}, got {res}")
                     print(f"  PASS refusal [{rcase}]: {res[0]}, 0 writes")
 
             # === STAGE 4: Compatibility with earlier 2-partition Borealis Stage-1 release image ===

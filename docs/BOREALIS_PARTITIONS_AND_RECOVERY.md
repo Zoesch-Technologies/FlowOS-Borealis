@@ -71,3 +71,30 @@ Provided in `kernel/borealis_partitions_pi4.flow`:
 - **How to flash with no personal laptop/PC**:
   - **Option A — Using your Raspberry Pi 4 with Raspberry Pi OS** (if you have a spare microSD card with Raspberry Pi OS): boot Pi OS on the Pi 4, plug in the **new** blank USB drive (not your Astral drive!), download `flowos-pi4.img`, and flash it with Raspberry Pi Imager (Use custom image) or `sudo dd if=flowos-pi4.img of=/dev/sdX bs=4M status=progress conv=fsync`.
   - **Option B — Using one of your Windows Server 2025 machines (Pixel or Glitch) or any Windows/Mac/Linux PC**: download `flowos-pi4.img`, open **Raspberry Pi Imager** (or **balenaEtcher** / **Rufus** in DD Image mode), pick the **new** USB drive (double-check it is NOT your Astral drive), flash `flowos-pi4.img`, safely eject, plug into the Pi 4, and power on. First boot will expand `My Files` automatically.
+
+## 6. Older USB Drives and QEMU Storage Limitation
+
+Borealis is intended to boot from USB. On an older two-partition USB drive (P1 FAT32, P2 type `0x83`, P3/P4 empty), Files shows **"This drive has no My Files space yet"** and Settings > Storage shows **"Older FlowOS drive"**. The existing partitions and data are preserved. `tests/verify_borealis_legacy_usb.py` checks this through the USB block-layer and overview paths using a separate test-only kernel.
+
+In QEMU, the emulated SD card shares the Arasan controller, which Wi-Fi resets, so Files can lose access to that SD card. This is a known simulator limitation. Do not add SD re-initialization to work around it: on a real Raspberry Pi 4, that controller belongs to Wi-Fi, and re-initializing it could break Wi-Fi.
+
+## 7. My Files Expansion Refusal Reasons
+
+Settings > Storage displays the cached reason for a four-partition drive.
+
+| Code | Source condition | Settings message |
+|---|---|---|
+| 0 | No refusal | No refusal notice |
+| 1 | Boot USB drive is not exclusive | Connect only one FlowOS drive, then restart. |
+| 2 | Drive cannot be opened or read, sector size/capacity is unsuitable, or staging memory is unavailable | The drive did not respond as expected. |
+| 3 | Unexpected partition layout, including an extra partition | The drive's partition layout is not what FlowOS expected. |
+| 4 | System/VaultFS header cannot be read or is invalid | FlowOS could not verify the System area. |
+| 5 | Borealis identity is unreadable, does not match the running kernel, or has an invalid state | This drive does not match the running FlowOS version. |
+| 6 | MBR disk signature differs from the Borealis identity | The drive's identification does not match its partition table. |
+| 7 | My Files was used or differs from its initial filesystem | My Files has already been used, so its existing data was preserved. |
+| 8 | Data found at checked locations outside My Files, including GPT locations | Other data exists beyond My Files and was preserved. |
+| 9 | Expansion write failed | Writing to the drive failed. Keep your data backed up and check the drive. |
+| 10 | Expansion timed out | The drive did not respond as expected. |
+| 11 | Expansion disabled in this build | Automatic expansion is turned off in this version. |
+
+The check after My Files samples selected sectors: LBA 1, the first 16 sectors after the initial My Files partition, the first sector at 1 MiB and 2 MiB beyond it, and four sectors near the end of the usable disk. It does not scan every sector of a previously used drive. Back up any data before writing a new image to a reused USB drive.

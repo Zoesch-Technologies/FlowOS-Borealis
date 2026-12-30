@@ -1368,7 +1368,11 @@ Define bapp files draw with ctx as whole number and slot as whole number and x a
     If result of mem read u64 with (tab plus 40) is 1
         Set d5 to result of bui draw str clip with (ctx, bx, (ny plus 12), 0, "Trash", ct1, cx0, cy0, (px0 plus pw minus 8), cy1)
     Otherwise if result of mem read u64 with (tab plus 16) is 0
-        Set d5b to result of bui draw str clip with (ctx, bx, (ny plus 12), 0, "No drives", ct3, cx0, cy0, (px0 plus pw minus 8), cy1)
+        Set empty label to "No drives"
+        If result of mem read u64 with (b plus 208) is 1
+            Set empty label to "Older FlowOS drive"
+        End if
+        Set d5b to result of bui draw str clip with (ctx, bx, (ny plus 12), 0, empty label, ct3, cx0, cy0, (px0 plus pw minus 8), cy1)
     Otherwise
         Set dep2 to result of mem read u64 with (tab plus 96)
         Set bi to 0
@@ -1537,7 +1541,11 @@ Define bapp files draw with ctx as whole number and slot as whole number and x a
         End if
         Increase sy by 14
     Otherwise
-        Set df3 to result of bui draw str clip with (ctx, (x plus 12), sy, 0, "No drives", ct3, cx0, cy0, (x plus sbw minus 6), cy1)
+        Set empty drive label to "No drives"
+        If result of mem read u64 with (b plus 208) is 1
+            Set empty drive label to "Older FlowOS drive"
+        End if
+        Set df3 to result of bui draw str clip with (ctx, (x plus 12), sy, 0, empty drive label, ct3, cx0, cy0, (x plus sbw minus 6), cy1)
         Increase sy by 24
     End if
 

@@ -34,7 +34,7 @@ import build_borealis_image as image
 FORBIDDEN = [
     b"BFILES_TEST_DISK_PARTS", b"TestDisk", b"BOREALIS_TEST_STORAGE_OVERVIEW",
     b"SIMULATED TEST DATA", b"TEST-ONLY SIMULATED", b"Studio-5G", b"Home-WiFi",
-    b"Cafe-Guest", b"Lab-Mesh", b"Lobby-Open", b"LK_READY", b"borealis_test_disk_on",
+    b"Cafe-Guest", b"Lab-Mesh", b"Lobby-Open", b"LK_READY", b"borealis_test_disk_on", b"BOREALIS_TEST_LEGACY_USB",
 ]
 
 
@@ -44,7 +44,10 @@ def require(condition, message):
 
 
 def git(*args):
-    return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
+    env = dict(os.environ)
+    env.pop("GIT_OBJECT_DIRECTORY", None)
+    env.pop("GIT_ALTERNATE_OBJECT_DIRECTORIES", None)
+    return subprocess.check_output(["git", *args], cwd=ROOT, env=env, text=True).strip()
 
 
 def state():
@@ -52,7 +55,10 @@ def state():
     tree = git("rev-parse", "HEAD^{tree}")
     status = git("status", "--porcelain=v1", "--untracked-files=all")
     hidden = []
-    for line in subprocess.check_output(["git", "ls-files", "-v", "-z"], cwd=ROOT).decode().split("\0"):
+    ls_env = dict(os.environ)
+    ls_env.pop("GIT_OBJECT_DIRECTORY", None)
+    ls_env.pop("GIT_ALTERNATE_OBJECT_DIRECTORIES", None)
+    for line in subprocess.check_output(["git", "ls-files", "-v", "-z"], cwd=ROOT, env=ls_env).decode().split("\0"):
         if line and (line[0].islower() or line[0] == "S"):
             hidden.append(line)
     return {"commit": commit, "tree": tree, "dirty": status, "hidden": hidden}
@@ -105,6 +111,9 @@ def environment():
     env["BOREALIS_ENABLE_P4_EXPAND"] = "1"
     env["FLOW_WIFI_FIRMWARE_DIR"] = "firmware/test-supplicant"
     env["PYTHONDONTWRITEBYTECODE"] = "1"
+    # Use only objects stored in the shared Git repository.
+    for k in ("GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES"):
+        env.pop(k, None)
     # Keep the USB lock suite away from the storage worker's scratch directory.
     env["LOCK_WORK"] = str(WORK / "usb-lock")
     env.pop("PYTHONOPTIMIZE", None)
@@ -113,44 +122,10 @@ def environment():
 
 
 def usb_lock_suites():
-    tests = ROOT / "tests"
-    candidates = []
-    for p in sorted(tests.rglob("*")):
-        if not p.is_file() or "__pycache__" in p.parts:
-            continue
-        n = p.name.lower().replace("-", "_")
-        if "usb_lock" in n or "usblock" in n:
-            candidates.append(p)
-    if not candidates:
-        return []
-    runners = [
-        p for p in candidates
-        if p.suffix in (".sh", ".py") and p.name.startswith(("verify_", "test_", "run_"))
-    ]
-    vectors = [p for p in candidates if p.suffix == ".flow"]
-    if vectors:
-        for p in sorted(tests.glob("*")):
-            if p in runners or not p.is_file() or p.suffix not in (".sh", ".py"):
-                continue
-            if not p.name.startswith(("verify_", "test_", "run_")):
-                continue
-            text = p.read_text(errors="replace")
-            if any(v.name in text for v in vectors):
-                runners.append(p)
-    if not runners:
-        return [("usb_lock", None, 1, None)]
-    result = []
-    for i, p in enumerate(runners):
-        name = "usb_lock" if i == 0 else f"usb_lock_{i + 1}"
-        interpreter = "bash" if p.suffix == ".sh" else sys.executable
-        command = [interpreter, str(p.relative_to(ROOT))]
-        if p == tests / "verify_borealis_usb_lock.py" and (tests / "build_usb_lock_harness.sh").is_file():
-            command = ["bash", "-c", 'set -euo pipefail; bash tests/build_usb_lock_harness.sh; exec "$@"',
-                       "usb-lock", *command]
-            result.append((name, command, 1, "USB LOCK HARNESS:"))
-        else:
-            result.append((name, command, 1, None))
-    return result
+    # The final storage release uses this self-contained runner.
+    runner = ROOT / "tests/verify_borealis_usb_lock.sh"
+    require(runner.is_file(), "Required USB lock/save suite is missing: tests/verify_borealis_usb_lock.sh")
+    return [("usb_lock", ["bash", "tests/verify_borealis_usb_lock.sh"], 78, "USB LOCK HARNESS: 78 passed, 0 failed")]
 
 
 def shell_suite(name, script, minimum, marker):
@@ -170,9 +145,10 @@ def suites():
         shell_suite("mmu_cache", "verify_mmu_cache.sh", 38, "MMU_CACHE_VECTORS_DONE"),
         shell_suite("storage", "verify_borealis_storage.sh", 27, "ALL STAGE 1 STORAGE & CRASH TESTS PASSED"),
         shell_suite("file_operations", "verify_borealis_fileops.sh", 13, "PASS CRASH_COPY:"),
-        shell_suite("partitions", "verify_borealis_partitions.sh", 10, "ALL 6 BOREALIS PARTITION STAGES PASSED"),
+        shell_suite("partitions", "verify_borealis_partitions.sh", 21, "ALL 6 BOREALIS PARTITION STAGES PASSED"),
         shell_suite("usb_fat32", "verify_usb_fat32.sh", 19, "FAT_VECTOR_DONE"),
         ("alignment", [sys.executable, "tests/verify_borealis_alignment.py"], 1, "PASS alignment regression"),
+        ("legacy_usb", [sys.executable, "tests/verify_borealis_legacy_usb.py"], 9, "PASS older USB drive was not modified"),
         ("files_e2e", [sys.executable, "tests/verify_borealis_files_e2e.py"], 3, "ALL BOOTED E2E & 7 SCREENSHOTS COMPLETE!"),
         *usb_lock_suites(),
     ]
@@ -181,12 +157,17 @@ def suites():
 SUMMARY = re.compile(r"^PASS:?\s+\d+\s+native\s", re.I)
 
 
+def skipped_lines(text):
+    return [line.strip() for line in text.replace("\r", "").splitlines()
+            if re.search(r"(?i)\b(?:skip|skips|skipped|skipping|xfail|xpass)\b", line)]
+
+
 def counts(text):
     passed = failed = 0
     for line in text.replace("\r", "").splitlines():
         s = line.strip()
         if re.match(r"^PASS(?:\s|:|$)", s):
-            if not SUMMARY.match(s):
+            if not SUMMARY.match(s) and not skipped_lines(s):
                 passed += 1
         elif re.match(r"^(?:FAIL(?:ED)?(?:\s|:|$)|Traceback \(most recent call last\):)", s):
             failed += 1
@@ -222,6 +203,11 @@ def finish(result, minimum=1, marker=None, count_output=True):
     text = log.read_text(errors="replace")
     passed, failed = counts(text)
     errors = []
+    skipped = skipped_lines(text)
+    if count_output and skipped:
+        errors.append(f"{len(skipped)} skipped test line(s); skipped tests are not passing")
+    if result["name"] == "usb_lock" and passed != 78:
+        errors.append(f"USB lock/save suite must report exactly 78 passing checks, got {passed}")
     if result["exit"] != 0:
         errors.append(f"exit code {result['exit']}")
     if marker and marker not in text:
@@ -323,6 +309,10 @@ def verify_source(sources):
         if csw_test.is_file():
             require(csw_test.read_text() not in s and "Set hk page to" not in s,
                     f"{name}: USB CSW test hook is linked")
+        tick = re.findall(r"^Define pi usb test model tick with xst as whole number\n.*?^End definition$",
+                          s, re.M | re.S)
+        require(tick == ["Define pi usb test model tick with xst as whole number\n    Return\nEnd definition"],
+                f"{name}: USB controller model tick is not the disabled release stub")
         enabled = (ROOT / "kernel/expand_mode_enabled.flow").read_text()
         disabled = (ROOT / "kernel/expand_mode_disabled.flow").read_text()
         require(enabled in s and disabled not in s, f"{name}: first-boot expansion is not enabled")
@@ -457,7 +447,7 @@ def print_summary(results):
              "-" * 62]
     for r in results:
         lines.append(f"{r['name']:<28} {r['status']:<8} {r['passed']:>7} {r['failed']:>7} {r['seconds']:>8}")
-    bad = [r for r in results if r["status"] not in ("PASS", "SKIP")]
+    bad = [r for r in results if r["status"] != "PASS"]
     lines.append("-" * 62)
     lines.append(f"Total: {sum(r['passed'] for r in results)} passed, {sum(r['failed'] for r in results)} failed; "
                  f"{len(bad)} unsuccessful suite(s)")
@@ -482,6 +472,7 @@ def main():
         env = environment()
         env["KERNEL_IMG"] = str(ROOT / "build/pi4/kernel8-testdisk.img")
         env["BOREALIS_SHOTS"] = str(WORK / "files-screenshots")
+        env["BOREALIS_LEGACY_OUT"] = str(WORK / "legacy-usb-screenshots")
         planned = suites()
         manifest["usb_lock_present"] = bool(usb_lock_suites())
 
@@ -506,16 +497,13 @@ def main():
         built = r["status"] == "PASS"
 
         expected_names = [s[0] for s in planned]
-        if not manifest["usb_lock_present"]:
-            results.append({"name": "usb_lock", "status": "SKIP", "passed": 0, "failed": 0,
-                            "seconds": 0, "errors": [], "reason": "USB lock suite is not present"})
-
         if built:
             saved = WORK / "artifacts"
             for n in ARTIFACTS:
                 shutil.copy2(ROOT / "build" / n, saved / n)
             shutil.copy2(ROOT / "build/pi4/kernel_pi4_all.flow", saved / "cached.flow")
             shutil.copy2(ROOT / "build/pi4/kernel_pi4_uncached_all.flow", saved / "uncached.flow")
+            env["BOREALIS_LEGACY_SOURCE"] = str(saved / "cached.flow")
             hashes = {n: sha(saved / n) for n in (*ARTIFACTS, "cached.flow", "uncached.flow")}
             manifest["artifacts"] = hashes
 
@@ -594,7 +582,7 @@ def main():
 
         bad = print_summary(results)
         manifest["results"] = results
-        manifest["expected"] = [r["name"] for r in results if r["status"] != "SKIP"]
+        manifest["expected"] = [r["name"] for r in results]
         manifest["status"] = "failed" if bad else "passed"
         manifest["finished"] = time.time()
         atomic_json(MANIFEST, manifest)

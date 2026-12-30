@@ -41,13 +41,14 @@ def gate():
     v.require(set(m.get("expected", [])) == required, "Verification result set differs from the required set.")
     v.require(m.get("usb_lock_present") == bool(v.usb_lock_suites()), "USB lock suite presence changed.")
     for r in results:
-        if r["name"] == "usb_lock" and not v.usb_lock_suites():
-            v.require(r["status"] == "SKIP", "Unexpected USB lock result.")
-            continue
         v.require(r["status"] == "PASS" and r.get("failed") == 0 and r.get("passed", 0) > 0
                   and r.get("exit") == 0, f"Verification failed or incomplete: {r['name']}")
+        if r["name"] == "usb_lock":
+            v.require(r["passed"] == 78, "USB lock/save suite did not pass exactly 78 checks.")
         log = v.ROOT / r["log"]
         v.require(log.is_file() and v.sha(log) == r.get("log_sha256"), f"Verification log changed: {r['name']}")
+        if r["name"] in {x[0] for x in v.suites()}:
+            v.require(not v.skipped_lines(log.read_text(errors="replace")), f"Verification contains skipped tests: {r['name']}")
 
     saved = v.WORK / "artifacts"
     hashes = m.get("artifacts", {})
