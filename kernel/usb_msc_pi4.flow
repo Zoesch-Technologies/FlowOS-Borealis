@@ -415,6 +415,7 @@ Define pi usb bulk poll with xst as whole number and sid as whole number and dci
             End if
         End if
         Run cpu pause
+        Run pi usb test model tick with xst
     End while
     Return 0
 End definition

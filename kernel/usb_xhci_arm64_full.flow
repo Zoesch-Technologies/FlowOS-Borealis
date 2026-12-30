@@ -238,6 +238,7 @@ Define xhci submit cmd with xst as whole number and d0 as whole number and d1 as
             End if
         End if
         Run cpu pause
+        Run pi usb test model tick with xst
     End while
     Run xhci record cc with xst, 0
     Return 0
@@ -296,6 +297,7 @@ Define xhci poll ep0 event with xst as whole number and slot id as whole number 
             End if
         End if
         Run cpu pause
+        Run pi usb test model tick with xst
     End while
     Return 0
 End definition

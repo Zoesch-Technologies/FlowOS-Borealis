@@ -3,13 +3,17 @@
 
 Runs build/pi4/lock.img (real usb_msc_pi4.flow, vault_notes_pi4.flow and
 borealis_block_hw_pi4.flow) in QEMU raspi4b against the RAM xHCI model.
-The test-only hook (tests/borealis_usb_csw_hook.flow) writes a valid CSW
-after the kernel clears its CSW buffer. Completion events are pre-queued
-through the serial console, so success, failure (bad completion code) and
-timeout (no event) can be placed at the command, data or status stage.
-Recovery events (EP0 transfer events for Bulk-Only Reset and the two
-CLEAR_FEATURE(HALT) requests, command completions for Set TR Dequeue) are
-pre-queued too, standing for "the drive responds again".
+- The test-only hook (tests/borealis_usb_csw_hook.flow) writes a valid CSW
+  after the kernel clears its CSW buffer.
+- Bulk completion events are pre-queued through the serial console, so
+  success, failure (bad completion code) and timeout (no event) can be
+  placed at the command, data or status stage.
+- Recovery answers (EP0 events for Bulk-Only Reset and both
+  CLEAR_FEATURE(HALT) requests, command completions for Set TR Dequeue) are
+  produced by the RAM-model controller only after the kernel posts those
+  EP0 / command TRBs, as real hardware would. Nothing is queued early, so a
+  timing-out bulk poll cannot swallow recovery answers.
+- Model state is fully reset between cases (command P).
 No debugger is used.
 """
 import json, os, socket, struct, subprocess, sys, time
@@ -21,6 +25,8 @@ WORK.mkdir(parents=True, exist_ok=True)
 QEMU = os.environ.get("QEMU_PI4", "qemu-system-aarch64")
 X = 33558528
 ST = X + 3072
+OUT_RING = 49287168
+IN_RING = 49283072
 NL = bytes([10])
 
 passes = 0
@@ -57,10 +63,6 @@ class Harness:
         self.log = bytearray()
         self.drain(2.0)
         assert b"LK_READY" in self.log, bytes(self.log)
-        self.ev = 0
-        self.ini = 1
-        self.outi = 1
-        self.ci = 0
 
     def qmp(self, o):
         self.qf.write(json.dumps(o).encode() + NL)
@@ -100,31 +102,37 @@ class Harness:
         for i, t in enumerate(parts):
             if t in ("LOCK", "BLOCKED", "READY", "NOTES", "ATTEMPTS", "EVIDX"):
                 d[t] = int(parts[i + 1])
+        d["stale"] = self.u64(ST + 216)
         d["raw"] = s
         return d
 
-    # event queue helpers
-    def bulk_ev(self, cc, stage):
-        if stage == "in":
+    def reset(self):
+        self.cmd("P")
+        self.ini = 1
+        self.outi = 1
+        self.ev = 0
+
+    def sync(self):
+        self.ini = self.u64(ST + 56) & 0xFFFFFFFF
+        self.outi = self.u64(ST + 64) & 0xFFFFFFFF
+        self.ev = self.u64(X + 72)
+
+    def bulk_ev(self, cc, direction):
+        if direction == "in":
             self.cmd(f"T {self.ev} {cc} 0 2 1 {self.ini}"); self.ini = (self.ini + 1) % 63
         else:
             self.cmd(f"T {self.ev} {cc} 0 3 0 {self.outi}"); self.outi = (self.outi + 1) % 63
         self.ev += 1
 
-    def ep0_ev(self):
-        self.cmd(f"T {self.ev} 1 0 1 0 0"); self.ev += 1
-
-    def cmd_ev(self):
-        self.cmd(f"D {self.ev} 1 {self.ci}"); self.ci = (self.ci + 1) % 63
-        self.ev += 1
-
     def queue_write(self, fail_stage=None, kind="fail"):
-        """Queue events for one WRITE(10): CBW out, data out, CSW in.
-        fail_stage in None/'command'/'data'/'status'; kind 'fail' or 'timeout'.
-        A timed-out stage still submits its TRB, so its ring index advances."""
-        stages = [("command", "out"), ("data", "out"), ("status", "in")]
-        for name, direction in stages:
+        """Events for one WRITE(10): CBW out, data out, CSW in. Returns the
+        TRB address of the failed/timed-out stage (or None)."""
+        self.sync()
+        bad = None
+        for name, direction in (("command", "out"), ("data", "out"), ("status", "in")):
+            ring, idx = (IN_RING, self.ini) if direction == "in" else (OUT_RING, self.outi)
             if name == fail_stage:
+                bad = ring + idx * 16
                 if kind == "fail":
                     self.bulk_ev(4, direction)  # completion code 4 = USB Transaction Error
                 else:
@@ -132,19 +140,9 @@ class Harness:
                         self.ini = (self.ini + 1) % 63
                     else:
                         self.outi = (self.outi + 1) % 63
-                return
+                return bad
             self.bulk_ev(1, direction)
-
-    def queue_recovery(self):
-        for _ in range(3):
-            self.ep0_ev()   # Bulk-Only Mass Storage Reset, CLEAR_HALT IN, CLEAR_HALT OUT
-        self.cmd_ev(); self.cmd_ev()  # Set TR Dequeue Pointer on IN and OUT rings
-
-    def sync_indices(self):
-        self.ini = self.u64(ST + 56) & 0xFFFFFFFF
-        self.outi = self.u64(ST + 64) & 0xFFFFFFFF
-        self.ci = self.u64(X + 56)
-        self.ev = self.u64(X + 72)
+        return None
 
     def close(self):
         self.p.terminate()
@@ -164,71 +162,110 @@ def result_of(resp, name):
             return d
     return None
 
+WRITERS = (("Files", "F", "FW", 657408), ("Notes", "N", "NW", 133121))
+
+def write(h, who, wait):
+    letter, name, lba = {"Files": ("F", "FW", 657408), "Notes": ("N", "NW", 133121)}[who]
+    if who == "Notes":
+        h.cmd("V")  # stands for Notes re-validation at the start of the next save
+    return result_of(h.cmd(f"{letter} {lba}", wait), name)
+
+def next_writes_ok(h, label):
+    for who in ("Files", "Notes"):
+        h.queue_write()
+        r = write(h, who, 0.6)
+        check(r is not None and r["r"] == 1 and r["LOCK"] == 0,
+              f"{label}: next {who} write succeeds once the drive responds again ({r})")
+
 def main():
     h = Harness()
-    # sanity: hook fills CSW
+    h.reset()
     h.queue_write()
-    r = result_of(h.cmd("F 657408", 0.6), "FW")
-    check(r is not None and r["r"] == 1 and r["LOCK"] == 0 and r["BLOCKED"] == 0,
-          f"normal Files write succeeds, lock free: {r}")
+    r = write(h, "Files", 0.6)
+    check(r is not None and r["r"] == 1 and r["LOCK"] == 0 and r["BLOCKED"] == 0, f"normal Files write succeeds, lock free: {r}")
     h.queue_write()
-    r = result_of(h.cmd("N 133121", 0.6), "NW")
-    check(r is not None and r["r"] == 1 and r["LOCK"] == 0 and r["BLOCKED"] == 0,
-          f"normal Notes write succeeds, lock free: {r}")
+    r = write(h, "Notes", 0.6)
+    check(r is not None and r["r"] == 1 and r["LOCK"] == 0 and r["BLOCKED"] == 0, f"normal Notes write succeeds, lock free: {r}")
     csw = h.mem(49291264 + 64, 13)
     check(csw[:4] == struct.pack("<I", 0x53425355) and csw[8:12] == bytes(4) and csw[12] == 0,
           f"CSW left by hook has signature, residue 0, status 0: {csw.hex()}")
-    # hook disabled: CSW stays cleared -> invalid CSW -> failure (shows the hook is what makes success)
     h.cmd("C 1")
-    h.queue_write(); h.queue_recovery()
-    r = result_of(h.cmd("F 657408", 0.8), "FW")
+    h.queue_write()
+    r = write(h, "Files", 0.8)
     check(r is not None and r["r"] == 0 and r["LOCK"] == 0, f"with hook disabled the cleared CSW is rejected: {r}")
-    h.cmd("C 0")
-    h.sync_indices()
 
-    for who, letter, name, lba in (("Files", "F", "FW", 657408), ("Notes", "N", "NW", 133121)):
+    for who, _, _, _ in WRITERS:
         for stage in ("command", "data", "status"):
             for kind in ("fail", "timeout"):
-                if who == "Notes":
-                    h.cmd("V")  # stands for Notes re-validation on the next save
-                h.queue_write(stage, kind)
-                h.queue_recovery()
+                h.reset()
+                bad = h.queue_write(stage, kind)
                 wait = 12.0 if kind == "timeout" else 8.0
-                t0 = time.monotonic()
-                r = result_of(h.cmd(f"{letter} {lba}", wait), name)
-                dt = time.monotonic() - t0
-                check(r is not None and r["r"] == 0,
-                      f"{who} write, {kind} at {stage} stage: save reported failed ({r['r'] if r else None})")
+                r = write(h, who, wait)
+                label = f"{who} write, {kind} at {stage} stage"
+                check(r is not None and r["r"] == 0, f"{label}: save reported failed ({r['r'] if r else None})")
                 st = h.state()
-                check(st.get("LOCK") == 0, f"{who} {kind} at {stage}: lock free ({st['raw']})")
+                check(st.get("LOCK") == 0, f"{label}: lock free ({st['raw']})")
                 check(st.get("BLOCKED") == 0 and st.get("READY") == 1,
-                      f"{who} {kind} at {stage}: recovery unblocked storage and restored ready (blocked={st.get('BLOCKED')} ready={st.get('READY')} attempts={st.get('ATTEMPTS')})")
-                h.sync_indices()
-                if who == "Notes":
-                    h.cmd("V")
-                h.queue_write()
-                r2 = result_of(h.cmd(f"{letter} {lba}", 0.6), name)
-                check(r2 is not None and r2["r"] == 1 and r2["LOCK"] == 0,
-                      f"{who} {kind} at {stage}: next {who} write succeeds once the drive responds again ({r2})")
-                h.sync_indices()
+                      f"{label}: recovery (reset, clear both halts) unblocked storage and kept it ready (blocked={st.get('BLOCKED')} ready={st.get('READY')})")
+                next_writes_ok(h, label)
 
-    # repeated failures: three separate failures in a row must each recover
-    for i in range(3):
-        h.queue_write("data", "fail"); h.queue_recovery()
-        r = result_of(h.cmd("F 657408", 0.8), "FW")
-        h.sync_indices()
+    # late completion of a timed-out transfer, arriving during recovery
+    for when, code in (("during", 1), ("after", 2)):
+        h.reset()
+        bad = h.queue_write("data", "timeout")
+        dci = 3
+        h.cmd(f"L {bad} {dci} {code}")
+        r = write(h, "Files", 12.0)
+        st = h.state()
+        label = f"late completion of timed-out data transfer arriving {when} recovery"
+        check(r is not None and r["r"] == 0 and st.get("LOCK") == 0 and st.get("BLOCKED") == 0,
+              f"{label}: timed-out save reported failed, lock free, recovered ({r}, {st['raw']})")
+        next_writes_ok(h, label)
+
+    # more than two recoveries over time
+    h.reset()
+    for i in range(4):
+        stage = ("command", "data", "status", "data")[i]
+        kind = ("fail", "timeout", "fail", "timeout")[i]
+        h.queue_write(stage, kind)
+        r = write(h, "Files" if i % 2 == 0 else "Notes", 12.0)
+        st = h.state()
         h.queue_write()
-        r2 = result_of(h.cmd("F 657408", 0.6), "FW")
-        h.sync_indices()
-        check(r and r["r"] == 0 and r2 and r2["r"] == 1,
-              f"repeated failure #{i+1}: failed={r['r'] if r else None}, next write={r2['r'] if r2 else None}, {h.state()['raw']}")
+        r2 = write(h, "Files", 0.6)
+        h.queue_write()
+        r3 = write(h, "Notes", 0.6)
+        check(r and r["r"] == 0 and r2 and r2["r"] == 1 and r3 and r3["r"] == 1 and st.get("BLOCKED") == 0,
+              f"recovery #{i+1} in a row ({kind} at {stage}): failed={r['r'] if r else None}, next Files={r2['r'] if r2 else None}, next Notes={r3['r'] if r3 else None}, {st['raw']}")
 
-    # recovery itself fails (drive does not answer the reset): storage stays blocked
+    # drive does not answer the reset: stays blocked, save reported failed
+    h.reset()
+    h.cmd("Z 0")
     h.queue_write("command", "fail")
-    r = result_of(h.cmd("F 657408", 8.0), "FW")
+    r = write(h, "Files", 10.0)
     st = h.state()
-    check(r and r["r"] == 0 and st.get("LOCK") == 0 and st.get("BLOCKED") == 1,
-          f"failed recovery (no reset response) keeps storage blocked, lock free: {st['raw']}")
+    check(r is not None and r["r"] == 0 and st.get("LOCK") == 0 and st.get("BLOCKED") == 1 and st.get("READY") == 0,
+          f"no response to reset: save reported failed, lock free, storage stays blocked ({r}, {st['raw']})")
+    h.cmd("Z 1")
+    h.queue_write()
+    r2 = write(h, "Files", 0.6)
+    check(r2 is not None and r2["r"] == 0 and h.state().get("BLOCKED") == 1,
+          f"no response to reset: later write still refused while blocked ({r2})")
+
+    # unplugged drive is never marked ready
+    h.reset()
+    h.cmd("B 0")  # port: no device connected
+    h.queue_write()
+    r = write(h, "Files", 8.0)
+    st = h.state()
+    check(r is not None and r["r"] == 0 and st.get("READY") == 0 and st.get("LOCK") == 0,
+          f"unplugged before write: write refused, drive not ready ({r}, {st['raw']}, stale={st['stale']})")
+    h.reset()
+    h.queue_write("status", "fail")
+    h.cmd("B 0")  # unplugged while the failing transfer/recovery runs: answers still arrive from model
+    r = write(h, "Files", 8.0)
+    st = h.state()
+    check(st.get("READY") == 0 and st.get("LOCK") == 0,
+          f"unplugged during failed transfer: recovery does not mark the drive ready ({r}, {st['raw']}, stale={st['stale']})")
     h.close()
     print(f"USB LOCK HARNESS: {passes} passed, {fails} failed")
     (WORK / "usb_lock_results.txt").write_text(chr(10).join(lines) + chr(10) + f"{passes} passed, {fails} failed" + chr(10))

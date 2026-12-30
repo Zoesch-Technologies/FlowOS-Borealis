@@ -13,3 +13,104 @@ Define pi usb bot test csw hook with xst as whole number
     Run mem write u32 with (hk page plus 72), 0
     Run mem write u8 with (hk page plus 76), 0
 End definition
+
+# RAM-model controller. Model state lives at xst+16384 (inside the cleared
+# xst block, past the event ring which ends at xst+16384):
+#   +16384  1 = answer EP0 control transfers and controller commands
+#   +16392  EP0 ring producer position already served (index + cycle * 64)
+#   +16400  command ring producer position already served
+#   +16408  late bulk completion to deliver with the next recovery answer:
+#           0 none, 1 during recovery (before its answer), 2 after recovery
+#   +16416  TRB pointer of that late completion
+#   +16424  DCI of that late completion
+#   +16432  pending "after recovery" late event (held until recovery ends)
+#   +16440  number of model answers given
+# Answers are written only when the kernel has posted the EP0 status TRB or
+# the command TRB, as a real controller would, so nothing is queued early.
+Define pi usb test model post with xst as whole number and ptr as whole number and cc as whole number and typ as whole number and dci as whole number
+    Set cons to result of mem read u64 with (xst plus 72)
+    Set ccyc to result of mem read u64 with (xst plus 80)
+    Set slot to cons
+    Set scyc to ccyc
+    Set steps to 0
+    While steps is below 255
+        Set ectrl to result of mem read u32 with (xst plus 12288 plus slot multiplied by 16 plus 12)
+        If result of band with (ectrl, 1) is not scyc
+            Break
+        End if
+        Increase slot by 1
+        If slot is at least 256
+            Set slot to 0
+            Set scyc to result of bxor with (scyc, 1)
+        End if
+        Increase steps by 1
+    End while
+    Set ev to xst plus 12288 plus slot multiplied by 16
+    Run mem write u64 with ev, ptr
+    Run mem write u32 with (ev plus 8), (cc multiplied by 16777216)
+    Run arm dsb
+    Run mem write u32 with (ev plus 12), (scyc plus (typ multiplied by 1024) plus (dci multiplied by 65536) plus 16777216)
+    Run mem write u64 with (xst plus 16440), ((result of mem read u64 with (xst plus 16440)) plus 1)
+End definition
+
+Define pi usb test model late with xst as whole number
+    Run pi usb test model post with xst, (result of mem read u64 with (xst plus 16416)), 1, 32, (result of mem read u64 with (xst plus 16424))
+End definition
+
+Define pi usb test model tick with xst as whole number
+    If result of mem read u64 with (xst plus 16384) is not 1
+        Return
+    End if
+    # EP0: serve each new Status Stage TRB (type 4)
+    Set se to xst plus 1024 plus 32
+    Set ebase to result of mem read u64 with (se)
+    If ebase is not 0
+        Set eprod to (result of mem read u64 with (se plus 8)) plus (result of mem read u64 with (se plus 16)) multiplied by 64
+        Set eseen to result of mem read u64 with (xst plus 16392)
+        Set guard to 0
+        While eseen is not eprod and guard is below 128
+            Set eidx to result of band with (eseen, 63)
+            If eidx is not 63
+                Set tctrl to result of mem read u32 with (ebase plus eidx multiplied by 16 plus 12)
+                If result of band with (result of bshr with (tctrl, 10), 63) is 4
+                    Set late to result of mem read u64 with (xst plus 16408)
+                    If late is 1
+                        Run pi usb test model late with xst
+                        Run mem write u64 with (xst plus 16408), 0
+                    Otherwise if late is 2
+                        Run mem write u64 with (xst plus 16432), 1
+                        Run mem write u64 with (xst plus 16408), 0
+                    End if
+                    Run pi usb test model post with xst, (ebase plus eidx multiplied by 16), 1, 32, 1
+                End if
+            End if
+            Increase eseen by 1
+            If result of band with (eseen, 63) is 63
+                Set eseen to (eseen plus 1) plus (result of bxor with (result of bshr with (eseen, 6), 1)) multiplied by 64
+            End if
+            Increase guard by 1
+        End while
+        Run mem write u64 with (xst plus 16392), eseen
+    End if
+    # Command ring: serve each new command TRB
+    Set cprod to (result of mem read u64 with (xst plus 56)) plus (result of mem read u64 with (xst plus 64)) multiplied by 64
+    Set cseen to result of mem read u64 with (xst plus 16400)
+    Set guard2 to 0
+    While cseen is not cprod and guard2 is below 128
+        Set cidx2 to result of band with (cseen, 63)
+        If cidx2 is not 63
+            Run pi usb test model post with xst, (xst plus 8192 plus cidx2 multiplied by 16), 1, 33, 0
+            If result of mem read u64 with (xst plus 16432) is 1
+                # after recovery: deliver once the OUT dequeue command (last recovery command) is answered
+                Run mem write u64 with (xst plus 16432), 0
+                Run pi usb test model late with xst
+            End if
+        End if
+        Increase cseen by 1
+        If result of band with (cseen, 63) is 63
+            Set cseen to (cseen plus 1) plus (result of bxor with (result of bshr with (cseen, 6), 1)) multiplied by 64
+        End if
+        Increase guard2 by 1
+    End while
+    Run mem write u64 with (xst plus 16400), cseen
+End definition
