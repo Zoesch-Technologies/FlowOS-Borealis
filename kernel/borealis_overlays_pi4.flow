@@ -55,12 +55,15 @@ Define bwm start matches query with appid as whole number returning whole number
     If qlen is greater than nlen
         Return 0
     End if
+    Set lim to nlen minus qlen
     Set i to 0
-    While i plus qlen is at most nlen
+    While i is at most lim
         Set ok to 1
         Set j to 0
         While j is below qlen
-            Set nc to result of bwm lower ascii with (byte (i plus j) of name)
+            Set pos to i plus j plus 1
+            Set nb to byte pos of name
+            Set nc to result of bwm lower ascii with (nb)
             Set qc to result of bwm lower ascii with (result of mem read u8 with (st plus 384 plus j))
             If nc is not qc
                 Set ok to 0

@@ -72,11 +72,11 @@ Define bwm app title with appid as whole number returning text
 End definition
 
 Define bwm windowed app with appid as whole number returning whole number
-    # Stage 1 windowed apps: Settings (1), Notes (3), Terminal (4), Calculator (2)
-    If appid is 1 or appid is 3 or appid is 4 or appid is 2
-        Return 1
+    # Stage 2: every built-in app is a Borealis window except Files (6, replaced on borealis-files)
+    If appid is 6 or appid is 0
+        Return 0
     End if
-    Return 0
+    Return 1
 End definition
 
 Define bwm tray app with idx as whole number returning whole number
@@ -683,6 +683,25 @@ Define bwm close with slot as whole number
     Run bwm damage tray
 End definition
 
+# Request close: if dirty flag (wp+120) is set, show unsaved-changes modal (st+416) instead of closing
+Define bwm request close with slot as whole number returning whole number
+    If slot is below 1 or slot is greater than result of bwm max windows
+        Return 0
+    End if
+    Set st to result of bwm base
+    Set wp to result of bwm slot ptr with (slot)
+    If result of mem read u64 with (wp) is 0
+        Return 0
+    End if
+    If result of mem read u64 with (wp plus 120) is 1
+        Run mem write u64 with (st plus 416), slot
+        Run bwm damage window with slot
+        Return 0
+    End if
+    Run bwm close with slot
+    Return 1
+End definition
+
 Define bwm cycle focus
     Set st to result of bwm base
     Set zc to result of mem read u64 with (st plus 24)
@@ -1004,9 +1023,56 @@ End definition
 
 # --- Stage C Desktop & Stage D Compositor (Clipped + Damage Regions + Cached Shadows) ---
 
+Define bwm ensure light wallpaper with ctx as whole number
+    Set st to result of bwm base
+    If result of mem read u64 with (st plus 456) is 1
+        Return
+    End if
+    Set darkbuf to result of mem read u64 with (st plus 192)
+    If darkbuf is not 83886080
+        Return
+    End if
+    Set sw to result of mem read u64 with (ctx plus 16)
+    Set sh to result of mem read u64 with (ctx plus 24)
+    Set total to sw multiplied by sh
+    If total is at most 0 or total is greater than 2073600
+        Return
+    End if
+    Set lbuf to 92274688
+    # Blend each native pixel 66% toward soft aurora-ice (#E8F3FF), byte-order agnostic per channel
+    Set pord to result of mem read u64 with (ctx plus 56)
+    Set c0t to 232
+    Set c1t to 243
+    Set c2t to 255
+    If pord is 0
+        Set c0t to 255
+        Set c2t to 232
+    End if
+    Set i to 0
+    While i is below total
+        Set px to result of mem read u32 with (darkbuf plus i multiplied by 4)
+        Set b0 to result of band with (px, 255)
+        Set b1 to result of band with (result of bshr with (px, 8), 255)
+        Set b2 to result of band with (result of bshr with (px, 16), 255)
+        Set n0 to result of bshr with (b0 multiplied by 86 plus c0t multiplied by 170, 8)
+        Set n1 to result of bshr with (b1 multiplied by 86 plus c1t multiplied by 170, 8)
+        Set n2 to result of bshr with (b2 multiplied by 86 plus c2t multiplied by 170, 8)
+        Set outpx to result of bor with (n0, result of bor with (result of bshl with (n1, 8), result of bshl with (n2, 16)))
+        Run mem write u32 with (lbuf plus i multiplied by 4), outpx
+        Increase i by 1
+    End while
+    Run mem write u64 with (st plus 456), 1
+End definition
+
 Define bwm blit wallpaper clip with ctx as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
     Set st to result of bwm base
     Set wallbuf to result of mem read u64 with (st plus 192)
+    If result of bwm theme get is 1
+        Run bwm ensure light wallpaper with ctx
+        If result of mem read u64 with (st plus 456) is 1
+            Set wallbuf to 92274688
+        End if
+    End if
     Set sw to result of mem read u64 with (ctx plus 16)
     Set buf to result of mem read u64 with (ctx)
     Set pitch to result of mem read u64 with (ctx plus 32)
@@ -1598,7 +1664,7 @@ Define bwm handle mouse with ctx as whole number and mx as whole number and my a
                 Set d4 to result of bwm render frame with (ctx, 0)
                 Return 0
             Otherwise if cbtn is 3
-                Run bwm close with hit
+                Set cr to result of bwm request close with (hit)
                 Set d5 to result of bwm render frame with (ctx, 0)
                 Return 0
             End if
@@ -1658,6 +1724,14 @@ Define bwm handle key with ctx as whole number and ch as whole number returning 
             Return legk
         End if
         Set dks2 to result of bwm render frame with (ctx, 0)
+        Return 0
+    End if
+    # Active unsaved-changes modal: Esc cancels
+    If result of mem read u64 with (st plus 416) is not 0 and ch is 27
+        Set ms to result of mem read u64 with (st plus 416)
+        Run mem write u64 with (st plus 416), 0
+        Run bwm damage window with ms
+        Set dkm to result of bwm render frame with (ctx, 0)
         Return 0
     End if
     # Quick Settings Esc closes overlay

@@ -117,8 +117,7 @@ cat \
     kernel/borealis_assets_pi4.flow \
     kernel/borealis_wm_pi4.flow \
     kernel/borealis_theme_pi4.flow kernel/borealis_components_pi4.flow kernel/borealis_overlays_pi4.flow \
-    kernel/borealis_wifi_sound_pi4.flow \
-    kernel/borealis_apps_pi4.flow \
+    kernel/borealis_wifi_sound_pi4.flow kernel/borealis_apps_pi4.flow kernel/borealis_apps2_pi4.flow \
     kernel/mmu_mode_cached.flow \
     kernel/flow_kernel_pi4.flow \
     > build/pi4/kernel_pi4_all.flow
