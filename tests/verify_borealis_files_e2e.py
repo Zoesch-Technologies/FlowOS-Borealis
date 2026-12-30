@@ -31,7 +31,7 @@ from verify_borealis_storage import make_borealis_mbr_disk, read_exfat_tree, run
 QEMU = os.environ.get("QEMU_PI4", "qemu-system-aarch64")
 KERNEL = Path(os.environ.get("KERNEL_IMG", "build/pi4/kernel8-testdisk.img")).resolve()
 WORK = Path("build/pi4/files-e2e").resolve()
-SHOTS = Path("artifacts/files-screenshots").resolve()
+SHOTS = Path(os.environ.get("BOREALIS_SHOTS", "artifacts/files-screenshots")).resolve()
 CTL_ADDR = 0x039F0000
 DISK_ADDR = 0x10000000  # 256 MiB (disjoint from all kernel/WM buffers)
 MAGIC_BFTST001 = 0x42465454

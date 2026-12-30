@@ -106,6 +106,8 @@ def main() -> None:
             assert hashlib.sha256(ct["TargetFile.txt"]).hexdigest() == tgt_sha
         print(f"PASS CRASH_COPY: clean full ({total_w} writes) + all {total_w - 1} power-cut points verified (0 data loss)")
 
+    else:
+        raise AssertionError("Missing storage crash seed; run tests/verify_borealis_storage.sh first")
 
 if __name__ == "__main__":
     main()

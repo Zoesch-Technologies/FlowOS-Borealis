@@ -13,6 +13,27 @@ Define bapp storage growth reason with growthcode as whole number returning text
     If growthcode is 2 or growthcode is 10
         Return "The drive did not respond as expected."
     End if
+    If growthcode is 3
+        Return "The drive's partition layout is not what FlowOS expected."
+    End if
+    If growthcode is 4
+        Return "FlowOS could not verify the System area."
+    End if
+    If growthcode is 5
+        Return "This drive does not match the running FlowOS version."
+    End if
+    If growthcode is 6
+        Return "The drive's identification does not match its partition table."
+    End if
+    If growthcode is 7
+        Return "My Files has already been used, so its existing data was preserved."
+    End if
+    If growthcode is 8
+        Return "Other data exists beyond My Files and was preserved."
+    End if
+    If growthcode is 9
+        Return "Writing to the drive failed. Keep your data backed up and check the drive."
+    End if
     If growthcode is 11
         Return "Automatic expansion is turned off in this version."
     End if

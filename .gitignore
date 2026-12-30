@@ -10,3 +10,4 @@
 flowwifi.bin
 .env
 .env.*
+/artifacts/
