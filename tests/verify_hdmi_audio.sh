@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# HDMI 0 startup-sound display/timing vectors with mocked firmware replies.
+# HDMI 0 startup-sound display/timing vectors with mocked firmware replies and HDMI0 MMIO registers.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 : "${FLOW_DIR:?Set FLOW_DIR to the pinned Flow checkout}"
@@ -11,9 +11,12 @@ fi
 python3 - <<'PY'
 from pathlib import Path
 s=Path('build/pi4/kernel_pi4_all.flow').read_text().split('Define kernel main',1)[0]
-decl='Define pi audio query with'
-assert s.count(decl)==1
-s=s.replace(decl,'Define unused actual pi audio query with',1)
+for decl, repl in [
+    ('Define pi audio query with', 'Define unused actual pi audio query with'),
+    ('Define pi audio reg read with', 'Define unused actual pi audio reg read with'),
+]:
+    assert s.count(decl)==1, f"expected 1 {decl}, got {s.count(decl)}"
+    s=s.replace(decl, repl, 1)
 Path('build/hdmi-audio/vectors.flow').write_text(s+Path('tests/hdmi_audio_vectors.flow').read_text())
 PY
 f=build/hdmi-audio/vectors.flow
@@ -25,4 +28,4 @@ timeout 20 "$QEMU_PI4" -M raspi4b -kernel build/hdmi-audio/vectors.img -display 
 cat build/hdmi-audio/vectors.log
 grep -q HDMI_AUDIO_VECTORS_DONE build/hdmi-audio/vectors.log
 ! grep -q '^FAIL ' build/hdmi-audio/vectors.log
-test "$(grep -c '^PASS ' build/hdmi-audio/vectors.log)" = "${HDMI_AUDIO_EXPECTED:-60}"
+test "$(grep -c '^PASS ' build/hdmi-audio/vectors.log)" = "${HDMI_AUDIO_EXPECTED:-103}"

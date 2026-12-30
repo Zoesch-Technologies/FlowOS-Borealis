@@ -123,6 +123,7 @@ cat \
     kernel/borealis_assets_pi4.flow \
     kernel/borealis_wm_pi4.flow \
     kernel/borealis_theme_pi4.flow kernel/borealis_components_pi4.flow kernel/borealis_overlays_pi4.flow \
+    kernel/borealis_wifi_sound_pi4.flow \
     kernel/borealis_block_pi4.flow \
     kernel/borealis_block_hw_pi4.flow \
     kernel/borealis_exfat_pi4.flow \

@@ -1,7 +1,8 @@
 # HDMI 0 startup-sound display/timing regression vectors.
-# The firmware property query is replaced by a mock that returns realistic
-# Pi 4 firmware replies; the decision logic under test is the real kernel code.
-# Mock control block at 0x03000000: +0 scenario, +4 calls, +8 log base.
+# Both firmware property queries and HDMI0 MMIO reads are mocked to replay
+# realistic Pi 4 firmware replies (including Lucas's Dec 30 photo) and live
+# BCM2711 HDMI0 PHY/RM/Core register states through the real kernel logic.
+# Mock control block at 0x03000000: +0 scenario, +8 calls, +16.. log.
 
 Define mock reply ok with b as whole number and size as whole number
     Run mem write u32 with (b plus 4), 2147483648
@@ -22,6 +23,130 @@ Define mock timing full hd with b as whole number and disp as whole number and k
     Run mem write u16 with (b plus 44), 1125
     Run mem write u16 with (b plus 48), 60
     Run mem write u32 with (b plus 52), flags
+End definition
+
+Define pi audio reg read with addr as whole number returning whole number
+    Set sc to result of mem read u64 with (50331648)
+    # Scenario 8: PHY stopped / all-zero HDMI0 hardware registers (D29).
+    If sc is 8
+        Return 0
+    End if
+    # Defaults: active BCM2711 HDMI 0 1920x1080p60 progressive HDMI mode.
+    Set clk stp to 0
+    Set rst to 48
+    Set pll0 to 8288
+    Set pll1 to 9058304
+    Set clk div to 768
+    Set pll cfg to 1
+    Set rm off to 2320498688
+    Set rm fmt to 33554432
+    Set sched to 3
+    Set horza to 5818240
+    Set horzb to 9699372
+    Set verta0 to 84149304
+    Set vertb0 to 36
+    Set vertb1 to 36
+    Set misc to 0
+    Set scram to 0
+    Set deep to 4
+    # Scenario 23: 720p60 (74.25 MHz, vco_div=5)
+    If sc is 23
+        Set clk div to 1280
+        Set rm off to 2291662848
+        Set horza to 7259392
+        Set horzb to 14417960
+        Set verta0 to 84214480
+        Set vertb0 to 20
+        Set vertb1 to 20
+    # Scenario 24: 1080p59.94 (148.352 MHz, vco_div=3)
+    Otherwise if sc is 24
+        Set rm off to 2320325845
+    # Scenario 25: 10-bit deep color 1080p60 (185.625 MHz TMDS, 60 Hz video)
+    Otherwise if sc is 25
+        Set clk div to 512
+        Set rm off to 2291662848
+        Set deep to 5
+    # Scenario 26: 4K30 (297.0 MHz, vco_div=2)
+    Otherwise if sc is 26
+        Set clk div to 512
+        Set rm off to 2378170368
+        Set horza to 11587328
+        Set horzb to 19398744
+        Set verta0 to 168298608
+        Set vertb0 to 72
+        Set vertb1 to 72
+    # Scenario 27: DVP pixel clock stopped (D29)
+    Otherwise if sc is 27
+        Set clk stp to 2
+    # Scenario 28: DVI mode / HDMI scheduler inactive (D28)
+    Otherwise if sc is 28
+        Set sched to 0
+    # Scenario 29: Interlaced (VERTB1 VBP != VERTB0 VBP) (D28)
+    Otherwise if sc is 29
+        Set vertb1 to 37
+    # Scenario 30: Pixel repetition / double-clock (D28)
+    Otherwise if sc is 30
+        Set misc to 1
+    # Scenario 31: Scrambler enabled (>340 MHz HDMI 2.0) (D27)
+    Otherwise if sc is 31
+        Set scram to 1
+    # Scenario 32: PHY clock > 300 MHz (320 MHz) (D27)
+    Otherwise if sc is 32
+        Set clk div to 256
+        Set rm off to 2271759322
+        Set horza to 11587328
+        Set horzb to 19398744
+        Set verta0 to 168298608
+        Set vertb0 to 72
+        Set vertb1 to 72
+    # Scenario 33: Mode timing mismatch (720p60 totals with 148.5 MHz -> 120 Hz, or 640x480 -> >350 Hz) (D30)
+    Otherwise if sc is 33
+        Set horza to 640
+        Set horzb to 160
+        Set verta0 to 480
+        Set vertb0 to 45
+        Set vertb1 to 45
+    # Scenario 34: Zero active timing registers (D30)
+    Otherwise if sc is 34
+        Set horza to 0
+        Set verta0 to 0
+    End if
+    If addr is 4277142460
+        Return clk stp
+    Otherwise if addr is 4277145344
+        Return rst
+    Otherwise if addr is 4277145372
+        Return pll0
+    Otherwise if addr is 4277145376
+        Return pll1
+    Otherwise if addr is 4277145384
+        Return clk div
+    Otherwise if addr is 4277145396
+        Return pll cfg
+    Otherwise if addr is 4277145496
+        Return rm off
+    Otherwise if addr is 4277145500
+        Return rm fmt
+    Otherwise if addr is 4277143520
+        Return sched
+    Otherwise if addr is 4277143524
+        Return horza
+    Otherwise if addr is 4277143528
+        Return horzb
+    Otherwise if addr is 4277143532
+        Return verta0
+    Otherwise if addr is 4277143536
+        Return vertb0
+    Otherwise if addr is 4277143544
+        Return vertb1
+    Otherwise if addr is 4277143552
+        Return misc
+    Otherwise if addr is 4277143748
+        Return scram
+    Otherwise if addr is 4277143664
+        Return deep
+    End if
+    Return 0
 End definition
 
 Define pi audio query with tag as whole number and size as whole number and req as whole number and arg as whole number returning whole number
@@ -48,7 +173,7 @@ Define pi audio query with tag as whole number and size as whole number and req 
             Run mem write u32 with (b plus 20), 0
         Otherwise if sc is 5
             Run mem write u32 with (b plus 20), 9
-        Otherwise if sc is 3 or sc is 12
+        Otherwise if sc is 3 or sc is 12 or sc is 22
             Run mem write u32 with (b plus 20), 1
         Otherwise
             Run mem write u32 with (b plus 20), 2
@@ -77,7 +202,7 @@ Define pi audio query with tag as whole number and size as whole number and req 
             Otherwise
                 Run mem write u32 with (b plus 20), 3
             End if
-        Otherwise if sc is 12
+        Otherwise if sc is 12 or sc is 22
             Run mem write u32 with (b plus 20), 2
         Otherwise
             If arg is 0
@@ -91,8 +216,9 @@ Define pi audio query with tag as whole number and size as whole number and req 
         # GET_DISPLAY_TIMING for the requested display.
         If sc is 7
             Run mock timing full hd with b, 7, 148500, 3
-        Otherwise if sc is 8
-            Run mock timing full hd with b, 2, 0, 3
+        Otherwise if sc is 8 or (sc is at least 22 and sc is at most 34)
+            # Plain firmware framebuffer EDID HDMI: disp=2, clock=0, flags=0.
+            Run mock timing full hd with b, 2, 0, 0
         Otherwise if sc is 13
             Run mock timing full hd with b, 2, 148500, 7
         Otherwise if sc is 14
@@ -107,15 +233,21 @@ Define pi audio query with tag as whole number and size as whole number and req 
             Run mock timing full hd with b, 2, 25000, 3
         Otherwise if sc is 19
             Run mock timing full hd with b, 2, 74176, 3
+        Otherwise if sc is 35
+            Run mock timing full hd with b, 2, 24999, 3
         Otherwise
-            # 1080p60, positive syncs, 16:9 (flags 0x23 is not used: 3 = syncs).
             Run mock timing full hd with b, 2, 148500, 3
         End if
         Return result of pi audio reply check with (size)
     Otherwise if tag is 196609
-        # GET_CLOCK_STATE clock 14 PIXEL_BVB: exists and on.
+        # GET_CLOCK_STATE clock 14 PIXEL_BVB.
         Run mem write u32 with (b plus 20), 14
-        Run mem write u32 with (b plus 24), 1
+        If sc is 22
+            # Lucas's photo reported state=0 with rate=75000000.
+            Run mem write u32 with (b plus 24), 0
+        Otherwise
+            Run mem write u32 with (b plus 24), 1
+        End if
         Return result of pi audio reply check with (size)
     Otherwise if tag is 196610
         # GET_CLOCK_RATE clock 14 PIXEL_BVB: 75 MHz bus step at 1080p60.
@@ -161,11 +293,14 @@ End definition
 Define kernel main
     Run pi uart0 init
     Run mem write u32 with 17825800, 0
-    # Realistic Pi 4 replies: two displays listed, HDMI 0 first, 1080p60.
+    # Realistic Pi 4 replies: two displays listed, HDMI 0 first, 1080p60 via FW timing.
     Run audio test case with "two displays 1080p60 rate", 1, 148500000, 0
     Run audio test eq with "two displays count recorded", (result of mem read u32 with (17825956)), 2
     Run audio test eq with "hdmi0 index recorded", (result of mem read u32 with (17825960)), 0
     Run audio test eq with "timing kHz recorded", (result of mem read u32 with (17825968)), 148500
+    Run audio test eq with "timing source FW recorded", (result of mem read u32 with (17826012)), 1
+    Run audio test eq with "timing tag preserved after clock diag", (result of mem read u32 with (17826004)), 262167
+    Run audio test eq with "timing reply preserved after clock diag", (result of mem read u32 with (17825980)), 2147483684
     Run audio test eq with "BVB 75 MHz recorded only as diagnostic", (result of mem read u32 with (17825992)), 75000000
     Run audio test eq with "BVB state recorded", (result of mem read u32 with (17825988)), 1
     Run audio test case with "hdmi0 second index", 2, 148500000, 0
@@ -177,7 +312,7 @@ Define kernel main
     Run audio test case with "hdmi0 absent", 6, 0, 23
     Run audio test eq with "hdmi0 absent index", (result of mem read u32 with (17825960)), 4294967295
     Run audio test case with "timing not hdmi0", 7, 0, 26
-    Run audio test case with "timing clock zero", 8, 0, 27
+    Run audio test case with "timing clock zero and PHY stopped", 8, 0, 29
     Run audio test case with "reply length mismatch", 9, 0, 45
     Run audio test case with "firmware reported failure", 10, 0, 44
     Run audio test case with "no firmware reply", 11, 0, 42
@@ -191,6 +326,36 @@ Define kernel main
     Run audio test case with "BVB read failure ignored", 20, 148500000, 0
     Run audio test eq with "BVB read failure recorded unread", (result of mem read u32 with (17825992)), 4294967295
     Run audio test case with "BVB read timeout stops replies", 21, 0, 42
+    # Exact replay of Lucas's Dec 30 Pi 4 photo: Displays=1, ID=2, disp=2,
+    # FW clock=0, FW flags=0, BVB=75 MHz, BVB state=0, with active 1080p60 HDMI0 PHY/RM.
+    # Old code rejected (disp=2, khz=0, flags=0) with D27.
+    Run audio test eq with "old FW timing check rejects photo khz=0", (result of pi audio timing check with (2, 0, 0)), 27
+    Run audio test case with "photo replay 1080p60 via HDMI0 PHY/RM", 22, 148500000, 0
+    Run audio test eq with "photo replay source is PHY", (result of mem read u32 with (17826012)), 2
+    Run audio test eq with "photo replay raw FW kHz is 0", (result of mem read u32 with (17826016)), 0
+    Run audio test eq with "photo replay PHY kHz is 148500", (result of mem read u32 with (17826020)), 148500
+    Run audio test eq with "photo replay vrefresh mHz is 60000", (result of mem read u32 with (17826040)), 60000
+    Run audio test eq with "photo replay mode WxH recorded", (result of mem read u32 with (17826036)), 125830200
+    Run audio test eq with "photo replay tag preserved as 0x40017", (result of mem read u32 with (17826004)), 262167
+    Run audio test eq with "photo replay BVB state 0 recorded", (result of mem read u32 with (17825988)), 0
+    # Additional live HDMI0 PHY/RM modes & safety guards.
+    Run audio test case with "PHY 720p60 74.25 MHz", 23, 74250000, 0
+    Run audio test eq with "PHY 720p60 vrefresh mHz", (result of mem read u32 with (17826040)), 60000
+    Run audio test case with "PHY 1080p59.94 148.352 MHz", 24, 148352000, 0
+    Run audio test eq with "PHY 1080p59.94 vrefresh mHz", (result of mem read u32 with (17826040)), 59940
+    Run audio test case with "PHY 10-bit 1080p60 185.625 MHz TMDS", 25, 185625000, 0
+    Run audio test eq with "PHY 10-bit 1080p60 video vrefresh mHz", (result of mem read u32 with (17826040)), 60000
+    Run audio test case with "PHY 4K30 297 MHz", 26, 297000000, 0
+    Run audio test eq with "PHY 4K30 vrefresh mHz", (result of mem read u32 with (17826040)), 30000
+    Run audio test case with "PHY DVP pixel clock stopped", 27, 0, 29
+    Run audio test case with "PHY DVI mode refused", 28, 0, 28
+    Run audio test case with "PHY interlaced refused", 29, 0, 28
+    Run audio test case with "PHY pixel repetition refused", 30, 0, 28
+    Run audio test case with "PHY scrambler refused", 31, 0, 27
+    Run audio test case with "PHY above 300 MHz refused", 32, 0, 27
+    Run audio test case with "PHY mode refresh mismatch refused", 33, 0, 30
+    Run audio test case with "PHY zero active mode refused", 34, 0, 30
+    Run audio test case with "non-zero FW clock below 25 MHz stays D27", 35, 0, 27
     # Sticky flag from an earlier timeout.
     Run mem write u64 with 50331648, 1
     Run mem write u32 with 17825800, 1

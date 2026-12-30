@@ -212,20 +212,31 @@ Define brcm services receive frame with wifi st as whole number and work as whol
     Set tmp4 to work plus 843936
     Set stat to result of brcm bp read32 with ((sdcore plus 32), tmp4)
     If stat is below 0
+        Run mem write u64 with (diag plus 96), ((result of mem read u64 with (diag plus 96)) plus 1)
+        Run mem write u64 with (diag plus 112), 0
         Return 0 minus 1
     End if
+    Run mem write u64 with (diag plus 256), stat
+    Run mem write u64 with (diag plus 80), (result of bor with ((result of mem read u64 with (diag plus 80)), stat))
     Set bits to result of band with (stat, 536871152)
     If bits is not 0
         If result of brcm bp write32 with ((sdcore plus 32), bits, tmp4) is 0
+            Run mem write u64 with (diag plus 96), ((result of mem read u64 with (diag plus 96)) plus 1)
+            Run mem write u64 with (diag plus 112), 0
             Return 0 minus 1
         End if
     End if
     If result of band with (stat, 128) is not 0
         Set mailbox to result of brcm bp read32 with ((sdcore plus 76), tmp4)
         If mailbox is below 0
+            Run mem write u64 with (diag plus 96), ((result of mem read u64 with (diag plus 96)) plus 1)
+            Run mem write u64 with (diag plus 112), 0
             Return 0 minus 1
         End if
+        Run mem write u64 with (diag plus 104), mailbox
         If result of brcm bp write32 with ((sdcore plus 64), 2, tmp4) is 0
+            Run mem write u64 with (diag plus 96), ((result of mem read u64 with (diag plus 96)) plus 1)
+            Run mem write u64 with (diag plus 112), 0
             Return 0 minus 1
         End if
         If result of band with (mailbox, 16) is not 0
@@ -235,18 +246,32 @@ Define brcm services receive frame with wifi st as whole number and work as whol
             Set stat to result of bor with (stat, 64)
         End if
     End if
-    # No unconditional read of empty F2. Existing RFRAMEBC count serves
-    # as fallback if interrupt was coalesced with a prior frame.
+    # Check F2 frame indication, RFRAMEBC, and pending_drain (diag+112) so
+    # multiple queued frames after a cleared I_HMB_FRAME_IND are fully drained.
     Set lo to result of sdio cmd52 read with (1, 65563)
     Set hi to result of sdio cmd52 read with (1, 65564)
     If lo is below 0 or hi is below 0
+        Run mem write u64 with (diag plus 96), ((result of mem read u64 with (diag plus 96)) plus 1)
+        Run mem write u64 with (diag plus 112), 0
         Return 0 minus 1
     End if
     Set bytes to lo plus hi multiplied by 256
-    If result of band with (stat, 64) is 0 and bytes is 0
+    If result of brcm frame indicated with (stat, bytes, (result of mem read u64 with (diag plus 112))) is 0
+        Run mem write u64 with (diag plus 88), ((result of mem read u64 with (diag plus 88)) plus 1)
         Return 0
     End if
-    Return result of brcm read control frame with (work plus 860160)
+    Set got to result of brcm read control frame with (work plus 860160)
+    If got is greater than 0
+        Run mem write u64 with (diag plus 112), 1
+        Return got
+    End if
+    Run mem write u64 with (diag plus 112), 0
+    If got is below 0
+        Run mem write u64 with (diag plus 96), ((result of mem read u64 with (diag plus 96)) plus 1)
+    Otherwise
+        Run mem write u64 with (diag plus 88), ((result of mem read u64 with (diag plus 88)) plus 1)
+    End if
+    Return got
 End definition
 
 # Let C12's event validator inspect the frame; extend only post-boot

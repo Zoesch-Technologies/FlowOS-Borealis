@@ -1,3 +1,58 @@
+# Byte-safe RAM and packet access: safe before MMU enable and in the uncached kernel.
+Define brcm safe read u16 with addr as whole number returning whole number
+    Set v to 0
+    Set i to 0
+    While i is below 2
+        Set v to result of bor with (v, (result of bshl with ((result of mem read u8 with (addr plus i)), (i multiplied by 8))))
+        Increase i by 1
+    End while
+    Return v
+End definition
+
+Define brcm safe write u16 with addr as whole number and v as whole number
+    Set i to 0
+    While i is below 2
+        Run mem write u8 with (addr plus i), (result of band with ((result of bshr with (v, (i multiplied by 8))), 255))
+        Increase i by 1
+    End while
+End definition
+
+Define brcm safe read u32 with addr as whole number returning whole number
+    Set v to 0
+    Set i to 0
+    While i is below 4
+        Set v to result of bor with (v, (result of bshl with ((result of mem read u8 with (addr plus i)), (i multiplied by 8))))
+        Increase i by 1
+    End while
+    Return v
+End definition
+
+Define brcm safe write u32 with addr as whole number and v as whole number
+    Set i to 0
+    While i is below 4
+        Run mem write u8 with (addr plus i), (result of band with ((result of bshr with (v, (i multiplied by 8))), 255))
+        Increase i by 1
+    End while
+End definition
+
+Define brcm safe read u64 with addr as whole number returning whole number
+    Set v to 0
+    Set i to 0
+    While i is below 8
+        Set v to result of bor with (v, (result of bshl with ((result of mem read u8 with (addr plus i)), (i multiplied by 8))))
+        Increase i by 1
+    End while
+    Return v
+End definition
+
+Define brcm safe write u64 with addr as whole number and v as whole number
+    Set i to 0
+    While i is below 8
+        Run mem write u8 with (addr plus i), (result of band with ((result of bshr with (v, (i multiplied by 8))), 255))
+        Increase i by 1
+    End while
+End definition
+
 # FlowOS-Pi Broadcom CYW43455 FullMAC SDIO Wi-Fi Driver (100% Native Flow)
 # Implements:
 #   - Backplane windowing (SBSDIO_FUNC1_SBADDRLOW/MID/HIGH = 0x1000A..0x1000C)
@@ -94,7 +149,7 @@ Define brcm read erom with srcaddr as whole number and dst as whole number and m
         If desc is below 0 or desc is 4294967295
             Return 0
         End if
-        Run mem write u32 with (dst plus pos), desc
+        Run brcm safe write u32 with (dst plus pos), desc
         Increase pos by 4
         If desc is 15
             Return pos
@@ -292,7 +347,7 @@ Define brcm pack nvram with src as whole number and src len as whole number and 
     Set words to result of bshr with (out, 2)
     Set inv to result of band with (result of bnot with (words), 65535)
     Set trailer to result of bor with (result of band with (words, 65535), result of bshl with (inv, 16))
-    Run mem write u32 with (dst plus out), trailer
+    Run brcm safe write u32 with (dst plus out), trailer
     Increase out by 4
     Return out
 End definition
@@ -306,23 +361,23 @@ Define brcm build ioctl frame with out buf as whole number and seq as whole numb
     # SDPCM header (12 bytes):
     #   +0 u16 len, +2 u16 ~len, +4 u8 seq, +5 u8 chan(0=control), +6 u8 nextlen(0),
     #   +7 u8 data_offset(12), +8 u8 flow(0), +9 u8 max_seq(0), +10 u16 reserved(0)
-    Run mem write u16 with (out buf plus 0), tot len
-    Run mem write u16 with (out buf plus 2), inv len
+    Run brcm safe write u16 with (out buf plus 0), tot len
+    Run brcm safe write u16 with (out buf plus 2), inv len
     Run mem write u8 with (out buf plus 4), (result of band with (seq, 255))
     Run mem write u8 with (out buf plus 5), 0
     Run mem write u8 with (out buf plus 6), 0
     Run mem write u8 with (out buf plus 7), 12
-    Run mem write u32 with (out buf plus 8), 0
+    Run brcm safe write u32 with (out buf plus 8), 0
     # BCDC IOCTL header (16 bytes at +12):
     #   +12 u32 cmd, +16 u32 len, +20 u32 flags ((reqid << 16) | (is_set ? 2 : 0)), +24 u32 status(0)
     Set flags to result of bshl with (result of band with (reqid, 65535), 16)
     If wr flagflag is 1
         Set flags to result of bor with (flags, 2)
     End if
-    Run mem write u32 with (out buf plus 12), cmd
-    Run mem write u32 with (out buf plus 16), pay len
-    Run mem write u32 with (out buf plus 20), flags
-    Run mem write u32 with (out buf plus 24), 0
+    Run brcm safe write u32 with (out buf plus 12), cmd
+    Run brcm safe write u32 with (out buf plus 16), pay len
+    Run brcm safe write u32 with (out buf plus 20), flags
+    Run brcm safe write u32 with (out buf plus 24), 0
     # Copy payload
     Set i to 0
     While i is below pay len
@@ -338,8 +393,8 @@ Define brcm packet size with frame as whole number and received as whole number 
     If received is below 12
         Return 0 minus 1
     End if
-    Set flen to result of mem read u16 with (frame)
-    Set inv to result of mem read u16 with (frame plus 2)
+    Set flen to result of brcm safe read u16 with (frame)
+    Set inv to result of brcm safe read u16 with (frame plus 2)
     If flen is 0 and inv is 0
         Return 0
     End if
@@ -369,11 +424,11 @@ Define brcm control reply with frame as whole number and received as whole numbe
         Return 0 minus 1
     End if
     Set hdr to frame plus off
-    Set flags to result of mem read u32 with (hdr plus 8)
-    If result of mem read u32 with (hdr) is not cmd or result of bshr with (flags, 16) is not reqid
+    Set flags to result of brcm safe read u32 with (hdr plus 8)
+    If result of brcm safe read u32 with (hdr) is not cmd or result of bshr with (flags, 16) is not reqid
         Return 0 minus 2
     End if
-    If result of band with (flags, 1) is not 0 or result of mem read u32 with (hdr plus 12) is not 0
+    If result of band with (flags, 1) is not 0 or result of brcm safe read u32 with (hdr plus 12) is not 0
         Return 0 minus 3
     End if
     Return flen minus off minus 16
@@ -404,6 +459,16 @@ Define brcm read control frame with rxbuf as whole number returning whole number
         End if
         Increase pos by chunk
     End while
+    Set diag to result of bss addr plus 29120
+    Run mem write u64 with (diag plus 240), ((result of mem read u64 with (diag plus 240)) plus 1)
+    Run mem write u64 with (diag plus 248), (result of mem read u8 with (rxbuf plus 6))
+    Set rchan to result of band with ((result of mem read u8 with (rxbuf plus 5)), 15)
+    Set roff to result of mem read u8 with (rxbuf plus 7)
+    If rchan is 0 and roff plus 16 is at most flen
+        Set rhdr to rxbuf plus roff
+        Run mem write u64 with (diag plus 232), (result of brcm safe read u32 with (rhdr))
+        Run mem write u64 with (diag plus 224), (result of bshr with ((result of brcm safe read u32 with (rhdr plus 8)), 16))
+    End if
     Return flen
 End definition
 
@@ -455,10 +520,10 @@ Define brcm event handle with wifi st as whole number and frame as whole number 
     End if
     Set eth to frame plus off
     # EtherType 0x886c, vendor subtype 0x8001, Broadcom OUI, event subtype 1.
-    If result of mem read u16 with (eth plus 12) is not 27784 or result of mem read u16 with (eth plus 14) is not 384
+    If result of brcm safe read u16 with (eth plus 12) is not 27784 or result of brcm safe read u16 with (eth plus 14) is not 384
         Return 0
     End if
-    If result of mem read u8 with (eth plus 19) is not 0 or result of mem read u8 with (eth plus 20) is not 16 or result of mem read u8 with (eth plus 21) is not 24 or result of mem read u16 with (eth plus 22) is not 256
+    If result of mem read u8 with (eth plus 19) is not 0 or result of mem read u8 with (eth plus 20) is not 16 or result of mem read u8 with (eth plus 21) is not 24 or result of brcm safe read u16 with (eth plus 22) is not 256
         Return 0
     End if
     If result of mem read u8 with (eth plus 70) is not 0 or result of mem read u8 with (eth plus 71) is not 0
@@ -538,8 +603,11 @@ Define brcm control exchange with wifi st as whole number and txbuf as whole num
     End if
     Run mem write u64 with (wifi st plus 72), (result of band with (seq plus 1, 255))
     Run mem write u64 with (wifi st plus 80), reqid
+    Run mem write u64 with (diag plus 216), reqid
+    Set tstart to result of pi timer us
+    Set deadline to tstart plus 1000000
     Set retry to 0
-    While retry is below 80
+    While retry is below 200
         Set got to result of brcm read control frame with (rxbuf)
         If got is greater than 0
             Set ign to result of brcm event handle with (wifi st, rxbuf, got)
@@ -554,15 +622,33 @@ Define brcm control exchange with wifi st as whole number and txbuf as whole num
                     Run mem write u64 with diag, fwcode
                 End if
                 Run mem write u64 with (diag plus 8), status
+                Run mem write u64 with (diag plus 112), 1
                 Return status
             End if
-        Otherwise if got is below 0
-            # Bus failure is not a successful command; allow a bounded retry.
+            # Drained an unrelated frame (e.g. event); keep draining without sleeping.
+            Increase retry by 1
+        Otherwise
+            If got is below 0
+                # Bus failure is not a successful command; allow a bounded retry.
+                Run mem write u64 with (diag plus 96), ((result of mem read u64 with (diag plus 96)) plus 1)
+                Run pi delay ms with 5
+            End if
+            If result of pi timer us is at least deadline
+                Break
+            End if
             Run pi delay ms with 5
+            Increase retry by 1
         End if
-        Run pi delay ms with 5
-        Increase retry by 1
     End while
+    Set telapsed to 0
+    Set tnow to result of pi timer us
+    If tnow is greater than tstart
+        Set telapsed to result of idiv with ((tnow minus tstart), 1000)
+    End if
+    Run mem write u64 with (diag plus 264), telapsed
+    Run mem write u64 with (diag plus 272), 10
+    Run mem write u64 with (diag plus 280), reqid
+    Run mem write u64 with (diag plus 288), (result of mem read u64 with (diag plus 224))
     Run mem write u64 with (diag plus 8), (0 minus 4)
     Return 0 minus 4
 End definition
@@ -616,7 +702,7 @@ Define brcm named iovar write with wifi st as whole number and txbuf as whole nu
 End definition
 
 Define brcm command u32 with wifi st as whole number and txbuf as whole number and rxbuf as whole number and args as whole number and cmd as whole number and val as whole number returning whole number
-    Run mem write u32 with args, val
+    Run brcm safe write u32 with args, val
     Return result of brcm control exchange with (wifi st, txbuf, rxbuf, cmd, 1, args, 4)
 End definition
 
@@ -624,7 +710,7 @@ End definition
 # C-struct alignment to 70 bytes; no passphrase or PMK is ever logged.
 Define brcm legacy pmk payload with args as whole number and pmk as whole number returning whole number
     Run net clear bytes with args, 70
-    Run mem write u16 with args, 32
+    Run brcm safe write u16 with args, 32
     Run net copy bytes with (args plus 4), pmk, 32
     Return 70
 End definition
@@ -699,9 +785,9 @@ Define brcm join key with wifi st as whole number and work as whole number and s
         Run mem write u8 with (args plus i), (byte (i plus 1) of cname)
         Increase i by 1
     End while
-    Run mem write u32 with (args plus 8), 21333
-    Run mem write u32 with (args plus 12), 4294967295
-    Run mem write u32 with (args plus 16), 21333
+    Run brcm safe write u32 with (args plus 8), 21333
+    Run brcm safe write u32 with (args plus 12), 4294967295
+    Run brcm safe write u32 with (args plus 16), 21333
     Set country rc to result of brcm control exchange with (wifi st, txbuf, rxbuf, 263, 1, args, 20)
     If country rc is at least 0
         Run mem write u64 with (diag plus 144), 1
@@ -819,7 +905,7 @@ Define brcm join key with wifi st as whole number and work as whole number and s
     End if
     # WLC_SET_SSID is the vendor driver's ordinary wildcard-BSSID join.
     Run net clear bytes with args, 36
-    Run mem write u32 with args, ssidlen
+    Run brcm safe write u32 with args, ssidlen
     Run net copy bytes with (args plus 4), ssid, ssidlen
     Run mem write u64 with (wifi st plus 56), 2
     Run pi boot stage with "13f: Associate with network"
@@ -973,8 +1059,8 @@ Define brcm ethernet pack with dst as whole number and capacity as whole number 
     End if
     Set flen to n plus 16
     Run net clear bytes with dst, flen
-    Run mem write u16 with dst, flen
-    Run mem write u16 with (dst plus 2), (result of band with (result of bnot with (flen), 65535))
+    Run brcm safe write u16 with dst, flen
+    Run brcm safe write u16 with (dst plus 2), (result of band with (result of bnot with (flen), 65535))
     Run mem write u8 with (dst plus 4), (result of band with (seq, 255))
     Run mem write u8 with (dst plus 5), 2
     Run mem write u8 with (dst plus 7), 12
@@ -1263,10 +1349,10 @@ Define brcm clm chunk with args as whole number and cap as whole number and src 
     Run mem write u8 with (args plus 4), 111
     Run mem write u8 with (args plus 5), 97
     Run mem write u8 with (args plus 6), 100
-    Run mem write u16 with (args plus 8), (result of bor with (4096, flags))
-    Run mem write u16 with (args plus 10), 2
-    Run mem write u32 with (args plus 12), n
-    Run mem write u32 with (args plus 16), 0
+    Run brcm safe write u16 with (args plus 8), (result of bor with (4096, flags))
+    Run brcm safe write u16 with (args plus 10), 2
+    Run brcm safe write u32 with (args plus 12), n
+    Run brcm safe write u32 with (args plus 16), 0
     Run net copy bytes with (args plus 20), src, n
     Return n plus 20
 End definition
@@ -1317,7 +1403,7 @@ Define brcm clm provision with wifi st as whole number and work as whole number 
         Return 0
     End if
     Set off to result of mem read u8 with (rxbuf plus 7)
-    If result of mem read u32 with (rxbuf plus off plus 16) is not 0
+    If result of brcm safe read u32 with (rxbuf plus off plus 16) is not 0
         Return 0
     End if
     Return 1
@@ -1366,7 +1452,7 @@ Define brcm read up state with wifi st as whole number and work as whole number 
     Set rxbuf to work plus 860160
     Set args to work plus 868352
     Set diag to result of bss addr plus 29120
-    Run mem write u32 with args, 0
+    Run brcm safe write u32 with args, 0
     Set got to result of brcm control exchange with (wifi st, txbuf, rxbuf, 162, 0, args, 4)
     If got is below 4
         Run mem write u64 with (diag plus 152), (0 minus 1)
@@ -1388,7 +1474,7 @@ Define brcm read radio state with wifi st as whole number and work as whole numb
     Set rxbuf to work plus 860160
     Set args to work plus 868352
     Set diag to result of bss addr plus 29120
-    Run mem write u32 with args, 0
+    Run brcm safe write u32 with args, 0
     Set got to result of brcm control exchange with (wifi st, txbuf, rxbuf, 37, 0, args, 4)
     If got is below 4
         Run mem write u64 with (diag plus 160), (0 minus 1)
@@ -1450,15 +1536,15 @@ Define brcm apply worldwide country with wifi st as whole number and work as who
         Run mem write u8 with (args plus i), (byte (i plus 1) of cname)
         Increase i by 1
     End while
-    Run mem write u32 with (args plus 8), 12336
-    Run mem write u32 with (args plus 12), 0
-    Run mem write u32 with (args plus 16), 12336
+    Run brcm safe write u32 with (args plus 8), 12336
+    Run brcm safe write u32 with (args plus 12), 0
+    Run brcm safe write u32 with (args plus 16), 12336
     Set rc to result of brcm control exchange with (wifi st, txbuf, rxbuf, 263, 1, args, 20)
     If rc is below 0
         # Fallback: "XZ" (0x5A58 = 23128) rev 0
-        Run mem write u32 with (args plus 8), 23128
-        Run mem write u32 with (args plus 12), 0
-        Run mem write u32 with (args plus 16), 23128
+        Run brcm safe write u32 with (args plus 8), 23128
+        Run brcm safe write u32 with (args plus 12), 0
+        Run brcm safe write u32 with (args plus 16), 23128
         Set rc to result of brcm control exchange with (wifi st, txbuf, rxbuf, 263, 1, args, 20)
     End if
     If rc is at least 0
@@ -1681,10 +1767,10 @@ Define wifi brcmfmac init with wifi st as whole number and emmc st as whole numb
     # It does NOT implement USB block storage or establish an authenticated link.
     If result of mem read u64 with (wifi st plus 16) is 0 or result of mem read u64 with (wifi st plus 32) is 0 or result of mem read u64 with (wifi st plus 40) is 0
         Set bundle to 8388608
-        If result of mem read u32 with (bundle) is 1347898438 and result of mem read u32 with (bundle plus 4) is 1464218697 and result of mem read u32 with (bundle plus 8) is 1
-            Set bin size to result of mem read u32 with (bundle plus 12)
-            Set txt size to result of mem read u32 with (bundle plus 16)
-            Set blob size to result of mem read u32 with (bundle plus 20)
+        If result of brcm safe read u32 with (bundle) is 1347898438 and result of brcm safe read u32 with (bundle plus 4) is 1464218697 and result of brcm safe read u32 with (bundle plus 8) is 1
+            Set bin size to result of brcm safe read u32 with (bundle plus 12)
+            Set txt size to result of brcm safe read u32 with (bundle plus 16)
+            Set blob size to result of brcm safe read u32 with (bundle plus 20)
             If bin size is at least 4096 and bin size is at most 786432 and txt size is greater than 0 and txt size is at most 16000 and blob size is greater than 0 and blob size is at most 16000
                 Set src to bundle plus 32
                 Set i to 0

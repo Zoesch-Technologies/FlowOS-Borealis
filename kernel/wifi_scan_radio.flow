@@ -271,6 +271,61 @@ Define wifi scan send action with wifi st as whole number and work as whole numb
     Run mem write u64 with (wifi st plus 72),(result of band with ((seq plus 1),255))
     Run mem write u64 with (wifi st plus 80),id
     Run mem write u64 with (st plus 96),id
+    Set diag to result of bss addr plus 29120
+    Run mem write u64 with (diag plus 16),263
+    Run mem write u64 with (diag plus 216),id
+    Run mem write u64 with (diag plus 112),1
+    Return 1
+End definition
+Define wifi scan record failure with stage code as whole number and exp as whole number and got as whole number and now as whole number
+    Set diag to result of bss addr plus 29120
+    Set t0 to result of mem read u64 with (diag plus 296)
+    Set ms to 0
+    If t0 is greater than 0 and now is greater than t0
+        Set ms to result of idiv with ((now minus t0), 1000)
+    End if
+    Run mem write u64 with (diag plus 264), ms
+    Run mem write u64 with (diag plus 272), stage code
+    Run mem write u64 with (diag plus 280), exp
+    Run mem write u64 with (diag plus 288), got
+End definition
+# Bounded post-desync radio recovery: only restores stage 6 after draining
+# stale F2 frames and receiving fresh firmware acknowledgements for
+# WLC_GET_UP == 1, WLC_GET_RADIO == 0, and WLC_SET_INFRA == 1.
+Define wifi scan recover radio with wifi st as whole number and work as whole number returning whole number
+    Set diag to result of bss addr plus 29120
+    If (result of mem read u64 with (wifi st)) is not 1 or (result of mem read u64 with (wifi st plus 8)) is not 17221 or (result of mem read u64 with (wifi st plus 104)) is not 5
+        Return 0
+    End if
+    If (result of mem read u64 with (wifi st plus 56)) is 3 or (result of mem read u64 with (diag plus 168)) is not 1
+        Return 0
+    End if
+    Set rx to work plus 860160
+    Set tx to work plus 851968
+    Set args to work plus 868352
+    Set d to 0
+    While d is below 32
+        Set got to result of brcm read control frame with (rx)
+        If got is at most 0
+            Break
+        End if
+        Increase d by 1
+    End while
+    Run mem write u64 with (diag plus 112), 0
+    Set upok to result of brcm ensure interface up with (wifi st, work, 1)
+    If upok is not 1
+        Run wifi scan record failure with 6, 1, upok, (result of pi timer us)
+        Return 0
+    End if
+    Set infrarc to result of brcm command u32 with (wifi st, tx, rx, args, 20, 1)
+    If infrarc is below 0
+        Run wifi scan record failure with 6, 0, infrarc, (result of pi timer us)
+        Return 0
+    End if
+    Run mem write u64 with (wifi st plus 104), 6
+    Run mem write u64 with (wifi st plus 56), 1
+    Run mem write u64 with (wifi st plus 152), 0
+    Run uart putln with "[FLOW-PI4] WIFI_RADIO_RECOVERED"
     Return 1
 End definition
 Define wifi scan request with wifi st as whole number and work as whole number and st as whole number returning whole number
@@ -279,8 +334,13 @@ Define wifi scan request with wifi st as whole number and work as whole number a
     End if
     Run wifi scan clear with (st plus 184),40
     If result of wifi scan usable radio with (wifi st) is 0
-        Run wifi scan deny with st,4,1
-        Return 0
+        If (result of mem read u64 with (wifi st plus 104)) is 5
+            Set recok to result of wifi scan recover radio with (wifi st, work)
+        End if
+        If result of wifi scan usable radio with (wifi st) is 0
+            Run wifi scan deny with st,4,1
+            Return 0
+        End if
     End if
     If result of wifi scan service idle with (work) is 0
         Run wifi scan deny with st,5,2
@@ -323,6 +383,13 @@ Define wifi scan request with wifi st as whole number and work as whole number a
     Run mem write u64 with (st plus 112),0
     Run mem write u64 with (st plus 160),0
     Set now to result of pi timer us
+    Set diag to result of bss addr plus 29120
+    Run mem write u64 with (diag plus 264),0
+    Run mem write u64 with (diag plus 272),0
+    Run mem write u64 with (diag plus 280),0
+    Run mem write u64 with (diag plus 288),0
+    Run mem write u64 with (diag plus 296),now
+    Run mem write u64 with (diag plus 304),now
     Run mem write u64 with (st plus 72),(now plus 20000000)
     Run mem write u64 with (st plus 80),now
     If result of wifi scan send action with (wifi st,work,st,1) is 0
@@ -372,6 +439,7 @@ Define wifi scan tick with wifi st as whole number and work as whole number and 
         Run wifi scan telemetry rssi with wifi st,work,st,now
         Return
     End if
+    Set diag to result of bss addr plus 29120
     If now is at least (result of mem read u64 with (st plus 72))
         If (result of mem read u64 with (st plus 88)) is 1 and (result of mem read u64 with (st plus 160)) is 0
             If result of wifi scan send action with (wifi st,work,st,3) is 1
@@ -382,6 +450,18 @@ Define wifi scan tick with wifi st as whole number and work as whole number and 
                 Return
             End if
         End if
+        If (result of mem read u64 with (st plus 160)) is 1 and (result of mem read u64 with (st plus 88)) is 1
+            # Firmware acknowledged the abort IOCTL; radio control is synchronized
+            # even if no duplicate terminal event was emitted. Keep stage 6.
+            Run wifi scan record failure with 2, 1, 0, now
+            Run wifi scan deny with st,3,19
+            Return
+        End if
+        Set fstage to 1
+        If (result of mem read u64 with (st plus 160)) is 1
+            Set fstage to 3
+        End if
+        Run wifi scan record failure with fstage, (result of mem read u64 with (st plus 96)), (result of mem read u64 with (diag plus 224)), now
         Run wifi scan radio desync with wifi st,st,19
         Return
     End if
@@ -389,81 +469,94 @@ Define wifi scan tick with wifi st as whole number and work as whole number and 
         Return
     End if
     Run mem write u64 with (st plus 80),(now plus 20000)
-    Set got to result of brcm services receive frame with (wifi st,work)
-    If got is below 0
-        Run wifi scan radio desync with wifi st,st,17
-        Return
-    End if
-    If got is 0
-        Return
-    End if
     Set rx to work plus 860160
-    Set chan to result of band with ((result of mem read u8 with (rx plus 5)),15)
-    If chan is 0
-        Set rc to result of brcm control reply with (rx,got,(result of mem read u64 with (st plus 96)),263)
-        If rc is 0 minus 3
-            Set off to result of mem read u8 with (rx plus 7)
-            Set detail to result of wifi scan le32 with (rx plus off plus 12)
-            If detail is greater than 2147483647
-                Decrease detail by 4294967296
-            End if
-            # If firmware returned BCME_NOTUP (-4), perform at most one bounded
-            # up-and-retry when unassociated; never loop or disturb an active link.
-            If detail is (0 minus 4) and (result of mem read u64 with (st plus 224)) is 0 and (result of mem read u64 with (wifi st plus 56)) is not 3
-                Run mem write u64 with (st plus 224),1
-                Set mrc to result of brcm write mpc with (wifi st,work,0)
-                Set upok to result of brcm ensure interface up with (wifi st,work,1)
-                If upok is 1
-                    Set generation to (result of mem read u64 with (st plus 24)) plus 1
-                    Set sync to result of band with (generation,65535)
-                    If sync is 0
-                        Increase generation by 1
-                        Set sync to 1
-                    End if
-                    Run mem write u64 with (st plus 24),generation
-                    Run mem write u64 with (st plus 64),sync
-                    Run mem write u64 with (st plus 88),0
-                    Run mem write u64 with (st plus 104),0
-                    Run mem write u64 with (st plus 72),(now plus 20000000)
-                    If result of wifi scan send action with (wifi st,work,st,1) is 1
-                        Return
-                    End if
-                End if
-            End if
-            Run wifi scan fault detail with st,detail
-            Run wifi scan deny with st,3,16
+    Set burst to 0
+    While burst is below 16
+        Set got to result of brcm services receive frame with (wifi st,work)
+        If got is 0 and burst is 0 and now is at least ((result of mem read u64 with (diag plus 304)) plus 100000)
+            # Bounded periodic F2 probe during active scan in case I_HMB_FRAME_IND was coalesced.
+            Run mem write u64 with (diag plus 304), now
+            Run mem write u64 with (diag plus 112), 1
+            Set got to result of brcm services receive frame with (wifi st,work)
+        End if
+        If got is below 0
+            Run wifi scan record failure with 4, 0, got, now
+            Run wifi scan radio desync with wifi st,st,17
             Return
         End if
-        If rc is at least 0
-            Run mem write u64 with (st plus 88),1
+        If got is 0
+            Return
         End if
-    Otherwise if chan is 1 or chan is 2
-        Set rc to result of wifi scan event frame with (st,rx,got)
-        If rc is 0
-            Run brcm services link event with wifi st,rx,got
-        Otherwise if rc is 2
-            Run mem write u64 with (st plus 104),1
-        Otherwise if rc is 4
-            Run mem write u64 with (st plus 104),2
-        Otherwise if rc is 3 or rc is 5
-            # Complete SDPCM frame consumed; malformed event/individual BSS
-            # is not an out-of-sync bus. Drop it, preserve validated records.
-            Set dropped to result of mem read u64 with (st plus 200)
-            If dropped is below 1000000
-                Run mem write u64 with (st plus 200),(dropped plus 1)
+        Set chan to result of band with ((result of mem read u8 with (rx plus 5)),15)
+        If chan is 0
+            Set rc to result of brcm control reply with (rx,got,(result of mem read u64 with (st plus 96)),263)
+            If rc is 0 minus 3
+                Set off to result of mem read u8 with (rx plus 7)
+                Set detail to result of wifi scan le32 with (rx plus off plus 12)
+                If detail is greater than 2147483647
+                    Decrease detail by 4294967296
+                End if
+                # If firmware returned BCME_NOTUP (-4), perform at most one bounded
+                # up-and-retry when unassociated; never loop or disturb an active link.
+                If detail is (0 minus 4) and (result of mem read u64 with (st plus 224)) is 0 and (result of mem read u64 with (wifi st plus 56)) is not 3
+                    Run mem write u64 with (st plus 224),1
+                    Set mrc to result of brcm write mpc with (wifi st,work,0)
+                    Set upok to result of brcm ensure interface up with (wifi st,work,1)
+                    If upok is 1
+                        Set generation to (result of mem read u64 with (st plus 24)) plus 1
+                        Set sync to result of band with (generation,65535)
+                        If sync is 0
+                            Increase generation by 1
+                            Set sync to 1
+                        End if
+                        Run mem write u64 with (st plus 24),generation
+                        Run mem write u64 with (st plus 64),sync
+                        Run mem write u64 with (st plus 88),0
+                        Run mem write u64 with (st plus 104),0
+                        Run mem write u64 with (st plus 72),(now plus 20000000)
+                        If result of wifi scan send action with (wifi st,work,st,1) is 1
+                            Return
+                        End if
+                    End if
+                End if
+                Run wifi scan fault detail with st,detail
+                Run wifi scan deny with st,3,16
+                Return
             End if
+            If rc is at least 0
+                Run mem write u64 with (st plus 88),1
+            End if
+        Otherwise if chan is 1 or chan is 2
+            Set rc to result of wifi scan event frame with (st,rx,got)
+            If rc is 0
+                Run brcm services link event with wifi st,rx,got
+            Otherwise if rc is 2
+                Run mem write u64 with (st plus 104),1
+            Otherwise if rc is 4
+                Run mem write u64 with (st plus 104),2
+            Otherwise if rc is 3 or rc is 5
+                # Complete SDPCM frame consumed; malformed event/individual BSS
+                # is not an out-of-sync bus. Drop it, preserve validated records.
+                Set dropped to result of mem read u64 with (st plus 200)
+                If dropped is below 1000000
+                    Run mem write u64 with (st plus 200),(dropped plus 1)
+                End if
+            End if
+        Otherwise if chan is 3
+            Run wifi scan record failure with 5, 0, 3, now
+            Run wifi scan radio desync with wifi st,st,18
+            Return
         End if
-    Otherwise if chan is 3
-        Run wifi scan radio desync with wifi st,st,18
-        Return
-    End if
-    If (result of mem read u64 with (st plus 88)) is 1 and (result of mem read u64 with (st plus 104)) is not 0
-        If (result of mem read u64 with (st plus 160)) is 1 or (result of mem read u64 with (st plus 104)) is 2
-            Run wifi scan deny with st,3,21
-        Otherwise
-            Run mem write u64 with st,2
+        If (result of mem read u64 with (st plus 88)) is 1 and (result of mem read u64 with (st plus 104)) is not 0
+            If (result of mem read u64 with (st plus 160)) is 1 or (result of mem read u64 with (st plus 104)) is 2
+                Run wifi scan deny with st,3,21
+            Otherwise
+                Run mem write u64 with st,2
+            End if
+            Return
         End if
-    End if
+        Increase burst by 1
+    End while
 End definition
 Define wifi scan select join with wifi st as whole number and work as whole number and st as whole number and index as whole number and generation as whole number and password as whole number and plen as whole number returning whole number
     Run mem write u64 with (st plus 56),3

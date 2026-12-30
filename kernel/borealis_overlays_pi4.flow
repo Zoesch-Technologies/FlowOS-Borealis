@@ -402,12 +402,33 @@ Define bwm draw quick settings clip with ctx as whole number and cx0 as whole nu
 
     # Row 1: Wi-Fi status tile & Ethernet status tile
     Set wifi st to result of mem read u64 with (st plus 200)
-    Set wsub to "Not connected"
+    Set appbase to result of mem read u64 with (st plus 216)
+    Set wsub to "Unavailable"
     Set wsel to 0
     If wifi st is not 0
-        If result of mem read u64 with (wifi st plus 56) is 3
+        Set wlink to result of mem read u64 with (wifi st plus 56)
+        Set wstage to result of mem read u64 with (wifi st plus 104)
+        Set sst to 0
+        Set uim to 0
+        If appbase is not 0
+            Set sst to result of mem read u64 with (appbase plus 786432)
+            Set uim to result of mem read u64 with (appbase plus 802816)
+        End if
+        If wlink is 3
             Set wsub to "Connected"
             Set wsel to 1
+        Otherwise if uim is 2
+            Set wsub to "Connecting..."
+            Set wsel to 1
+        Otherwise if sst is 1
+            Set wsub to "Scanning..."
+            Set wsel to 1
+        Otherwise if sst is 3 or sst is 4 or (wstage is greater than 0 and wstage is not 6)
+            Set wsub to "Needs attention"
+            Set wsel to 0
+        Otherwise if wstage is 6
+            Set wsub to "Ready"
+            Set wsel to 0
         End if
     End if
     Run bui comp listrow with ctx, (px plus 16), (py plus 16), 168, 66, "Wi-Fi", wsub, "", 0, wsel, cx0, cy0, cx1, cy1

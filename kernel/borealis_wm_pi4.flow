@@ -1127,10 +1127,25 @@ Define bwm draw topbar clip with ctx as whole number and cx0 as whole number and
         Run bwm fill rrect clip with ctx, (sw minus 92), 6, 80, 32, 8, (result of bwm col with (9)), 56, cx0, cy0, cx1, cy1
     End if
     Set wifi st to result of mem read u64 with (st plus 200)
+    Set appbase to result of mem read u64 with (st plus 216)
     Set wdot to result of bwm col with (2)
     If wifi st is not 0
-        If result of mem read u64 with (wifi st plus 56) is 3
+        Set wlink to result of mem read u64 with (wifi st plus 56)
+        Set wstage to result of mem read u64 with (wifi st plus 104)
+        Set sst to 0
+        Set uim to 0
+        If appbase is not 0
+            Set sst to result of mem read u64 with (appbase plus 786432)
+            Set uim to result of mem read u64 with (appbase plus 802816)
+        End if
+        If wlink is 3
             Set wdot to result of bwm col with (14)
+        Otherwise if uim is 2 or sst is 1
+            Set wdot to result of bwm col with (9)
+        Otherwise if sst is 3 or sst is 4 or (wstage is greater than 0 and wstage is not 6)
+            Set wdot to result of bwm col with (15)
+        Otherwise if wstage is 6
+            Set wdot to result of bwm col with (10)
         End if
     End if
     Set d2 to result of bui draw icon clip with (ctx, (sw minus 76), 12, 20, 20, cx0, cy0, cx1, cy1)
