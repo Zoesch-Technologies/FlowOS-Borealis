@@ -1745,22 +1745,46 @@ Define bapp files draw with ctx as whole number and slot as whole number and x a
     Set sx1 to result of bui draw dec clip with (ctx, (x plus 12), (stby plus 6), 0, tot it, ct2, cx0, cy0, (x plus w), cy1)
     Set sx2 to result of bui draw str clip with (ctx, sx1, (stby plus 6), 0, " items", ct2, cx0, cy0, (x plus w), cy1)
     Set scnt to result of bfiles sel count with (cnt)
+    Set leftend to sx2
     If scnt is greater than 0
         Set sx3 to result of bui draw str clip with (ctx, (sx2 plus 12), (stby plus 6), 0, "  ", ct3, cx0, cy0, (x plus w), cy1)
         Set sx4 to result of bui draw dec clip with (ctx, sx3, (stby plus 6), 0, scnt, ct2, cx0, cy0, (x plus w), cy1)
         Set sx5 to result of bui draw str clip with (ctx, sx4, (stby plus 6), 0, " selected", ct2, cx0, cy0, (x plus w), cy1)
+        Set leftend to sx5
     End if
-    # Toast message if active
+    # Toast sits between the item count and the view label, and is clipped there.
+    # On a narrow window (about 540 px) the view label is dropped while a toast shows,
+    # so the toast is not squeezed against it.
     Set tp to b plus 5632
     Set tt to result of mem read u64 with (tp)
+    Set toast on to 0
     If tt is greater than 0
-        Run mem write u64 with tp, (tt minus 1)
-        Set dt0 to result of bfiles draw cstr clip with (ctx, (x plus 220), (stby plus 6), 0, (tp plus 16), (result of mem read u64 with (tp plus 8)), cacc, cx0, cy0, (x plus w minus 100), cy1)
+        Set toast on to 1
     End if
-    If result of mem read u64 with (tab plus 48) is 0
-        Set dv0 to result of bui draw str clip with (ctx, (x plus w minus 108), (stby plus 6), 0, "Details view", ct3, cx0, cy0, (x plus w minus 6), cy1)
-    Otherwise
-        Set dv1 to result of bui draw str clip with (ctx, (x plus w minus 92), (stby plus 6), 0, "Grid view", ct3, cx0, cy0, (x plus w minus 6), cy1)
+    Set show view to 1
+    If toast on is 1 and w is below 700
+        Set show view to 0
+    End if
+    If toast on is 1
+        Run mem write u64 with tp, (tt minus 1)
+        Set tx0 to leftend plus 16
+        If tx0 is below x plus 160
+            Set tx0 to x plus 160
+        End if
+        Set tx1 to x plus w minus 116
+        If show view is 0
+            Set tx1 to x plus w minus 10
+        End if
+        If tx1 is greater than tx0 plus 8
+            Set dt0 to result of bfiles draw cstr ellipsis with (ctx, tx0, (stby plus 6), 0, (tp plus 16), (result of mem read u64 with (tp plus 8)), cacc, (tx1 minus tx0), cx0, cy0, tx1, cy1)
+        End if
+    End if
+    If show view is 1
+        If result of mem read u64 with (tab plus 48) is 0
+            Set dv0 to result of bui draw str clip with (ctx, (x plus w minus 108), (stby plus 6), 0, "Details view", ct3, cx0, cy0, (x plus w minus 6), cy1)
+        Otherwise
+            Set dv1 to result of bui draw str clip with (ctx, (x plus w minus 92), (stby plus 6), 0, "Grid view", ct3, cx0, cy0, (x plus w minus 6), cy1)
+        End if
     End if
 End definition
 
