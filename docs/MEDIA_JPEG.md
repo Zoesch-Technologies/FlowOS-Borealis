@@ -1,5 +1,5 @@
 # FlowOS native media increment: bounded JPEG
-Apply after verified BMP/QOI and PNG increments. Original pure Flow AArch64
+Apply after verified BMP/QOI and PNG increments. Original Flow AArch64
 baseline JPEG decoder. No host conversion, C library, Rust, network, or
 image model used in target runtime.
 

@@ -105,13 +105,11 @@ Define bapp settings draw with ctx as whole number and slot as whole number and 
     Otherwise if tab is 5
         # --- About (everyday user-facing info only, NO technical stats) ---
         Set d1 to result of bui draw str clip with (ctx, px, (y plus 18), 3, "About FlowOS", (result of bwm col with (0)), cx0, cy0, cx1, cy1)
-        Run bui comp card with ctx, px, (y plus 72), pw, 224, "FlowOS 2 Borealis", cx0, cy0, cx1, cy1
-        Set d2 to result of bui draw str clip with (ctx, (px plus 18), (y plus 124), 1, "Device: Raspberry Pi 4 Model B", (result of bwm col with (0)), cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
-        Set nx to result of bui draw str clip with (ctx, (px plus 18), (y plus 160), 1, "Memory: ", (result of bwm col with (1)), cx0, cy0, cx1, cy1)
-        Set nx to result of bui draw dec clip with (ctx, nx, (y plus 160), 2, (result of idiv with (arm mem, 1048576)), (result of bwm col with (0)), cx0, cy0, cx1, cy1)
-        Set nx to result of bui draw str clip with (ctx, nx, (y plus 160), 1, " MiB ARM RAM", (result of bwm col with (1)), cx0, cy0, cx1, cy1)
-        Set d3 to result of bui draw str clip with (ctx, (px plus 18), (y plus 196), 1, "Stage 1 UI development build", (result of bwm col with (1)), cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
-        Set d4 to result of bui draw str clip with (ctx, (px plus 18), (y plus 234), 0, "MIT License - Lucas John Zoesch", (result of bwm col with (2)), cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
+        Run bui comp card with ctx, px, (y plus 72), pw, 188, "FlowOS 2 Borealis", cx0, cy0, cx1, cy1
+        Set abr to result of bui comp min2 with ((px plus pw minus 18), cx1)
+        Set d2 to result of bui draw str clip with (ctx, (px plus 18), (y plus 124), 1, "Device: Raspberry Pi 4 Model B", (result of bwm col with (0)), cx0, cy0, abr, cy1)
+        Set d3 to result of bui draw str clip with (ctx, (px plus 18), (y plus 164), 1, "Version: borealis-full-20261230", (result of bwm col with (1)), cx0, cy0, abr, cy1)
+        Set d4 to result of bui draw str clip with (ctx, (px plus 18), (y plus 206), 0, "MIT License - Lucas John Zoesch", (result of bwm col with (2)), cx0, cy0, abr, cy1)
     Otherwise
         Run bws settings diag draw with ctx, px, y, pw, h, cx0, cy0, cx1, cy1
     End if
@@ -206,7 +204,10 @@ Define bapp notes draw with ctx as whole number and slot as whole number and x a
         Set slbl to "Loaded & verified"
         Set scol to result of bwm col with (14)
     Otherwise if vstat is 3
-        Set slbl to "USB VaultFS not attached"
+        Set slbl to "Connect your FlowOS drive to save notes"
+        If result of mem read u64 with (result of bss addr plus 24992) is 1
+            Set slbl to "Could not use your FlowOS drive. Check the drive and try again."
+        End if
         Set scol to result of bwm col with (15)
     End if
     Set d0 to result of bui draw str clip with (ctx, (x plus 324), (y plus 16), 0, slbl, scol, cx0, cy0, (result of bui comp min2 with ((x plus w minus 16), cx1)), cy1)

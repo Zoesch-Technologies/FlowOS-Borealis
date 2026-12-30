@@ -1,6 +1,6 @@
 # FlowOS native media increment: bounded PNG
 This increment applies **after** the independent BMP/QOI milestone.
-Native pure Flow AArch64 code includes a PNG container reader, zlib wrapper,
+Native Flow AArch64 code includes a PNG container reader, zlib wrapper,
 Deflate decoder and reconstruction of scanline pixels. No C library, host
 decoder, host conversion, network call or remote image content in runtime.
 

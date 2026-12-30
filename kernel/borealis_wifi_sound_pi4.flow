@@ -922,6 +922,11 @@ Define bws settings diag draw with ctx as whole number and px as whole number an
     Set y3 to y2 plus 194
     If y3 plus 102 is at most (y plus h)
         Run bui comp card with ctx, px, y3, pw, 102, "System, USB & Window Timings", cx0, cy0, cx1, cy1
+        Set memdx to px plus pw minus 270
+        Set memdf to result of bwm font face with (0)
+        Set memdx to result of bui draw str clip with (ctx, memdx, (y3 plus 15), memdf, "Memory:", c1, cx0, cy0, rx1, cy1)
+        Set memdx to result of bui draw dec clip with (ctx, (memdx plus 5), (y3 plus 15), memdf, (result of idiv with (arm mem, 1048576)), c0, cx0, cy0, rx1, cy1)
+        Set memdx to result of bui draw str clip with (ctx, memdx, (y3 plus 15), memdf, " MiB ARM RAM", c1, cx0, cy0, rx1, cy1)
         Set sctlr to result of arm sctlr read
         Set mmuon to result of band with (sctlr, 1)
         Set usbst to (result of bss addr) plus 24992

@@ -1,5 +1,5 @@
 # FlowOS-Pi bounded native media foundation (C13 incremental)
-Pure Flow AArch64 decoders and read-only image preview: Windows BITMAPINFOHEADER
+Flow AArch64 decoders and read-only image preview: Windows BITMAPINFOHEADER
 (40 bytes), BI_RGB 24-bit BGR and 32-bit BGRX, padded rows, negative height
 (top-down), exact file size and data span. 32-bit unused byte intentionally
 opaque; no bitfields/palette/RLE. QOI v1 RGB/RGBA covers RGB, RGBA, index, diff,

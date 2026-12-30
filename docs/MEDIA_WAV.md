@@ -1,5 +1,5 @@
 # FlowOS native media increment: RIFF/WAVE integer PCM
-Apply after the BMP/QOI, PNG, JPEG increments. Original pure Flow AArch64 PCM
+Apply after the BMP/QOI, PNG, JPEG increments. Original Flow AArch64 PCM
 decoder and playback-independent media metadata. Output is actual decoded
 signed 16-bit little-endian PCM, interleaved in source channel order.
 **No playback or audio-device invocation is implemented by this increment.**

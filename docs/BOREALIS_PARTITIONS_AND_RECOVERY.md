@@ -17,7 +17,7 @@ New FlowOS 2 Borealis USB drives use an **MBR** partition table with strict **1 
 
 ## 2. First-Boot P4 ("My Files") Expansion & Safety
 
-Implemented in pure Flow in `kernel/borealis_expand_pi4.flow`.
+Implemented in Flow in `kernel/borealis_expand_pi4.flow`.
 
 ### Strict Refusal Gate (Zero-Write Fail-Closed)
 Expansion runs on first start **only** when every check passes; if any check fails, FlowOS changes **nothing** and continues with the small P4:
