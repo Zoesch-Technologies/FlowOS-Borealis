@@ -208,11 +208,25 @@ Define emmc2 read sector with st as whole number and lba as whole number and dst
     End if
     # Read 128 x 32-bit words (512 bytes) from DATA (+0x20)
     Set i to 0
-    While i is below 128
-        Set w to result of emmc2 rd with (32)
-        Run mem write u32 with (dst plus i multiplied by 4), w
-        Increase i by 1
-    End while
+    If result of band with (dst, 3) is 0
+        While i is below 128
+            Set w to result of emmc2 rd with (32)
+            Run mem write u32 with (dst plus i multiplied by 4), w
+            Increase i by 1
+        End while
+    Otherwise
+        # Unaligned destination: store each FIFO word as bytes. With the MMU off,
+        # an unaligned u32 store faults on a real Pi 4.
+        While i is below 128
+            Set w to result of emmc2 rd with (32)
+            Set bp to dst plus i multiplied by 4
+            Run mem write u8 with bp, (result of band with (w, 255))
+            Run mem write u8 with (bp plus 1), (result of band with (result of bshr with (w, 8), 255))
+            Run mem write u8 with (bp plus 2), (result of band with (result of bshr with (w, 16), 255))
+            Run mem write u8 with (bp plus 3), (result of band with (result of bshr with (w, 24), 255))
+            Increase i by 1
+        End while
+    End if
     # Wait for DATA_DONE (bit 1 = 2)
     Set ign to result of emmc2 wait int with (2)
     Return 1

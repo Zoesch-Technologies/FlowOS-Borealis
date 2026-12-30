@@ -3,6 +3,10 @@
 # Compiles and executes the ACTUAL kernel/borealis_partitions_pi4.flow,
 # kernel/borealis_expand_pi4.flow, and kernel/vault_notes_pi4.flow in QEMU raspi4b!
 
+Define bblk mod with x as whole number and y as whole number returning whole number
+    Return x minus (result of idiv with (x, y)) multiplied by y
+End definition
+
 Define k clear mem with ptr as whole number and nbytes as whole number
     Set i to 0
     While i is below nbytes
