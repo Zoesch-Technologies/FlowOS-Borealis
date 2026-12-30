@@ -585,7 +585,16 @@ Define pi usb bot recover with xst as whole number returning whole number
     If result of pi usb bot ring recover with (xst, 1) is 0 or result of pi usb bot ring recover with (xst, 0) is 0
         Return 0
     End if
+    # Reset and both clear-halts succeeded: the drive answered again.
+    # Restore the capacity-ready flag that recovery cleared, otherwise every
+    # later Files/Notes write is refused until reboot. The failed command
+    # itself is not retried, so its caller still reports the save as failed.
+    # Notes re-validates its own state on the next save (verify volume).
     Run mem write u64 with (st plus 168), 0
+    If result of pi usb storage link present with (xst) is 1 and result of mem read u64 with (st plus 96) is at least 4096 and result of mem read u64 with (st plus 104) is 512
+        Run mem write u64 with (st plus 88), 1
+    End if
+    Run mem write u64 with (st plus 136), 0
     Return 1
 End definition
 
@@ -605,6 +614,7 @@ Define pi usb bot command body with xst as whole number and opcode as whole numb
     End if
     Run mem write u64 with (st plus 80), tag
     Run k clear mem with (page plus 64), 16
+    Run pi usb bot test csw hook with xst
     Run k clear mem with (page plus 512), 512
     Run mem write u64 with (st plus 112), 20
     If result of pi usb bulk transfer with (xst, 0, page, 31) is 0 or result of mem read u64 with (st plus 128) is not 31
@@ -799,6 +809,7 @@ Define pi usb bot note packet body with xst as whole number and lba as whole num
     End if
     Run mem write u64 with (st plus 80), tag
     Run k clear mem with (page plus 64), 16
+    Run pi usb bot test csw hook with xst
     Set nbytes to 0
     If mode is 1
         Set np to result of mem read u64 with (ns plus 48)
@@ -903,6 +914,7 @@ Define pi usb bot expand packet with xst as whole number and lba as whole number
     End if
     Run mem write u64 with (st plus 80), tag
     Run k clear mem with (page plus 64), 16
+    Run pi usb bot test csw hook with xst
     Set nbytes to 0
     If mode is 1
         Run pi usb copy with (page plus 512), src, 512

@@ -1,0 +1,15 @@
+# TEST BUILD ONLY. Linked only into the USB lock harness (build/pi4/lock.img).
+# RAM-model "device": after the kernel clears its CSW buffer, fill in a valid
+# CSW (signature 0x53425355, matching tag, residue 0, status 0) unless the
+# test disabled it through xst+2808 (1 = leave the cleared buffer alone).
+Define pi usb bot test csw hook with xst as whole number
+    If result of mem read u64 with (xst plus 2808) is 1
+        Return
+    End if
+    Set hk page to result of mem read u64 with (xst plus 3072 plus 72)
+    Set hk tag to result of mem read u64 with (xst plus 3072 plus 80)
+    Run mem write u32 with (hk page plus 64), 1396855637
+    Run mem write u32 with (hk page plus 68), hk tag
+    Run mem write u32 with (hk page plus 72), 0
+    Run mem write u8 with (hk page plus 76), 0
+End definition

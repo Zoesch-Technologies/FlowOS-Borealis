@@ -24,6 +24,7 @@ Define bblk usb write sector body with xst as whole number and lba as whole numb
     Run mem write u8 with (page plus 15), 42
     Run mem write u64 with (st plus 80), tag
     Run k clear mem with (page plus 64), 16
+    Run pi usb bot test csw hook with xst
     Run pi usb copy with (page plus 512), src, 512
     If result of pi usb bulk transfer with (xst, 0, page, 31) is 0 or result of mem read u64 with (st plus 128) is not 31
         Set r0 to result of pi usb bot recover with (xst)
@@ -65,6 +66,7 @@ Define bblk usb sense sync unsupported with xst as whole number returning whole 
     Run mem write u8 with (page plus 19), 18
     Run mem write u64 with (st plus 80), tag
     Run k clear mem with (page plus 64), 16
+    Run pi usb bot test csw hook with xst
     Run k clear mem with (page plus 512), 32
     If result of pi usb bulk transfer with (xst, 0, page, 31) is 0 or result of mem read u64 with (st plus 128) is not 31
         Set r0 to result of pi usb bot recover with (xst)
@@ -111,6 +113,7 @@ Define bblk usb sync body with xst as whole number returning whole number
     Run mem write u8 with (page plus 15), 53
     Run mem write u64 with (st plus 80), tag
     Run k clear mem with (page plus 64), 16
+    Run pi usb bot test csw hook with xst
     If result of pi usb bulk transfer with (xst, 0, page, 31) is 0 or result of mem read u64 with (st plus 128) is not 31
         Set r0 to result of pi usb bot recover with (xst)
         Return 0

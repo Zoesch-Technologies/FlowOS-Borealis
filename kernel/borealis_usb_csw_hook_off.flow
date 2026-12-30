@@ -1,0 +1,4 @@
+# Release build stub: the RAM-model CSW hook exists only in the USB lock test build.
+Define pi usb bot test csw hook with xst as whole number
+    Return
+End definition

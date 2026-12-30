@@ -105,6 +105,8 @@ def environment():
     env["BOREALIS_ENABLE_P4_EXPAND"] = "1"
     env["FLOW_WIFI_FIRMWARE_DIR"] = "firmware/test-supplicant"
     env["PYTHONDONTWRITEBYTECODE"] = "1"
+    # Keep the USB lock suite away from the storage worker's scratch directory.
+    env["LOCK_WORK"] = str(WORK / "usb-lock")
     env.pop("PYTHONOPTIMIZE", None)
     env["PATH"] = env.get("PATH", "") + ":/usr/local/sbin:/usr/sbin:/sbin"
     return env
@@ -130,6 +132,8 @@ def usb_lock_suites():
         for p in sorted(tests.glob("*")):
             if p in runners or not p.is_file() or p.suffix not in (".sh", ".py"):
                 continue
+            if not p.name.startswith(("verify_", "test_", "run_")):
+                continue
             text = p.read_text(errors="replace")
             if any(v.name in text for v in vectors):
                 runners.append(p)
@@ -139,7 +143,13 @@ def usb_lock_suites():
     for i, p in enumerate(runners):
         name = "usb_lock" if i == 0 else f"usb_lock_{i + 1}"
         interpreter = "bash" if p.suffix == ".sh" else sys.executable
-        result.append((name, [interpreter, str(p.relative_to(ROOT))], 1, None))
+        command = [interpreter, str(p.relative_to(ROOT))]
+        if p == tests / "verify_borealis_usb_lock.py" and (tests / "build_usb_lock_harness.sh").is_file():
+            command = ["bash", "-c", 'set -euo pipefail; bash tests/build_usb_lock_harness.sh; exec "$@"',
+                       "usb-lock", *command]
+            result.append((name, command, 1, "USB LOCK HARNESS:"))
+        else:
+            result.append((name, command, 1, None))
     return result
 
 
@@ -306,6 +316,13 @@ def verify_source(sources):
                 f"{name}: test disk address or magic found")
         for marker in FORBIDDEN:
             require(marker.decode() not in s, f"{name}: test-only source marker {marker.decode()}")
+        csw_off = ROOT / "kernel/borealis_usb_csw_hook_off.flow"
+        csw_test = ROOT / "tests/borealis_usb_csw_hook.flow"
+        if csw_off.is_file():
+            require(s.count(csw_off.read_text()) == 1, f"{name}: disabled USB CSW release stub missing")
+        if csw_test.is_file():
+            require(csw_test.read_text() not in s and "Set hk page to" not in s,
+                    f"{name}: USB CSW test hook is linked")
         enabled = (ROOT / "kernel/expand_mode_enabled.flow").read_text()
         disabled = (ROOT / "kernel/expand_mode_disabled.flow").read_text()
         require(enabled in s and disabled not in s, f"{name}: first-boot expansion is not enabled")
