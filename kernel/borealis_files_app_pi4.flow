@@ -19,6 +19,7 @@
 #   +6144..+6655:   Multi-select bitmap (512 bytes -> 512 items in current page)
 #   +6656..+7167:   Sort index permutation table (512 x u8? Use u16 -> 1024B at +6656..+7679)
 #   +8192..+24575:  Text preview buffer (16 KiB)
+#   +24576..+26175: Pending Duplicate selection (+0 pending, +8 tab, +16 vid, +24 dir, +32 nfc, +40 len, +48 name)
 #   +32768..+196607: Directory entries page buffer (512 entries x 320B = 163,840B)
 
 Define bfiles base returning whole number
@@ -317,14 +318,16 @@ Define bfiles tab w with tp as whole number returning whole number
     Return res
 End definition
 
-Define bfiles draw size str with ctx as whole number and x as whole number and y as whole number and sz bytes as whole number and hex24 as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
+Define bfiles draw size str with ctx as whole number and x as whole number and y as whole number and sz bytes as whole number and hex24 as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number returning whole number
     If sz bytes is below 1024
         Set nx0 to result of bui draw dec clip with (ctx, x, y, 0, sz bytes, hex24, cx0, cy0, cx1, cy1)
         Set nx1 to result of bui draw str clip with (ctx, nx0, y, 0, " B", hex24, cx0, cy0, cx1, cy1)
+            Return nx1
     Otherwise if sz bytes is below 1048576
         Set kb to result of idiv with (sz bytes plus 512, 1024)
         Set nx2 to result of bui draw dec clip with (ctx, x, y, 0, kb, hex24, cx0, cy0, cx1, cy1)
         Set nx3 to result of bui draw str clip with (ctx, nx2, y, 0, " KB", hex24, cx0, cy0, cx1, cy1)
+            Return nx3
     Otherwise if sz bytes is below 1073741824
         Set mb10 to result of idiv with (sz bytes multiplied by 10, 1048576)
         Set mbw to result of idiv with (mb10, 10)
@@ -333,6 +336,7 @@ Define bfiles draw size str with ctx as whole number and x as whole number and y
         Set nx5 to result of bui draw str clip with (ctx, nx4, y, 0, ".", hex24, cx0, cy0, cx1, cy1)
         Set nx6 to result of bui draw dec clip with (ctx, nx5, y, 0, mbf, hex24, cx0, cy0, cx1, cy1)
         Set nx7 to result of bui draw str clip with (ctx, nx6, y, 0, " MB", hex24, cx0, cy0, cx1, cy1)
+            Return nx7
     Otherwise
         Set gb10 to result of idiv with (sz bytes multiplied by 10, 1073741824)
         Set gbw to result of idiv with (gb10, 10)
@@ -341,7 +345,9 @@ Define bfiles draw size str with ctx as whole number and x as whole number and y
         Set nx9 to result of bui draw str clip with (ctx, nx8, y, 0, ".", hex24, cx0, cy0, cx1, cy1)
         Set nx10 to result of bui draw dec clip with (ctx, nx9, y, 0, gbf, hex24, cx0, cy0, cx1, cy1)
         Set nx11 to result of bui draw str clip with (ctx, nx10, y, 0, " GB", hex24, cx0, cy0, cx1, cy1)
+            Return nx11
     End if
+    Return x
 End definition
 
 # --- File Extension & Icon Classification ---
@@ -1051,6 +1057,7 @@ Define bfiles action paste with tab as whole number and policy as whole number
     Otherwise
         Set ok to result of fops copy start with (svid, sdir, snfc, (cp plus 64), nl, dvid, ddir, dnfc, (cp plus 64), nl, policy)
         If ok is 1
+            Run mem write u64 with (result of bfiles dup state), 0
             Run bfiles toast with "Copying..."
             Return
         End if
@@ -1063,6 +1070,84 @@ Define bfiles action paste with tab as whole number and policy as whole number
     End if
 End definition
 
+Define bfiles dup state returning whole number
+    Return (result of bfiles base) plus 24576
+End definition
+
+Define bfiles select duplicate returning whole number
+    Set b to result of bfiles base
+    Set ds to result of bfiles dup state
+    If result of mem read u64 with (ds) is not 1
+        Return 0
+    End if
+    Run mem write u64 with ds, 0
+    Set tab to result of bfiles tab ptr with (result of mem read u64 with (b plus 8))
+    If tab is not result of mem read u64 with (ds plus 8)
+        Return 0
+    End if
+    If result of mem read u64 with (tab plus 8) is not result of mem read u64 with (ds plus 16)
+        Return 0
+    End if
+    If result of mem read u64 with (tab plus 24) is not result of mem read u64 with (ds plus 24)
+        Return 0
+    End if
+    If result of mem read u64 with (tab plus 32) is not result of mem read u64 with (ds plus 32)
+        Return 0
+    End if
+    If result of mem read u64 with (tab plus 40) is 1
+        Return 0
+    End if
+    Set dlen to result of mem read u64 with (ds plus 40)
+    Set cnt to result of mem read u64 with (tab plus 144)
+    Set perm to result of bfiles perm ptr
+    Set i to 0
+    While i is below cnt and i is below 512
+        Set ri to result of bblk le16 with (perm plus i multiplied by 2)
+        Set rec to (result of bfiles entries buf) plus ri multiplied by 320
+        If result of mem read u64 with (rec plus 72) is dlen
+            Set same to 1
+            Set j to 0
+            While j is below dlen and same is 1
+                If result of mem read u8 with (rec plus 80 plus j) is not result of mem read u8 with (ds plus 48 plus j)
+                    Set same to 0
+                End if
+                Increase j by 1
+            End while
+            If same is 1
+                Run bfiles clear sel
+                Run mem write u8 with ((result of bfiles sel ptr) plus i), 1
+                Run mem write u64 with (tab plus 80), i
+                Run mem write u64 with (tab plus 88), i
+                If result of mem read u64 with (tab plus 48) is 0
+                    Set vis to 8
+                    Set wm to result of bwm base
+                    Set wi to 0
+                    While wi is below 8
+                        Set wp to wm plus 512 plus wi multiplied by 256
+                        If result of mem read u64 with (wp) is not 0 and result of mem read u64 with (wp plus 16) is 6
+                            Set vis to result of idiv with ((result of mem read u64 with (wp plus 56)) minus 48 minus 154 minus 28, 32)
+                        End if
+                        Increase wi by 1
+                    End while
+                    If vis is below 1
+                        Set vis to 1
+                    End if
+                    Set sc to result of mem read u64 with (tab plus 72)
+                    If i is below sc
+                        Run mem write u64 with (tab plus 72), i
+                    Otherwise if i is at least (sc plus vis)
+                        Run mem write u64 with (tab plus 72), (i minus vis plus 1)
+                    End if
+                End if
+                Run bfiles load preview with tab
+                Return 1
+            End if
+        End if
+        Increase i by 1
+    End while
+    Return 0
+End definition
+
 Define bfiles action duplicate with tab as whole number
     If result of mem read u64 with (tab plus 16) is not 1 or result of mem read u64 with (tab plus 40) is 1
         Return
@@ -1072,7 +1157,28 @@ Define bfiles action duplicate with tab as whole number
         Return
     End if
     If result of fops duplicate start with ((result of mem read u64 with (tab plus 8)), (result of mem read u64 with (tab plus 24)), (result of mem read u64 with (tab plus 32)), (rec plus 80), (result of mem read u64 with (rec plus 72))) is 1
-        Run bfiles toast with "Duplicating..."
+        Set fb to result of fops base
+        Set ds to result of bfiles dup state
+        Set dbuf to fb plus 2560
+        Set dlen to 0
+        While dlen is below 511 and result of mem read u8 with (dbuf plus dlen) is not 0
+            Increase dlen by 1
+        End while
+        Run mem write u64 with ds, 1
+        Run mem write u64 with (ds plus 8), tab
+        Run mem write u64 with (ds plus 16), (result of mem read u64 with (tab plus 8))
+        Run mem write u64 with (ds plus 24), (result of mem read u64 with (tab plus 24))
+        Run mem write u64 with (ds plus 32), (result of mem read u64 with (tab plus 32))
+        Run mem write u64 with (ds plus 40), dlen
+        Run bblk copy with (ds plus 48), dbuf, dlen
+        If result of mem read u64 with (fb) is 1
+            Run bfiles toast with "Duplicating..."
+        Otherwise
+            # Folder duplicates are created immediately.
+            Run bfiles refresh active
+            Set picked to result of bfiles select duplicate
+            Run bfiles toast with "Copy complete"
+        End if
     Otherwise
         Run bfiles toast err with (result of bblk last err)
     End if
@@ -1163,9 +1269,11 @@ Define bfiles tick returning whole number
     Set rc to result of fops copy tick
     If rc is 1
         Run bfiles refresh active
+        Set picked to result of bfiles select duplicate
         Run bfiles toast with "Copy complete"
         Return 1
     Otherwise if rc is (0 minus 1)
+        Run mem write u64 with (result of bfiles dup state), 0
         Run bfiles refresh active
         Run bfiles toast err with (result of mem read u64 with (fb plus 72))
         Return 1
@@ -1202,42 +1310,42 @@ Define bapp files draw with ctx as whole number and slot as whole number and x a
         Set cdiva to 110
     End if
 
-    # 1. Tab Strip (y .. y+36) - measured tab widths + rounded active tab
-    Run bui fill alpha rect clip with ctx, x, y, w, 36, csb, 255, cx0, cy0, cx1, cy1
-    Run bui fill alpha rect clip with ctx, x, (y plus 35), w, 1, cdiv, cdiva, cx0, cy0, cx1, cy1
+    # 1. Tab Strip (y .. y+46), with 14 px above the active tab - measured tab widths + rounded active tab
+    Run bui fill alpha rect clip with ctx, x, y, w, 46, csb, 255, cx0, cy0, cx1, cy1
+    Run bui fill alpha rect clip with ctx, x, (y plus 45), w, 1, cdiv, cdiva, cx0, cy0, cx1, cy1
     Set ti to 0
     Set tx to x plus 10
     While ti is below tcnt
         Set tp to result of bfiles tab ptr with (ti)
         Set tw to result of bfiles tab w with (tp)
         If ti is atab
-            Run bwm fill rrect clip with ctx, tx, (y plus 4), tw, 29, 8, cbg, 255, cx0, cy0, cx1, cy1
-            Run bui fill alpha rect clip with ctx, (tx plus 8), (y plus 4), (tw minus 16), 2, cacc, 255, cx0, cy0, cx1, cy1
+            Run bwm fill rrect clip with ctx, tx, (y plus 14), tw, 29, 8, cbg, 255, cx0, cy0, cx1, cy1
+            Run bui fill alpha rect clip with ctx, (tx plus 8), (y plus 14), (tw minus 16), 2, cacc, 255, cx0, cy0, cx1, cy1
         Otherwise
-            Run bwm fill rrect clip with ctx, tx, (y plus 6), tw, 26, 8, ccard, 190, cx0, cy0, cx1, cy1
+            Run bwm fill rrect clip with ctx, tx, (y plus 16), tw, 26, 8, ccard, 190, cx0, cy0, cx1, cy1
         End if
-        Set d0 to result of bui draw icon clip with (ctx, (tx plus 10), (y plus 8), 30, 20, cx0, cy0, cx1, cy1)
+        Set d0 to result of bui draw icon clip with (ctx, (tx plus 10), (y plus 18), 30, 20, cx0, cy0, cx1, cy1)
         If result of mem read u64 with (tp plus 40) is 1
-            Set d1 to result of bui draw str clip with (ctx, (tx plus 34), (y plus 10), 0, "Trash", ct1, cx0, cy0, (tx plus tw minus 22), cy1)
+            Set d1 to result of bui draw str clip with (ctx, (tx plus 34), (y plus 20), 0, "Trash", ct1, cx0, cy0, (tx plus tw minus 22), cy1)
         Otherwise
             Set dep to result of mem read u64 with (tp plus 96)
             Set lptr to tp plus 320 plus (dep minus 1) multiplied by 32 plus 16
-            Set d2 to result of bfiles draw cstr ellipsis with (ctx, (tx plus 34), (y plus 10), 0, lptr, 15, ct1, (tw minus 58), cx0, cy0, (tx plus tw minus 22), cy1)
+            Set d2 to result of bfiles draw cstr ellipsis with (ctx, (tx plus 34), (y plus 20), 0, lptr, 15, ct1, (tw minus 58), cx0, cy0, (tx plus tw minus 22), cy1)
         End if
         If tcnt is greater than 1
-            Set d3 to result of bui draw str clip with (ctx, (tx plus tw minus 18), (y plus 10), 0, "x", ct3, cx0, cy0, cx1, cy1)
+            Set d3 to result of bui draw str clip with (ctx, (tx plus tw minus 18), (y plus 20), 0, "x", ct3, cx0, cy0, cx1, cy1)
         End if
         Increase tx by (tw plus 8)
         Increase ti by 1
     End while
     # "+" New tab button
     If tcnt is below 4
-        Run bwm fill rrect clip with ctx, tx, (y plus 6), 28, 24, 8, ccard, 200, cx0, cy0, cx1, cy1
-        Set d4 to result of bui draw str clip with (ctx, (tx plus 10), (y plus 9), 0, "+", ct2, cx0, cy0, cx1, cy1)
+        Run bwm fill rrect clip with ctx, tx, (y plus 16), 28, 24, 8, ccard, 200, cx0, cy0, cx1, cy1
+        Set d4 to result of bui draw str clip with (ctx, (tx plus 10), (y plus 19), 0, "+", ct2, cx0, cy0, cx1, cy1)
     End if
 
     # 2. Navigation Bar (y+36 .. y+76): Back, Forward, Up, Clickable Path Bar, Search Box
-    Set ny to y plus 36
+    Set ny to y plus 46
     Run bui fill alpha rect clip with ctx, x, ny, w, 40, cbg, 255, cx0, cy0, cx1, cy1
     Run bui comp button with ctx, (x plus 10), (ny plus 6), 28, 28, "<", 0, cx0, cy0, cx1, cy1
     Run bui comp button with ctx, (x plus 44), (ny plus 6), 28, 28, ">", 0, cx0, cy0, cx1, cy1
@@ -1291,7 +1399,7 @@ Define bapp files draw with ctx as whole number and slot as whole number and x a
     End if
 
     # 3. Adaptive Action Toolbar (y+76 .. y+116) - measured button widths + generous padding
-    Set ty to y plus 76
+    Set ty to y plus 86
     Run bui fill alpha rect clip with ctx, x, ty, w, 40, cbg, 255, cx0, cy0, cx1, cy1
     Run bui fill alpha rect clip with ctx, x, (ty plus 39), w, 1, cdiv, cdiva, cx0, cy0, cx1, cy1
     Set compact to 0
@@ -1366,8 +1474,8 @@ Define bapp files draw with ctx as whole number and slot as whole number and x a
     End if
 
     # 4. Main Body (y+116 .. y+h-28)
-    Set by0 to y plus 116
-    Set bh to h minus 144
+    Set by0 to y plus 126
+    Set bh to h minus 154
     If bh is below 60
         Return
     End if
@@ -1412,17 +1520,19 @@ Define bapp files draw with ctx as whole number and slot as whole number and x a
         Run bui comp sidebar row with ctx, (x plus 6), sy, (sbw minus 12), 26, 38, "My Files", (result of bapp eq with ((result of mem read u64 with (tab plus 40)), 0)), cx0, cy0, (x plus sbw), cy1
         Increase sy by 28
         # Free space text + usage bar
-        Run bfiles draw size str with ctx, (x plus 14), sy, fre b, ct3, cx0, cy0, (x plus sbw minus 6), cy1
-        Set df2 to result of bui draw str clip with (ctx, (x plus 78), sy, 0, "free", ct3, cx0, cy0, (x plus sbw minus 6), cy1)
+        Set freex to x plus 14
+        Set freeend to result of bfiles draw size str with (ctx, freex, (sy plus 2), fre b, ct3, cx0, cy0, (x plus sbw minus 6), cy1)
+        Set df2 to result of bui draw str clip with (ctx, freeend, (sy plus 2), 0, " free", ct3, cx0, cy0, (x plus sbw minus 6), cy1)
         Increase sy by 16
         Set barw to sbw minus 24
-        Run bui fill alpha rect clip with ctx, (x plus 12), sy, barw, 5, ccard, 255, cx0, cy0, cx1, cy1
+        Set bar line to sy plus 4
+        Run bui fill alpha rect clip with ctx, (x plus 12), bar line, barw, 4, ccard, 255, cx0, cy0, cx1, cy1
         If tot c is greater than 0
             Set usedw to result of idiv with ((tot c minus fre c) multiplied by barw, tot c)
             If usedw is below 4
                 Set usedw to 4
             End if
-            Run bui fill alpha rect clip with ctx, (x plus 12), sy, usedw, 5, cacc, 255, cx0, cy0, cx1, cy1
+            Run bui fill alpha rect clip with ctx, (x plus 12), bar line, usedw, 4, cacc, 255, cx0, cy0, cx1, cy1
         End if
         Increase sy by 14
     Otherwise
@@ -1644,9 +1754,27 @@ Define bapp files draw with ctx as whole number and slot as whole number and x a
                     Increase py by 17
                     Increase pline by 1
                 End while
+                Set pmore to 0
+                Set prem to poff
+                While prem is below plen
+                    Set prc to result of mem read u8 with (pbuf plus prem)
+                    If prc is not 32 and prc is not 10 and prc is not 13 and prc is not 9
+                        Set pmore to 1
+                    End if
+                    Increase prem by 1
+                End while
+                If result of mem read u64 with (srec plus 16) is greater than plen
+                    Set pmore to 1
+                End if
+                If pmore is 1 and by0 plus 280 is at most (by0 plus bh)
+                    Set dmore to result of bui draw str clip with (ctx, (dx0 plus 22), (by0 plus 258), 0, "... More in file", ct3, cx0, cy0, (dx0 plus pw det minus 10), cy1)
+                End if
             End if
             # Metadata & Open button
             Set my meta to by0 plus 262
+            If sic is 32 and plen is greater than 0
+                Set my meta to by0 plus 284
+            End if
             If my meta plus 70 is at most (by0 plus bh)
                 Set dms to result of bui draw str clip with (ctx, (dx0 plus 14), my meta, 0, "Size", ct3, cx0, cy0, (dx0 plus pw det), cy1)
                 Run bfiles draw size str with ctx, (dx0 plus 110), my meta, (result of mem read u64 with (srec plus 16)), ct1, cx0, cy0, (dx0 plus pw det minus 10), cy1
@@ -1911,7 +2039,7 @@ Define bapp files click with slot as whole number and rx as whole number and ry 
 
     # Right-click (buttons & 2) inside file area opens Context Menu!
     If result of band with (buttons, 2) is not 0
-        If ry is at least 116 and ry is below (h minus 28)
+        If ry is at least 126 and ry is below (h minus 28)
             Run mem write u64 with (b plus 64), 1
             Run mem write u64 with (b plus 72), rx
             Run mem write u64 with (b plus 80), ry
@@ -1925,6 +2053,14 @@ Define bapp files click with slot as whole number and rx as whole number and ry 
     If result of mem read u64 with (fb) is 1 and ry is at least (h minus 68) and ry is below (h minus 30) and rx is at least (w minus 308)
         Run fops copy cancel
         Return 1
+    End if
+
+    # Map clicks below the enlarged tab strip back to the content layout.
+    If ry is below 46
+        Set ry to 0
+    Otherwise
+        Set ry to ry minus 10
+        Set h to h minus 10
     End if
 
     # 1. Tab Strip clicks (ry < 36) - uses exact measured bfiles tab w
@@ -2141,7 +2277,14 @@ Define bapp files click with slot as whole number and rx as whole number and ry 
         Set pw det to 220
     End if
     If pw det is greater than 0 and rx is at least (w minus pw det)
-        If ry is at least 404 and ry is below 442
+        Set openry to 116 plus 262 plus 32
+        Set oprec to result of bfiles selected rec with (tab)
+        If oprec is not 0
+            If result of bfiles icon rec with (oprec) is 32 and result of mem read u64 with (b plus 200) is greater than 0
+                Set openry to openry plus 22
+            End if
+        End if
+        If ry is at least openry and ry is below (openry plus 28)
             If result of mem read u64 with (tab plus 40) is 1
                 If rx is below (w minus 110)
                     Run bfiles action trash with tab

@@ -260,6 +260,37 @@ class BootedSession:
         im.save(png_path)
         print(f"CAPTURED {im.size[0]}x{im.size[1]} -> {png_path}")
 
+    def mem(self, addr: int, size: int) -> bytes:
+        out = WORK / f"mem_{os.getpid()}.bin"
+        req = json.dumps({"execute": "pmemsave", "arguments": {"val": addr, "size": size, "filename": str(out)}}).encode() + b"\n"
+        self.qmp_f.write(req)
+        resp = self.qmp_f.readline().decode()
+        assert '"return": {}' in resp, f"pmemsave failed: {resp}"
+        return out.read_bytes()
+
+    def window(self, app: int) -> tuple[int, int, int, int]:
+        data = self.mem(0x07800000, 512 + 8 * 256)
+        for i in range(8):
+            v = struct.unpack_from("<8q", data, 512 + i * 256)
+            if v[0] and v[2] == app:
+                return v[4], v[5], v[6], v[7]
+        raise AssertionError(f"App {app} has no window")
+
+    def selected_file(self) -> tuple[str, int]:
+        b = 60096512
+        active = struct.unpack("<q", self.mem(b + 8, 8))[0]
+        tab = b + 512 + active * 1024
+        sel = struct.unpack("<q", self.mem(tab + 80, 8))[0]
+        count = struct.unpack("<q", self.mem(tab + 144, 8))[0]
+        bitmap = self.mem(b + 6144, count)
+        assert 0 <= sel < count, (sel, count)
+        idx = struct.unpack("<H", self.mem(b + 6656 + sel * 2, 2))[0]
+        rec = self.mem(b + 32768 + idx * 320, 320)
+        n = struct.unpack_from("<q", rec, 72)[0]
+        chosen = [i for i, v in enumerate(bitmap) if v]
+        assert chosen == [sel], f"Selection bitmap {chosen}, selected index {sel}"
+        return rec[80:80+n].decode("utf-8"), sel
+
     def dump_disk(self, out_path: Path, size_bytes: int) -> None:
         req = json.dumps({"execute": "pmemsave", "arguments": {"val": DISK_ADDR, "size": size_bytes, "filename": str(out_path)}}).encode() + b"\n"
         self.qmp_f.write(req)
@@ -305,44 +336,56 @@ def main() -> None:
         sess.click(596, 1020)
         sess.drain(0.5)
 
-        # Stage 2 M1 window geometry at 1920x1080: wx=320, wy=82, ww=1060, wh=720, th=48 -> client (321, 130), cw=1058, ch=671
-        cx, cy, cw, ch = 321, 130, 1058, 671
+        wx, wy, ww, wh = sess.window(6)
+        cx, cy, cw, ch = wx + 1, wy + 48, ww - 2, wh - 49
         # Click "Documents" in sidebar: rx=80, ry=132+28+14=174
-        sess.click(cx + 80, cy + 186)
+        sess.click(cx + 80, cy + 196)
         # Click "Meeting agenda.txt" (row 6: 4 folders + BigReport + Garden notes + Meeting agenda -> ry=132+6*32+16=340)
-        sess.click(cx + 300, cy + 352)
+        sess.click(cx + 300, cy + 362)
         sess.screenshot(SHOTS / "files_list.png")
 
         # Click "Grid" button in toolbar: rx = cw - 186 + 25, ry = 80
-        sess.click(cx + cw - 180, cy + 92)
+        sess.click(cx + cw - 180, cy + 102)
         sess.screenshot(SHOTS / "files_grid.png")
 
         # Back to List view: rx = cw - 126 + 25, ry = 80
-        sess.click(cx + cw - 110, cy + 92)
+        sess.click(cx + cw - 110, cy + 102)
 
         # Right-click on Meeting agenda.txt
-        sess.click(cx + 300, cy + 352, btn=2)
+        sess.click(cx + 300, cy + 362, btn=2)
         sess.screenshot(SHOTS / "files_rightclick.png")
 
         # Dismiss context menu with Escape
         sess.key(b"\x1b")
 
         # Select BigReport.txt (row 4: ry=132+4*32+16=276) and press Ctrl+D for cooperative Duplicate!
-        sess.click(cx + 300, cy + 288)
+        sess.click(cx + 300, cy + 298)
         sess.ser.sendall(b"\x04")  # Ctrl+D
         time.sleep(0.05)
         sess.screenshot(SHOTS / "files_copy_progress.png")
         sess.drain(1.5)
+        selected, _ = sess.selected_file()
+        assert selected == "BigReport (copy).txt", f"Duplicate did not select the new copy: {selected!r}"
+        sess.screenshot(SHOTS / "files_duplicate_selected.png")
 
-        # Select Garden notes.txt (row 6 after BigReport (copy).txt) and press Delete -> Move to Trash
-        sess.click(cx + 300, cy + 352)
+        # Duplicating again through the context menu must select the second copy.
+        # The first copy is one row below the original file.
+        sess.click(cx + 300, cy + 330, btn=2)
+        sess.click(cx + 340, cy + 410)
+        sess.drain(1.5)
+        selected, _ = sess.selected_file()
+        assert selected == "BigReport (copy 2).txt", f"Second duplicate not selected: {selected!r}"
+        print("PASS DUPLICATE_SELECTS_NEW_COPY (keyboard and context menu)")
+
+        # Select Garden notes.txt (row 8 after two BigReport copies) and press Delete -> Move to Trash
+        sess.click(cx + 300, cy + 426)
         sess.key(b"\x1b[3~")
         # Click Trash in sidebar: rx=80, ry=132+295=427
-        sess.click(cx + 80, cy + 439)
+        sess.click(cx + 80, cy + 449)
         sess.screenshot(SHOTS / "files_trash.png")
 
         # Return to Documents, toggle Light Mode via Quick Settings + open Calculator via Start Menu to verify Light Aurora, soft shadows, and Calc "+/-"!
-        sess.click(cx + 80, cy + 186)
+        sess.click(cx + 80, cy + 196)
         # Open Quick Settings (top-right status icons), click Appearance tile (1614, 182), dismiss Quick Settings
         sess.click(1860, 22)
         sess.click(1614, 182)
@@ -356,8 +399,8 @@ def main() -> None:
         sess.click(1860, 22)
         sess.click(1614, 182)
         sess.click(960, 22)
-        sess.click(cx + 80, cy + 186)
-        sess.drag(1378, 800, 860, 520)
+        sess.click(cx + 80, cy + 196)
+        sess.drag(wx + ww - 2, wy + wh - 2, 860, 520)
         sess.screenshot(SHOTS / "files_small.png")
 
         # Dump modified 4-partition disk image for host fsck.exfat & SHA-256 verification!
@@ -375,6 +418,7 @@ def main() -> None:
     assert "Documents/BigReport (copy).txt" in tree, f"Duplicate BigReport not found! keys={sorted(tree.keys())}"
     assert hashlib.sha256(tree["Documents/BigReport (copy).txt"]).hexdigest() == hashlib.sha256(expected["Documents/BigReport.txt"]).hexdigest(), "BigReport duplicate SHA-256 mismatch!"
     assert any(k.startswith(".Trash/") and not k.endswith(".meta") for k in tree), f"Trashed item not found in .Trash! keys={sorted(tree.keys())}"
+    assert tree.get("Documents/BigReport (copy 2).txt") == expected["Documents/BigReport.txt"], "Second duplicate content mismatch!"
     print(f"PASS BOOTED_E2E_FSCK_EXFAT + SHA256_EXACT ({len(tree)} files on disk)")
 
     print("=== 4. Booting with NO drive attached for No-Drive screenshot ===")
