@@ -1,0 +1,289 @@
+# Embedded Astral artwork at physical 10 MiB; exact header and bounded dimensions.
+Define pi astral art ready returning whole number
+    Set ptr to 10485760
+    If result of mem read u32 with (ptr) is not 1280463681
+        Return 0
+    End if
+    Set version to result of mem read u32 with (ptr plus 4)
+    If version is not 825241648 and version is not 842018864
+        Return 0
+    End if
+    If result of mem read u32 with (ptr plus 8) is not 400 or result of mem read u32 with (ptr plus 12) is not 400 or result of mem read u32 with (ptr plus 16) is not 1920 or result of mem read u32 with (ptr plus 20) is not 1080
+        Return 0
+    End if
+    Return 1
+End definition
+
+Define pi astral pixel with v as whole number returning whole number
+    Set r to result of band with (result of bshr with (v, 11), 31)
+    Set g to result of band with (result of bshr with (v, 5), 63)
+    Set b to result of band with (v, 31)
+    Set r to result of bor with (result of bshl with (r, 3), result of bshr with (r, 2))
+    Set g to result of bor with (result of bshl with (g, 2), result of bshr with (g, 4))
+    Set b to result of bor with (result of bshl with (b, 3), result of bshr with (b, 2))
+    Return result of bor with (result of bshl with (r, 16), result of bor with (result of bshl with (g, 8), b))
+End definition
+
+Define pi astral wallpaper legacy with dst as whole number and w as whole number and h as whole number returning whole number
+    If result of pi astral art ready is 0 or w is below 1 or w is greater than 1920 or h is below 1 or h is greater than 1080
+        Return 0
+    End if
+    Set wall to 10485784 plus 320000
+    Set y to 0
+    While y is below h
+        Set sy to y
+        If h is not 1080
+            Set sy to result of idiv with (y multiplied by 1080, h)
+        End if
+        Set srcrow to wall plus sy multiplied by 3840
+        Set dstrow to dst plus y multiplied by w multiplied by 4
+        Set x to 0
+        While x is below w
+            Set sx to x
+            If w is not 1920
+                Set sx to result of idiv with (x multiplied by 1920, w)
+            End if
+            Set val to result of mem read u16 with (srcrow plus sx multiplied by 2)
+            Run mem write u32 with (dstrow plus x multiplied by 4), (result of pi astral pixel with (val))
+            Increase x by 1
+        End while
+        Increase y by 1
+    End while
+    Return 1
+End definition
+
+# ASRL0002 stores the exact old RGB565-expanded RGB888 colors as
+# row-indexed u32 runs. The row offsets and every read stay below the
+# 0xF00000 emulator marker / 0x1000000 Wi-Fi config reservations.
+# Legacy ASRL0001 can still be decoded from its original fixed extent.
+Define pi astral wallpaper with dst as whole number and w as whole number and h as whole number returning whole number
+    If result of pi astral art ready is 0 or w is below 1 or w is greater than 1920 or h is below 1 or h is greater than 1080
+        Return 0
+    End if
+    If result of mem read u32 with (10485764) is 825241648
+        Return result of pi astral wallpaper legacy with (dst, w, h)
+    End if
+    Set rows to 10805784
+    Set runs to 10810108
+    Set total to result of mem read u32 with (rows plus 4320)
+    If total is below 1 or total is greater than 1229633 or result of mem read u32 with (rows) is not 0
+        Return 0
+    End if
+    Set ystep to result of idiv with (1080, h)
+    Set yrem to 1080 minus ystep multiplied by h
+    Set xstep to result of idiv with (1920, w)
+    Set xrem to 1920 minus xstep multiplied by w
+    Set sy to 0
+    Set yacc to 0
+    Set y to 0
+    While y is below h
+        Set first to result of mem read u32 with (rows plus sy multiplied by 4)
+        Set after to result of mem read u32 with (rows plus (sy plus 1) multiplied by 4)
+        If first is at least after or after is greater than total
+            Return 0
+        End if
+        Set sp to runs plus first multiplied by 4
+        Set send to runs plus after multiplied by 4
+        Set dp to dst plus y multiplied by w multiplied by 4
+        Set dxend to dp plus w multiplied by 4
+        Set runend to 0
+        Set sx to 0
+        Set xacc to 0
+        While sp is below send
+            Set token to result of mem read u32 with (sp)
+            Increase sp by 4
+            Set count to result of bshr with (token, 24)
+            Set col to result of band with (token, 16777215)
+            Increase runend by count
+            If count is below 1 or runend is greater than 1920
+                Return 0
+            End if
+            If w is 1920
+                Set edge to dp plus count multiplied by 4
+                If edge is greater than dxend
+                    Return 0
+                End if
+                If count is 1
+                    Run mem write u32 with dp, col
+                    Increase dp by 4
+                Otherwise
+                    If result of band with (dp, 7) is not 0
+                        Run mem write u32 with dp, col
+                        Increase dp by 4
+                    End if
+                    Set pair to result of bor with (col, result of bshl with (col, 32))
+                    While dp plus 32 is at most edge
+                        Run mem write u64 with dp, pair
+                        Run mem write u64 with (dp plus 8), pair
+                        Run mem write u64 with (dp plus 16), pair
+                        Run mem write u64 with (dp plus 24), pair
+                        Increase dp by 32
+                    End while
+                    While dp plus 8 is at most edge
+                        Run mem write u64 with dp, pair
+                        Increase dp by 8
+                    End while
+                    If dp plus 4 is at most edge
+                        Run mem write u32 with dp, col
+                        Increase dp by 4
+                    End if
+                End if
+            Otherwise
+                # Nearest-neighbor sample indices with exact incremental
+                # integer quotient/remainder arithmetic (no per-pixel divide).
+                While sx is below runend and dp is below dxend
+                    Run mem write u32 with dp, col
+                    Increase dp by 4
+                    Increase sx by xstep
+                    Increase xacc by xrem
+                    If xacc is at least w
+                        Decrease xacc by w
+                        Increase sx by 1
+                    End if
+                End while
+            End if
+        End while
+        If runend is not 1920 or dp is not dxend
+            Return 0
+        End if
+        Increase y by 1
+        Increase sy by ystep
+        Increase yacc by yrem
+        If yacc is at least h
+            Decrease yacc by h
+            Increase sy by 1
+        End if
+    End while
+    Return 1
+End definition
+
+# The untouched Astral logo gets a small moving cyan/violet light beneath
+# its bottom edge. It advances only when actual boot work reaches a new
+# checkpoint; there is no animation timer, wait, spin or fake progress.
+Define pi astral splash pulse with ctx as whole number and sy as whole number and phase as whole number
+    Set w to result of mem read u64 with (ctx plus 16)
+    Set h to result of mem read u64 with (ctx plus 24)
+    Set py to sy minus 15
+    If w is below 320 or py is below 0 or py plus 9 is greater than h
+        Return
+    End if
+    Set mid to result of idiv with (w, 2)
+    Set left to mid minus 96
+    Set active to left plus phase multiplied by 24
+    # Dim accent track and soft-ended moving light, matching Astral's palette.
+    Run gfx fill rect with ctx, left, (py plus 4), 192, 2, (result of gfx rgb with (ctx, 1056815))
+    Run gfx fill rect with ctx, active, (py plus 2), 44, 6, (result of gfx rgb with (ctx, 1978485))
+    Run gfx fill rect with ctx, (active plus 4), (py plus 1), 36, 8, (result of gfx rgb with (ctx, 2830993))
+    Run gfx fill rect with ctx, (active plus 7), (py plus 3), 30, 4, (result of gfx rgb with (ctx, 4933887))
+    Run gfx fill rect with ctx, (active plus 12), (py plus 4), 20, 2, (result of gfx rgb with (ctx, 11927551))
+    If phase is at least 3
+        Run gfx fill rect with ctx, (active plus 22), (py plus 4), 10, 2, (result of gfx rgb with (ctx, 13139967))
+    End if
+End definition
+
+# Render the real checkpoint label and the next pulse in a single dirty-region
+# flip. The area is bounded by the old/new label extents (normal font advance
+# <= 12, extent <= 13) and the centered accent instead of a full-width strip.
+# Neither the original logo nor its static tagline is touched.
+Define pi astral splash stage with ctx as whole number and msg as text and flag as whole number
+    If result of mem read u64 with (flag plus 40) is at least 1
+        Run pi celestial stage with ctx, msg, flag
+        Return
+    End if
+    Set w to result of mem read u64 with (ctx plus 16)
+    Set h to result of mem read u64 with (ctx plus 24)
+    Set sy to result of mem read u64 with (flag plus 8)
+    Set top to sy minus 18
+    If w is below 320 or top is below 0 or top plus 50 is greater than h
+        Return
+    End if
+    Set mid to result of idiv with (w, 2)
+    Set tx to result of idiv with ((w minus length of msg multiplied by 7), 2)
+    If tx is below 16
+        Set tx to 16
+    End if
+    Set left to tx minus 2
+    Set right to tx plus length of msg multiplied by 12 plus 16
+    If mid minus 110 is below left
+        Set left to mid minus 110
+    End if
+    If mid plus 110 is greater than right
+        Set right to mid plus 110
+    End if
+    If left is below 0
+        Set left to 0
+    End if
+    If right is greater than w
+        Set right to w
+    End if
+    Set clearleft to left
+    Set clearright to right
+    Set oldleft to result of mem read u64 with (flag plus 24)
+    Set oldright to result of mem read u64 with (flag plus 32)
+    If oldleft is at least 0 and oldleft is below clearleft
+        Set clearleft to oldleft
+    End if
+    If oldright is at most w and oldright is greater than clearright
+        Set clearright to oldright
+    End if
+    Set phase to result of mem read u64 with (flag plus 16) plus 1
+    If phase is at least 7
+        Set phase to 0
+    End if
+    Run gfx fill rect with ctx, clearleft, top, (clearright minus clearleft), 50, (result of gfx rgb with (ctx, 0))
+    Run pi astral splash pulse with ctx, sy, phase
+    Run gfx draw str with ctx, tx, (sy plus 7), msg, (result of gfx rgb with (ctx, 15660543))
+    Run mem write u64 with (flag plus 16), phase
+    Run mem write u64 with (flag plus 24), left
+    Run mem write u64 with (flag plus 32), right
+    Run gfx flush dirty with ctx, clearleft, top, (clearright minus clearleft), 50
+End definition
+
+Define pi astral splash with ctx as whole number returning whole number
+    If result of pi astral art ready is 0
+        Return 0
+    End if
+    If result of pi celestial splash with (ctx) is 1
+        Return 1
+    End if
+    Set w to result of mem read u64 with (ctx plus 16)
+    Set h to result of mem read u64 with (ctx plus 24)
+    Set size to 400
+    If h is below 900
+        Set size to 320
+    End if
+    If h is below 600 or w is below 480
+        Set size to 240
+    End if
+    Set lx to result of idiv with ((w minus size), 2)
+    Set ly to result of idiv with ((h minus size), 2) minus 40
+    Run gfx fill rect with ctx, 0, 0, w, h, (result of gfx rgb with (ctx, 0))
+    Set logo to 10485784
+    Set y to 0
+    While y is below size
+        Set sy to result of idiv with (y multiplied by 400, size)
+        Set x to 0
+        While x is below size
+            Set sx to result of idiv with (x multiplied by 400, size)
+            Set val to result of mem read u16 with (logo plus (sy multiplied by 400 plus sx) multiplied by 2)
+            Set hexcol to result of pi astral pixel with (val)
+            Run gfx put pixel with ctx, (lx plus x), (ly plus y), (result of gfx rgb with (ctx, hexcol))
+            Increase x by 1
+        End while
+        Increase y by 1
+    End while
+    Set flag to result of bss addr plus 29000
+    Run mem write u64 with flag, 1
+    Run mem write u64 with (flag plus 40), 0
+    Set sy to ly plus size plus 22
+    Set mid to result of idiv with (w, 2)
+    Run mem write u64 with (flag plus 8), sy
+    Run mem write u64 with (flag plus 16), 0
+    Run mem write u64 with (flag plus 24), (mid minus 110)
+    Run mem write u64 with (flag plus 32), (mid plus 110)
+    Run pi astral splash pulse with ctx, sy, 0
+    Run gfx draw str with ctx, (result of idiv with (w minus 175, 2)), (ly plus size plus 56), "Native FlowOS | ARM64", (result of gfx rgb with (ctx, 8693236))
+    Run gfx flush with ctx
+    Run uart putln with "[FLOW-PI4] ASTRAL_SPLASH_RENDERED"
+    Return 1
+End definition

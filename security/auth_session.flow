@@ -1,0 +1,257 @@
+# Kernel-owned, memory-only session broker. State 2048 bytes, 8 aligned.
+# 0 phase (0 signed out,1 pending login,2 active,3 refresh pending)
+# 8 service,16 verified channel,24 transaction counter,32 last monotonic ms
+# 40 action deadline,48 access expiry,56 refresh expiry,64 access len,72 refresh len
+# 80 public error code. 128 access[512],640 refresh[512].
+# 1152 retained SHA256 of consumed refresh,1184 candidate digest,1216 hash scratch[704].
+# Credential buffers are separate, kernel-owned, exactly 512 byte capacity.
+# Calls only from trusted cooperative kernel, never raw app supplied pointers.
+Define auth wipe with p as whole number and n as whole number
+    Set i to 0
+    While i is below n
+        Run mem write u8 with (p plus i), 0
+        Increase i by 1
+    End while
+End definition
+
+Define auth init with st as whole number
+    Run auth wipe with st, 2048
+End definition
+
+Define auth clear with st as whole number and err as whole number
+    Set seq to result of mem read u64 with (st plus 24)
+    Set phase to result of mem read u64 with (st)
+    If phase is 1 or phase is 3
+        Run auth transport abort with (result of mem read u64 with (st plus 16)), (result of mem read u64 with (st plus 8)), seq
+    End if
+    Set last to result of mem read u64 with (st plus 32)
+    Run auth wipe with st, 2048
+    Run mem write u64 with (st plus 24), seq
+    Run mem write u64 with (st plus 32), last
+    Run mem write u64 with (st plus 80), err
+End definition
+
+Define auth clock with st as whole number and now as whole number returning whole number
+    If now is below 1 or now is greater than 9000000000000 or now is below (result of mem read u64 with (st plus 32))
+        Run auth clear with st, 2
+        Return 0
+    End if
+    Run mem write u64 with (st plus 32), now
+    Return 1
+End definition
+
+Define auth service valid with service as whole number returning whole number
+    If service is 1 or service is 2
+        Return 1
+    End if
+    Return 0
+End definition
+
+Define auth token valid with p as whole number and n as whole number returning whole number
+    If n is below 1 or n is greater than 512
+        Return 0
+    End if
+    Set i to 0
+    While i is below n
+        Set c to result of mem read u8 with (p plus i)
+        If c is below 33 or c is greater than 126
+            Return 0
+        End if
+        Increase i by 1
+    End while
+    Return 1
+End definition
+
+Define auth copy with dst as whole number and src as whole number and n as whole number
+    Set i to 0
+    While i is below n
+        Run mem write u8 with (dst plus i), (result of mem read u8 with (src plus i))
+        Increase i by 1
+    End while
+End definition
+
+Define auth advance tx with st as whole number returning whole number
+    Set seq to result of mem read u64 with (st plus 24)
+    If seq is at least 9000000000000
+        Run auth clear with st, 3
+        Return 0
+    End if
+    Increase seq by 1
+    Run mem write u64 with (st plus 24), seq
+    Return seq
+End definition
+
+# No password grant: erase entire trusted input page, no network activity.
+Define auth password refuse with st as whole number and password as whole number returning whole number
+    Run auth wipe with password, 512
+    Run auth clear with st, 1
+    Return 0
+End definition
+
+# A verified OAuth adapter must perform state, redirect URI, nonce, PKCE S256,
+# cryptographic randomness and service endpoint validation before calling this.
+# The code is consumed once; no code or credential crosses an untrusted transport.
+Define auth login code with st as whole number and channel as whole number and service as whole number and code as whole number and n as whole number and now as whole number returning whole number
+    Run auth clear with st, 0
+    Set good to result of auth clock with (st, now)
+    If good is 0 or channel is 0 or (result of auth service valid with (service)) is 0 or (result of auth transport trusted with (channel, service)) is 0
+        Run auth wipe with code, 512
+        Run auth clear with st, 1
+        Return 0
+    End if
+    If result of auth token valid with (code, n) is 0
+        Run auth wipe with code, 512
+        Run auth clear with st, 4
+        Return 0
+    End if
+    Set tx to result of auth advance tx with (st)
+    If tx is 0
+        Run auth wipe with code, 512
+        Return 0
+    End if
+    Set sent to result of auth transport send with (channel, service, 1, tx, code, n)
+    Run auth wipe with code, 512
+    If sent is not 1
+        Run auth clear with st, 5
+        Return 0
+    End if
+    Run mem write u64 with st, 1
+    Run mem write u64 with (st plus 8), service
+    Run mem write u64 with (st plus 16), channel
+    Run mem write u64 with (st plus 40), (now plus 30000)
+    Return tx
+End definition
+
+Define auth tick with st as whole number and now as whole number returning whole number
+    If result of auth clock with (st, now) is 0
+        Return 0
+    End if
+    Set phase to result of mem read u64 with (st)
+    If phase is 0
+        Return 0
+    End if
+    If result of auth transport trusted with ((result of mem read u64 with (st plus 16)), (result of mem read u64 with (st plus 8))) is 0
+        Run auth clear with st, 1
+        Return 0
+    End if
+    If (phase is 1 or phase is 3) and now is at least (result of mem read u64 with (st plus 40))
+        Run auth clear with st, 6
+        Return 0
+    End if
+    If (phase is 2 or phase is 3) and now is at least (result of mem read u64 with (st plus 56))
+        Run auth clear with st, 6
+        Return 0
+    End if
+    If phase is 2 and now is at least (result of mem read u64 with (st plus 48))
+        Run auth wipe with (st plus 128), 512
+        Run mem write u64 with (st plus 64), 0
+    End if
+    Return phase
+End definition
+
+# Only authenticated response parser invokes this with kernel-owned scratch
+# buffers; it must verify issuer/audience/token type and exact response schema.
+# Access <=15min and rotated refresh <=24h policy. Both needed; no fake login.
+Define auth complete with st as whole number and channel as whole number and service as whole number and tx as whole number and access as whole number and an as whole number and refresh as whole number and rn as whole number and accessms as whole number and refreshms as whole number and now as whole number returning whole number
+    Set phase to result of auth tick with (st, now)
+    Set ok to 1
+    If phase is not 1 and phase is not 3
+        Set ok to 0
+    End if
+    If channel is not (result of mem read u64 with (st plus 16)) or service is not (result of mem read u64 with (st plus 8)) or tx is not (result of mem read u64 with (st plus 24))
+        Set ok to 0
+    End if
+    If ok is 1
+        If result of auth transport response trusted with (channel, service, tx) is 0
+            Set ok to 0
+        End if
+    End if
+    If (result of auth token valid with (access, an)) is 0 or (result of auth token valid with (refresh, rn)) is 0 or accessms is below 1000 or accessms is greater than 900000 or refreshms is below accessms or refreshms is greater than 86400000
+        Set ok to 0
+    End if
+    If ok is 1 and phase is 3
+        Run sha256 hash with refresh, rn, (st plus 1184), (st plus 1216)
+        If result of pqc ct eq with ((st plus 1152), (st plus 1184), 32) is 1
+            Set ok to 0
+        End if
+    End if
+    If ok is 1
+        Run auth wipe with (st plus 1152), 896
+        Run auth wipe with (st plus 128), 1024
+        Run auth copy with (st plus 128), access, an
+        Run auth copy with (st plus 640), refresh, rn
+        Run mem write u64 with st, 2
+        Run mem write u64 with (st plus 40), 0
+        Run mem write u64 with (st plus 48), (now plus accessms)
+        Run mem write u64 with (st plus 56), (now plus refreshms)
+        Run mem write u64 with (st plus 64), an
+        Run mem write u64 with (st plus 72), rn
+        Run mem write u64 with (st plus 80), 0
+    Otherwise
+        Run auth clear with st, 4
+    End if
+    Run auth wipe with access, 512
+    Run auth wipe with refresh, 512
+    Return ok
+End definition
+
+# Only token metadata exposed to UI. No access token pointer returned.
+Define auth usable with st as whole number and service as whole number and now as whole number returning whole number
+    If result of auth tick with (st, now) is not 2
+        Return 0
+    End if
+    If service is not (result of mem read u64 with (st plus 8)) or (result of mem read u64 with (st plus 64)) is 0
+        Return 0
+    End if
+    Return 1
+End definition
+
+# Refresh is serialized; old access wiped before dispatch, refresh stored for
+# exactly one dispatch then wiped, and response must rotate both tokens.
+Define auth refresh start with st as whole number and now as whole number returning whole number
+    If result of auth tick with (st, now) is not 2
+        Return 0
+    End if
+    Set n to result of mem read u64 with (st plus 72)
+    If n is below 1 or n is greater than 512
+        Run auth clear with st, 4
+        Return 0
+    End if
+    Set tx to result of auth advance tx with (st)
+    If tx is 0
+        Return 0
+    End if
+    Set channel to result of mem read u64 with (st plus 16)
+    Set service to result of mem read u64 with (st plus 8)
+    Run auth wipe with (st plus 128), 512
+    Run sha256 hash with (st plus 640), n, (st plus 1152), (st plus 1216)
+    Run auth wipe with (st plus 1216), 704
+    Set sent to result of auth transport send with (channel, service, 2, tx, (st plus 640), n)
+    Run auth wipe with (st plus 640), 512
+    Run mem write u64 with (st plus 64), 0
+    Run mem write u64 with (st plus 72), 0
+    If sent is not 1
+        Run auth clear with st, 5
+        Return 0
+    End if
+    Run mem write u64 with st, 3
+    Run mem write u64 with (st plus 40), (now plus 30000)
+    Return tx
+End definition
+
+# Sign out always locally; return 1 only when remote revoke was queued.
+# No promise of remote revocation until server confirms.
+Define auth logout with st as whole number and now as whole number returning whole number
+    Set sent to 0
+    If result of auth tick with (st, now) is 2
+        Set n to result of mem read u64 with (st plus 72)
+        If n is at least 1 and n is at most 512
+            Set tx to result of auth advance tx with (st)
+            If tx is not 0
+                Set sent to result of auth transport send with ((result of mem read u64 with (st plus 16)), (result of mem read u64 with (st plus 8)), 3, tx, (st plus 640), n)
+            End if
+        End if
+    End if
+    Run auth clear with st, 0
+    Return sent
+End definition

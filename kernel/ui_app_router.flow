@@ -1,0 +1,716 @@
+# Native Astral application routing. IDs:
+# 0 Home, 1 Wi-Fi, 2 Calculator, 3 Notes, 4 Terminal, 5 FlowBench,
+# 6 Files, 7 Browser, 8 FlowCode, 9 FlowGuard, 10 FlowMedia, 11 FlowWord,
+# 12 Trash, 13 Ethernet, 14 USB, 15 HDMI, 16 About, 17 Launcher, 18 Marketplace, 19 Power Off.
+# -1 denotes no UI target, not a no-op success.
+Define ui point inside with mx as whole number and my as whole number and x as whole number and y as whole number and w as whole number and h as whole number returning whole number
+    If mx is at least x and my is at least y and mx is below x plus w and my is below y plus h
+        Return 1
+    End if
+    Return 0
+End definition
+
+# Desktop layout / routing geometry. All hitboxes are used by both renderer and router.
+# appbase+4096..4159 (guarded by firmware ARM RAM >=128 MiB)
+# +0 recent view; +8 compact mode; +16 kernel entry us; +24 first desktop us;
+# +32 optional elapsed snapshot us; +40 snapshot generation.
+Define ui desktop init with ds as whole number and start as whole number
+    Run mem write u64 with ds, 0
+    Run mem write u64 with (ds plus 8), 0
+    Run mem write u64 with (ds plus 16), start
+    Run mem write u64 with (ds plus 24), 0
+    Run mem write u64 with (ds plus 32), 0
+    Run mem write u64 with (ds plus 40), 0
+End definition
+
+Define ui desktop first with ds as whole number and now as whole number
+    If result of mem read u64 with (ds plus 24) is 0 and now is greater than result of mem read u64 with (ds plus 16)
+        Run mem write u64 with (ds plus 24), (now minus result of mem read u64 with (ds plus 16))
+        Run mem write u64 with (ds plus 32), (now minus result of mem read u64 with (ds plus 16))
+    End if
+End definition
+
+Define ui desktop recent with ds as whole number and appid as whole number
+    If (appid is at least 1 and appid is at most 8) or appid is 11 or appid is 18
+        Run mem write u64 with ds, appid
+    End if
+End definition
+
+Define ui desktop action with ds as whole number and action as whole number and now as whole number
+    If action is 20
+        Set detail mode to 1 minus result of mem read u64 with (ds plus 8)
+        Run mem write u64 with (ds plus 8), detail mode
+    Otherwise if action is 21 and now is greater than result of mem read u64 with (ds plus 16)
+        Run mem write u64 with (ds plus 32), (now minus result of mem read u64 with (ds plus 16))
+        Run mem write u64 with (ds plus 40), (1 plus result of mem read u64 with (ds plus 40))
+    End if
+End definition
+
+Define ui grid app with i as whole number returning whole number
+    If i is 0
+        Return 6
+    Otherwise if i is 1
+        Return 7
+    Otherwise if i is 2
+        Return 18
+    Otherwise if i is 3
+        Return 3
+    Otherwise if i is 4
+        Return 11
+    Otherwise if i is 5
+        Return 8
+    Otherwise if i is 6
+        Return 2
+    Otherwise if i is 7
+        Return 4
+    Otherwise if i is 8
+        Return 5
+    Otherwise if i is 9
+        Return 1
+    Otherwise if i is 10
+        Return 17
+    Otherwise if i is 11
+        Return 19
+    End if
+    Return 0 minus 1
+End definition
+
+Define ui dock app with i as whole number returning whole number
+    If i is 0
+        Return 6
+    Otherwise if i is 1
+        Return 7
+    Otherwise if i is 2
+        Return 3
+    Otherwise if i is 3
+        Return 8
+    Otherwise if i is 4
+        Return 11
+    Otherwise if i is 5
+        Return 4
+    Otherwise if i is 6
+        Return 1
+    Otherwise if i is 7
+        Return 18
+    End if
+    Return 0 minus 1
+End definition
+
+Define ui grid step with w as whole number returning whole number
+    If w is at least 1600
+        Return 128
+    End if
+    Return 108
+End definition
+
+Define ui grid ystep with h as whole number returning whole number
+    If h is at least 900
+        Return 122
+    End if
+    Return 108
+End definition
+
+Define ui grid x with i as whole number and w as whole number returning whole number
+    Return 24 plus (i minus 3 multiplied by result of idiv with (i, 3)) multiplied by result of ui grid step with (w)
+End definition
+
+Define ui grid y with i as whole number and h as whole number returning whole number
+    Return 96 plus result of idiv with (i, 3) multiplied by result of ui grid ystep with (h)
+End definition
+
+Define ui widget width with w as whole number returning whole number
+    If w is at least 1600
+        Return 364
+    End if
+    Return 320
+End definition
+
+Define ui widget x with w as whole number returning whole number
+    Return w minus result of ui widget width with (w) minus 24
+End definition
+
+Define ui dock x with w as whole number returning whole number
+    Return result of idiv with (w minus 640, 2)
+End definition
+
+Define ui dock y with h as whole number returning whole number
+    Return h minus 84
+End definition
+
+Define ui home click target with mx as whole number and my as whole number and w as whole number and h as whole number returning whole number
+    If w is below 1024 or w is greater than 1920 or h is below 720 or h is greater than 1080
+        Return 0 minus 1
+    End if
+    If result of ui point inside with (mx, my, 14, 5, 110, 30) is 1
+        Return 17
+    End if
+    If result of ui point inside with (mx, my, (w minus 390), 0, 310, 40) is 1
+        Return 1
+    End if
+    Set wx to result of ui widget x with (w)
+    Set ww to result of ui widget width with (w)
+    If result of ui point inside with (mx, my, (wx plus ww minus 118), 56, 118, 28) is 1
+        Return 20
+    End if
+    # Always visible compact affordances: open cards are actual routes.
+    If result of ui point inside with (mx, my, wx, 96, ww, 96) is 1
+        Return 1
+    Otherwise if result of ui point inside with (mx, my, wx, 202, ww, 88) is 1
+        Return 6
+    Otherwise if result of ui point inside with (mx, my, wx, 300, ww, 88) is 1
+        Return 3
+    Otherwise if result of ui point inside with (mx, my, wx, 398, ww, 88) is 1
+        Return 11
+    Otherwise if result of ui point inside with (mx, my, wx, 496, (ww minus 90), 106) is 1
+        Return 5
+    Otherwise if result of ui point inside with (mx, my, (wx plus ww minus 88), 496, 88, 106) is 1
+        Return 21
+    End if
+    Set i to 0
+    While i is below 12
+        Set gx to result of ui grid x with (i, w)
+        Set gy to result of ui grid y with (i, h)
+        If result of ui point inside with (mx, my, gx, gy, (result of ui grid step with (w) minus 8), (result of ui grid ystep with (h) minus 10)) is 1
+            Return result of ui grid app with (i)
+        End if
+        Increase i by 1
+    End while
+    Set dx to result of ui dock x with (w)
+    Set dy to result of ui dock y with (h)
+    Set i to 0
+    While i is below 8
+        If result of ui point inside with (mx, my, (dx plus 12 plus i multiplied by 77), (dy plus 7), 74, 68) is 1
+            Return result of ui dock app with (i)
+        End if
+        Increase i by 1
+    End while
+    Return 0 minus 1
+End definition
+
+# Visible keyboard shortcuts shared across Home/All apps.
+Define ui desktop key target with ch as whole number returning whole number
+    If ch is 50
+        Return 1
+    Otherwise if ch is 51
+        Return 2
+    Otherwise if ch is 52
+        Return 3
+    Otherwise if ch is 53
+        Return 4
+    Otherwise if ch is 54
+        Return 6
+    Otherwise if ch is 55
+        Return 7
+    Otherwise if ch is 56
+        Return 8
+    Otherwise if ch is 57
+        Return 11
+    Otherwise if ch is 98 or ch is 66
+        Return 5
+    Otherwise if ch is 120 or ch is 88
+        Return 10
+    Otherwise if ch is 109 or ch is 77
+        Return 18
+    Otherwise if ch is 108 or ch is 76
+        Return 17
+    Otherwise if ch is 113 or ch is 81
+        Return 19
+    End if
+    Return 0 minus 1
+End definition
+
+Define ui settings click target with mx as whole number and my as whole number and w as whole number and h as whole number returning whole number
+    If result of ui point inside with (mx, my, 48, 56, 30, 34) is 1
+        Return 0
+    End if
+    Set i to 0
+    While i is below 5
+        If result of ui point inside with (mx, my, 64, (110 plus i multiplied by 40), 192, 30) is 1
+            If i is 0
+                Return 1
+            End if
+            Return 12 plus i
+        End if
+        Increase i by 1
+    End while
+    If result of ui point inside with (mx, my, 64, 310, 192, 30) is 1
+        Return 22
+    End if
+    Set dx to result of idiv with ((w minus 560), 2)
+    Set dy to h minus 58
+    If result of ui point inside with (mx, my, (dx plus 14), dy, 96, 28) is 1
+        Return 4
+    Otherwise if result of ui point inside with (mx, my, (dx plus 122), dy, 96, 28) is 1
+        Return 6
+    Otherwise if result of ui point inside with (mx, my, (dx plus 230), dy, 104, 28) is 1
+        Return 7
+    Otherwise if result of ui point inside with (mx, my, (dx plus 346), dy, 96, 28) is 1
+        Return 5
+    Otherwise if result of ui point inside with (mx, my, (dx plus 454), dy, 92, 28) is 1
+        Return 1
+    End if
+    Return 0 minus 1
+End definition
+
+Define ui app label with id as whole number returning text
+    If id is 22
+        Return "Wi-Fi Advanced"
+    Otherwise if id is 0
+        Return "Home"
+    Otherwise if id is 1
+        Return "Settings"
+    Otherwise if id is 2
+        Return "Calculator"
+    Otherwise if id is 3
+        Return "Notes"
+    Otherwise if id is 4
+        Return "Terminal"
+    Otherwise if id is 5
+        Return "FlowBench"
+    Otherwise if id is 6
+        Return "Files"
+    Otherwise if id is 7
+        Return "FlowBrowser"
+    Otherwise if id is 8
+        Return "FlowCode"
+    Otherwise if id is 9
+        Return "FlowGuard"
+    Otherwise if id is 10
+        Return "FlowMedia"
+    Otherwise if id is 11
+        Return "FlowWord"
+    Otherwise if id is 12
+        Return "Trash"
+    Otherwise if id is 13
+        Return "Ethernet"
+    Otherwise if id is 14
+        Return "USB devices"
+    Otherwise if id is 15
+        Return "HDMI & Audio"
+    Otherwise if id is 16
+        Return "About FlowOS"
+    Otherwise if id is 18
+        Return "Flow Marketplace"
+    Otherwise if id is 19
+        Return "Shut down"
+    End if
+    Return "Applications"
+End definition
+
+Define ui launcher click target with mx as whole number and my as whole number and w as whole number returning whole number
+    If result of ui point inside with (mx, my, 0, 0, 110, 44) is 1
+        Return 0
+    End if
+    Set x to result of idiv with ((w minus 640), 2)
+    Set i to 0
+    While i is below 15
+        Set row to result of idiv with (i, 2)
+        Set col to result of band with (i, 1)
+        If result of ui point inside with (mx, my, (x plus col multiplied by 324), (120 plus row multiplied by 54), 300, 42) is 1
+            If i is 12
+                Return 18
+            Otherwise if i is 13
+                Return 16
+            Otherwise if i is 14
+                Return 19
+            End if
+            Return i plus 1
+        End if
+        Increase i by 1
+    End while
+    Return 0 minus 1
+End definition
+
+Define ui power click with mx as whole number and my as whole number and w as whole number returning whole number
+    Set x to result of idiv with ((w minus 620), 2)
+    If result of ui point inside with (mx, my, (x plus 28), 300, 250, 44) is 1
+        Return 1
+    Otherwise if result of ui point inside with (mx, my, (x plus 330), 300, 250, 44) is 1
+        Return 2
+    End if
+    Return 0
+End definition
+
+# A simple native application frame, not a fake desktop. Apps whose platform
+# dependencies are not ported present their actual blocker and a Home action.
+Define ui app base with ctx as whole number and title as text
+    Set w to result of mem read u64 with (ctx plus 16)
+    Set h to result of mem read u64 with (ctx plus 24)
+    Run gfx fill rect with ctx, 0, 0, w, h, (result of gfx rgb with (ctx, 659475))
+    Run gfx fill rect with ctx, 0, 0, w, 44, (result of gfx rgb with (ctx, 1385517))
+    Run ui draw pill with ctx, 8, 7, 96, 30, 2195140, 15660543, "Home"
+    Run gfx draw str2x with ctx, 126, 12, title, (result of gfx rgb with (ctx, 15660543))
+End definition
+
+Define ui draw launcher with ctx as whole number
+    Run ui app base with ctx, "Astral applications"
+    Set w to result of mem read u64 with (ctx plus 16)
+    Set x to result of idiv with ((w minus 640), 2)
+    Set i to 0
+    While i is below 15
+        Set row to result of idiv with (i, 2)
+        Set col to result of band with (i, 1)
+        Set appid to i plus 1
+        If i is 12
+            Set appid to 18
+        Otherwise if i is 13
+            Set appid to 16
+        Otherwise if i is 14
+            Set appid to 19
+        End if
+        Set label to result of ui app label with (appid)
+        Set color to 2195140
+        If appid is 12
+            Set color to 1188918
+        End if
+        Run ui draw pill with ctx, (x plus col multiplied by 324), (120 plus row multiplied by 54), 300, 42, color, 15660543, label
+        Increase i by 1
+    End while
+    Run gfx draw str with ctx, x, 574, "Tab or arrows select; Enter opens. Escape returns Home.", (result of gfx rgb with (ctx, 10205916))
+    Run gfx draw str with ctx, x, 598, "2 Settings  3 Calc  4 Notes  5 Terminal  6 Files  7 Browser", (result of gfx rgb with (ctx, 10205916))
+    Run gfx draw str with ctx, x, 622, "8 Code  9 Word  B Bench  M Marketplace  Q Power", (result of gfx rgb with (ctx, 10205916))
+    Run gfx present view with ctx
+End definition
+
+Define ui draw unavailable with ctx as whole number and id as whole number
+    Set title to result of ui app label with (id)
+    Run ui app base with ctx, title
+    Set w to result of mem read u64 with (ctx plus 16)
+    Set x to result of idiv with ((w minus 640), 2)
+    Set white to result of gfx rgb with (ctx, 15660543)
+    Set muted to result of gfx rgb with (ctx, 10205916)
+    Run ui draw card with ctx, x, 128, 640, 214, title
+    Run gfx draw str2x with ctx, (x plus 24), 182, "Not yet available on Pi", white
+    If id is 7
+        Run gfx draw str with ctx, (x plus 24), 224, "The native network transport and HTTPS browser are being ported.", muted
+    Otherwise if id is 8
+        Run gfx draw str with ctx, (x plus 24), 224, "The Flow editor/compiler app has not been ported to this kernel.", muted
+    Otherwise if id is 9
+        Run gfx draw str with ctx, (x plus 24), 224, "Security policy and management services are not ready.", muted
+    Otherwise if id is 10
+        Run gfx draw str with ctx, (x plus 24), 224, "BMP/QOI image preview is available; audio/video pending.", muted
+    Otherwise if id is 11
+        Run gfx draw str with ctx, (x plus 24), 224, "Use Notes for a temporary scratchpad; document saving is pending.", muted
+    Otherwise if id is 12
+        Run gfx draw str with ctx, (x plus 24), 224, "Storage write and recovery services are not enabled.", muted
+    Otherwise
+        Run gfx draw str with ctx, (x plus 24), 224, "This app requires services not enabled on this build.", muted
+    End if
+    Run gfx draw str with ctx, (x plus 24), 262, "No action was performed. Click Home or press Escape.", white
+    Run gfx present view with ctx
+End definition
+
+# Secondary Settings now shows actual measured state instead of unresponsive
+# sidebar buttons. These pages make read-only queries and never change hardware.
+# Audio controls are tested only on HDMI settings view 15.
+Define ui hdmi audio click with mx as whole number and my as whole number returning whole number
+    If result of ui point inside with (mx, my, 296, 350, 220, 40) is 1
+        Return 1
+    Otherwise if result of ui point inside with (mx, my, 530, 350, 132, 40) is 1
+        Return 2
+    End if
+    Return 0
+End definition
+
+Define ui hdmi audio status label with code as whole number returning text
+    If code is 0
+        Return "Startup sound unavailable."
+    Otherwise if code is 1
+        Return "Ready to test; startup playback off."
+    Otherwise if code is 2
+        Return "Sending audio to HDMI..."
+    Otherwise if code is 3
+        Return "Sent to HDMI. Listen to confirm sound."
+    Otherwise if code is 4
+        Return "Stopped / muted."
+    Otherwise if code is 10
+        Return "This hardware or memory mode is unsupported."
+    Otherwise if code is 11
+        Return "HDMI 0 display or clock is unavailable."
+    Otherwise if code is 12
+        Return "Display did not report compatible stereo audio."
+    Otherwise if code is 13
+        Return "HDMI audio is busy or not ready."
+    Otherwise if code is 14
+        Return "No safe hardware audio channel available."
+    Otherwise if code is 15
+        Return "Display did not acknowledge the audio packet."
+    Otherwise if code is 16
+        Return "Audio transfer failed or timed out."
+    Otherwise if code is 17
+        Return "Audio cleanup uncertain. Reboot before retrying."
+    End if
+    Return "Audio is unavailable."
+End definition
+
+Define ui draw other settings with ctx as whole number and id as whole number and wifi st as whole number and eth st as whole number and arm mem as whole number and board rev as whole number
+    Set w to result of mem read u64 with (ctx plus 16)
+    Set h to result of mem read u64 with (ctx plus 24)
+    Run gfx fill rect with ctx, 0, 0, w, h, (result of gfx rgb with (ctx, 596816))
+    Run ui draw topbar with ctx, wifi st, eth st, 1
+    Run ui draw card with ctx, 48, 56, (w minus 96), (h minus 132), "FlowOS-Pi Settings"
+    Set white to result of gfx rgb with (ctx, 15660543)
+    Set muted to result of gfx rgb with (ctx, 10205916)
+    Set mint to result of gfx rgb with (ctx, 4911780)
+    Set i to 0
+    While i is below 5
+        Set v to i plus 12
+        If i is 0
+            Set v to 1
+        End if
+        Set c to 1188918
+        If v is id
+            Set c to 2195140
+        End if
+        Set label to result of ui app label with (v)
+        Run ui draw pill with ctx, 64, (110 plus i multiplied by 40), 192, 30, c, 15660543, label
+        Increase i by 1
+    End while
+    Run ui draw pill with ctx, 64, 310, 192, 30, 1188918, 10205916, "Wi-Fi Advanced"
+    Set title to result of ui app label with (id)
+    Run gfx draw str2x with ctx, 296, 110, title, white
+    If id is 13
+        Run gfx draw str with ctx, 296, 158, "GENET v5 Ethernet driver", white
+        If result of mem read u64 with (eth st) is 1
+            Run gfx draw str with ctx, 296, 188, "Controller reported ready; Ethernet internet not independently verified.", mint
+        Otherwise
+            Run gfx draw str with ctx, 296, 188, "Ethernet is not initialized on this USB-first build.", muted
+        End if
+    Otherwise if id is 14
+        Set usbst to result of bss addr plus 24992
+        Run gfx draw str with ctx, 296, 158, "VL805 native PCIe/xHCI controller, USB HID", white
+        Run gfx draw str with ctx, 296, 188, "Keyboard interfaces:", muted
+        Set nx to result of gfx draw dec with (ctx, 464, 188, (result of mem read u64 with (usbst plus 8)), mint)
+        Run gfx draw str with ctx, 296, 216, "Mouse interfaces:", muted
+        Set nx to result of gfx draw dec with (ctx, 464, 216, (result of mem read u64 with (usbst plus 16)), mint)
+        Run gfx draw str with ctx, 296, 244, "PCIe stage:", muted
+        Set nx to result of gfx draw dec with (ctx, 464, 244, (result of mem read u64 with (usbst plus 24)), mint)
+        Run gfx draw str with ctx, 296, 272, "xHCI stage:", muted
+        Set nx to result of gfx draw dec with (ctx, 464, 272, (result of mem read u64 with (usbst plus 32)), mint)
+        Run gfx draw str with ctx, 296, 300, "Move your mouse then reopen this page to refresh counts.", muted
+    Otherwise if id is 15
+        Run gfx draw str with ctx, 296, 158, "HDMI framebuffer resolution:", white
+        Set nx to result of gfx draw dec with (ctx, 510, 158, w, mint)
+        Run gfx draw str with ctx, (nx plus 8), 158, "x", muted
+        Set nx to result of gfx draw dec with (ctx, (nx plus 24), 158, h, mint)
+        Run gfx draw str with ctx, 296, 188, "32-bit color; mode negotiated at boot.", muted
+        Run gfx draw str with ctx, 296, 218, "Display mode changes require reboot.", muted
+        Run gfx draw str2x with ctx, 296, 260, "Startup sound", white
+        Run gfx draw str with ctx, 296, 296, "Experimental; HDMI 0 stereo display required.", muted
+        Set audcode to result of pi audio status with (arm mem)
+        Set audlabel to result of ui hdmi audio status label with (audcode)
+        Run gfx draw str with ctx, 296, 324, audlabel, mint
+        Run ui draw pill with ctx, 296, 350, 220, 40, 2195140, 15660543, "Test startup sound (T)"
+        Run ui draw pill with ctx, 530, 350, 132, 40, 1188918, 15660543, "Stop (S)"
+        Run gfx draw str with ctx, 296, 408, "Keep the display connected during the test.", muted
+        Run gfx draw str with ctx, 296, 436, "H opens HDMI & Audio from Settings.", muted
+    Otherwise
+        Run gfx draw str with ctx, 296, 158, "FlowOS 1 Astral - native Pi 4 candidate", white
+        Run gfx draw str with ctx, 296, 188, "BCM2711 ARM64 · 100% Flow kernel", muted
+        Run gfx draw str with ctx, 296, 218, "Firmware-visible ARM memory MiB:", muted
+        Set nx to result of gfx draw dec with (ctx, 540, 218, (result of idiv with (arm mem, 1048576)), mint)
+        Run gfx draw str with ctx, 296, 248, "Board revision:", muted
+        Set nx to result of gfx draw dec with (ctx, 464, 248, board rev, mint)
+        Run gfx draw str with ctx, 296, 278, "Zoesch Technologies - Lucas John Zoesch", muted
+    End if
+    Run ui draw dock with ctx, 4
+    Run gfx present view with ctx
+End definition
+
+# Exact display signature for static Home/Settings. Omit transport sequence IDs
+# and prior error stats that aren't rendered; keep all currently shown fields.
+Define ui static signature with ptr as whole number and viewid as whole number returning whole number
+    Set bss to result of bss addr
+    Set wifi to bss plus 24768
+    Set usb to bss plus 24992
+    Set diag to bss plus 29120
+    Run net clear bytes with ptr, 512
+    If viewid is 0
+        # Only widgets/shortcuts actually rendered. App records live inside
+        # the caller's guarded 64 KiB scratch area. No periodic cache churn.
+        Set base to ptr minus 24576
+        Set ds to base plus 4096
+        Set fs to base plus 8192
+        Set i to 0
+        While i is below 6
+            Run mem write u64 with (ptr plus i multiplied by 8), (result of mem read u64 with (ds plus i multiplied by 8))
+            Increase i by 1
+        End while
+        Run mem write u64 with (ptr plus 48), (result of mem read u64 with (wifi plus 56))
+        Run mem write u64 with (ptr plus 56), (result of mem read u64 with (wifi plus 96))
+        Run mem write u64 with (ptr plus 64), (result of mem read u64 with (wifi plus 128))
+        Run mem write u64 with (ptr plus 72), (result of mem read u64 with (base plus 128))
+        Run mem write u64 with (ptr plus 80), (result of mem read u64 with (base plus 216))
+        Run mem write u64 with (ptr plus 88), (result of mem read u64 with (fs))
+        Set n to result of mem read u64 with (fs plus 8)
+        Run mem write u64 with (ptr plus 96), n
+        Set selected to result of mem read u64 with (fs plus 40)
+        Run mem write u64 with (ptr plus 104), selected
+        If result of mem read u64 with (fs) is 1 and n is at most 64 and selected is at least 0 and selected is below n
+            Run mem write u64 with (ptr plus 112), (result of mem read u64 with (fs plus 256 plus selected multiplied by 32))
+            Run mem write u64 with (ptr plus 120), (result of mem read u64 with (fs plus 264 plus selected multiplied by 32))
+        End if
+        Run mem write u64 with (ptr plus 128), (result of mem read u64 with (base plus 32824))
+        Run mem write u64 with (ptr plus 136), (result of mem read u64 with (base plus 176))
+        Run mem write u64 with (ptr plus 144), (result of mem read u64 with (base plus 184))
+        Run mem write u64 with (ptr plus 152), (result of mem read u64 with (base plus 192))
+        Run mem write u64 with (ptr plus 160), (result of ui wifi portal current)
+        Return 21
+    End if
+    If viewid is 1
+        Set base to ptr minus 24576
+        Set ss to base plus 786432
+        Set us to base plus 802816
+        Run mem write u64 with ptr, (result of mem read u64 with (wifi plus 56))
+        Run mem write u64 with (ptr plus 8), (result of mem read u64 with (wifi plus 96))
+        Run mem write u64 with (ptr plus 16), (result of mem read u64 with (wifi plus 104))
+        Run mem write u64 with (ptr plus 24), (result of mem read u64 with (wifi plus 128))
+        Run mem write u64 with (ptr plus 32), (result of ui wifi portal current)
+        Run mem write u64 with (ptr plus 40), (result of mem read u64 with (ss))
+        Run mem write u64 with (ptr plus 48), (result of mem read u64 with (ss plus 8))
+        Run mem write u64 with (ptr plus 56), (result of mem read u64 with (ss plus 24))
+        Run mem write u64 with (ptr plus 64), (result of mem read u64 with (ss plus 56))
+        Run mem write u64 with (ptr plus 72), (result of mem read u64 with (us))
+        Run mem write u64 with (ptr plus 80), (result of mem read u64 with (us plus 8))
+        Run mem write u64 with (ptr plus 88), (result of mem read u64 with (us plus 48))
+        Run mem write u64 with (ptr plus 96), (result of mem read u64 with (us plus 56))
+        Run mem write u64 with (ptr plus 104), (result of mem read u64 with (ss plus 168))
+        Return 14
+    End if
+    Set i to 0
+    While i is below 20
+        If i is not 8 and i is not 9 and i is not 10 and i is not 11
+            Run mem write u64 with (ptr plus i multiplied by 8), (result of mem read u64 with (wifi plus i multiplied by 8))
+        End if
+        Increase i by 1
+    End while
+    Set i to 0
+    While i is below 8
+        Run mem write u64 with (ptr plus 160 plus i multiplied by 8), (result of mem read u64 with (usb plus i multiplied by 8))
+        Increase i by 1
+    End while
+    If viewid is 22 or result of mem read u64 with (wifi plus 144) is not 0
+        Set i to 0
+        While i is below 19
+            Run mem write u64 with (ptr plus 224 plus i multiplied by 8), (result of mem read u64 with (diag plus i multiplied by 8))
+            Increase i by 1
+        End while
+    End if
+    Set i to 0
+    While i is below 4
+        Run mem write u64 with (ptr plus 376 plus i multiplied by 8), (result of mem read u64 with (bss plus 25056 plus i multiplied by 8))
+        Run mem write u64 with (ptr plus 408 plus i multiplied by 8), (result of mem read u64 with (bss plus 24640 plus i multiplied by 8))
+        Run mem write u64 with (ptr plus 440 plus i multiplied by 8), (result of mem read u64 with (bss plus 24928 plus i multiplied by 8))
+        Increase i by 1
+    End while
+    Return 59
+End definition
+
+Define ui routed screen with ctx as whole number and id as whole number and appbase as whole number and work as whole number and arm mem as whole number and board rev as whole number and pqc ok as whole number
+    Set bss to result of bss addr
+    Set wifi to bss plus 24768
+    Set eth to bss plus 25056
+    Set emmc to bss plus 24640
+    Set pcie to bss plus 24928
+    Set cacheptr to bss plus 30000
+    Set sigptr to appbase plus 24576
+    If id is not 0 and arm mem is at least 134217728
+        Run ui desktop recent with (appbase plus 4096), id
+    End if
+    Set cachable to 0
+    If id is 0 or id is 17
+        Set cachable to 1
+    Otherwise if id is 1 and arm mem is at least 134217728 and result of mem read u64 with (appbase plus 802816) is 0
+        Set cachable to 1
+    Otherwise if id is at least 13 and id is at most 16 and id is not 15
+        Set cachable to 1
+    End if
+    Set words to 0
+    If cachable is 1 and arm mem is at least 134217728
+        Set words to result of ui static signature with (sigptr, id)
+        If result of gfx view cache present with (ctx, cacheptr, id, sigptr, words) is 1
+            If id is 0
+                Run ui wifi topbar refresh with ctx, wifi, (appbase plus 786432), (result of ui wifi portal current)
+            Otherwise if id is 1
+                Run ui wifi status refresh with ctx, wifi, (appbase plus 786432), (appbase plus 802816), (result of ui wifi portal current)
+                Run ui wifi topbar refresh with ctx, wifi, (appbase plus 786432), (result of ui wifi portal current)
+            End if
+            Run uart putln with "[FLOW-PI4] VIEW_CACHE_HIT"
+            Return
+        End if
+    End if
+    Run gfx view cache invalidate with ctx, cacheptr
+    If id is 0
+        Run ui draw desktop view with ctx, wifi, eth, emmc, pcie, pqc ok, board rev
+    Otherwise if id is 1
+        If arm mem is at least 134217728
+            Run ui wifi draw with ctx, wifi, eth, (appbase plus 786432), (appbase plus 802816), (result of ui wifi portal current)
+        Otherwise
+            Run ui draw wifi advanced view with ctx, wifi, eth, emmc
+        End if
+    Otherwise if id is 23
+        Run ui portal draw with ctx, (appbase plus 811008)
+    Otherwise if id is 22
+        Run ui draw wifi advanced view with ctx, wifi, eth, emmc
+    Otherwise if id is at least 2 and id is at most 5
+        Run ui app draw with ctx, appbase, id, wifi, arm mem
+    Otherwise if id is 8 or id is 11
+        Run ui editor draw with ctx, (appbase plus 32768), id
+    Otherwise if id is 6
+        Run ui draw files view with ctx, (appbase plus 8192)
+    Otherwise if id is 10
+        Run ui draw media view with ctx, (appbase plus 8192)
+    Otherwise if id is 9
+        Run ui security status draw with ctx, pqc ok, (result of tls13 peer trust ready), (result of pkg production gate), (result of arm sctlr read)
+    Otherwise if id is 7
+        Run ui draw browser diagnostic with ctx, wifi, work
+    Otherwise if id is 17
+        Run ui draw launcher with ctx
+    Otherwise if id is 18
+        Run ui marketplace draw with ctx, (appbase plus 16384)
+    Otherwise if id is 19
+        Run ui draw power confirm with ctx, appbase
+    Otherwise if id is at least 13 and id is at most 16
+        Run ui draw other settings with ctx, id, wifi, eth, arm mem, board rev
+    Otherwise
+        Run ui draw unavailable with ctx, id
+    End if
+    If cachable is 1 and arm mem is at least 134217728
+        Set words to result of ui static signature with (sigptr, id)
+        Run gfx view cache remember with ctx, cacheptr, id, sigptr, words
+    End if
+End definition
+
+
+# Explicit safe-halt UI; does not promise to cut USB-C power.
+
+
+Define ui draw power confirm with ctx as whole number and appbase as whole number
+    Run ui app base with ctx, "Shut down"
+    Set w to result of mem read u64 with (ctx plus 16)
+    Set x to result of idiv with ((w minus 620), 2)
+    Set white to result of gfx rgb with (ctx, 15660543)
+    Set muted to result of gfx rgb with (ctx, 10205916)
+    Run ui draw card with ctx, x, 120, 620, 250, "Power"
+    Run gfx draw str2x with ctx, (x plus 28), 175, "Prepare to power off?", white
+    If result of mem read u64 with (appbase plus 128) is greater than 0 and result of mem read u64 with (appbase plus 216) is not 1 and result of mem read u64 with (appbase plus 216) is not 2
+        Run gfx draw str with ctx, (x plus 28), 218, "Your unsaved Notes will be lost. Return Home to save first.", muted
+    Otherwise
+        Run gfx draw str with ctx, (x plus 28), 218, "Any completed storage writes have returned to the app.", muted
+    End if
+    Run gfx draw str with ctx, (x plus 28), 252, "The Pi will halt. Disconnect USB-C power afterward.", white
+    Run ui draw pill with ctx, (x plus 28), 300, 250, 44, 6547208, 15660543, "Halt now"
+    Run ui draw pill with ctx, (x plus 330), 300, 250, 44, 2195140, 15660543, "Cancel"
+    Run gfx present view with ctx
+End definition
+
+Define ui draw power halted with ctx as whole number
+    Set w to result of mem read u64 with (ctx plus 16)
+    Set h to result of mem read u64 with (ctx plus 24)
+    Run gfx fill rect with ctx, 0, 0, w, h, (result of gfx rgb with (ctx, 329481))
+    Set x to result of idiv with ((w minus 360), 2)
+    Set y to result of idiv with ((h minus 70), 2)
+    Run gfx draw str2x with ctx, x, y, "FlowOS has halted", (result of gfx rgb with (ctx, 15464959))
+    Run gfx draw str with ctx, x, (y plus 36), "No storage commands are running. Disconnect power.", (result of gfx rgb with (ctx, 10205916))
+    Run gfx present view with ctx
+End definition

@@ -1,0 +1,86 @@
+Define pi fb present offset with rawbuf as whole number and ypos as whole number returning whole number
+    Return 0
+End definition
+
+Define blit scalar reference with ctx as whole number and canvas as whole number
+    Set dst to result of mem read u64 with (ctx)
+    Set w to result of mem read u64 with (ctx plus 16)
+    Set h to result of mem read u64 with (ctx plus 24)
+    Set pitch to result of mem read u64 with (ctx plus 32)
+    Set order to result of mem read u64 with (ctx plus 56)
+    Set y to 0
+    While y is below h
+        Set srcrow to canvas plus y multiplied by w multiplied by 4
+        Set dstrow to dst plus y multiplied by pitch
+        Set x to 0
+        While x is below w
+            Set col to result of mem read u32 with (srcrow plus x multiplied by 4)
+            If order is 1
+                Set col to result of bor with (result of band with (col, 65280), result of bor with (result of bshl with (result of band with (col, 255), 16), result of band with (result of bshr with (col, 16), 255)))
+            End if
+            Run mem write u32 with (dstrow plus x multiplied by 4), (result of bor with (col, 4278190080))
+            Increase x by 1
+        End while
+        Increase y by 1
+    End while
+End definition
+
+Define blit verify with ctx as whole number and canvas as whole number and w as whole number and h as whole number and pitch as whole number and order as whole number
+    Set destzero to 33554432
+    Set destone to 50331648
+    Run mem write u64 with ctx, destzero
+    Run mem write u64 with (ctx plus 16), w
+    Run mem write u64 with (ctx plus 24), h
+    Run mem write u64 with (ctx plus 32), pitch
+    Run mem write u64 with (ctx plus 56), order
+    Set start to result of arm cntpct
+    Run blit scalar reference with ctx, canvas
+    Set before to result of arm cntpct minus start
+    Run mem write u64 with ctx, destone
+    Set start to result of arm cntpct
+    Run gfx blit canonical with ctx, canvas
+    Set after to result of arm cntpct minus start
+    Set fails to 0
+    Set y to 0
+    While y is below h
+        Set x to 0
+        While x is below w
+            If result of mem read u32 with (destzero plus y multiplied by pitch plus x multiplied by 4) is not result of mem read u32 with (destone plus y multiplied by pitch plus x multiplied by 4)
+                Increase fails by 1
+            End if
+            Increase x by 1
+        End while
+        Increase y by 1
+    End while
+    If fails is 0
+        Run uart puts with "PASS "
+    Otherwise
+        Run uart puts with "FAIL "
+    End if
+    Run uart put dec with w
+    Run uart puts with "x"
+    Run uart put dec with h
+    Run uart puts with " order "
+    Run uart put dec with order
+    Run uart puts with " ticks "
+    Run uart put dec with before
+    Run uart puts with " -> "
+    Run uart put dec with after
+    Run uart putln with ""
+End definition
+
+Define kernel main
+    Run pi uart0 init
+    Set canvas to 67108864
+    Set ctx to 25165824
+    Set n to 0
+    While n is below 2073600
+        Run mem write u32 with (canvas plus n multiplied by 4), (result of band with (n multiplied by 1256437, 16777215))
+        Increase n by 1
+    End while
+    Run blit verify with ctx, canvas, 1920, 1080, 7680, 0
+    Run blit verify with ctx, canvas, 1920, 1080, 7680, 1
+    Run blit verify with ctx, canvas, 33, 3, 136, 0
+    Run blit verify with ctx, canvas, 33, 3, 136, 1
+    Run uart putln with "BLIT_VECTOR_DONE"
+End definition

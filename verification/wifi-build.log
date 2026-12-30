@@ -1,0 +1,47 @@
+firmware/brcm/brcmfmac43455-sdio.clm_blob: OK
+=== [1/4] Building native Flow AArch64 compiler (flowc_pi4) ===
+=== [2/4] Compiling FlowOS-Pi AArch64 kernel8.img (100% Flow, zero C/Rust/ASM) ===
+Wi-Fi boot bundle: 8506508 bytes; firmware at 0x800000
+Astral approved audio staged at 0x8b0000; 168000 frames, 1344000 data bytes; autoplay=False
+/workspace/scratch/01c41423ec6b/pi-work/pi-next-wifi/scripts/pack_astral_art.py:26: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+  for r, g, b in image.getdata():
+Celestial fullscreen art and 8 motion-vector phases: 2775252 bytes
+Astral boot logo + row-indexed wallpaper staged at 0xA00000; bytes: 15162872
+-rw-r--r-- 1 agent agent 15M Dec 30 04:33 build/kernel8.img
+=== [3/4] Writing Raspberry Pi 4 config.txt ===
+=== [4/4] Packaging flashable microSD image (build/flowos-pi4.img, 128 MiB MBR: 64 MiB FAT32 + 63 MiB VaultFS) ===
+=== FAT32 Boot Partition Contents ===
+ Volume in drive : is FLOWOS_PI4 
+ Volume Serial Number is 5355-1AA9
+Directory for ::/
+
+firmware     <DIR>     2026-12-30   4:33 
+start4   elf   2235008 2026-12-30   4:33 
+fixup4   dat      5366 2026-12-30   4:33 
+BCM271~1 DTB     56431 2026-12-30   4:33  bcm2711-rpi-4-b.dtb
+LICENC~1 BRO      1594 2026-12-30   4:33  LICENCE.broadcom
+config   txt       304 2026-12-30   4:33 
+flowwifi bin       112 2026-12-30   4:33 
+kernel8  img  15162872 2026-12-30   4:33 
+        8 files          17 461 687 bytes
+                         46 993 920 bytes free
+
+ Volume in drive : is FLOWOS_PI4 
+ Volume Serial Number is 5355-1AA9
+Directory for ::/firmware/brcm
+
+.            <DIR>     2026-12-30   4:33 
+..           <DIR>     2026-12-30   4:33 
+BRCMFM~1 BIN    637406 2026-12-30   4:33  brcmfmac43455-sdio.bin
+BRCMFM~1 TXT      2074 2026-12-30   4:33  brcmfmac43455-sdio.txt
+BRCMFM~1 CLM      2676 2026-12-30   4:33  brcmfmac43455-sdio.clm_blob
+LICENC~1 BRO    313331 2026-12-30   4:33  LICENCE.broadcom_bcm43xx
+CY43455  BIN    637406 2026-12-30   4:33 
+CY43455  TXT      2074 2026-12-30   4:33 
+CY43455  CLM      2676 2026-12-30   4:33 
+        9 files           1 597 643 bytes
+                         46 993 920 bytes free
+
+f3e027e3add49f2057a0e1b1ae82dd7afa15b1c11f9cc793c49c335a7a33c81d  build/kernel8.img
+15cd93d1eab1107a2f704a461598c48e444a981e030470b769935845339a3171  build/flowos-pi4.img
+BUILD COMPLETE: build/flowos-pi4.img

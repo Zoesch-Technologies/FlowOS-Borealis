@@ -1,0 +1,97 @@
+# Initial C12 command ordering unchanged: get MAC, DISCOVER, OFFER,
+# REQUEST, selected ACK. Strict direct DHCP parser + real request timestamp.
+# No guessed expiry and no address publication until valid ACK/adopt.
+Define wifi recovery initial wait with wifi st as whole number and work as whole number and st as whole number and mac as whole number and xid as whole number and want as whole number and selected as whole number and server as whole number returning whole number
+    Set rx to work plus 860160
+    Set retry to 0
+    While retry is below 250
+        If result of wifi recovery linked with (wifi st) is 0
+            Return 0
+        End if
+        Set got to result of brcm read control frame with (rx)
+        If got is greater than 0
+            Set chan to result of band with ((result of mem read u8 with (rx plus 5)),15)
+            If chan is 1
+                Set ignored to result of brcm event handle with (wifi st,rx,got)
+            Otherwise if chan is 2
+                Set off to result of brcm ethernet start with (rx,got)
+                If off is at least 0
+                    Set rc to result of recovery initial dhcp with ((rx plus off),(got minus off),mac,xid,want,selected,server,(st plus 704))
+                    If rc is want
+                        Run net copy bytes with (st plus 640),(st plus 704),64
+                        Return 1
+                    End if
+                    If rc is 6
+                        Return 0
+                    End if
+                End if
+            End if
+        End if
+        Run pi delay ms with 20
+        Increase retry by 1
+    End while
+    Return 0
+End definition
+Define wifi recovery initial fail with wifi st as whole number and work as whole number and st as whole number
+    Run mem write u64 with (st plus 528),0
+    Run net clear bytes with (st plus 640),128
+    Run recovery cancel with st,(result of wifi recovery now)
+    Run wifi recovery clear service with wifi st,work,0
+End definition
+# Fresh acquisition called from existing explicitly initiated boot/join
+# path only; no automatic reassociation or stored secret recovery.
+Define wifi recovery acquire with wifi st as whole number and work as whole number returning whole number
+    Set st to result of wifi recovery context with (work)
+    If st is 0 or result of wifi recovery linked with (wifi st) is 0
+        Return 0
+    End if
+    Run wifi recovery switch with wifi st,work
+    Run mem write u64 with (st plus 536),1
+    Run mem write u64 with (st plus 528),1
+    Run net clear bytes with (st plus 640),128
+    Set mac to work plus 873472
+    Set eth to work plus 873536
+    If result of brcm get mac with (wifi st,work,mac) is 0
+        Run wifi recovery initial fail with wifi st,work,st
+        Return 0
+    End if
+    Set xid to result of wifi recovery advance xid with (st)
+    If xid is 0
+        Run wifi recovery initial fail with wifi st,work,st
+        Return 0
+    End if
+    Set n to result of net dhcp build with (eth,512,mac,xid,1,0,0)
+    If n is 0 or result of brcm ethernet send with (wifi st,work,eth,n) is 0
+        Run wifi recovery initial fail with wifi st,work,st
+        Return 0
+    End if
+    If result of wifi recovery initial wait with (wifi st,work,st,mac,xid,2,0,0) is 0
+        Run wifi recovery initial fail with wifi st,work,st
+        Return 0
+    End if
+    Set chosen to result of mem read u64 with (st plus 640)
+    Set server to result of mem read u64 with (st plus 648)
+    Set n to result of net dhcp build with (eth,512,mac,xid,3,chosen,server)
+    # Sample immediately BEFORE the first successful physical transmit;
+    # conservative lease duration cannot extend from receive or later probe.
+    Set sentat to result of wifi recovery now
+    If n is 0 or sentat is below 0 or result of brcm ethernet send with (wifi st,work,eth,n) is 0
+        Run wifi recovery initial fail with wifi st,work,st
+        Return 0
+    End if
+    If result of wifi recovery initial wait with (wifi st,work,st,mac,xid,5,chosen,server) is 0
+        Run wifi recovery initial fail with wifi st,work,st
+        Return 0
+    End if
+    Set now to result of wifi recovery now
+    Set gen to result of mem read u64 with (st plus 512)
+    If result of recovery adopt with (st,(st plus 640),mac,sentat,now,gen) is 0
+        Run wifi recovery initial fail with wifi st,work,st
+        Return 0
+    End if
+    Run mem write u64 with (st plus 528),0
+    Run net clear bytes with (st plus 640),128
+    Run wifi recovery commit with wifi st,work,st,0
+    Run brcm services init with wifi st,work
+    Return 1
+End definition

@@ -1,0 +1,282 @@
+# Caller-owned 4KiB private context, scheduler +0..511. +512 generation,
+# +520 next xid,+528 initial active,+536 last link,+544 address/route epoch,
+# +552 ARP state,+560 ARP hop,+568 deadline,+576 ticket,+584 physical gate,
+# +592 last reason,+600 context magic,+608 MAC scratch, +640 initial lease,
+# +704 candidate, +1024 packet512. Link pointer only in existing services
+# memory work+1064992..1065007 after telemetry, no new global reservation.
+Define wifi recovery context with work as whole number returning whole number
+    Set binding to work plus 1064992
+    If result of mem read u64 with (binding plus 8) is not 1380270934
+        Return 0
+    End if
+    Set st to result of mem read u64 with (binding)
+    If st is below 1 or st is greater than 9000000000000 or (result of band with (st,7)) is not 0
+        Return 0
+    End if
+    If result of mem read u64 with (st plus 600) is not 1380270934
+        Return 0
+    End if
+    Return st
+End definition
+Define wifi recovery counter us with count as whole number and freq as whole number returning whole number
+    If count is below 0 or freq is below 1000000 or freq is greater than 1000000000
+        Return 0 minus 1
+    End if
+    Set sec to result of idiv with (count,freq)
+    If sec is greater than 8000000000
+        Return 0 minus 1
+    End if
+    Set rem to count minus sec multiplied by freq
+    Set us to sec multiplied by 1000000 plus (result of idiv with ((rem multiplied by 1000000),freq))
+    If us is greater than 8000000000000000
+        Return 0 minus 1
+    End if
+    Return us
+End definition
+Define wifi recovery now returning whole number
+    Return result of wifi recovery counter us with ((result of arm cntpct),(result of arm cntfrq))
+End definition
+Define wifi recovery attach with work as whole number and st as whole number
+    Run net clear bytes with (work plus 1064992),16
+    Run net clear bytes with st,4096
+    Run recovery reset state with st
+    Run mem write u64 with (st plus 512),1
+    Set seed to result of band with ((result of arm cntpct),2147483647)
+    If seed is 0
+        Set seed to 1
+    End if
+    Run mem write u64 with (st plus 520),seed
+    Run mem write u64 with (st plus 544),1
+    Run mem write u64 with (st plus 600),1380270934
+    Run mem write u64 with (work plus 1064992),st
+    Run mem write u64 with (work plus 1065000),1380270934
+End definition
+# Kernel-only qualification gate; defaults OFF. Expiry still enforced.
+Define wifi recovery qualification with work as whole number and allowed as whole number
+    Set st to result of wifi recovery context with (work)
+    If st is 0
+        Return
+    End if
+    If allowed is 1
+        Run mem write u64 with (st plus 584),1
+    Otherwise
+        Run mem write u64 with (st plus 584),0
+        Run mem write u64 with (st plus 552),0
+    End if
+End definition
+Define wifi recovery epoch with work as whole number returning whole number
+    Set st to result of wifi recovery context with (work)
+    If st is 0
+        Return 0
+    End if
+    Return result of mem read u64 with (st plus 544)
+End definition
+Define wifi recovery advance xid with st as whole number returning whole number
+    Set xid to result of mem read u64 with (st plus 520)
+    If xid is below 1 or xid is greater than 4294967295
+        Return 0
+    End if
+    Run mem write u64 with (st plus 520),(xid plus 1)
+    Return xid
+End definition
+Define wifi recovery bump epoch with st as whole number
+    Set epoch to result of mem read u64 with (st plus 544)
+    If epoch is below 1 or epoch is greater than 9000000000000
+        Run mem write u64 with (st plus 544),1
+    Otherwise
+        Run mem write u64 with (st plus 544),(epoch plus 1)
+    End if
+End definition
+Define wifi recovery clear service with wifi st as whole number and work as whole number and keepip as whole number
+    Set s to result of brcm services base with (work)
+    Run mem write u64 with (wifi st plus 128),0
+    If keepip is 0
+        Run mem write u64 with (wifi st plus 96),0
+        Run mem write u64 with (s plus 24),0
+        Run mem write u64 with (s plus 32),0
+        Run net clear bytes with (work plus 874112),48
+    End if
+    Run mem write u64 with s,6
+    Run mem write u64 with (s plus 8),2
+    Run mem write u64 with (s plus 144),0
+    Run net clear bytes with (s plus 64),80
+    Run net clear bytes with (s plus 512),9216
+    Run net clear bytes with (s plus 12288),4096
+End definition
+Define wifi recovery switch with wifi st as whole number and work as whole number
+    Set st to result of wifi recovery context with (work)
+    If st is not 0
+        Run recovery cancel with st,(result of wifi recovery now)
+        Run mem write u64 with (st plus 512),((result of mem read u64 with (st plus 512)) plus 1)
+        Run mem write u64 with (st plus 528),0
+        Run mem write u64 with (st plus 536),0
+        Run net clear bytes with (st plus 552),32
+        Run wifi recovery bump epoch with st
+    End if
+    Run wifi recovery clear service with wifi st,work,0
+End definition
+Define wifi recovery linked with wifi st as whole number returning whole number
+    If (result of mem read u64 with (wifi st plus 104)) is 6 and (result of mem read u64 with (wifi st plus 56)) is 3
+        Return 1
+    End if
+    Return 0
+End definition
+Define wifi recovery usable with wifi st as whole number and work as whole number and now as whole number returning whole number
+    Set st to result of wifi recovery context with (work)
+    If st is 0
+        Return 0
+    End if
+    If (result of mem read u64 with (wifi st plus 96)) is 0 or (result of mem read u64 with (wifi st plus 96)) is not (result of mem read u64 with (st plus 128))
+        Return 0
+    End if
+    Return result of recovery address usable with (st,now,(result of wifi recovery linked with (wifi st)),(result of mem read u64 with (st plus 512)))
+End definition
+Define wifi recovery allow tx with wifi st as whole number and work as whole number and eth as whole number and n as whole number returning whole number
+    If result of wifi recovery linked with (wifi st) is 0
+        Return 0
+    End if
+    If result of wifi recovery usable with (wifi st,work,(result of wifi recovery now)) is 1
+        Return 1
+    End if
+    Set st to result of wifi recovery context with (work)
+    If st is 0 or (result of mem read u64 with (st plus 528)) is not 1 or n is below 282
+        Return 0
+    End if
+    If (result of net read be16 with (eth plus 12)) is 2048 and (result of mem read u8 with (eth plus 14)) is 69 and (result of mem read u8 with (eth plus 23)) is 17 and (result of sha256 rd be32 with (eth plus 26)) is 0 and (result of sha256 rd be32 with (eth plus 30)) is 4294967295 and (result of net read be16 with (eth plus 34)) is 68 and (result of net read be16 with (eth plus 36)) is 67
+        Return 1
+    End if
+    Return 0
+End definition
+# Timer/epoch check runs even when scan owns F2, no hardware I/O.
+Define wifi recovery clock with wifi st as whole number and work as whole number
+    Set st to result of wifi recovery context with (work)
+    If st is 0
+        Return
+    End if
+    Set now to result of wifi recovery now
+    Set link to result of wifi recovery linked with (wifi st)
+    Set prev to result of mem read u64 with (st plus 536)
+    If link is not prev
+        Run mem write u64 with (st plus 536),link
+        If link is 0
+            Run mem write u64 with (st plus 512),((result of mem read u64 with (st plus 512)) plus 1)
+        End if
+    End if
+    If result of mem read u64 with (st plus 528) is 1
+        Return
+    End if
+    Set gen to result of mem read u64 with (st plus 512)
+    Set candidate to result of mem read u64 with (st plus 520)
+    Set action to result of recovery tick with (st,now,link,gen,candidate)
+    If action is 1 or action is 2
+        If candidate is (result of mem read u64 with (st plus 72))
+            Set ignored to result of wifi recovery advance xid with (st)
+        End if
+    Otherwise if action is 3
+        Run mem write u64 with (st plus 592),(result of recovery reason with (st))
+        Run net clear bytes with (st plus 552),32
+        Run wifi recovery bump epoch with st
+        Run wifi recovery clear service with wifi st,work,0
+    Otherwise if action is 4 or action is 5
+        Run recovery cancel with st,now
+    End if
+    If (result of mem read u64 with (wifi st plus 96)) is not 0 and (result of wifi recovery usable with (wifi st,work,now)) is 0
+        Run wifi recovery bump epoch with st
+        Run wifi recovery clear service with wifi st,work,0
+    End if
+End definition
+Define wifi recovery commit with wifi st as whole number and work as whole number and st as whole number and routechanged as whole number
+    Run net copy bytes with (work plus 874112),(st plus 128),48
+    Set addr to result of mem read u64 with (st plus 128)
+    Set s to result of brcm services base with (work)
+    Run mem write u64 with (wifi st plus 96),addr
+    Run mem write u64 with (s plus 24),(result of mem read u64 with (st plus 56))
+    Run mem write u64 with (s plus 32),addr
+    If routechanged is 1
+        Run wifi recovery bump epoch with st
+        Run wifi recovery clear service with wifi st,work,1
+    End if
+End definition
+Define wifi recovery inbound with wifi st as whole number and work as whole number and frame as whole number and n as whole number and now as whole number returning whole number
+    Set st to result of wifi recovery context with (work)
+    If st is 0 or (result of mem read u64 with (st plus 584)) is not 1 or (result of wifi recovery usable with (wifi st,work,now)) is 0
+        Return 0
+    End if
+    Set gen to result of mem read u64 with (st plus 512)
+    If (result of mem read u64 with (st plus 552)) is 1 and (result of mem read u64 with (st plus 576)) is (result of mem read u64 with (st plus 288)) and now is below (result of mem read u64 with (st plus 568))
+        If n is at least 42 and (result of net read be16 with (frame plus 12)) is 2054 and (result of net compare bytes with (frame,(st plus 192),6)) is 1
+            If result of net arp reply with (frame,n,(st plus 192),(result of mem read u64 with (st plus 128)),(result of mem read u64 with (st plus 560)),(st plus 608)) is 1 and (result of recovery mac valid with (st plus 608)) is 1
+                Run mem write u64 with (st plus 552),2
+            End if
+        End if
+    End if
+    Set oldrouter to result of mem read u64 with (st plus 152)
+    Set olddns to result of mem read u64 with (st plus 160)
+    Set oldserver to result of mem read u64 with (st plus 136)
+    Set rc to result of recovery receive with (st,frame,n,now,1,gen)
+    If rc is 6
+        Run mem write u64 with (st plus 592),4
+        Run net clear bytes with (st plus 552),32
+        Run wifi recovery bump epoch with st
+        Run wifi recovery clear service with wifi st,work,0
+        Return 1
+    End if
+    If rc is 5
+        Set changed to 0
+        If oldrouter is not (result of mem read u64 with (st plus 152)) or olddns is not (result of mem read u64 with (st plus 160)) or oldserver is not (result of mem read u64 with (st plus 136))
+            Set changed to 1
+        End if
+        Run net clear bytes with (st plus 552),32
+        Run wifi recovery commit with wifi st,work,st,changed
+        Return 1
+    End if
+    Return 0
+End definition
+Define wifi recovery output with wifi st as whole number and work as whole number and now as whole number returning whole number
+    Set st to result of wifi recovery context with (work)
+    If st is 0 or (result of mem read u64 with (st plus 584)) is not 1 or (result of wifi recovery usable with (wifi st,work,now)) is 0
+        Return 0
+    End if
+    Set action to result of mem read u64 with (st plus 112)
+    If action is not 1 and action is not 2
+        Run mem write u64 with (st plus 552),0
+        Return 0
+    End if
+    Set ticket to result of mem read u64 with (st plus 288)
+    Set gen to result of mem read u64 with (st plus 512)
+    Set xid to result of mem read u64 with (st plus 72)
+    If action is 1
+        If ticket is not (result of mem read u64 with (st plus 576))
+            Run mem write u64 with (st plus 552),0
+            Run mem write u64 with (st plus 576),ticket
+        End if
+        Set arpstate to result of mem read u64 with (st plus 552)
+        If arpstate is 0
+            Set hop to result of recovery renew hop with (st)
+            Set n to result of net arp build with ((st plus 1024),512,(st plus 192),(result of mem read u64 with (st plus 128)),hop)
+            If n is 0 or result of brcm ethernet send with (wifi st,work,(st plus 1024),n) is 0
+                Set ignored to result of recovery sent with (st,now,1,gen,action,xid,ticket,0)
+                Return 1
+            End if
+            Run mem write u64 with (st plus 552),1
+            Run mem write u64 with (st plus 560),hop
+            Run mem write u64 with (st plus 568),(now plus 2000000)
+            Return 1
+        End if
+        If arpstate is 1
+            If now is at least (result of mem read u64 with (st plus 568))
+                Set ignored to result of recovery sent with (st,now,1,gen,action,xid,ticket,0)
+                Run mem write u64 with (st plus 552),0
+            End if
+            Return 0
+        End if
+    End if
+    Set n to result of recovery request frame with (st,(st plus 1024),512,(st plus 608),now,1,gen,ticket)
+    If n is 0
+        Return 0
+    End if
+    Set ok to result of brcm ethernet send with (wifi st,work,(st plus 1024),n)
+    Set ignored to result of recovery sent with (st,now,1,gen,action,xid,ticket,ok)
+    Run mem write u64 with (st plus 552),0
+    Return 1
+End definition

@@ -1,0 +1,155 @@
+# Bounded DER TLV. Input p/end are kernel-owned pointers; max span 16384 bytes.
+# out[32]: tag, content ptr, content length, next/end. Reject noncanonical
+# length, indefinite length, high-tag form and EOC. Caller checks exact tag.
+Define der node with p as whole number and finish as whole number and out as whole number returning whole number
+    If p is below 1 or finish is greater than 9000000000000 or finish is at most p or finish minus p is greater than 16384 or finish minus p is below 2
+        Return 0
+    End if
+    Set tag to result of mem read u8 with (p)
+    If tag is 0 or (result of band with (tag,31)) is 31
+        Return 0
+    End if
+    Set n to result of mem read u8 with (p plus 1)
+    Set body to p plus 2
+    If n is at least 128
+        Set k to n minus 128
+        If k is below 1 or k is greater than 2 or finish minus body is below k
+            Return 0
+        End if
+        If result of mem read u8 with (body) is 0
+            Return 0
+        End if
+        Set n to 0
+        Set i to 0
+        While i is below k
+            Set n to n multiplied by 256 plus (result of mem read u8 with (body plus i))
+            Increase i by 1
+        End while
+        Increase body by k
+        If n is below 128 or (k is 2 and n is below 256)
+            Return 0
+        End if
+    End if
+    If n is greater than finish minus body
+        Return 0
+    End if
+    Run mem write u64 with out, tag
+    Run mem write u64 with (out plus 8), body
+    Run mem write u64 with (out plus 16), n
+    Run mem write u64 with (out plus 24), (body plus n)
+    Return 1
+End definition
+Define der tagged with p as whole number and finish as whole number and tag as whole number and out as whole number returning whole number
+    If result of der node with (p,finish,out) is 0
+        Return 0
+    End if
+    If result of mem read u64 with (out) is not tag
+        Return 0
+    End if
+    Return 1
+End definition
+Define der octet eq with pa as whole number and pb as whole number and n as whole number returning whole number
+    Set i to 0
+    While i is below n
+        If (result of mem read u8 with (pa plus i)) is not (result of mem read u8 with (pb plus i))
+            Return 0
+        End if
+        Increase i by 1
+    End while
+    Return 1
+End definition
+Define der integer positive with p as whole number and n as whole number returning whole number
+    If n is below 1
+        Return 0
+    End if
+    Set first to result of mem read u8 with (p)
+    If first is at least 128 or (first is 0 and n is 1)
+        Return 0
+    End if
+    If first is 0 and n is greater than 1 and (result of mem read u8 with (p plus 1)) is below 128
+        Return 0
+    End if
+    Return 1
+End definition
+# Canonical OID arc base128 encoding; first byte of any arc not 0x80,
+# each arc must terminate; bounded 32 bytes.
+Define der oid valid with p as whole number and n as whole number returning whole number
+    If n is below 1 or n is greater than 32
+        Return 0
+    End if
+    Set fresh to 1
+    Set i to 0
+    While i is below n
+        Set c to result of mem read u8 with (p plus i)
+        If fresh is 1 and c is 128
+            Return 0
+        End if
+        If c is below 128
+            Set fresh to 1
+        Otherwise
+            Set fresh to 0
+        End if
+        Increase i by 1
+    End while
+    Return fresh
+End definition
+# Restricted distinguished Name: nonempty sequence of <=16 singleton RDN
+# sets, attribute OID and printable ASCII text (UTF8/Printable/IA5). Exact
+# byte comparison used for issuer binding; never use CN to verify DNS.
+Define der name valid with p as whole number and finish as whole number and meta as whole number returning whole number
+    If finish minus p is greater than 1024 or (result of der tagged with (p,finish,48,meta)) is 0
+        Return 0
+    End if
+    If result of mem read u64 with (meta plus 24) is not finish
+        Return 0
+    End if
+    Set pos to result of mem read u64 with (meta plus 8)
+    Set count to 0
+    While pos is below finish
+        If count is at least 16 or (result of der tagged with (pos,finish,49,meta)) is 0
+            Return 0
+        End if
+        Set rdnend to result of mem read u64 with (meta plus 24)
+        Set pos to result of mem read u64 with (meta plus 8)
+        If result of der tagged with (pos,rdnend,48,meta) is 0
+            Return 0
+        End if
+        If result of mem read u64 with (meta plus 24) is not rdnend
+            Return 0
+        End if
+        Set pos to result of mem read u64 with (meta plus 8)
+        If result of der tagged with (pos,rdnend,6,meta) is 0
+            Return 0
+        End if
+        If result of der oid valid with ((result of mem read u64 with (meta plus 8)),(result of mem read u64 with (meta plus 16))) is 0
+            Return 0
+        End if
+        Set pos to result of mem read u64 with (meta plus 24)
+        If result of der node with (pos,rdnend,meta) is 0
+            Return 0
+        End if
+        Set tg to result of mem read u64 with (meta)
+        Set vlen to result of mem read u64 with (meta plus 16)
+        If (tg is not 12 and tg is not 19 and tg is not 22) or vlen is below 1 or vlen is greater than 128 or (result of mem read u64 with (meta plus 24)) is not rdnend
+            Return 0
+        End if
+        Set val to result of mem read u64 with (meta plus 8)
+        Set i to 0
+        While i is below vlen
+            Set c to result of mem read u8 with (val plus i)
+            If c is below 32 or c is greater than 126
+                Return 0
+            End if
+            If tg is 19 and (c is not 32 and c is not 39 and c is not 40 and c is not 41 and c is not 43 and c is not 44 and c is not 45 and c is not 46 and c is not 47 and c is not 58 and c is not 61 and c is not 63) and (c is below 48 or c is greater than 57) and (c is below 65 or c is greater than 90) and (c is below 97 or c is greater than 122)
+                Return 0
+            End if
+            Increase i by 1
+        End while
+        Set pos to rdnend
+        Increase count by 1
+    End while
+    If count is below 1
+        Return 0
+    End if
+    Return 1
+End definition

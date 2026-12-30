@@ -1,0 +1,388 @@
+# Recovered explicit escan V1, bounded C14 BCDC radio adapter.
+Define wifi scan deny with st as whole number and status as whole number and err as whole number
+    Run wifi scan erase records with st
+    Run mem write u64 with st, status
+    Run mem write u64 with (st plus 16), err
+    Run mem write u64 with (st plus 88), 0
+    Run mem write u64 with (st plus 104), 0
+End definition
+Define wifi scan usable radio with wifi st as whole number returning whole number
+    If (result of mem read u64 with (wifi st)) is not 1 or (result of mem read u64 with (wifi st plus 104)) is not 6
+        Return 0
+    End if
+    Set chip to result of mem read u64 with (wifi st plus 8)
+    If chip is not 17221
+        Return 0
+    End if
+    Set link to result of mem read u64 with (wifi st plus 56)
+    If link is not 1 and link is not 3
+        Return 0
+    End if
+    Return 1
+End definition
+Define wifi traffic base with work as whole number returning whole number
+    Return work plus 1064960
+End definition
+Define wifi traffic init with work as whole number
+    Set ctr to result of wifi traffic base with (work)
+    Set epoch to 1
+    If (result of mem read u64 with (ctr plus 16)) is 117940821
+        Set epoch to (result of mem read u64 with (ctr plus 24)) plus 1
+        If epoch is below 1 or epoch is greater than 9000000000000
+            Set epoch to 1
+        End if
+    End if
+    Run wifi scan clear with ctr, 32
+    Run mem write u64 with (ctr plus 16), 117940821
+    Run mem write u64 with (ctr plus 24), epoch
+End definition
+Define wifi traffic account with work as whole number and direction as whole number and n as whole number
+    If n is below 14 or n is greater than 4096 or direction is below 0 or direction is greater than 1
+        Return
+    End if
+    Set ctr to result of wifi traffic base with (work)
+    If result of mem read u64 with (ctr plus 16) is not 117940821
+        Return
+    End if
+    Set p to ctr plus direction multiplied by 8
+    Set old to result of mem read u64 with (p)
+    If old is below 0 or old is greater than 9000000000000
+        Run wifi traffic init with work
+        Return
+    End if
+    Run mem write u64 with p, (old plus n)
+End definition
+Define wifi scan telemetry rates with wifi st as whole number and work as whole number and st as whole number and now as whole number
+    Set ctr to result of wifi traffic base with (work)
+    If (result of mem read u64 with (wifi st plus 56)) is not 3 or (result of mem read u64 with (ctr plus 16)) is not 117940821 or (result of mem read u64 with (st)) is 1
+        Run mem write u64 with (st plus 40), (0 minus 1)
+        Run mem write u64 with (st plus 48), (0 minus 1)
+        Run mem write u64 with (st plus 152), 0
+        Return
+    End if
+    Set rx to result of mem read u64 with (ctr)
+    Set tx to result of mem read u64 with (ctr plus 8)
+    Set epoch to result of mem read u64 with (ctr plus 24)
+    If (result of mem read u64 with (st plus 152)) is 0 or epoch is not (result of mem read u64 with (st plus 176))
+        Run mem write u64 with (st plus 40),(0 minus 1)
+        Run mem write u64 with (st plus 48),(0 minus 1)
+        Run mem write u64 with (st plus 176),epoch
+        Run mem write u64 with (st plus 120),now
+        Run mem write u64 with (st plus 128),rx
+        Run mem write u64 with (st plus 136),tx
+        Run mem write u64 with (st plus 152),1
+        Return
+    End if
+    Set elapsed to now minus (result of mem read u64 with (st plus 120))
+    If elapsed is at least 0 and elapsed is below 1000000
+        Return
+    End if
+    Run mem write u64 with (st plus 40),(result of wifi scan rate with ((result of mem read u64 with (st plus 128)),rx,elapsed))
+    Run mem write u64 with (st plus 48),(result of wifi scan rate with ((result of mem read u64 with (st plus 136)),tx,elapsed))
+    Run mem write u64 with (st plus 120),now
+    Run mem write u64 with (st plus 128),rx
+    Run mem write u64 with (st plus 136),tx
+End definition
+Define wifi scan service idle with work as whole number returning whole number
+    Set svc to result of brcm services base with (work)
+    Set phase to result of mem read u64 with (svc)
+    If (phase is at least 1 and phase is at most 4) or (result of mem read u64 with (svc plus 144)) is 1
+        Return 0
+    End if
+    Return 1
+End definition
+Define wifi scan telemetry rssi with wifi st as whole number and work as whole number and st as whole number and now as whole number
+    If (result of mem read u64 with (wifi st plus 56)) is not 3 or (result of wifi scan usable radio with (wifi st)) is 0
+        Run mem write u64 with (st plus 32),(0 minus 128)
+        Run mem write u64 with (st plus 144),0
+        Run mem write u64 with (st plus 168),0
+        Return
+    End if
+    If (result of wifi scan service idle with (work)) is 0 or (result of mem read u64 with (st)) is 1
+        If now is greater than (result of mem read u64 with (st plus 144)) plus 5000000
+            Run mem write u64 with (st plus 32),(0 minus 128)
+        End if
+        Return
+    End if
+    If now is below (result of mem read u64 with (st plus 144))
+        Return
+    End if
+    Run mem write u64 with (st plus 144),(now plus 10000000)
+    Set tx to work plus 851968
+    Set rx to work plus 860160
+    Set args to work plus 868352
+    Run wifi scan clear with args,4
+    Set got to result of brcm control exchange with (wifi st,tx,rx,127,0,args,4)
+    If got is not 4 or (result of mem read u64 with (wifi st plus 56)) is not 3
+        Run mem write u64 with (st plus 32),(0 minus 128)
+        Run mem write u64 with (st plus 144),(now plus 60000000)
+        Return
+    End if
+    Set off to result of mem read u8 with (rx plus 7)
+    Run mem write u64 with (st plus 32),(result of wifi scan rssi value with ((rx plus off plus 16),got))
+End definition
+Define wifi scan event mask with wifi st as whole number and work as whole number returning whole number
+    Set tx to work plus 851968
+    Set rx to work plus 860160
+    Set args to work plus 868352
+    Set nm to "event_msgs"
+    Run wifi scan clear with args,64
+    Set i to 0
+    While i is below 10
+        Run mem write u8 with (args plus i),(byte (i plus 1) of nm)
+        Increase i by 1
+    End while
+    Set got to result of brcm control exchange with (wifi st,tx,rx,262,0,args,18)
+    If got is below 18
+        Return 0
+    End if
+    Set off to result of mem read u8 with (rx plus 7)
+    Run wifi scan copy with (args plus 11),(rx plus off plus 16),18
+    Run mem write u8 with (args plus 19),(result of bor with ((result of mem read u8 with (args plus 19)),32))
+    Run mem write u8 with (args plus 11),(result of bor with ((result of mem read u8 with (args plus 11)),97))
+    Run mem write u8 with (args plus 12),(result of bor with ((result of mem read u8 with (args plus 12)),24))
+    Run mem write u8 with (args plus 13),(result of bor with ((result of mem read u8 with (args plus 13)),1))
+    If result of brcm control exchange with (wifi st,tx,rx,263,1,args,29) is below 0
+        Return 0
+    End if
+    Run wifi scan clear with (args plus 11),18
+    Set got to result of brcm control exchange with (wifi st,tx,rx,262,0,args,18)
+    If got is below 18
+        Return 0
+    End if
+    Set off to result of mem read u8 with (rx plus 7)
+    If (result of band with ((result of mem read u8 with (rx plus off plus 24)),32)) is 0 or (result of band with ((result of mem read u8 with (rx plus off plus 16)),97)) is not 97 or (result of band with ((result of mem read u8 with (rx plus off plus 17)),24)) is not 24 or (result of band with ((result of mem read u8 with (rx plus off plus 18)),1)) is 0
+        Return 0
+    End if
+    Return 1
+End definition
+Define wifi scan send action with wifi st as whole number and work as whole number and st as whole number and action as whole number returning whole number
+    Set tx to work plus 851968
+    Set args to work plus 868352
+    Set sync to result of mem read u64 with (st plus 64)
+    Set n to result of wifi scan build escan with (args,sync)
+    If n is not 78 or (action is not 1 and action is not 3)
+        Return 0
+    End if
+    Run wifi scan put le16 with (args plus 10),action
+    Set id to result of band with (((result of mem read u64 with (wifi st plus 80)) plus 1),65535)
+    Set seq to result of mem read u64 with (wifi st plus 72)
+    Set flen to result of brcm build ioctl frame with (tx,seq,id,263,1,args,n)
+    Set rounded to result of band with ((flen plus 3),4294967292)
+    Run wifi scan clear with (tx plus flen),(rounded minus flen)
+    If result of brcm cfg backplane window with (402653184) is 0
+        Return 0
+    End if
+    If result of sdio cmd53 write bytes with (2,32768,tx,rounded) is 0
+        Return 0
+    End if
+    Run mem write u64 with (wifi st plus 72),(result of band with ((seq plus 1),255))
+    Run mem write u64 with (wifi st plus 80),id
+    Run mem write u64 with (st plus 96),id
+    Return 1
+End definition
+Define wifi scan request with wifi st as whole number and work as whole number and st as whole number returning whole number
+    If result of mem read u64 with (st) is 1
+        Return 0
+    End if
+    If result of wifi scan usable radio with (wifi st) is 0
+        Run wifi scan deny with st,4,1
+        Return 0
+    End if
+    If result of wifi scan service idle with (work) is 0
+        Run wifi scan deny with st,5,2
+        Return 0
+    End if
+    Set tx to work plus 851968
+    Set rx to work plus 860160
+    Set args to work plus 868352
+    If result of brcm named iovar write with (wifi st,tx,rx,args,"bus:txglom",0,0) is below 0
+        Run wifi scan deny with st,3,3
+        Return 0
+    End if
+    If result of wifi scan event mask with (wifi st,work) is 0
+        Run wifi scan deny with st,3,3
+        Return 0
+    End if
+    Run wifi scan erase records with st
+    Set generation to (result of mem read u64 with (st plus 24)) plus 1
+    Set sync to result of band with (generation,65535)
+    If sync is 0
+        Increase generation by 1
+        Set sync to 1
+    End if
+    Run mem write u64 with (st plus 24),generation
+    Run mem write u64 with (st plus 64),sync
+    Run mem write u64 with (st plus 88),0
+    Run mem write u64 with (st plus 104),0
+    Run mem write u64 with (st plus 112),0
+    Run mem write u64 with (st plus 160),0
+    Set now to result of pi timer us
+    Run mem write u64 with (st plus 72),(now plus 20000000)
+    Run mem write u64 with (st plus 80),now
+    If result of wifi scan send action with (wifi st,work,st,1) is 0
+        Run wifi scan deny with st,3,4
+        Return 0
+    End if
+    Run mem write u64 with st,1
+    Return 1
+End definition
+Define wifi scan event frame with st as whole number and frame as whole number and got as whole number returning whole number
+    Set off to result of brcm ethernet start with (frame,got)
+    If off is below 0 or got minus off is below 72
+        Return 0
+    End if
+    Set eth to frame plus off
+    If (result of wifi scan le16 with (eth plus 12)) is not 27784 or (result of wifi scan le16 with (eth plus 14)) is not 384 or (result of mem read u8 with (eth plus 19)) is not 0 or (result of mem read u8 with (eth plus 20)) is not 16 or (result of mem read u8 with (eth plus 21)) is not 24 or (result of wifi scan le16 with (eth plus 22)) is not 256
+        Return 0
+    End if
+    If (result of wifi scan be32 with (eth plus 28)) is not 69 or (result of mem read u8 with (eth plus 70)) is not 0 or (result of mem read u8 with (eth plus 71)) is not 0
+        Return 0
+    End if
+    Set n to result of wifi scan be32 with (eth plus 44)
+    If n is greater than got minus off minus 72
+        Return 3
+    End if
+    Return result of wifi scan event data with (st,(result of wifi scan be32 with (eth plus 32)),(eth plus 72),n)
+End definition
+Define wifi scan radio desync with wifi st as whole number and st as whole number
+    Run mem write u64 with (wifi st plus 104),5
+    Run mem write u64 with (wifi st plus 56),1
+    Run mem write u64 with (wifi st plus 96),0
+    Run mem write u64 with (wifi st plus 128),0
+    Run wifi scan deny with st,3,8
+End definition
+Define wifi scan tick with wifi st as whole number and work as whole number and st as whole number
+    Set now to result of pi timer us
+    Run wifi scan telemetry rates with wifi st,work,st,now
+    If result of mem read u64 with (st) is not 1
+        Run wifi scan telemetry rssi with wifi st,work,st,now
+        Return
+    End if
+    If now is at least (result of mem read u64 with (st plus 72))
+        If (result of mem read u64 with (st plus 88)) is 1 and (result of mem read u64 with (st plus 160)) is 0
+            If result of wifi scan send action with (wifi st,work,st,3) is 1
+                Run mem write u64 with (st plus 160),1
+                Run mem write u64 with (st plus 88),0
+                Run mem write u64 with (st plus 104),0
+                Run mem write u64 with (st plus 72),(now plus 3000000)
+                Return
+            End if
+        End if
+        Run wifi scan radio desync with wifi st,st
+        Return
+    End if
+    If now is below (result of mem read u64 with (st plus 80))
+        Return
+    End if
+    Run mem write u64 with (st plus 80),(now plus 20000)
+    Set got to result of brcm services receive frame with (wifi st,work)
+    If got is below 0
+        Run wifi scan radio desync with wifi st,st
+        Return
+    End if
+    If got is 0
+        Return
+    End if
+    Set rx to work plus 860160
+    Set chan to result of band with ((result of mem read u8 with (rx plus 5)),15)
+    If chan is 0
+        Set rc to result of brcm control reply with (rx,got,(result of mem read u64 with (st plus 96)),263)
+        If rc is 0 minus 3
+            Run wifi scan deny with st,3,4
+            Return
+        End if
+        If rc is at least 0
+            Run mem write u64 with (st plus 88),1
+        End if
+    Otherwise if chan is 1 or chan is 2
+        Set rc to result of wifi scan event frame with (st,rx,got)
+        If rc is 0
+            Run brcm services link event with wifi st,rx,got
+        Otherwise if rc is 2
+            Run mem write u64 with (st plus 104),1
+        Otherwise if rc is 4
+            Run mem write u64 with (st plus 104),2
+        Otherwise if rc is 3
+            Run wifi scan radio desync with wifi st,st
+            Return
+        End if
+    Otherwise if chan is 3
+        Run wifi scan radio desync with wifi st,st
+        Return
+    End if
+    If (result of mem read u64 with (st plus 88)) is 1 and (result of mem read u64 with (st plus 104)) is not 0
+        If (result of mem read u64 with (st plus 160)) is 1 or (result of mem read u64 with (st plus 104)) is 2
+            Run wifi scan deny with st,3,6
+        Otherwise
+            Run mem write u64 with st,2
+        End if
+    End if
+End definition
+Define wifi scan select join with wifi st as whole number and work as whole number and st as whole number and index as whole number and generation as whole number and password as whole number and plen as whole number returning whole number
+    Run mem write u64 with (st plus 56),3
+    Set count to result of mem read u64 with (st plus 8)
+    If (result of mem read u64 with (st)) is not 2 or generation is not (result of mem read u64 with (st plus 24)) or index is below 0 or index is at least count or count is greater than 64 or (result of wifi scan usable radio with (wifi st)) is 0 or (result of wifi scan service idle with (work)) is 0
+        Run wifi scan clear with password,64
+        Return 0
+    End if
+    Set rec to st plus 256 plus index multiplied by 128
+    Set slen to result of mem read u64 with (rec)
+    Set security to result of mem read u64 with (rec plus 56)
+    If slen is below 1 or slen is greater than 32
+        Run wifi scan clear with password,64
+        Return 0
+    End if
+    If security is 1 and plen is 0
+        Run wifi scan clear with password,64
+        Run mem write u64 with (st plus 56),1
+        Run mem write u64 with (st plus 168),0
+        Set open ok to result of wifi open associate with (wifi st,work,rec)
+        Run mem write u64 with (st plus 152),0
+        Run mem write u64 with (st plus 32),(0 minus 128)
+        Run mem write u64 with (st plus 144),0
+        If open ok is 1
+            Run mem write u64 with (st plus 168),1
+            Run mem write u64 with (st plus 56),2
+            Return 1
+        End if
+        If open ok is 2
+            Run mem write u64 with (st plus 168),1
+        End if
+        Run mem write u64 with (st plus 56),4
+        Return 0
+    End if
+    If security is not 2 or plen is below 8 or plen is greater than 63
+        Run wifi scan clear with password,64
+        Return 0
+    End if
+    Set i to 0
+    While i is below plen
+        Set c to result of mem read u8 with (password plus i)
+        If c is below 32 or c is greater than 126
+            Run wifi scan clear with password,64
+            Return 0
+        End if
+        Increase i by 1
+    End while
+    Run mem write u64 with (st plus 56),1
+    Run mem write u64 with (st plus 168),0
+    Run mem write u64 with (wifi st plus 144),0
+    Run mem write u64 with (wifi st plus 128),0
+    Set status to result of brcm join wpa2 with (wifi st,work,(rec plus 8),slen,password,plen)
+    Run wifi scan clear with password,64
+    Run wifi scan clear with (work plus 869376),32
+    Run wifi scan clear with (work plus 870400),2048
+    Set ok to result of pi wifi finish join with (wifi st,work,status)
+    Run brcm services init with wifi st,work
+    Run mem write u64 with (st plus 152),0
+    Run mem write u64 with (st plus 32),(0 minus 128)
+    Run mem write u64 with (st plus 144),0
+    If ok is 1 and (result of mem read u64 with (wifi st plus 56)) is 3 and (result of mem read u64 with (wifi st plus 96)) is not 0
+        Run mem write u64 with (st plus 168),2
+        Run mem write u64 with (st plus 56),2
+        Return 1
+    End if
+    Run mem write u64 with (st plus 56),4
+    Return 0
+End definition

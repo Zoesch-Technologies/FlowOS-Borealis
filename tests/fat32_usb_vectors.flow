@@ -1,0 +1,145 @@
+# Synthetic sparse-sector FAT32 fixture. No physical or user drive access.
+Define k clear mem with ptr as whole number and nbytes as whole number
+    Set i to 0
+    While i is below nbytes
+        Run mem write u64 with (ptr plus i), 0
+        Increase i by 8
+    End while
+End definition
+
+Define pi usb copy with dst as whole number and src as whole number and nbytes as whole number
+    Set i to 0
+    While i is below nbytes
+        Run mem write u8 with (dst plus i), (result of mem read u8 with (src plus i))
+        Increase i by 1
+    End while
+End definition
+
+Define pi usb disk open with xst as whole number returning whole number
+    Run mem write u64 with (xst plus 3072 plus 96), 200000
+    Run mem write u64 with (xst plus 3072 plus 104), 512
+    Run mem write u64 with (xst plus 3072 plus 72), (xst plus 40960)
+    Return 1
+End definition
+
+Define fixture name with dst as whole number and name as text and attr as whole number and clus as whole number and nbytes as whole number
+    Set i to 0
+    While i is below 11
+        Run mem write u8 with (dst plus i), byte (i plus 1) of name
+        Increase i by 1
+    End while
+    Run mem write u8 with (dst plus 11), attr
+    Run mem write u8 with (dst plus 26), clus
+    Run mem write u32 with (dst plus 28), nbytes
+End definition
+
+Define pi usb disk read sector with xst as whole number and lba as whole number and dst as whole number returning whole number
+    Set mode to result of mem read u64 with (xst plus 60000)
+    Run k clear mem with dst, 512
+    If lba is 0
+        Run mem write u8 with (dst plus 510), 85
+        Run mem write u8 with (dst plus 511), 170
+        Run mem write u8 with (dst plus 450), 12
+        Run mem write u8 with (dst plus 455), 8
+        # MBR partition 1 at 2048, length 131072.
+        Run mem write u8 with (dst plus 460), 2
+        If mode is 1
+            Run mem write u8 with (dst plus 450), 7
+        End if
+        Return 1
+    End if
+    If lba is 2048
+        Run mem write u8 with (dst plus 12), 2
+        Run mem write u8 with (dst plus 13), 1
+        Run mem write u8 with (dst plus 14), 32
+        Run mem write u8 with (dst plus 16), 2
+        Run mem write u32 with (dst plus 32), 131072
+        Run mem write u32 with (dst plus 36), 1024
+        Run mem write u32 with (dst plus 44), 2
+        Run mem write u8 with (dst plus 510), 85
+        Run mem write u8 with (dst plus 511), 170
+        If mode is 2
+            Run mem write u8 with (dst plus 13), 3
+        End if
+        Return 1
+    End if
+    If lba is 2080
+        Run mem write u32 with (dst plus 8), 268435455
+        Run mem write u32 with (dst plus 12), 4
+        Run mem write u32 with (dst plus 16), 268435455
+        Run mem write u32 with (dst plus 20), 268435455
+        Run mem write u32 with (dst plus 24), 268435455
+        If mode is 3
+            Run mem write u32 with (dst plus 16), 3
+        End if
+        Return 1
+    End if
+    If lba is 4128
+        Run fixture name with dst, "TESTVOL    ", 8, 0, 0
+        Run fixture name with (dst plus 32), "HELLO   TXT", 32, 3, 600
+        Run fixture name with (dst plus 64), "DOCS       ", 16, 5, 0
+        Run fixture name with (dst plus 96), "SKIP    TMP", 15, 0, 0
+        Return 1
+    End if
+    If lba is 4129 or lba is 4130
+        Set v to 65
+        If lba is 4130
+            Set v to 66
+        End if
+        Set i to 0
+        While i is below 512
+            Run mem write u8 with (dst plus i), v
+            Increase i by 1
+        End while
+        Return 1
+    End if
+    If lba is 4131
+        Run fixture name with dst, ".          ", 16, 5, 0
+        Run fixture name with (dst plus 32), "..         ", 16, 2, 0
+        Run fixture name with (dst plus 64), "README  TXT", 32, 6, 1
+        Return 1
+    End if
+    Return 0
+End definition
+
+Define fixture check with name as text and got as whole number and want as whole number
+    If got is want
+        Run uart puts with "PASS "
+    Otherwise
+        Run uart puts with "FAIL "
+    End if
+    Run uart putln with name
+End definition
+
+Define kernel main
+    Run pi uart0 init
+    Set st to 33554432
+    Run k clear mem with st, 65536
+    Set out to st plus 8192
+    Set buf to st plus 16384
+    Run fixture check with "FAT_MOUNT", (result of pi usb files open with (st)), 1
+    Run fixture check with "FAT_ROOT", (result of mem read u64 with (st plus 3328 plus 56)), 2
+    Run fixture check with "ROOT_LIST", (result of pi usb files scan root with (st, out, 8)), 2
+    Run fixture check with "ROOT_FIRST_SFN", (result of mem read u8 with (out)), 72
+    Run fixture check with "ROOT_SIZE", (result of pi usb fat le32 with (out plus 28)), 600
+    Run fixture check with "ROOT_CLUSTER", (result of pi usb fat dir cluster with (out)), 3
+    Run fixture check with "ROOT_DIR_ATTR", (result of mem read u8 with (out plus 43)), 16
+    Run fixture check with "SUBDIR_LIST", (result of pi usb files scan dir with (st, 5, out, 8)), 1
+    Run fixture check with "SUBDIR_SFN", (result of mem read u8 with (out)), 82
+    Run fixture check with "SUBDIR_CLUSTER", (result of pi usb fat dir cluster with (out)), 6
+    Run mem write u8 with (buf plus 600), 99
+    Run fixture check with "FILE_READ_CHAIN", (result of pi usb files read with (st, 3, 600, buf, 600)), 600
+    Run fixture check with "FILE_DATA_FIRST", (result of mem read u8 with (buf)), 65
+    Run fixture check with "FILE_DATA_SECOND", (result of mem read u8 with (buf plus 512)), 66
+    Run fixture check with "FILE_BOUND_SENTINEL", (result of mem read u8 with (buf plus 600)), 99
+    Run fixture check with "INVALID_CLUSTER", (result of pi usb files read with (st, 999999, 1, buf, 1)), 0
+    Run fixture check with "TRUNCATED_CHAIN", (result of pi usb files read with (st, 3, 1500, buf, 1500)), 0
+    Run mem write u64 with (st plus 60000), 3
+    Run fixture check with "CYCLIC_CHAIN_REJECTED", (result of pi usb files read with (st, 3, 1500, buf, 1500)), 0
+    Run mem write u64 with (st plus 60000), 1
+    Run mem write u64 with (st plus 3328), 0
+    Run fixture check with "INVALID_MBR_REJECTED", (result of pi usb files open with (st)), 0
+    Run mem write u64 with (st plus 60000), 2
+    Run fixture check with "INVALID_BPB_REJECTED", (result of pi usb files open with (st)), 0
+    Run uart putln with "FAT_VECTOR_DONE"
+End definition

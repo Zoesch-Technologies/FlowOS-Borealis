@@ -1,0 +1,716 @@
+# Bounded sequential 8-bit JPEG (SOF0). One interleaved Huffman scan only.
+# Caller owns media scratch (same 344064-byte arena as PNG, exclusive use);
+# JPEG uses first 13000 bytes. Quant 4x64 u32 + flags, 8 Huffman trees
+# 1152 bytes each (16 counts, 256 symbols, valid flag), 3 component records,
+# checked entropy reader, coefficients, IDCT matrix/temp, zigzag, MCU planes.
+# Supported grayscale and JFIF/Adobe YCbCr 4:4:4 / 4:2:2 / 4:2:0 / 4:4:0.
+# Chroma upsample is nearest-neighbor. No restart, progressive, arithmetic,
+# multiscan, CMYK or color profiles. Dimensions <=256 each, input <=64 KiB.
+Define jpeg be16 with p as whole number returning whole number
+    Return (result of mem read u8 with (p)) multiplied by 256 plus result of mem read u8 with (p plus 1)
+End definition
+Define jpeg clip with v as whole number returning whole number
+    If v is below 0
+        Return 0
+    Otherwise if v is greater than 255
+        Return 255
+    End if
+    Return v
+End definition
+Define jpeg round quotient with v as whole number and den as whole number returning whole number
+    Set halfval to result of idiv with (den,2)
+    If v is below 0
+        Return 0 minus result of idiv with ((0 minus v plus halfval),den)
+    End if
+    Return result of idiv with ((v plus halfval),den)
+End definition
+Define jpeg read bits with st as whole number and n as whole number returning whole number
+    If n is below 0 or n is greater than 16
+        Run mem write u64 with (st plus 40),1
+        Return 0
+    End if
+    Set src to result of mem read u64 with (st)
+    Set limit to result of mem read u64 with (st plus 8)
+    Set pos to result of mem read u64 with (st plus 16)
+    Set remain to result of mem read u64 with (st plus 24)
+    Set octet to result of mem read u64 with (st plus 32)
+    Set got to 0
+    Repeat n times
+        If remain is 0
+            If pos is at least limit
+                Run mem write u64 with (st plus 40),1
+                Return 0
+            End if
+            Set octet to result of mem read u8 with (src plus pos)
+            Increase pos by 1
+            If octet is 255
+                If pos is at least limit or result of mem read u8 with (src plus pos) is not 0
+                    Run mem write u64 with (st plus 40),1
+                    Return 0
+                End if
+                Increase pos by 1
+            End if
+            Set remain to 8
+        End if
+        Decrease remain by 1
+        Set got to got multiplied by 2 plus result of band with ((result of bshr with (octet,remain)),1)
+    End repeat
+    Run mem write u64 with (st plus 16),pos
+    Run mem write u64 with (st plus 24),remain
+    Run mem write u64 with (st plus 32),octet
+    Return got
+End definition
+
+Define jpeg receive signed with st as whole number and n as whole number returning whole number
+    If n is 0
+        Return 0
+    End if
+    Set v to result of jpeg read bits with (st,n)
+    If v is below result of bshl with (1,(n minus 1))
+        Set v to v minus result of bshl with (1,n) plus 1
+    End if
+    Return v
+End definition
+
+# Canonical JPEG Huffman counts, symbol list already stored in code order.
+# JPEG may use incomplete trees, but no all-ones code (require free slots).
+Define jpeg huff read with st as whole number and tree as whole number returning whole number
+    Set codeval to 0
+    Set firstcode to 0
+    Set slot to 0
+    Set sz to 1
+    While sz is at most 16
+        Set codeval to codeval multiplied by 2 plus result of jpeg read bits with (st,1)
+        If result of mem read u64 with (st plus 40) is 1
+            Return -1
+        End if
+        Set cnt to result of mem read u32 with (tree plus (sz minus 1) multiplied by 4)
+        If codeval is at least firstcode and codeval is below firstcode plus cnt
+            Return result of mem read u32 with (tree plus 64 plus (slot plus codeval minus firstcode) multiplied by 4)
+        End if
+        Increase slot by cnt
+        Set firstcode to (firstcode plus cnt) multiplied by 2
+        Increase sz by 1
+    End while
+    Return -1
+End definition
+
+Define jpeg load quant with p as whole number and n as whole number and work as whole number returning whole number
+    Set pos to 0
+    While pos is below n
+        If n minus pos is below 65
+            Return 3
+        End if
+        Set headval to result of mem read u8 with (p plus pos)
+        Increase pos by 1
+        If result of bshr with (headval,4) is not 0
+            Return 2
+        End if
+        If headval is greater than 3
+            Return 3
+        End if
+        Set tbl to work plus headval multiplied by 256
+        Set i to 0
+        While i is below 64
+            Set v to result of mem read u8 with (p plus pos plus i)
+            If v is 0
+                Return 3
+            End if
+            Run mem write u32 with (tbl plus i multiplied by 4),v
+            Increase i by 1
+        End while
+        Run mem write u64 with (work plus 1024 plus headval multiplied by 8),1
+        Increase pos by 64
+    End while
+    If n is 0
+        Return 3
+    End if
+    Return 1
+End definition
+
+Define jpeg load huff with p as whole number and n as whole number and work as whole number returning whole number
+    Set pos to 0
+    While pos is below n
+        If n minus pos is below 17
+            Return 3
+        End if
+        Set headval to result of mem read u8 with (p plus pos)
+        Increase pos by 1
+        Set kind to result of bshr with (headval,4)
+        Set ident to result of band with (headval,15)
+        If kind is greater than 1 or ident is greater than 3
+            Return 3
+        End if
+        Set tree to work plus 1056 plus (kind multiplied by 4 plus ident) multiplied by 1152
+        Run mem write u64 with (tree plus 1088),0
+        Set cnt to 0
+        Set slots to 1
+        Set i to 0
+        While i is below 16
+            Set k to result of mem read u8 with (p plus pos plus i)
+            Run mem write u32 with (tree plus i multiplied by 4),k
+            Increase cnt by k
+            Set slots to slots multiplied by 2 minus k
+            If slots is below 1
+                Return 3
+            End if
+            Increase i by 1
+        End while
+        Increase pos by 16
+        If cnt is below 1 or cnt is greater than 256 or cnt is greater than n minus pos
+            Return 3
+        End if
+        Set i to 0
+        While i is below cnt
+            Set sym to result of mem read u8 with (p plus pos plus i)
+            If kind is 0 and sym is greater than 11
+                Return 3
+            End if
+            If kind is 1
+                Set sz to result of band with (sym,15)
+                If sz is greater than 10 or (sz is 0 and sym is not 0 and sym is not 240)
+                    Return 3
+                End if
+            End if
+            Set j to 0
+            While j is below i
+                If result of mem read u32 with (tree plus 64 plus j multiplied by 4) is sym
+                    Return 3
+                End if
+                Increase j by 1
+            End while
+            Run mem write u32 with (tree plus 64 plus i multiplied by 4),sym
+            Increase i by 1
+        End while
+        Increase pos by cnt
+        Run mem write u64 with (tree plus 1088),1
+    End while
+    If n is 0
+        Return 3
+    End if
+    Return 1
+End definition
+
+# Matrix constants computed from cos((2*x+1)*u*pi/16)*C(u)*16384,
+# C(0)=1/sqrt(2), C(other)=1. Signed 64-bit intermediate upper
+# bound ~9e15 even for the accepted maximum coefficient magnitude.
+Define jpeg init constants with work as whole number
+    Run mem write u64 with (work plus 11648),11585
+    Run mem write u64 with (work plus 11656),16069
+    Run mem write u64 with (work plus 11664),15137
+    Run mem write u64 with (work plus 11672),13623
+    Run mem write u64 with (work plus 11680),11585
+    Run mem write u64 with (work plus 11688),9102
+    Run mem write u64 with (work plus 11696),6270
+    Run mem write u64 with (work plus 11704),3196
+    Run mem write u64 with (work plus 11712),11585
+    Run mem write u64 with (work plus 11720),13623
+    Run mem write u64 with (work plus 11728),6270
+    Run mem write u64 with (work plus 11736),-3196
+    Run mem write u64 with (work plus 11744),-11585
+    Run mem write u64 with (work plus 11752),-16069
+    Run mem write u64 with (work plus 11760),-15137
+    Run mem write u64 with (work plus 11768),-9102
+    Run mem write u64 with (work plus 11776),11585
+    Run mem write u64 with (work plus 11784),9102
+    Run mem write u64 with (work plus 11792),-6270
+    Run mem write u64 with (work plus 11800),-16069
+    Run mem write u64 with (work plus 11808),-11585
+    Run mem write u64 with (work plus 11816),3196
+    Run mem write u64 with (work plus 11824),15137
+    Run mem write u64 with (work plus 11832),13623
+    Run mem write u64 with (work plus 11840),11585
+    Run mem write u64 with (work plus 11848),3196
+    Run mem write u64 with (work plus 11856),-15137
+    Run mem write u64 with (work plus 11864),-9102
+    Run mem write u64 with (work plus 11872),11585
+    Run mem write u64 with (work plus 11880),13623
+    Run mem write u64 with (work plus 11888),-6270
+    Run mem write u64 with (work plus 11896),-16069
+    Run mem write u64 with (work plus 11904),11585
+    Run mem write u64 with (work plus 11912),-3196
+    Run mem write u64 with (work plus 11920),-15137
+    Run mem write u64 with (work plus 11928),9102
+    Run mem write u64 with (work plus 11936),11585
+    Run mem write u64 with (work plus 11944),-13623
+    Run mem write u64 with (work plus 11952),-6270
+    Run mem write u64 with (work plus 11960),16069
+    Run mem write u64 with (work plus 11968),11585
+    Run mem write u64 with (work plus 11976),-9102
+    Run mem write u64 with (work plus 11984),-6270
+    Run mem write u64 with (work plus 11992),16069
+    Run mem write u64 with (work plus 12000),-11585
+    Run mem write u64 with (work plus 12008),-3196
+    Run mem write u64 with (work plus 12016),15137
+    Run mem write u64 with (work plus 12024),-13623
+    Run mem write u64 with (work plus 12032),11585
+    Run mem write u64 with (work plus 12040),-13623
+    Run mem write u64 with (work plus 12048),6270
+    Run mem write u64 with (work plus 12056),3196
+    Run mem write u64 with (work plus 12064),-11585
+    Run mem write u64 with (work plus 12072),16069
+    Run mem write u64 with (work plus 12080),-15137
+    Run mem write u64 with (work plus 12088),9102
+    Run mem write u64 with (work plus 12096),11585
+    Run mem write u64 with (work plus 12104),-16069
+    Run mem write u64 with (work plus 12112),15137
+    Run mem write u64 with (work plus 12120),-13623
+    Run mem write u64 with (work plus 12128),11585
+    Run mem write u64 with (work plus 12136),-9102
+    Run mem write u64 with (work plus 12144),6270
+    Run mem write u64 with (work plus 12152),-3196
+    Run mem write u8 with (work plus 12160),0
+    Run mem write u8 with (work plus 12161),1
+    Run mem write u8 with (work plus 12162),8
+    Run mem write u8 with (work plus 12163),16
+    Run mem write u8 with (work plus 12164),9
+    Run mem write u8 with (work plus 12165),2
+    Run mem write u8 with (work plus 12166),3
+    Run mem write u8 with (work plus 12167),10
+    Run mem write u8 with (work plus 12168),17
+    Run mem write u8 with (work plus 12169),24
+    Run mem write u8 with (work plus 12170),32
+    Run mem write u8 with (work plus 12171),25
+    Run mem write u8 with (work plus 12172),18
+    Run mem write u8 with (work plus 12173),11
+    Run mem write u8 with (work plus 12174),4
+    Run mem write u8 with (work plus 12175),5
+    Run mem write u8 with (work plus 12176),12
+    Run mem write u8 with (work plus 12177),19
+    Run mem write u8 with (work plus 12178),26
+    Run mem write u8 with (work plus 12179),33
+    Run mem write u8 with (work plus 12180),40
+    Run mem write u8 with (work plus 12181),48
+    Run mem write u8 with (work plus 12182),41
+    Run mem write u8 with (work plus 12183),34
+    Run mem write u8 with (work plus 12184),27
+    Run mem write u8 with (work plus 12185),20
+    Run mem write u8 with (work plus 12186),13
+    Run mem write u8 with (work plus 12187),6
+    Run mem write u8 with (work plus 12188),7
+    Run mem write u8 with (work plus 12189),14
+    Run mem write u8 with (work plus 12190),21
+    Run mem write u8 with (work plus 12191),28
+    Run mem write u8 with (work plus 12192),35
+    Run mem write u8 with (work plus 12193),42
+    Run mem write u8 with (work plus 12194),49
+    Run mem write u8 with (work plus 12195),56
+    Run mem write u8 with (work plus 12196),57
+    Run mem write u8 with (work plus 12197),50
+    Run mem write u8 with (work plus 12198),43
+    Run mem write u8 with (work plus 12199),36
+    Run mem write u8 with (work plus 12200),29
+    Run mem write u8 with (work plus 12201),22
+    Run mem write u8 with (work plus 12202),15
+    Run mem write u8 with (work plus 12203),23
+    Run mem write u8 with (work plus 12204),30
+    Run mem write u8 with (work plus 12205),37
+    Run mem write u8 with (work plus 12206),44
+    Run mem write u8 with (work plus 12207),51
+    Run mem write u8 with (work plus 12208),58
+    Run mem write u8 with (work plus 12209),59
+    Run mem write u8 with (work plus 12210),52
+    Run mem write u8 with (work plus 12211),45
+    Run mem write u8 with (work plus 12212),38
+    Run mem write u8 with (work plus 12213),31
+    Run mem write u8 with (work plus 12214),39
+    Run mem write u8 with (work plus 12215),46
+    Run mem write u8 with (work plus 12216),53
+    Run mem write u8 with (work plus 12217),60
+    Run mem write u8 with (work plus 12218),61
+    Run mem write u8 with (work plus 12219),54
+    Run mem write u8 with (work plus 12220),47
+    Run mem write u8 with (work plus 12221),55
+    Run mem write u8 with (work plus 12222),62
+    Run mem write u8 with (work plus 12223),63
+End definition
+
+Define jpeg idct with work as whole number and plane as whole number and stride as whole number and ox as whole number and oy as whole number
+    Set coeff to work plus 10624
+    Set temp to work plus 11136
+    Set matrix to work plus 11648
+    Set v to 0
+    While v is below 8
+        Set x to 0
+        While x is below 8
+            Set accum to 0
+            Set u to 0
+            While u is below 8
+                Increase accum by result of mem read u64 with (coeff plus (v multiplied by 8 plus u) multiplied by 8) multiplied by result of mem read u64 with (matrix plus (x multiplied by 8 plus u) multiplied by 8)
+                Increase u by 1
+            End while
+            Run mem write u64 with (temp plus (v multiplied by 8 plus x) multiplied by 8),accum
+            Increase x by 1
+        End while
+        Increase v by 1
+    End while
+    Set y to 0
+    While y is below 8
+        Set x to 0
+        While x is below 8
+            Set accum to 0
+            Set v to 0
+            While v is below 8
+                Increase accum by result of mem read u64 with (temp plus (v multiplied by 8 plus x) multiplied by 8) multiplied by result of mem read u64 with (matrix plus (y multiplied by 8 plus v) multiplied by 8)
+                Increase v by 1
+            End while
+            Set sample to result of jpeg clip with ((128 plus result of jpeg round quotient with (accum,1073741824)))
+            Run mem write u8 with (plane plus (oy plus y) multiplied by stride plus ox plus x),sample
+            Increase x by 1
+        End while
+        Increase y by 1
+    End while
+End definition
+
+Define jpeg block with work as whole number and comp as whole number and plane as whole number and stride as whole number and ox as whole number and oy as whole number returning whole number
+    Set st to work plus 10496
+    Set coeff to work plus 10624
+    Set qtbl to work plus (result of mem read u64 with (comp plus 24)) multiplied by 256
+    Set dctree to work plus 1056 plus (result of mem read u64 with (comp plus 32)) multiplied by 1152
+    Set actree to work plus 1056 plus (4 plus result of mem read u64 with (comp plus 40)) multiplied by 1152
+    Set k to 0
+    While k is below 64
+        Run mem write u64 with (coeff plus k multiplied by 8),0
+        Increase k by 1
+    End while
+    Set sz to result of jpeg huff read with (st,dctree)
+    If sz is below 0 or sz is greater than 11
+        Return 3
+    End if
+    Set val to result of jpeg receive signed with (st,sz)
+    Set pred to (result of mem read u64 with (comp plus 48)) plus val
+    If pred is below -2048 or pred is greater than 2047 or result of mem read u64 with (st plus 40) is 1
+        Return 3
+    End if
+    Run mem write u64 with (comp plus 48),pred
+    Run mem write u64 with coeff, (pred multiplied by result of mem read u32 with (qtbl))
+    Set k to 1
+    While k is below 64
+        Set sym to result of jpeg huff read with (st,actree)
+        If sym is below 0
+            Return 3
+        End if
+        If sym is 0
+            Set k to 64
+        Otherwise if sym is 240
+            If k plus 16 is greater than 64
+                Return 3
+            End if
+            Increase k by 16
+        Otherwise
+            Set runval to result of bshr with (sym,4)
+            Set sz to result of band with (sym,15)
+            If sz is below 1 or sz is greater than 10 or k plus runval is at least 64
+                Return 3
+            End if
+            Increase k by runval
+            Set val to result of jpeg receive signed with (st,sz)
+            If result of mem read u64 with (st plus 40) is 1
+                Return 3
+            End if
+            Set natural to result of mem read u8 with (work plus 12160 plus k)
+            Run mem write u64 with (coeff plus natural multiplied by 8), (val multiplied by result of mem read u32 with (qtbl plus k multiplied by 4))
+            Increase k by 1
+        End if
+    End while
+    Run jpeg idct with work,plane,stride,ox,oy
+    Return 1
+End definition
+
+Define jpeg finish with st as whole number returning whole number
+    If result of mem read u64 with (st plus 40) is 1
+        Return 0
+    End if
+    Set remain to result of mem read u64 with (st plus 24)
+    Set octet to result of mem read u64 with (st plus 32)
+    Set mask to result of bshl with (1,remain) minus 1
+    If result of band with (octet,mask) is not mask
+        Return 0
+    End if
+    Set src to result of mem read u64 with (st)
+    Set n to result of mem read u64 with (st plus 8)
+    Set pos to result of mem read u64 with (st plus 16)
+    If n minus pos is below 2 or result of mem read u8 with (src plus pos) is not 255
+        Return 0
+    End if
+    While pos is below n and result of mem read u8 with (src plus pos) is 255
+        Increase pos by 1
+    End while
+    If pos is not n minus 1
+        Return 0
+    End if
+    If result of mem read u8 with (src plus pos) is not 217
+        Return 0
+    End if
+    Return 1
+End definition
+
+Define jpeg scan with work as whole number and src as whole number and n as whole number and scanpos as whole number and dst as whole number and w as whole number and h as whole number and components as whole number returning whole number
+    Set st to work plus 10496
+    Set compbase to work plus 10304
+    Set plane to work plus 12224
+    Set maxh to result of mem read u64 with (compbase plus 8)
+    Set maxv to result of mem read u64 with (compbase plus 16)
+    Set chromah to 1
+    Set chromav to 1
+    If components is 3
+        Set chromah to result of mem read u64 with (compbase plus 72)
+        Set chromav to result of mem read u64 with (compbase plus 80)
+    End if
+    Run mem write u64 with st,src
+    Run mem write u64 with (st plus 8),n
+    Run mem write u64 with (st plus 16),scanpos
+    Run mem write u64 with (st plus 24),0
+    Run mem write u64 with (st plus 32),0
+    Run mem write u64 with (st plus 40),0
+    Set mxstep to maxh multiplied by 8
+    Set mystep to maxv multiplied by 8
+    Set my to 0
+    While my is below h
+        Set mx to 0
+        While mx is below w
+            Set cidx to 0
+            While cidx is below components
+                Set comp to compbase plus cidx multiplied by 64
+                Set bh to result of mem read u64 with (comp plus 8)
+                Set bv to result of mem read u64 with (comp plus 16)
+                Set blocky to 0
+                While blocky is below bv
+                    Set bx to 0
+                    While bx is below bh
+                        Set rc to result of jpeg block with (work,comp,(plane plus cidx multiplied by 256),(bh multiplied by 8),(bx multiplied by 8),(blocky multiplied by 8))
+                        If rc is not 1
+                            Return rc
+                        End if
+                        Increase bx by 1
+                    End while
+                    Increase blocky by 1
+                End while
+                Increase cidx by 1
+            End while
+            Set iy to 0
+            While iy is below mystep and my plus iy is below h
+                Set ix to 0
+                While ix is below mxstep and mx plus ix is below w
+                    Set luma to result of mem read u8 with (plane plus iy multiplied by mxstep plus ix)
+                    Set r to luma
+                    Set g to luma
+                    Set b to luma
+                    If components is 3
+                        Set chromaidx to (result of idiv with ((iy multiplied by chromav),maxv)) multiplied by chromah multiplied by 8 plus result of idiv with ((ix multiplied by chromah),maxh)
+                        Set cb to result of mem read u8 with (plane plus 256 plus chromaidx) minus 128
+                        Set cr to result of mem read u8 with (plane plus 512 plus chromaidx) minus 128
+                        Set r to result of jpeg clip with ((luma plus result of jpeg round quotient with ((91881 multiplied by cr),65536)))
+                        Set g to result of jpeg clip with ((luma minus result of jpeg round quotient with ((22554 multiplied by cb plus 46802 multiplied by cr),65536)))
+                        Set b to result of jpeg clip with ((luma plus result of jpeg round quotient with ((116130 multiplied by cb),65536)))
+                    End if
+                    Run mem write u32 with (dst plus ((my plus iy) multiplied by w plus mx plus ix) multiplied by 4), (result of media pixel with (r,g,b,255))
+                    Increase ix by 1
+                End while
+                Increase iy by 1
+            End while
+            Increase mx by mxstep
+        End while
+        Increase my by mystep
+    End while
+    If result of jpeg finish with (st) is 0
+        Return 3
+    End if
+    Return 1
+End definition
+
+Define media jpeg decode with src as whole number and n as whole number and dst as whole number and cap as whole number and work as whole number and meta as whole number returning whole number
+    If n is below 4 or n is greater than 65536
+        Return 3
+    End if
+    If result of jpeg be16 with (src) is not 65496
+        Return 3
+    End if
+    Set i to 0
+    While i is below 4
+        Run mem write u64 with (work plus 1024 plus i multiplied by 8),0
+        Increase i by 1
+    End while
+    Set i to 0
+    While i is below 8
+        Run mem write u64 with (work plus 1056 plus i multiplied by 1152 plus 1088),0
+        Increase i by 1
+    End while
+    Run jpeg init constants with work
+    Set compbase to work plus 10304
+    Set pos to 2
+    Set segments to 0
+    Set components to 0
+    Set w to 0
+    Set h to 0
+    Set jfif to 0
+    Set adobe to 0
+    While pos is below n
+        If segments is at least 256
+            Return 4
+        End if
+        Increase segments by 1
+        If result of mem read u8 with (src plus pos) is not 255
+            Return 3
+        End if
+        While pos is below n and result of mem read u8 with (src plus pos) is 255
+            Increase pos by 1
+        End while
+        If pos is at least n
+            Return 3
+        End if
+        Set tag to result of mem read u8 with (src plus pos)
+        Increase pos by 1
+        If tag is 0 or tag is 216 or tag is 217 or (tag is at least 208 and tag is at most 215) or tag is 1
+            Return 3
+        End if
+        If n minus pos is below 2
+            Return 3
+        End if
+        Set seglen to result of jpeg be16 with (src plus pos)
+        If seglen is below 2 or seglen is greater than n minus pos
+            Return 3
+        End if
+        Set p to src plus pos plus 2
+        Set sizeval to seglen minus 2
+        Increase pos by seglen
+        If tag is 219
+            Set rc to result of jpeg load quant with (p,sizeval,work)
+            If rc is not 1
+                Return rc
+            End if
+        Otherwise if tag is 196
+            Set rc to result of jpeg load huff with (p,sizeval,work)
+            If rc is not 1
+                Return rc
+            End if
+        Otherwise if tag is 192
+            If components is not 0 or sizeval is below 6
+                Return 3
+            End if
+            If result of mem read u8 with (p) is not 8
+                Return 2
+            End if
+            Set h to result of jpeg be16 with (p plus 1)
+            Set w to result of jpeg be16 with (p plus 3)
+            If w is below 1 or w is greater than 256 or h is below 1 or h is greater than 256 or w multiplied by h multiplied by 4 is greater than cap
+                Return 4
+            End if
+            Set components to result of mem read u8 with (p plus 5)
+            If components is not 1 and components is not 3
+                Return 2
+            End if
+            If sizeval is not 6 plus components multiplied by 3
+                Return 3
+            End if
+            Set i to 0
+            While i is below components
+                Set cp to p plus 6 plus i multiplied by 3
+                Set comp to compbase plus i multiplied by 64
+                Set ident to result of mem read u8 with (cp)
+                Set sampling to result of mem read u8 with (cp plus 1)
+                Set bh to result of bshr with (sampling,4)
+                Set bv to result of band with (sampling,15)
+                Set qid to result of mem read u8 with (cp plus 2)
+                If qid is greater than 3 or bh is below 1 or bv is below 1
+                    Return 3
+                End if
+                If bh is greater than 2 or bv is greater than 2 or (components is 1 and (bh is not 1 or bv is not 1))
+                    Return 2
+                End if
+                If components is 3 and ident is not i plus 1
+                    Return 2
+                End if
+                Run mem write u64 with comp,ident
+                Run mem write u64 with (comp plus 8),bh
+                Run mem write u64 with (comp plus 16),bv
+                Run mem write u64 with (comp plus 24),qid
+                Run mem write u64 with (comp plus 48),0
+                If result of mem read u64 with (comp plus 8) multiplied by result of mem read u64 with (comp plus 16) is greater than 4
+                    Return 2
+                End if
+                Increase i by 1
+            End while
+            If components is 3
+                Set maxh to result of mem read u64 with (compbase plus 8)
+                Set maxv to result of mem read u64 with (compbase plus 16)
+                Set chromah to result of mem read u64 with (compbase plus 72)
+                Set chromav to result of mem read u64 with (compbase plus 80)
+                If chromah is greater than maxh or chromav is greater than maxv or maxh is not (result of idiv with (maxh,chromah)) multiplied by chromah or maxv is not (result of idiv with (maxv,chromav)) multiplied by chromav or chromah is not result of mem read u64 with (compbase plus 136) or chromav is not result of mem read u64 with (compbase plus 144) or maxh multiplied by maxv plus 2 multiplied by chromah multiplied by chromav is greater than 10
+                    Return 2
+                End if
+            End if
+        Otherwise if tag is 221
+            If sizeval is not 2
+                Return 3
+            End if
+            If result of jpeg be16 with (p) is not 0
+                Return 2
+            End if
+        Otherwise if tag is 218
+            If components is 0 or sizeval is not 4 plus components multiplied by 2
+                Return 3
+            End if
+            If result of mem read u8 with (p) is not components
+                Return 2
+            End if
+            If result of mem read u8 with (p plus sizeval minus 3) is not 0 or result of mem read u8 with (p plus sizeval minus 2) is not 63 or result of mem read u8 with (p plus sizeval minus 1) is not 0
+                Return 2
+            End if
+            If components is 3 and jfif is 0 and adobe is 0
+                Return 2
+            End if
+            Set i to 0
+            While i is below components
+                Set comp to compbase plus i multiplied by 64
+                If result of mem read u8 with (p plus 1 plus i multiplied by 2) is not result of mem read u64 with (comp)
+                    Return 2
+                End if
+                Set selectors to result of mem read u8 with (p plus 2 plus i multiplied by 2)
+                Set dt to result of bshr with (selectors,4)
+                Set actid to result of band with (selectors,15)
+                Set qid to result of mem read u64 with (comp plus 24)
+                If dt is greater than 3 or actid is greater than 3
+                    Return 3
+                End if
+                If result of mem read u64 with (work plus 1024 plus qid multiplied by 8) is not 1 or result of mem read u64 with (work plus 1056 plus dt multiplied by 1152 plus 1088) is not 1 or result of mem read u64 with (work plus 1056 plus (4 plus actid) multiplied by 1152 plus 1088) is not 1
+                    Return 3
+                End if
+                Run mem write u64 with (comp plus 32),dt
+                Run mem write u64 with (comp plus 40),actid
+                Increase i by 1
+            End while
+            Set rc to result of jpeg scan with (work,src,n,pos,dst,w,h,components)
+            If rc is not 1
+                Return rc
+            End if
+            Run mem write u64 with meta,w
+            Run mem write u64 with (meta plus 8),h
+            Run mem write u64 with (meta plus 16),4
+            Return 1
+        Otherwise if tag is at least 224 and tag is at most 239
+            If tag is 224 and sizeval is at least 5 and result of media be32 with (p) is 1246120262 and result of mem read u8 with (p plus 4) is 0
+                If sizeval is below 14
+                    Return 3
+                End if
+                Set tx to result of mem read u8 with (p plus 12)
+                Set ty to result of mem read u8 with (p plus 13)
+                If sizeval is not 14 plus tx multiplied by ty multiplied by 3
+                    Return 3
+                End if
+                Set jfif to 1
+            Otherwise if tag is 238 and sizeval is at least 5 and result of media be32 with (p) is 1097101154 and result of mem read u8 with (p plus 4) is 101
+                If sizeval is below 12
+                    Return 3
+                End if
+                If result of mem read u8 with (p plus 11) is not 1
+                    Return 2
+                End if
+                Set adobe to 1
+            End if
+        Otherwise if tag is not 254
+            Return 2
+        End if
+    End while
+    Return 3
+End definition

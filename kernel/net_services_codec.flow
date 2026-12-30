@@ -1,0 +1,401 @@
+# Pure bounded DNS/ARP/HTTP codecs used by the asynchronous diagnostic service.
+# Addresses and ports are host numeric BE. This is not authenticated DNS/TLS.
+Define net ascii lower with ch as whole number returning whole number
+    If ch is at least 65 and ch is at most 90
+        Return ch plus 32
+    End if
+    Return ch
+End definition
+
+Define net host octet with ch as whole number returning whole number
+    Set c to result of net ascii lower with (ch)
+    If (c is at least 97 and c is at most 122) or (c is at least 48 and c is at most 57) or c is 45
+        Return 1
+    End if
+    Return 0
+End definition
+
+# Strict DNS host name construction, labels 1..63, total 253 ASCII chars.
+Define net dns host query with dst as whole number and cap as whole number and host as whole number and hostlen as whole number and qid as whole number returning whole number
+    If hostlen is below 1 or hostlen is greater than 253
+        Return 0
+    End if
+    Set idx to 0
+    Set lab to 0
+    Set prev to 0
+    While idx is below hostlen
+        Set ch to result of mem read u8 with (host plus idx)
+        If ch is 46
+            If lab is 0 or prev is 45
+                Return 0
+            End if
+            Set lab to 0
+        Otherwise
+            If result of net host octet with (ch) is 0 or (lab is 0 and ch is 45) or lab is at least 63
+                Return 0
+            End if
+            Increase lab by 1
+        End if
+        Set prev to ch
+        Increase idx by 1
+    End while
+    If lab is 0 or prev is 45
+        Return 0
+    End if
+    Return result of net dns query with (dst, cap, host, hostlen, qid)
+End definition
+
+# Decode a possibly compressed name into canonical lowercase wire format.
+# Pointers may only refer backwards into the DNS payload (RFC1035).
+# Independent depth and output bounds reject loops, malformed labels, etc.
+# meta +0 encoded end offset, +8 decoded length. Scratch out >=256 bytes.
+Define net dns name decode with msg as whole number and n as whole number and start as whole number and out as whole number and meta as whole number returning whole number
+    If n is greater than 4096 or start is below 12 or start is at least n
+        Return 0
+    End if
+    Set pos to start
+    Set firstend to 0
+    Set made to 0
+    Set jumps to 0
+    Set labels to 0
+    While pos is below n and labels is below 128
+        Set sz to result of mem read u8 with (msg plus pos)
+        If sz is at least 192
+            If pos plus 2 is greater than n or jumps is at least 16
+                Return 0
+            End if
+            Set pointer to result of band with (result of net read be16 with (msg plus pos), 16383)
+            If pointer is below 12 or pointer is at least pos
+                Return 0
+            End if
+            If firstend is 0
+                Set firstend to pos plus 2
+            End if
+            Set pos to pointer
+            Increase jumps by 1
+            Continue
+        End if
+        If sz is greater than 63 or pos plus 1 plus sz is greater than n or made plus 1 plus sz is greater than 255
+            Return 0
+        End if
+        Run mem write u8 with (out plus made), sz
+        Increase made by 1
+        Increase pos by 1
+        If sz is 0
+            If firstend is 0
+                Set firstend to pos
+            End if
+            Run mem write u64 with (meta), firstend
+            Run mem write u64 with (meta plus 8), made
+            Return 1
+        End if
+        Set i to 0
+        While i is below sz
+            Set ch to result of mem read u8 with (msg plus pos plus i)
+            If result of net host octet with (ch) is 0 or ((i is 0 or i is sz minus 1) and ch is 45)
+                Return 0
+            End if
+            Run mem write u8 with (out plus made plus i), (result of net ascii lower with (ch))
+            Increase i by 1
+        End while
+        Increase pos by sz
+        Increase made by sz
+        Increase labels by 1
+    End while
+    Return 0
+End definition
+
+# Match transaction, question and A/IN type; walk a bounded CNAME chain, only
+# using answer owners that resolve to the original question. Scratch >= 1152.
+Define net dns validated address with response as whole number and n as whole number and query as whole number and qlen as whole number and scratch as whole number returning whole number
+    If n is below 17 or n is greater than 4096 or qlen is below 17 or qlen is greater than 271
+        Return 0
+    End if
+    If result of net read be16 with (response) is not result of net read be16 with (query)
+        Return 0
+    End if
+    Set flags to result of net read be16 with (response plus 2)
+    If result of band with (flags, 32768) is 0 or result of band with (flags, 30735) is not 0
+        Return 0
+    End if
+    # TC must be clear; not a complete UDP answer.
+    If result of band with (flags, 512) is not 0 or result of net read be16 with (response plus 4) is not 1
+        Return 0
+    End if
+    Set qbuf to scratch
+    Set target to scratch plus 256
+    Set owner to scratch plus 512
+    Set alias to scratch plus 768
+    Set meta to scratch plus 1024
+    Set meta2 to scratch plus 1040
+    If result of net dns name decode with (query, qlen, 12, qbuf, meta) is 0 or result of net dns name decode with (response, n, 12, target, meta2) is 0
+        Return 0
+    End if
+    Set qend to result of mem read u64 with (meta)
+    Set qname to result of mem read u64 with (meta plus 8)
+    Set qreplyend to result of mem read u64 with (meta2)
+    Set namelen to result of mem read u64 with (meta2 plus 8)
+    If qend plus 4 is not qlen or qreplyend plus 4 is greater than n or qname is not namelen or result of net compare bytes with (qbuf, target, qname) is 0
+        Return 0
+    End if
+    If result of net read be16 with (query plus qend) is not 1 or result of net read be16 with (query plus qend plus 2) is not 1 or result of net read be16 with (response plus qreplyend) is not 1 or result of net read be16 with (response plus qreplyend plus 2) is not 1
+        Return 0
+    End if
+    Set answers to result of net read be16 with (response plus 6)
+    If answers is below 1 or answers is greater than 64
+        Return 0
+    End if
+    Set start to qreplyend plus 4
+    Set depth to 0
+    While depth is below 8
+        Set idx to 0
+        Set pos to start
+        Set address to 0
+        Set aliaslen to 0
+        While idx is below answers
+            If result of net dns name decode with (response, n, pos, owner, meta) is 0
+                Return 0
+            End if
+            Set pos to result of mem read u64 with (meta)
+            Set olen to result of mem read u64 with (meta plus 8)
+            If pos plus 10 is greater than n
+                Return 0
+            End if
+            Set typ to result of net read be16 with (response plus pos)
+            Set cls to result of net read be16 with (response plus pos plus 2)
+            Set rdlen to result of net read be16 with (response plus pos plus 8)
+            Increase pos by 10
+            If pos plus rdlen is greater than n
+                Return 0
+            End if
+            If cls is 1 and namelen is olen and result of net compare bytes with (owner, target, namelen) is 1
+                If typ is 1
+                    If rdlen is not 4
+                        Return 0
+                    End if
+                    Set addr to result of sha256 rd be32 with (response plus pos)
+                    Set first to result of bshr with (addr, 24)
+                    If address is 0 and first is greater than 0 and first is below 224 and first is not 127
+                        Set address to addr
+                    End if
+                Otherwise if typ is 5
+                    If result of net dns name decode with (response, n, pos, owner, meta2) is 0 or result of mem read u64 with (meta2) is not pos plus rdlen
+                        Return 0
+                    End if
+                    Set al to result of mem read u64 with (meta2 plus 8)
+                    If aliaslen is not 0 and (aliaslen is not al or result of net compare bytes with (alias, owner, al) is 0)
+                        Return 0
+                    End if
+                    Run net copy bytes with alias, owner, al
+                    Set aliaslen to al
+                End if
+            End if
+            Increase pos by rdlen
+            Increase idx by 1
+        End while
+        If address is not 0
+            If aliaslen is not 0
+                Return 0
+            End if
+            Return address
+        End if
+        If aliaslen is 0 or (aliaslen is namelen and result of net compare bytes with (alias, target, aliaslen) is 1)
+            Return 0
+        End if
+        Run net copy bytes with target, alias, aliaslen
+        Set namelen to aliaslen
+        Increase depth by 1
+    End while
+    Return 0
+End definition
+
+Define net dns validated udp with frame as whole number and n as whole number and srcip as whole number and dstip as whole number and port as whole number and query as whole number and qlen as whole number and scratch as whole number returning whole number
+    Set off to result of net ipv4 validate with (frame, n, srcip, dstip, 17)
+    If off is 0 or off plus 8 is greater than n
+        Return 0
+    End if
+    Set udp to frame plus off
+    Set udplen to result of net read be16 with (udp plus 4)
+    If result of net read be16 with (udp) is not 53 or result of net read be16 with (udp plus 2) is not port or udplen is below 25 or off plus udplen is not 14 plus (result of net read be16 with (frame plus 16)) or off plus udplen is greater than n
+        Return 0
+    End if
+    If result of net read be16 with (udp plus 6) is not 0 and result of net checksum seed with (udp, udplen, result of net ipv4 pseudo sum with ((frame plus 14), 17, udplen)) is not 0
+        Return 0
+    End if
+    Return result of net dns validated address with ((udp plus 8), (udplen minus 8), query, qlen, scratch)
+End definition
+
+# Reply only to a valid unicast sender on requests for our own assigned IP.
+Define net arp response frame with dst as whole number and cap as whole number and frame as whole number and got as whole number and mac as whole number and ownip as whole number returning whole number
+    If ownip is 0 or cap is below 60 or got is below 42
+        Return 0
+    End if
+    If result of net read be16 with (frame plus 12) is not 2054 or result of net read be16 with (frame plus 14) is not 1 or result of net read be16 with (frame plus 16) is not 2048 or result of mem read u8 with (frame plus 18) is not 6 or result of mem read u8 with (frame plus 19) is not 4 or result of net read be16 with (frame plus 20) is not 1 or result of sha256 rd be32 with (frame plus 38) is not ownip
+        Return 0
+    End if
+    If result of net compare bytes with ((frame plus 6), (frame plus 22), 6) is 0 or result of band with (result of mem read u8 with (frame plus 22), 1) is not 0
+        Return 0
+    End if
+    Set nz to 0
+    Set bcast to 1
+    Set i to 0
+    While i is below 6
+        Set nz to result of bor with (nz, result of mem read u8 with (frame plus 22 plus i))
+        If result of mem read u8 with (frame plus i) is not 255
+            Set bcast to 0
+        End if
+        Increase i by 1
+    End while
+    If nz is 0 or (bcast is 0 and result of net compare bytes with (frame, mac, 6) is 0)
+        Return 0
+    End if
+    Set sender to result of sha256 rd be32 with (frame plus 28)
+    Run net clear bytes with dst, 60
+    Run net copy bytes with dst, (frame plus 22), 6
+    Run net copy bytes with (dst plus 6), mac, 6
+    Run net write be16 with (dst plus 12), 2054
+    Run net write be16 with (dst plus 14), 1
+    Run net write be16 with (dst plus 16), 2048
+    Run mem write u8 with (dst plus 18), 6
+    Run mem write u8 with (dst plus 19), 4
+    Run net write be16 with (dst plus 20), 2
+    Run net copy bytes with (dst plus 22), mac, 6
+    Run sha256 wr be32 with (dst plus 28), ownip
+    Run net copy bytes with (dst plus 32), (frame plus 22), 6
+    Run sha256 wr be32 with (dst plus 38), sender
+    Return 60
+End definition
+
+# HTTP/1.0 diagnostic server response validation. No redirect follow, no
+# transfer encoding, gzip, auth, cookies or TLS. Called only after TCP EOF.
+# Return final status code, or 0 if malformed/incomplete. meta +0 body start,
+# +8 body bytes. Content-Length when present must match exact EOF length.
+Define net http header boundary with data as whole number and n as whole number returning whole number
+    Set i to 0
+    While i plus 3 is below n
+        If result of mem read u8 with (data plus i) is 13 and result of mem read u8 with (data plus i plus 1) is 10 and result of mem read u8 with (data plus i plus 2) is 13 and result of mem read u8 with (data plus i plus 3) is 10
+            Return i plus 4
+        End if
+        Increase i by 1
+    End while
+    Return 0
+End definition
+
+Define net http field prefix with ptr as whole number and n as whole number and key as text returning whole number
+    Set m to length of key
+    If m is greater than n
+        Return 0
+    End if
+    Set i to 0
+    While i is below m
+        If result of net ascii lower with (result of mem read u8 with (ptr plus i)) is not byte (i plus 1) of key
+            Return 0
+        End if
+        Increase i by 1
+    End while
+    Return 1
+End definition
+
+Define net http response with data as whole number and n as whole number and meta as whole number returning whole number
+    If n is below 19 or n is greater than 8192
+        Return 0
+    End if
+    If result of net http field prefix with (data, n, "http/1.") is 0 or (result of mem read u8 with (data plus 7) is not 48 and result of mem read u8 with (data plus 7) is not 49) or result of mem read u8 with (data plus 8) is not 32 or result of mem read u8 with (data plus 12) is not 32
+        Return 0
+    End if
+    Set code to 0
+    Set i to 9
+    While i is below 12
+        Set ch to result of mem read u8 with (data plus i)
+        If ch is below 48 or ch is greater than 57
+            Return 0
+        End if
+        Set code to code multiplied by 10 plus ch minus 48
+        Increase i by 1
+    End while
+    If code is below 200 or code is greater than 599
+        Return 0
+    End if
+    Set endhead to result of net http header boundary with (data, n)
+    If endhead is 0
+        Return 0
+    End if
+    Set linestart to 0
+    Set pos to 0
+    Set contentlen to 0 minus 1
+    While pos plus 1 is below endhead
+        Set ch to result of mem read u8 with (data plus pos)
+        If ch is 13 and result of mem read u8 with (data plus pos plus 1) is 10
+            Set linelen to pos minus linestart
+            If linelen is 0
+                Break
+            End if
+            If linestart is not 0
+                Set colon to 0 minus 1
+                Set i to linestart
+                While i is below pos
+                    If result of mem read u8 with (data plus i) is 58
+                        Set colon to i
+                        Break
+                    End if
+                    Set ch to result of mem read u8 with (data plus i)
+                    If ch is below 33 or ch is greater than 126
+                        Return 0
+                    End if
+                    Increase i by 1
+                End while
+                If colon is at most linestart
+                    Return 0
+                End if
+                If result of net http field prefix with ((data plus linestart), linelen, "transfer-encoding:") is 1
+                    Return 0
+                End if
+                If result of net http field prefix with ((data plus linestart), linelen, "content-length:") is 1
+                    Set val to 0
+                    Set digits to 0
+                    Set i to colon plus 1
+                    While i is below pos and (result of mem read u8 with (data plus i) is 32 or result of mem read u8 with (data plus i) is 9)
+                        Increase i by 1
+                    End while
+                    While i is below pos
+                        Set ch to result of mem read u8 with (data plus i)
+                        If ch is below 48 or ch is greater than 57
+                            Break
+                        End if
+                        Set val to val multiplied by 10 plus ch minus 48
+                        Increase digits by 1
+                        If val is greater than 8192 or digits is greater than 5
+                            Return 0
+                        End if
+                        Increase i by 1
+                    End while
+                    While i is below pos and (result of mem read u8 with (data plus i) is 32 or result of mem read u8 with (data plus i) is 9)
+                        Increase i by 1
+                    End while
+                    If digits is 0 or i is not pos or (contentlen is at least 0 and contentlen is not val)
+                        Return 0
+                    End if
+                    Set contentlen to val
+                End if
+            End if
+            Increase pos by 2
+            Set linestart to pos
+            Continue
+        End if
+        If ch is not 9 and (ch is below 32 or ch is greater than 126)
+            Return 0
+        End if
+        Increase pos by 1
+    End while
+    Set bodylen to n minus endhead
+    If code is 204 or code is 304
+        If bodylen is not 0
+            Return 0
+        End if
+    Otherwise if contentlen is at least 0 and contentlen is not bodylen
+        Return 0
+    End if
+    Run mem write u64 with meta, endhead
+    Run mem write u64 with (meta plus 8), bodylen
+    Return code
+End definition

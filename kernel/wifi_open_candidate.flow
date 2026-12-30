@@ -1,0 +1,223 @@
+# Experimental explicit OPEN association; no saved credentials or downgrade.
+Define wifi open event evidence with bits as whole number and evt as whole number and stat as whole number and linkflag as whole number returning whole number
+    If (evt is 0 and stat is not 0) or evt is 5 or evt is 6 or evt is 11 or evt is 12 or (evt is 16 and linkflag is 0)
+        Return 0 minus 1
+    End if
+    If evt is 0 and stat is 0
+        Return result of bor with (bits,1)
+    End if
+    If evt is 16 and stat is 0 and linkflag is 1
+        Return result of bor with (bits,2)
+    End if
+    Return bits
+End definition
+Define wifi open event with bits as whole number and frame as whole number and got as whole number and bssid as whole number returning whole number
+    Set off to result of brcm ethernet start with (frame,got)
+    If off is below 0 or got minus off is below 72
+        Return bits
+    End if
+    Set eth to frame plus off
+    If (result of wifi scan le16 with (eth plus 12)) is not 27784 or (result of wifi scan le16 with (eth plus 14)) is not 384 or (result of mem read u8 with (eth plus 19)) is not 0 or (result of mem read u8 with (eth plus 20)) is not 16 or (result of mem read u8 with (eth plus 21)) is not 24 or (result of wifi scan le16 with (eth plus 22)) is not 256
+        Return bits
+    End if
+    If (result of mem read u8 with (eth plus 70)) is not 0 or (result of mem read u8 with (eth plus 71)) is not 0
+        Return bits
+    End if
+    Set evt to result of wifi scan be32 with (eth plus 28)
+    Set stat to result of wifi scan be32 with (eth plus 32)
+    Set f to result of band with ((result of mem read u8 with (eth plus 27)),1)
+    If (evt is 0 or evt is 16) and stat is 0 and (result of wifi scan bssid valid with (eth plus 48)) is 1 and (result of wifi scan octets eq with ((eth plus 48),bssid,6)) is 0
+        Return 0 minus 1
+    End if
+    Return result of wifi open event evidence with (bits,evt,stat,f)
+End definition
+Define wifi open build ssid with dst as whole number and ssid as whole number and n as whole number returning whole number
+    If n is below 1 or n is greater than 32
+        Return 0
+    End if
+    Run wifi scan clear with dst,36
+    Run wifi scan put le32 with dst,n
+    Run wifi scan copy with (dst plus 4),ssid,n
+    Return 36
+End definition
+Define wifi open disabled readback with wifi st as whole number and work as whole number and cmd as whole number returning whole number
+    Set tx to work plus 851968
+    Set rx to work plus 860160
+    Set args to work plus 868352
+    Run wifi scan clear with args,4
+    Set got to result of brcm control exchange with (wifi st,tx,rx,cmd,0,args,4)
+    If got is not 4
+        Return 0
+    End if
+    Set off to result of mem read u8 with (rx plus 7)
+    If result of wifi scan le32 with (rx plus off plus 16) is not 0
+        Return 0
+    End if
+    Return 1
+End definition
+Define wifi open identity readback with wifi st as whole number and work as whole number and rec as whole number returning whole number
+    Set tx to work plus 851968
+    Set rx to work plus 860160
+    Set args to work plus 868352
+    Run wifi scan clear with args,36
+    Set got to result of brcm control exchange with (wifi st,tx,rx,25,0,args,36)
+    If got is below 36
+        Return 0
+    End if
+    Set off to result of mem read u8 with (rx plus 7)
+    Set n to result of wifi scan le32 with (rx plus off plus 16)
+    If n is not (result of mem read u64 with (rec)) or n is below 1 or n is greater than 32 or (result of wifi scan octets eq with ((rx plus off plus 20),(rec plus 8),n)) is 0
+        Return 0
+    End if
+    Run wifi scan clear with args,6
+    Set got to result of brcm control exchange with (wifi st,tx,rx,23,0,args,6)
+    If got is below 6
+        Return 0
+    End if
+    Set off to result of mem read u8 with (rx plus 7)
+    If (result of wifi scan bssid valid with (rx plus off plus 16)) is 0 or (result of wifi scan octets eq with ((rx plus off plus 16),(rec plus 40),6)) is 0
+        Return 0
+    End if
+    Return 1
+End definition
+Define wifi open failure with wifi st as whole number and work as whole number and code as whole number
+    Run mem write u64 with (wifi st plus 56),1
+    Run mem write u64 with (wifi st plus 96),0
+    Run mem write u64 with (wifi st plus 128),0
+    Run mem write u64 with (wifi st plus 144),code
+    Run brcm services init with wifi st,work
+End definition
+Define wifi open associate with wifi st as whole number and work as whole number and rec as whole number returning whole number
+    If (result of wifi scan usable radio with (wifi st)) is 0 or (result of wifi scan service idle with (work)) is 0 or (result of mem read u64 with (rec plus 56)) is not 1 or (result of wifi scan bssid valid with (rec plus 40)) is 0
+        Return 0
+    End if
+    Set slen to result of mem read u64 with (rec)
+    If slen is below 1 or slen is greater than 32
+        Return 0
+    End if
+    Set tx to work plus 851968
+    Set rx to work plus 860160
+    Set args to work plus 868352
+    If result of mem read u64 with (wifi st plus 56) is 3
+        If result of brcm control exchange with (wifi st,tx,rx,52,1,args,0) is below 0
+            Return 0
+        End if
+    End if
+    Run wifi recovery switch with wifi st,work
+    Run wifi open failure with wifi st,work,0
+    Set diag to result of bss addr plus 29120
+    Run mem write u64 with (diag plus 56),0
+    If (result of brcm command u32 with (wifi st,tx,rx,args,20,1)) is below 0 or (result of brcm command u32 with (wifi st,tx,rx,args,22,0)) is below 0 or (result of brcm command u32 with (wifi st,tx,rx,args,134,0)) is below 0 or (result of brcm command u32 with (wifi st,tx,rx,args,165,0)) is below 0
+        Run wifi open failure with wifi st,work,11
+        Return 0
+    End if
+    Set rc to result of brcm named iovar write with (wifi st,tx,rx,args,"bsscfg:sup_wpa",1,0)
+    If rc is below 0
+        Set rc to result of brcm named iovar write with (wifi st,tx,rx,args,"sup_wpa",0,0)
+    End if
+    If rc is below 0
+        Run wifi open failure with wifi st,work,11
+        Return 0
+    End if
+    Set rc to result of brcm named iovar write with (wifi st,tx,rx,args,"mfp",0,0)
+    If (result of wifi open disabled readback with (wifi st,work,21)) is 0 or (result of wifi open disabled readback with (wifi st,work,133)) is 0 or (result of wifi open disabled readback with (wifi st,work,164)) is 0
+        Run wifi open failure with wifi st,work,11
+        Return 0
+    End if
+    Set i to 0
+    Set drained to 0
+    While i is below 16
+        Set got to result of brcm services receive frame with (wifi st,work)
+        If got is below 0
+            Run mem write u64 with (wifi st plus 104),5
+            Run wifi open failure with wifi st,work,12
+            Return 0
+        End if
+        If got is 0
+            Set drained to 1
+            Break
+        End if
+        Increase i by 1
+    End while
+    If drained is 0
+        Run wifi open failure with wifi st,work,12
+        Return 0
+    End if
+    Set n to result of wifi open build ssid with (args,(rec plus 8),slen)
+    If n is not 36
+        Return 0
+    End if
+    Set id to result of band with (((result of mem read u64 with (wifi st plus 80)) plus 1),65535)
+    Set seq to result of mem read u64 with (wifi st plus 72)
+    Set flen to result of brcm build ioctl frame with (tx,seq,id,26,1,args,n)
+    Set rounded to result of band with ((flen plus 3),4294967292)
+    Run wifi scan clear with (tx plus flen),(rounded minus flen)
+    If (result of brcm cfg backplane window with (402653184)) is 0 or (result of sdio cmd53 write bytes with (2,32768,tx,rounded)) is 0
+        Run wifi open failure with wifi st,work,12
+        Return 0
+    End if
+    Run mem write u64 with (wifi st plus 72),(result of band with ((seq plus 1),255))
+    Run mem write u64 with (wifi st plus 80),id
+    Set ack to 0
+    Set bits to 0
+    Set start to result of pi timer us
+    While (result of pi timer us) is below start plus 30000000
+        Set got to result of brcm services receive frame with (wifi st,work)
+        If got is below 0
+            Run mem write u64 with (wifi st plus 104),5
+            Run wifi open failure with wifi st,work,12
+            Return 0
+        End if
+        If got is greater than 0
+            Set chan to result of band with ((result of mem read u8 with (rx plus 5)),15)
+            If chan is 0
+                Set rc to result of brcm control reply with (rx,got,id,26)
+                If rc is 0 minus 3
+                    Run wifi open failure with wifi st,work,13
+                    Return 0
+                End if
+                If rc is at least 0
+                    Set ack to 1
+                End if
+            Otherwise if chan is 1 or chan is 2
+                If bits is at least 0
+                    Set bits to result of wifi open event with (bits,rx,got,(rec plus 40))
+                End if
+            End if
+        End if
+        If ack is 1 and (bits is 3 or bits is below 0)
+            Break
+        End if
+        Run pi delay ms with 20
+    End while
+    If ack is not 1 or bits is not 3
+        If ack is 1
+            Set ign to result of brcm control exchange with (wifi st,tx,rx,52,1,args,0)
+        Otherwise
+            Run mem write u64 with (wifi st plus 104),5
+        End if
+        Run wifi open failure with wifi st,work,13
+        Return 0
+    End if
+    If (result of wifi open disabled readback with (wifi st,work,21)) is 0 or (result of wifi open disabled readback with (wifi st,work,133)) is 0 or (result of wifi open disabled readback with (wifi st,work,164)) is 0 or (result of wifi open identity readback with (wifi st,work,rec)) is 0
+        Set ign to result of brcm control exchange with (wifi st,tx,rx,52,1,args,0)
+        Run wifi open failure with wifi st,work,14
+        Return 0
+    End if
+    Run mem write u64 with (wifi st plus 56),3
+    If result of brcm acquire dhcp with (wifi st,work) is 0
+        Run mem write u64 with (wifi st plus 144),9
+        Run brcm services init with wifi st,work
+        If result of mem read u64 with (wifi st plus 56) is 3
+            Return 2
+        End if
+        Return 0
+    End if
+    Set probe to result of brcm probe internet with (wifi st,work)
+    Run mem write u64 with (wifi st plus 128),probe
+    Run brcm services init with wifi st,work
+    If (result of mem read u64 with (wifi st plus 56)) is 3 and (result of mem read u64 with (wifi st plus 96)) is not 0
+        Return 1
+    End if
+    Return 0
+End definition

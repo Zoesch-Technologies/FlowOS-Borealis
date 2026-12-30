@@ -1,0 +1,144 @@
+# Bounded little-endian RIFF/WAVE integer PCM decoder. Output is signed
+# little-endian PCM16 interleaved (no resample/mix/playback/device access).
+# Accepted: WAVE_FORMAT_PCM, mono/stereo, 8/16/24/32-bit, 8000..48000 Hz.
+# 8-bit unsigned centers at 128; wider sample conversion uses upper signed
+# 16 bits (discard lower precision, no dithering). Metadata only on success.
+# meta+0 sample rate, +8 channels, +16 format=5, +24 reserved media status,
+# +32 input bits, +40 frames, +48 duration ms floor, +56 output bytes,
+# +64 peak absolute signed PCM16 sample. Caller allocates 72-byte header.
+Define media wav reset with meta as whole number
+    Run mem write u64 with meta,0
+    Run mem write u64 with (meta plus 8),0
+    Run mem write u64 with (meta plus 16),0
+    Run mem write u64 with (meta plus 32),0
+    Run mem write u64 with (meta plus 40),0
+    Run mem write u64 with (meta plus 48),0
+    Run mem write u64 with (meta plus 56),0
+    Run mem write u64 with (meta plus 64),0
+End definition
+Define media wav decode with src as whole number and n as whole number and dst as whole number and cap as whole number and meta as whole number returning whole number
+    Run media wav reset with meta
+    If n is below 12 or n is greater than 65536 or cap is below 2 or cap is greater than 262144
+        Return 4
+    End if
+    If result of media be32 with (src) is not 1380533830 or result of media be32 with (src plus 8) is not 1463899717
+        Return 2
+    End if
+    If result of media le32 with (src plus 4) is not n minus 8
+        Return 3
+    End if
+    Set pos to 12
+    Set chunks to 0
+    Set havefmt to 0
+    Set haveaudio to 0
+    Set channels to 0
+    Set rate to 0
+    Set bits to 0
+    Set blocksize to 0
+    Set dataoffset to 0
+    Set databytes to 0
+    While pos is below n
+        If chunks is at least 256
+            Return 4
+        End if
+        Increase chunks by 1
+        If n minus pos is below 8
+            Return 3
+        End if
+        Set tag to result of media be32 with (src plus pos)
+        Set cnt to result of media le32 with (src plus pos plus 4)
+        Increase pos by 8
+        If cnt is greater than n minus pos
+            Return 3
+        End if
+        Set padded to cnt plus result of band with (cnt,1)
+        If padded is greater than n minus pos
+            Return 3
+        End if
+        If padded is not cnt and result of mem read u8 with (src plus pos plus cnt) is not 0
+            Return 3
+        End if
+        Set p to src plus pos
+        If tag is 1718449184
+            If havefmt is 1 or haveaudio is 1 or cnt is below 16
+                Return 3
+            End if
+            If result of media le16 with (p) is not 1
+                Return 2
+            End if
+            If cnt is not 16 and cnt is not 18
+                Return 2
+            End if
+            If cnt is 18 and result of media le16 with (p plus 16) is not 0
+                Return 2
+            End if
+            Set channels to result of media le16 with (p plus 2)
+            Set rate to result of media le32 with (p plus 4)
+            Set byterate to result of media le32 with (p plus 8)
+            Set blocksize to result of media le16 with (p plus 12)
+            Set bits to result of media le16 with (p plus 14)
+            If (channels is not 1 and channels is not 2) or rate is below 8000 or rate is greater than 48000 or (bits is not 8 and bits is not 16 and bits is not 24 and bits is not 32)
+                Return 2
+            End if
+            If blocksize is not channels multiplied by result of idiv with (bits,8) or byterate is not rate multiplied by blocksize
+                Return 3
+            End if
+            Set havefmt to 1
+        Otherwise if tag is 1684108385
+            If havefmt is not 1 or haveaudio is 1 or cnt is below 1
+                Return 3
+            End if
+            If cnt is not (result of idiv with (cnt,blocksize)) multiplied by blocksize
+                Return 3
+            End if
+            Set dataoffset to pos
+            Set databytes to cnt
+            Set haveaudio to 1
+        End if
+        Increase pos by padded
+    End while
+    If havefmt is not 1 or haveaudio is not 1 or pos is not n
+        Return 3
+    End if
+    Set frames to result of idiv with (databytes,blocksize)
+    Set samples to frames multiplied by channels
+    Set outputbytes to samples multiplied by 2
+    If frames is below 1 or frames is greater than 65536 or outputbytes is greater than cap
+        Return 4
+    End if
+    Set samplebytes to result of idiv with (bits,8)
+    Set p to src plus dataoffset
+    Set i to 0
+    Set peak to 0
+    While i is below samples
+        Set v to 0
+        If samplebytes is 1
+            Set v to (result of mem read u8 with (p) minus 128) multiplied by 256
+        Otherwise
+            # Upper 16 bits of little-endian signed 16/24/32-bit sample.
+            Set v to result of media le16 with (p plus samplebytes minus 2)
+            If v is at least 32768
+                Decrease v by 65536
+            End if
+        End if
+        Set magnitude to v
+        If magnitude is below 0
+            Set magnitude to 0 minus magnitude
+        End if
+        If magnitude is greater than peak
+            Set peak to magnitude
+        End if
+        Run mem write u16 with (dst plus i multiplied by 2), v
+        Increase p by samplebytes
+        Increase i by 1
+    End while
+    Run mem write u64 with meta,rate
+    Run mem write u64 with (meta plus 8),channels
+    Run mem write u64 with (meta plus 16),5
+    Run mem write u64 with (meta plus 32),bits
+    Run mem write u64 with (meta plus 40),frames
+    Run mem write u64 with (meta plus 48),(result of idiv with ((frames multiplied by 1000),rate))
+    Run mem write u64 with (meta plus 56),outputbytes
+    Run mem write u64 with (meta plus 64),peak
+    Return 1
+End definition

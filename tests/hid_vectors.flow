@@ -1,0 +1,296 @@
+# No live controller: simulate DMA event entries and validate the actual ported
+# driver's keyboard/mouse handling and firmware-window translation.
+Define k clear mem with ptr as whole number and nbytes as whole number
+    Set i to 0
+    While i is below nbytes
+        Run mem write u64 with (ptr plus i), 0
+        Increase i by 8
+    End while
+End definition
+# Isolated synthetic vectors have no VideoCore reset service.
+Define mbox call with buf as whole number and chan as whole number returning whole number
+    Return 0
+End definition
+Define pi boot stage with msg as text
+    Run uart putln with msg
+End definition
+Define hid verify with name as text and got as whole number and expected as whole number
+    If got is expected
+        Run uart puts with "PASS "
+    Otherwise
+        Run uart puts with "FAIL "
+    End if
+    Run uart putln with name
+End definition
+Define hid test event with st as whole number and idx as whole number and residual as whole number
+    Set pos to st plus 12288 plus idx multiplied by 16
+    Run mem write u32 with (pos plus 8), (16777216 plus residual)
+    # Transfer Event type 32, slot 1, endpoint DCI 3, cycle bit 1.
+    Run mem write u32 with (pos plus 12), 17006593
+End definition
+Define kernel main
+    Run pi uart0 init
+    Set st to 33554432
+    Run k clear mem with st, 65536
+    Set fake op to st plus 24576
+    Set fake rt to st plus 28672
+    Set fake db to st plus 32768
+    Set ring to st plus 36864
+    Set rbuf to st plus 38912
+    Set mstate to st plus 40960
+    Set he to st plus 512
+    Run mem write u64 with st, 1
+    Run mem write u64 with (st plus 16), fake op
+    Run mem write u64 with (st plus 24), fake rt
+    Run mem write u64 with (st plus 32), fake db
+    Run mem write u64 with (st plus 80), 1
+    Run mem write u64 with (st plus 192), 1
+    Run mem write u64 with he, 1
+    Run mem write u64 with (he plus 8), 1
+    Run mem write u64 with (he plus 16), 1
+    Run mem write u64 with (he plus 24), 3
+    Run mem write u64 with (he plus 32), 8
+    Run mem write u64 with (he plus 40), ring
+    Run mem write u64 with (he plus 48), 4294967296
+    Run mem write u64 with (he plus 56), rbuf
+    Run mem write u8 with (rbuf plus 2), 31
+    Run hid test event with st, 0, 0
+    Set ign to result of xhci poll ctrl with (st, st, mstate, 1280, 720)
+    Run hid verify with "KEYBOARD_2", (result of xhci pop key with (st)), 50
+    Run hid test event with st, 1, 0
+    Set ign to result of xhci poll ctrl with (st, st, mstate, 1280, 720)
+    Run hid verify with "KEYBOARD_NO_DUPLICATE", (result of xhci pop key with (st)), 0
+    Run mem write u8 with (rbuf plus 2), 4
+    Run hid test event with st, 2, 6
+    Set ign to result of xhci poll ctrl with (st, st, mstate, 1280, 720)
+    Run hid verify with "SHORT_REPORT_REJECTED", (result of xhci pop key with (st)), 0
+    Run mem write u8 with rbuf, 2
+    Run hid test event with st, 3, 0
+    Set ign to result of xhci poll ctrl with (st, st, mstate, 1280, 720)
+    Run hid verify with "SHIFT_A", (result of xhci pop key with (st)), 65
+    Run mem write u64 with (he plus 8), 2
+    Run mem write u64 with (he plus 32), 4
+    Run mem write u64 with mstate, 2
+    Run mem write u64 with (mstate plus 8), 718
+    Run mem write u8 with rbuf, 1
+    Run mem write u8 with (rbuf plus 1), 251
+    Run mem write u8 with (rbuf plus 2), 9
+    Run hid test event with st, 4, 0
+    Set ign to result of xhci poll ctrl with (st, st, mstate, 1280, 720)
+    Run hid verify with "MOUSE_X_CLAMP", (result of mem read u64 with (mstate)), 0
+    Run hid verify with "MOUSE_Y_CLAMP", (result of mem read u64 with (mstate plus 8)), 718
+    Run hid verify with "MOUSE_BUTTON", (result of mem read u64 with (mstate plus 16)), 1
+    Run hid verify with "EVENT_RING_CONSUMED", (result of mem read u64 with (st plus 72)), 5
+    # CPU outbound [0x600000000,0x63fffffff], bus base 0xc0000000.
+    Run hid verify with "BAR_TRANSLATION", (result of pi pcie translate outbound with (3221291008, 3221225472, 1072693248, 6, 6)), 25769869312
+    Run hid verify with "BAR_OUTSIDE", (result of pi pcie translate outbound with (2147483648, 3221225472, 1072693248, 6, 6)), 0
+    # Command completions must match the submitted TRB pointer.
+    Set cevent to st plus 12288 plus 5 multiplied by 16
+    Run mem write u64 with cevent, (st plus 8192 plus 16)
+    Run mem write u32 with (cevent plus 8), 33554432
+    Run mem write u32 with (cevent plus 12), 33793
+    Set cevent2 to cevent plus 16
+    Run mem write u64 with cevent2, (st plus 8192)
+    Run mem write u32 with (cevent2 plus 8), 16777216
+    Run mem write u32 with (cevent2 plus 12), 33793
+    Run mem write u64 with (st plus 64), 1
+    Run hid verify with "COMMAND_POINTER_MATCH", (result of xhci submit cmd with (st, 0, 0, 0, 23552)), 256
+    Run hid verify with "STALE_COMMAND_SKIPPED", (result of mem read u64 with (st plus 72)), 7
+    Run xhci record cc with st, 0
+    Run hid verify with "TIMEOUT_RECORDED", (result of mem read u64 with (st plus 296)), 0
+    Run hid verify with "INBOUND_4G_ENCODING", (result of pi pcie ibar power with (32)), 17
+    Run hid verify with "BAR_4K_SIZE", (result of pi pcie bar size with (4294963204)), 4096
+    Run hid verify with "BAR_64K_SIZE", (result of pi pcie bar size with (4294901764)), 65536
+    Run hid verify with "BAR_INVALID_SIZE", (result of pi pcie bar size with (4294770692)), 0
+    Run hid verify with "PRESERVE_UNRELATED_BITS", (result of pi pcie replace bits with (255, 3, 1)), 253
+    Run hid verify with "RESET_ASSERT_LATCH", (result of pi pcie reset bits match with (259, 3)), 1
+    Run hid verify with "RESET_RELEASE_LATCH", (result of pi pcie reset bits match with (257, 1)), 1
+    Run hid verify with "RESET_ABSENT_READ", (result of pi pcie reset bits match with (0, 3)), 0
+    Run hid verify with "RESET_ABORT_READ", (result of pi pcie reset bits match with (4294967295, 3)), 0
+    # Simulate an idle mouse report arriving while a later device command
+    # is outstanding. It must be queued rather than silently discarded.
+    Set evpos to st plus 12288 plus 7 multiplied by 16
+    Run mem write u32 with (evpos plus 8), 218103809
+    Run mem write u32 with (evpos plus 12), 17006593
+    Set cmdpos to evpos plus 16
+    Run mem write u64 with cmdpos, (st plus 8192 plus 16)
+    Run mem write u32 with (cmdpos plus 8), 16777216
+    Run mem write u32 with (cmdpos plus 12), 33793
+    Run mem write u8 with rbuf, 0
+    Run mem write u8 with (rbuf plus 1), 9
+    Run mem write u8 with (rbuf plus 2), 0
+    Run hid verify with "COMMAND_WITH_MOUSE_PENDING", (result of xhci submit cmd with (st, 0, 0, 0, 23552)), 256
+    Run hid verify with "MOUSE_EVENT_DEFERRED", (result of mem read u64 with (st plus 440)), 1
+    Run hid verify with "DEFERRED_MOUSE_PROCESSED", (result of xhci poll ctrl with (st, st, mstate, 1280, 720)), 1
+    Run hid verify with "DEFERRED_MOUSE_X", (result of mem read u64 with (mstate)), 9
+    Run hid verify with "DEFERRED_EVENT_HW_CURSOR_UNCHANGED", (result of mem read u64 with (st plus 72)), 9
+    Run hid verify with "DEFERRED_QUEUE_DRAINED", (result of mem read u64 with (st plus 448)), 1
+    Run hid verify with "MOUSE_LAST_CC_SHORT_PACKET", (result of mem read u64 with (st plus 472)), 13
+    Run hid verify with "MOUSE_ACTUAL_THREE_BYTES", (result of mem read u64 with (st plus 480)), 3
+    Run hid verify with "MOUSE_REPORT_COUNT", (result of mem read u64 with (st plus 240)), 2
+    # EP0 also drains a simultaneous HID event. A bad residual cannot wrap
+    # the length and be interpreted as a valid mouse report.
+    Set evpos to st plus 12288 plus 9 multiplied by 16
+    Run mem write u32 with (evpos plus 8), 16777225
+    Run mem write u32 with (evpos plus 12), 17006593
+    Set ep0pos to evpos plus 16
+    Run mem write u32 with (ep0pos plus 8), 16777216
+    Run mem write u32 with (ep0pos plus 12), 16875521
+    Run hid verify with "EP0_COMPLETION_WITH_MOUSE", (result of xhci poll ep0 event with (st, 1, 20)), 1
+    Run hid verify with "EP0_DEFERRED_MOUSE", (result of mem read u64 with (st plus 440)), 2
+    Run hid verify with "INVALID_MOUSE_LENGTH_NO_MOTION", (result of xhci poll ctrl with (st, st, mstate, 1280, 720)), 0
+    Run hid verify with "MOUSE_BAD_RESIDUAL_COUNT", (result of mem read u64 with (st plus 496)), 1
+    Run hid verify with "MOUSE_BAD_RESIDUAL_ACTUAL", (result of mem read u64 with (st plus 480)), 0
+    # BOT command packet and descriptor validation; no physical drive touched.
+    Set cbw to st plus 45056
+    Run hid verify with "BOT_READ10_ALLOWED", (result of pi usb bot cbw with (cbw, 17, 40, 305419896, 512)), 1
+    Run hid verify with "BOT_CBW_SIGNATURE", (result of mem read u32 with (cbw)), 1128420181
+    Run hid verify with "BOT_CBW_LENGTH", (result of mem read u32 with (cbw plus 8)), 512
+    Run hid verify with "BOT_CBW_DIRECTION_IN", (result of mem read u8 with (cbw plus 12)), 128
+    Run hid verify with "BOT_CBW_CDB_LENGTH", (result of mem read u8 with (cbw plus 14)), 10
+    Run hid verify with "BOT_READ10_LBA_BE", (result of pi usb be32 with (cbw plus 17)), 305419896
+    Run hid verify with "BOT_READ10_BLOCKS", (result of mem read u8 with (cbw plus 23)), 1
+    Run hid verify with "BOT_WRITE10_REJECTED", (result of pi usb bot cbw with (cbw, 17, 42, 1, 512)), 0
+    Run hid verify with "BOT_FORMAT_REJECTED", (result of pi usb bot cbw with (cbw, 17, 4, 0, 0)), 0
+    Set csw to cbw plus 64
+    Run mem write u32 with csw, 1396855637
+    Run mem write u32 with (csw plus 4), 17
+    Run mem write u32 with (csw plus 8), 0
+    Run hid verify with "BOT_CSW_VALID", (result of pi usb bot csw with (csw, 17, 512, 512)), 1
+    Run hid verify with "BOT_CSW_WRONG_TAG", (result of pi usb bot csw with (csw, 18, 512, 512)), 0
+    Run hid verify with "BOT_CSW_SHORT_DATA", (result of pi usb bot csw with (csw, 17, 512, 511)), 0
+    Run mem write u8 with (csw plus 12), 1
+    Run hid verify with "BOT_CSW_COMMAND_FAILED", (result of pi usb bot csw with (csw, 17, 512, 512)), 2
+    Run mem write u8 with (csw plus 12), 2
+    Run hid verify with "BOT_CSW_PHASE_ERROR", (result of pi usb bot csw with (csw, 17, 512, 512)), 0
+
+    # Descriptor sequence: config, BOT interface 2, bulk IN 83, SS companion,
+    # bulk OUT 04, SS companion. Byte fields are explicit and unaligned.
+    Set desc to cbw plus 256
+    Set mat to cbw plus 512
+    Run k clear mem with desc, 256
+    Run mem write u8 with desc, 9
+    Run mem write u8 with (desc plus 1), 2
+    Run mem write u8 with (desc plus 9), 9
+    Run mem write u8 with (desc plus 10), 4
+    Run mem write u8 with (desc plus 11), 2
+    Run mem write u8 with (desc plus 14), 8
+    Run mem write u8 with (desc plus 15), 6
+    Run mem write u8 with (desc plus 16), 80
+    Run mem write u8 with (desc plus 18), 7
+    Run mem write u8 with (desc plus 19), 5
+    Run mem write u8 with (desc plus 20), 131
+    Run mem write u8 with (desc plus 21), 2
+    Run mem write u8 with (desc plus 23), 4
+    Run mem write u8 with (desc plus 25), 6
+    Run mem write u8 with (desc plus 26), 48
+    Run mem write u8 with (desc plus 27), 3
+    Run mem write u8 with (desc plus 31), 7
+    Run mem write u8 with (desc plus 32), 5
+    Run mem write u8 with (desc plus 33), 4
+    Run mem write u8 with (desc plus 34), 2
+    Run mem write u8 with (desc plus 36), 4
+    Run mem write u8 with (desc plus 38), 6
+    Run mem write u8 with (desc plus 39), 48
+    Run mem write u8 with (desc plus 40), 1
+    Run hid verify with "BOT_DESCRIPTOR_MATCH", (result of pi usb msc match with (desc, 44, mat)), 1
+    Run hid verify with "BOT_DESCRIPTOR_IFACE", (result of mem read u64 with (mat)), 2
+    Run hid verify with "BOT_DESCRIPTOR_IN", (result of mem read u64 with (mat plus 8)), 131
+    Run hid verify with "BOT_DESCRIPTOR_IN_MPS", (result of mem read u64 with (mat plus 16)), 1024
+    Run hid verify with "BOT_DESCRIPTOR_BURST", (result of mem read u64 with (mat plus 24)), 3
+    Run hid verify with "BOT_DESCRIPTOR_OUT", (result of mem read u64 with (mat plus 32)), 4
+    Run hid verify with "BOT_DESCRIPTOR_OUT_BURST", (result of mem read u64 with (mat plus 48)), 1
+    Run mem write u8 with (desc plus 16), 98
+    Run hid verify with "BOT_UAS_REJECTED", (result of pi usb msc match with (desc, 44, mat)), 0
+    Run mem write u8 with (desc plus 16), 80
+    Run hid verify with "BOT_TRUNCATED_DESCRIPTOR_REJECTED", (result of pi usb msc match with (desc, 43, mat)), 0
+
+    # Synthetic bulk event interleaved with mouse report. Poll must preserve
+    # HID event and accept only matching slot/DCI/TRB pointer.
+    Set bp to st plus 12288 plus 11 multiplied by 16
+    Run mem write u32 with (bp plus 8), 16777216
+    Run mem write u32 with (bp plus 12), 17006593
+    Set bp2 to bp plus 16
+    Run mem write u64 with bp2, (st plus 49152)
+    Run mem write u32 with (bp2 plus 8), 16777216
+    Run mem write u32 with (bp2 plus 12), 17334273
+    Run hid verify with "BOT_MATCHED_BULK_EVENT", (result of pi usb bulk poll with (st, 1, 8, st plus 49152, 31)), 1
+    Run hid verify with "BOT_BULK_ACTUAL", (result of mem read u64 with (st plus 3200)), 31
+    Run hid verify with "BOT_BULK_PRESERVED_HID", (result of mem read u64 with (st plus 440)), 3
+    Run hid verify with "NOTES_WRITE_CBW_ONLY_RESERVED", (result of pi usb bot note cbw with (cbw, 18, 133122, 1)), 1
+    Run hid verify with "NOTES_WRITE_DIRECTION_OUT", (result of mem read u8 with (cbw plus 12)), 0
+    Run hid verify with "NOTES_WRITE_OPCODE", (result of mem read u8 with (cbw plus 15)), 42
+    Run hid verify with "NOTES_WRITE_LBA", (result of pi usb be32 with (cbw plus 17)), 133122
+    Run hid verify with "NOTES_WRITE_ONE_SECTOR", (result of mem read u8 with (cbw plus 23)), 1
+    Run hid verify with "NOTES_MBR_WRITE_REFUSED", (result of pi usb bot note cbw with (cbw, 18, 0, 1)), 0
+    Run hid verify with "NOTES_FAT_WRITE_REFUSED", (result of pi usb bot note cbw with (cbw, 18, 2048, 1)), 0
+    Run hid verify with "NOTES_VAULT_HEADER_WRITE_REFUSED", (result of pi usb bot note cbw with (cbw, 18, 133120, 1)), 0
+    Run hid verify with "NOTES_OUTSIDE_SLOT_REFUSED", (result of pi usb bot note cbw with (cbw, 18, 133129, 1)), 0
+    Run hid verify with "NOTES_SYNC_SLOT_ALLOWED", (result of pi usb bot note cbw with (cbw, 19, 133125, 2)), 1
+    Run hid verify with "NOTES_SYNC_OPCODE", (result of mem read u8 with (cbw plus 15)), 53
+    Run hid verify with "NOTES_SYNC_FOUR_SECTORS", (result of mem read u8 with (cbw plus 23)), 4
+    Run hid verify with "NOTES_UNVALIDATED_PACKET_REFUSED", (result of pi usb bot note packet with (st, 133121, cbw, 1)), 0
+    Run hid verify with "BOT_COUNT_ONE", (result of pi usb msc count with (desc, 44)), 1
+    Run mem write u8 with (desc plus 44), 9
+    Run mem write u8 with (desc plus 45), 4
+    Run mem write u8 with (desc plus 46), 3
+    Run mem write u8 with (desc plus 49), 8
+    Run mem write u8 with (desc plus 50), 6
+    Run mem write u8 with (desc plus 51), 80
+    Run hid verify with "BOT_COUNT_TWO_INTERFACES", (result of pi usb msc count with (desc, 53)), 2
+    Run hid verify with "BOT_COUNT_TRUNCATED_UNKNOWN", (result of pi usb msc count with (desc, 52)), (0 minus 1)
+    Run pi usb msc observe with st, 1
+    Run hid verify with "BOT_FIRST_OBSERVED", (result of mem read u64 with (st plus 3264)), 1
+    Run pi usb msc observe with st, 1
+    Run hid verify with "BOT_SECOND_OBSERVED", (result of mem read u64 with (st plus 3264)), 2
+    Run pi usb msc observe with st, 1
+    Run hid verify with "BOT_AMBIGUITY_SATURATES", (result of mem read u64 with (st plus 3264)), 2
+    Run pi usb msc observe with st, (0 minus 1)
+    Run hid verify with "BOT_UNCERTAIN_LATCH", (result of mem read u64 with (st plus 3296)), 1
+
+    # Synthetic direct root port and configured output slot context.
+    Run mem write u64 with (st plus 3072), 1
+    Run mem write u64 with (st plus 3080), 1
+    Run mem write u64 with (st plus 3264), 1
+    Run mem write u64 with (st plus 3272), 1
+    Run mem write u64 with (st plus 3280), 1
+    Run mem write u64 with (st plus 3288), 0
+    Run mem write u64 with (st plus 3296), 0
+    Run mem write u64 with (st plus 48), 4
+    Set dc to st plus 53248
+    Run mem write u64 with (st plus 1080), dc
+    Run mem write u32 with (dc plus 4), 65536
+    Run mem write u32 with (dc plus 12), 402653184
+    Run mem write u32 with (fake op plus 1024), 3
+    Run pi usb storage seal topology with st, 1
+    Run hid verify with "NOTES_TOPOLOGY_SEALED", (result of mem read u64 with (st plus 3312)), 1
+    Run hid verify with "NOTES_DIRECT_STABLE_MEDIA", (result of pi usb notes media exclusive with (st)), 1
+    Run mem write u64 with (st plus 3264), 2
+    Run hid verify with "NOTES_MULTIPLE_BOT_DRIVER_REFUSED", (result of pi usb notes media exclusive with (st)), 0
+    Run hid verify with "READ_ONLY_FIRST_BOT_ALLOWED", (result of pi usb storage link present with (st)), 1
+    Run mem write u64 with (st plus 3264), 1
+    Run mem write u64 with (st plus 3296), 1
+    Run hid verify with "NOTES_UNCERTAIN_CONFIG_REFUSED", (result of pi usb notes media exclusive with (st)), 0
+    Run mem write u64 with (st plus 3296), 0
+    Run mem write u64 with (st plus 3280), 0
+    Run hid verify with "NOTES_HUB_CHILD_REFUSED", (result of pi usb notes media exclusive with (st)), 0
+    Run mem write u64 with (st plus 3280), 1
+    Run mem write u32 with (fake op plus 1040), 3
+    Run hid verify with "NOTES_UNSEEN_SS_HOTPLUG_REFUSED", (result of pi usb notes media exclusive with (st)), 0
+    Run hid verify with "HOTPLUG_UNCERTAINTY_LATCH", (result of mem read u64 with (st plus 3296)), 1
+    Run mem write u32 with (fake op plus 1040), 0
+    Run mem write u64 with (st plus 3296), 0
+    Run mem write u64 with (st plus 3160), 1
+    Run mem write u64 with (st plus 2816), 1
+    Run mem write u64 with (st plus 2848), 1
+    Run mem write u64 with (st plus 3328), 1
+    Run mem write u32 with (fake op plus 1024), 131075
+    Run hid verify with "NOTES_CHANGED_PORT_REFUSED", (result of pi usb notes media exclusive with (st)), 0
+    Run hid verify with "STORAGE_STALE_LATCH", (result of mem read u64 with (st plus 3288)), 1
+    Run hid verify with "STORAGE_CAPACITY_INVALIDATED", (result of mem read u64 with (st plus 3160)), 0
+    Run hid verify with "STORAGE_FAT_INVALIDATED", (result of mem read u64 with (st plus 3328)), 0
+    Run hid verify with "STORAGE_WRITE_INTENT_INVALIDATED", (result of mem read u64 with (st plus 2848)), 0
+    Run mem write u32 with (fake op plus 1024), 3
+    Run hid verify with "STALE_REPLUG_REFUSED", (result of pi usb storage link present with (st)), 0
+    Run uart putln with "HID_VECTOR_DONE"
+End definition

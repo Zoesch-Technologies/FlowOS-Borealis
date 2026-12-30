@@ -1,0 +1,239 @@
+{
+  "schema": "flow-marketplace-seed/1",
+  "catalog_id": "zoesch-technologies-owner-preview",
+  "observed_at": "2026-12-30T09:01:57Z",
+  "distribution_scope": "owner-only; private repository metadata must not be published without permission",
+  "target": {
+    "os": "FlowOS 2 Borealis (development)",
+    "architecture": "aarch64",
+    "platform": "raspberry-pi-4-bcm2711"
+  },
+  "download_enabled": false,
+  "signed_catalog": false,
+  "notice": "Development seed, not an authoritative signed catalog. No installable external package artifacts or download URLs are verified. Source repositories and operating system images are not native application packages.",
+  "categories": [
+    {
+      "id": "built-in",
+      "label": "Built-in",
+      "entries": [
+        {
+          "id": "com.zoesch.astral.settings",
+          "name": "Settings",
+          "detail": "Wi-Fi and hardware diagnostics",
+          "status": "included",
+          "app_view": 1,
+          "package": null
+        },
+        {
+          "id": "com.zoesch.astral.calculator",
+          "name": "Calculator",
+          "detail": "Fixed-point arithmetic and keypad",
+          "status": "included",
+          "app_view": 2,
+          "package": null
+        },
+        {
+          "id": "com.zoesch.astral.notes",
+          "name": "Notes",
+          "detail": "Editable notes; VaultFS Save/Load when available",
+          "status": "candidate",
+          "app_view": 3,
+          "package": null
+        },
+        {
+          "id": "com.zoesch.astral.terminal",
+          "name": "Terminal",
+          "detail": "Native diagnostic commands, not a general shell",
+          "status": "included",
+          "app_view": 4,
+          "package": null
+        },
+        {
+          "id": "com.zoesch.astral.flowbench",
+          "name": "FlowBench",
+          "detail": "Measured integer-workload timing",
+          "status": "included",
+          "app_view": 5,
+          "package": null
+        },
+        {
+          "id": "com.zoesch.astral.files",
+          "name": "Files",
+          "detail": "Native storage reader candidate",
+          "status": "candidate",
+          "app_view": 6,
+          "package": null
+        },
+        {
+          "id": "com.zoesch.astral.browser",
+          "name": "FlowBrowser diagnostics",
+          "detail": "Connectivity diagnostics; full browser and HTTPS pending",
+          "status": "limited",
+          "app_view": 7,
+          "package": null
+        },
+        {
+          "id": "com.zoesch.astral.flowcode",
+          "name": "FlowCode",
+          "detail": "Session source editor and limited runner; not full compiler",
+          "status": "candidate",
+          "app_view": 8,
+          "package": null
+        },
+        {
+          "id": "com.zoesch.astral.flowword",
+          "name": "FlowWord",
+          "detail": "Session document editor; no Office formats or persistence",
+          "status": "candidate",
+          "app_view": 11,
+          "package": null
+        },
+        {
+          "id": "com.zoesch.astral.flowmedia",
+          "name": "FlowMedia",
+          "detail": "Image/WAV/MJPEG AVI preview; playback pending",
+          "status": "limited",
+          "app_view": 10,
+          "package": null
+        }
+      ]
+    },
+    {
+      "id": "projects",
+      "label": "Projects",
+      "entries": [
+        {
+          "id": "com.zoesch.flow",
+          "name": "Flow",
+          "detail": "Programming language, compiler and SDK source",
+          "status": "source-only",
+          "app_view": null,
+          "package": null,
+          "source": {
+            "repository": "zoeschlucas-design/Flow",
+            "branch": "main",
+            "visibility": "public",
+            "readme_blob_sha": "36b0471e5b1bb054475cb6b9ef10d1920f876413",
+            "classification": "toolchain; no verified native Astral application bundle"
+          }
+        },
+        {
+          "id": "com.zoesch.flowdev",
+          "name": "FlowDev",
+          "detail": "Historical Rust bootstrap and development tools",
+          "status": "historical-source",
+          "app_view": null,
+          "package": null,
+          "source": {
+            "repository": "zoeschlucas-design/FlowDev",
+            "branch": "main",
+            "visibility": "public",
+            "readme_blob_sha": "be4f4ae278266eb594b41c259e77768d6939e25d",
+            "classification": "legacy bootstrap; not an Astral app"
+          }
+        },
+        {
+          "id": "com.zoesch.flowos",
+          "name": "FlowOS",
+          "detail": "Separate x86-64 UEFI operating system",
+          "status": "system-image",
+          "app_view": null,
+          "package": null,
+          "source": {
+            "repository": "zoeschlucas-design/FlowOS",
+            "branch": "main",
+            "visibility": "private",
+            "readme_blob_sha": "aa19ebc0ed759cce058c1ab4b0a485d1b27b1051",
+            "declared_version": "2.0.0",
+            "classification": "x86-64 bare-metal OS; incompatible with native Pi app ABI"
+          }
+        },
+        {
+          "id": "com.zoesch.flowos-pi",
+          "name": "FlowOS-Pi",
+          "detail": "Astral's native Pi 4 operating system image",
+          "status": "system-image",
+          "app_view": null,
+          "package": null,
+          "source": {
+            "repository": "zoeschlucas-design/FlowOS-Pi",
+            "branch": "main",
+            "visibility": "private",
+            "readme_blob_sha": "ccd8c78b65a385f7245548ecba4134939285bfe0",
+            "declared_version": "1.0.0",
+            "classification": "ARM64 firmware boot image; not an application bundle"
+          }
+        },
+        {
+          "id": "com.zoesch.flowserver",
+          "name": "FlowServer",
+          "detail": "Server OS and networking tools; different platform",
+          "status": "system-image",
+          "app_view": null,
+          "package": null,
+          "source": {
+            "repository": "zoeschlucas-design/FlowServer",
+            "branch": "main",
+            "visibility": "private",
+            "readme_blob_sha": "78e71058710b67536adbcd8b2904efbbb736a178",
+            "declared_version": "1.0.0",
+            "classification": "FlowOS server edition; no verified Astral app bundle"
+          }
+        },
+        {
+          "id": "com.zoesch.flowcar",
+          "name": "FlowCar",
+          "detail": "Automotive dashboard requires Raspberry Pi OS Lite",
+          "status": "other-runtime",
+          "app_view": null,
+          "package": null,
+          "source": {
+            "repository": "zoeschlucas-design/FlowCar",
+            "branch": "main",
+            "visibility": "private",
+            "readme_blob_sha": "7698b77aab15499c1861daff22d8a38a17019438",
+            "declared_version": "1.1.1",
+            "classification": "Python/browser/BlueZ Pi OS kiosk; no native Astral port"
+          }
+        },
+        {
+          "id": "com.zoesch.flowengine",
+          "name": "FlowEngine",
+          "detail": "Repository exists; no source content verified",
+          "status": "empty-repository",
+          "app_view": null,
+          "package": null,
+          "source": {
+            "repository": "zoeschlucas-design/FlowEngine",
+            "branch": "main",
+            "visibility": "private",
+            "readme_blob_sha": null,
+            "classification": "GitHub contents API returned repository empty; no source package"
+          }
+        }
+      ]
+    },
+    {
+      "id": "pending-ports",
+      "label": "Pending ports",
+      "entries": [
+        {
+          "id": "com.zoesch.astral.flowguard",
+          "name": "FlowGuard",
+          "detail": "Security policy and management services pending",
+          "status": "port-required",
+          "app_view": null,
+          "package": null
+        },
+        {
+          "id": "com.zoesch.astral.trash",
+          "name": "Trash",
+          "detail": "File deletion and recovery services not enabled",
+          "status": "port-required",
+          "app_view": null,
+          "package": null
+        }
+      ]
+    }
+  ]
+}

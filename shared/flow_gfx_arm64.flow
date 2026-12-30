@@ -1,0 +1,588 @@
+# FlowOS-Pi 32-bit Liquid Glass Framebuffer Graphics Engine (ARM64)
+# Supports RGB/BGR pixel order normalization, smooth vertical/horizontal gradients,
+# rounded panels, drop shadows, 8x16 bitmap typography, icons, and double-buffer flush.
+
+Define gfx color with ctx as whole number and r as whole number and g as whole number and b as whole number returning whole number
+    Set pord to result of mem read u64 with (ctx plus 56)
+    If pord is 1
+        # RGB order (0xFFBBGGRR in little-endian memory -> R in byte 0, G in byte 1, B in byte 2)
+        Return result of bor with (result of bor with (result of bor with (r, result of bshl with (g, 8)), result of bshl with (b, 16)), 4278190080)
+    End if
+    # BGR order (0xFFRRGGBB in little-endian memory -> B in byte 0, G in byte 1, R in byte 2)
+    Return result of bor with (result of bor with (result of bor with (b, result of bshl with (g, 8)), result of bshl with (r, 16)), 4278190080)
+End definition
+
+Define gfx rgb with ctx as whole number and hex24 as whole number returning whole number
+    Set r to result of band with (result of bshr with (hex24, 16), 255)
+    Set g to result of band with (result of bshr with (hex24, 8), 255)
+    Set b to result of band with (hex24, 255)
+    Return result of gfx color with (ctx, r, g, b)
+End definition
+
+Define gfx put pixel with ctx as whole number and x as whole number and y as whole number and col as whole number
+    Set w to result of mem read u64 with (ctx plus 16)
+    Set h to result of mem read u64 with (ctx plus 24)
+    If x is below 0 or y is below 0 or x is at least w or y is at least h
+        Return
+    End if
+    Set buf to result of mem read u64 with (ctx plus 0)
+    Set pitch to result of mem read u64 with (ctx plus 32)
+    Run mem write u32 with (buf plus y multiplied by pitch plus x multiplied by 4), col
+End definition
+
+Define gfx fill rect with ctx as whole number and x as whole number and y as whole number and rw as whole number and rh as whole number and col as whole number
+    Set w to result of mem read u64 with (ctx plus 16)
+    Set h to result of mem read u64 with (ctx plus 24)
+    Set x0 to x
+    Set y0 to y
+    Set x1 to x plus rw
+    Set y1 to y plus rh
+    If x0 is below 0
+        Set x0 to 0
+    End if
+    If y0 is below 0
+        Set y0 to 0
+    End if
+    If x1 is greater than w
+        Set x1 to w
+    End if
+    If y1 is greater than h
+        Set y1 to h
+    End if
+    If x0 is at least x1 or y0 is at least y1
+        Return
+    End if
+    Set buf to result of mem read u64 with (ctx plus 0)
+    Set pitch to result of mem read u64 with (ctx plus 32)
+    Set pair to result of bor with (col, result of bshl with (col, 32))
+    Set py to y0
+    While py is below y1
+        Set addr to buf plus py multiplied by pitch plus x0 multiplied by 4
+        Set endaddr to addr plus (x1 minus x0) multiplied by 4
+        If result of band with (addr, 7) is not 0
+            Run mem write u32 with addr, col
+            Increase addr by 4
+        End if
+        While addr plus 64 is at most endaddr
+            Run mem write u64 with (addr plus 0), pair
+            Run mem write u64 with (addr plus 8), pair
+            Run mem write u64 with (addr plus 16), pair
+            Run mem write u64 with (addr plus 24), pair
+            Run mem write u64 with (addr plus 32), pair
+            Run mem write u64 with (addr plus 40), pair
+            Run mem write u64 with (addr plus 48), pair
+            Run mem write u64 with (addr plus 56), pair
+            Increase addr by 64
+        End while
+        While addr plus 8 is at most endaddr
+            Run mem write u64 with addr, pair
+            Increase addr by 8
+        End while
+        If addr plus 4 is at most endaddr
+            Run mem write u32 with addr, col
+        End if
+        Increase py by 1
+    End while
+End definition
+
+Define gfx blend pixel with ctx as whole number and x as whole number and y as whole number and r as whole number and g as whole number and b as whole number and alpha as whole number
+    Set w to result of mem read u64 with (ctx plus 16)
+    Set h to result of mem read u64 with (ctx plus 24)
+    If x is below 0 or y is below 0 or x is at least w or y is at least h
+        Return
+    End if
+    Set buf to result of mem read u64 with (ctx plus 0)
+    Set pitch to result of mem read u64 with (ctx plus 32)
+    Set addr to buf plus y multiplied by pitch plus x multiplied by 4
+    Set dst to result of mem read u32 with (addr)
+    Set pord to result of mem read u64 with (ctx plus 56)
+    Set dr to 0
+    Set dg to 0
+    Set db to 0
+    If pord is 1
+        Set dr to result of band with (dst, 255)
+        Set dg to result of band with (result of bshr with (dst, 8), 255)
+        Set db to result of band with (result of bshr with (dst, 16), 255)
+    Otherwise
+        Set db to result of band with (dst, 255)
+        Set dg to result of band with (result of bshr with (dst, 8), 255)
+        Set dr to result of band with (result of bshr with (dst, 16), 255)
+    End if
+    Set inv to 255 minus alpha
+    Set nr to result of bshr with ((r multiplied by alpha plus dr multiplied by inv), 8)
+    Set ng to result of bshr with ((g multiplied by alpha plus dg multiplied by inv), 8)
+    Set nb to result of bshr with ((b multiplied by alpha plus db multiplied by inv), 8)
+    Run mem write u32 with addr, (result of gfx color with (ctx, nr, ng, nb))
+End definition
+
+Define gfx fill glass with ctx as whole number and x as whole number and y as whole number and rw as whole number and rh as whole number and hex24 as whole number and alpha as whole number
+    Set r to result of band with (result of bshr with (hex24, 16), 255)
+    Set g to result of band with (result of bshr with (hex24, 8), 255)
+    Set b to result of band with (hex24, 255)
+    Set py to y
+    Set y1 to y plus rh
+    While py is below y1
+        Set px to x
+        Set x1 to x plus rw
+        While px is below x1
+            Run gfx blend pixel with ctx, px, py, r, g, b, alpha
+            Increase px by 1
+        End while
+        Increase py by 1
+    End while
+End definition
+
+Define gfx fill vgrad with ctx as whole number and x as whole number and y as whole number and rw as whole number and rh as whole number and hex top as whole number and hex bot as whole number
+    Set r0 to result of band with (result of bshr with (hex top, 16), 255)
+    Set g0 to result of band with (result of bshr with (hex top, 8), 255)
+    Set b0 to result of band with (hex top, 255)
+    Set r1 to result of band with (result of bshr with (hex bot, 16), 255)
+    Set g1 to result of band with (result of bshr with (hex bot, 8), 255)
+    Set b1 to result of band with (hex bot, 255)
+    If rh is at most 1
+        Run gfx fill rect with ctx, x, y, rw, rh, (result of gfx color with (ctx, r0, g0, b0))
+        Return
+    End if
+    Set dy to 0
+    While dy is below rh
+        Set r to r0 plus result of idiv with ((r1 minus r0) multiplied by dy, rh)
+        Set g to g0 plus result of idiv with ((g1 minus g0) multiplied by dy, rh)
+        Set b to b0 plus result of idiv with ((b1 minus b0) multiplied by dy, rh)
+        Set col to result of gfx color with (ctx, r, g, b)
+        Run gfx fill rect with ctx, x, (y plus dy), rw, 1, col
+        Increase dy by 1
+    End while
+End definition
+
+Define gfx stroke rect with ctx as whole number and x as whole number and y as whole number and rw as whole number and rh as whole number and col as whole number
+    Run gfx fill rect with ctx, x, y, rw, 1, col
+    Run gfx fill rect with ctx, x, (y plus rh minus 1), rw, 1, col
+    Run gfx fill rect with ctx, x, y, 1, rh, col
+    Run gfx fill rect with ctx, (x plus rw minus 1), y, 1, rh, col
+End definition
+
+# Decode a packed pixel color (as produced by gfx rgb / gfx color) into R, G, B.
+Define gfx col r with ctx as whole number and col as whole number returning whole number
+    If result of mem read u64 with (ctx plus 56) is 1
+        Return result of band with (col, 255)
+    End if
+    Return result of band with (result of bshr with (col, 16), 255)
+End definition
+
+Define gfx col b with ctx as whole number and col as whole number returning whole number
+    If result of mem read u64 with (ctx plus 56) is 1
+        Return result of band with (result of bshr with (col, 16), 255)
+    End if
+    Return result of band with (col, 255)
+End definition
+
+# Draw one anti-aliased proportional glyph from the shared FlowOS font atlas
+# (face 0 = 13px UI body at font_ptr, face 1 = 18px SemiBold heading at font_ptr + 1520).
+# Glyph record (16 bytes): +0 u32 pixel offset, +4 u16 w, +6 u16 h, +8 u16 xoff+128, +10 u16 yoff, +12 u16 advance.
+# Pixels are 8-bit alpha coverage. Returns the proportional advance width in pixels.
+Define gfx draw glyph with ctx as whole number and x as whole number and y as whole number and ch as whole number and col as whole number and face as whole number returning whole number
+    If ch is below 32 or ch is greater than 126
+        Return 0
+    End if
+    Set fptr to result of mem read u64 with (ctx plus 48)
+    Set g to fptr plus face multiplied by 1520 plus (ch minus 32) multiplied by 16
+    Set po to result of mem read u32 with (g plus 0)
+    Set gw to result of mem read u16 with (g plus 4)
+    Set gh to result of mem read u16 with (g plus 6)
+    Set xo to (result of mem read u16 with (g plus 8)) minus 128
+    Set yo to result of mem read u16 with (g plus 10)
+    Set adv to result of mem read u16 with (g plus 12)
+    If gw is greater than 0 and gh is greater than 0
+        Set cr to result of gfx col r with (ctx, col)
+        Set cg to result of band with (result of bshr with (col, 8), 255)
+        Set cb to result of gfx col b with (ctx, col)
+        Set pbase to fptr plus po
+        Set gy to 0
+        While gy is below gh
+            Set gx to 0
+            While gx is below gw
+                Set al to result of mem read u8 with (pbase plus gy multiplied by gw plus gx)
+                If al is greater than 0
+                    Run gfx blend pixel with ctx, (x plus xo plus gx), (y plus yo plus gy), cr, cg, cb, al
+                End if
+                Increase gx by 1
+            End while
+            Increase gy by 1
+        End while
+    End if
+    Return adv
+End definition
+
+Define gfx draw char with ctx as whole number and x as whole number and y as whole number and ch as whole number and col as whole number returning whole number
+    Return result of gfx draw glyph with (ctx, x, y, ch, col, 0)
+End definition
+
+# Draw a UTF-8 string. Multi-byte sequences (e.g. the U+00B7 middle dot) are decoded:
+# U+00B7 renders as a small centered dot; other non-ASCII code points render as a space.
+Define gfx draw styled with ctx as whole number and x as whole number and y as whole number and s as text and col as whole number and face as whole number returning whole number
+    Set n to length of s
+    Set i to 1
+    Set cx to x
+    While i is at most n
+        Set ch to byte i of s
+        Set cp to ch
+        If ch is at least 240 and i plus 3 is at most n
+            Set cp to 65533
+            Increase i by 3
+        Otherwise if ch is at least 224 and i plus 2 is at most n
+            Set cp to 65533
+            Increase i by 2
+        Otherwise if ch is at least 192 and i plus 1 is at most n
+            Set cp to (result of band with (ch, 31)) multiplied by 64 plus (result of band with ((byte (i plus 1) of s), 63))
+            Increase i by 1
+        End if
+        If cp is 183
+            Set sp to 4
+            If face is 1
+                Set sp to 6
+            End if
+            Set dy to 7
+            If face is 1
+                Set dy to 10
+            End if
+            Run gfx fill rect with ctx, (cx plus 1), (y plus dy), 2, 2, col
+            Increase cx by sp
+        Otherwise if cp is greater than 126
+            Increase cx by result of gfx draw glyph with (ctx, cx, y, 32, col, face)
+        Otherwise
+            Increase cx by result of gfx draw glyph with (ctx, cx, y, cp, col, face)
+        End if
+        Increase i by 1
+    End while
+    Return cx
+End definition
+
+Define gfx draw str with ctx as whole number and x as whole number and y as whole number and s as text and col as whole number
+    Set dummy to result of gfx draw styled with (ctx, x, y, s, col, 0)
+End definition
+
+Define gfx draw str2x with ctx as whole number and x as whole number and y as whole number and s as text and col as whole number
+    Set dummy to result of gfx draw styled with (ctx, x, y, s, col, 1)
+End definition
+
+Define gfx draw dec with ctx as whole number and x as whole number and y as whole number and v as whole number and col as whole number returning whole number
+    Set cx to x
+    If v is 0
+        Return cx plus result of gfx draw glyph with (ctx, cx, y, 48, col, 0)
+    End if
+    Set cur to v
+    If cur is below 0
+        Increase cx by result of gfx draw glyph with (ctx, cx, y, 45, col, 0)
+        Set cur to 0 minus cur
+    End if
+    Set div to 1
+    While div multiplied by 10 is at most cur and div is at most 100000000000000000
+        Set div to div multiplied by 10
+    End while
+    While div is at least 1
+        Set dig to 0
+        While cur is at least div
+            Decrease cur by div
+            Increase dig by 1
+        End while
+        Increase cx by result of gfx draw glyph with (ctx, cx, y, (48 plus dig), col, 0)
+        Set div to result of idiv with (div, 10)
+    End while
+    Return cx
+End definition
+
+# Copy only the dirty rectangle; use aligned pairs where possible.
+Define gfx copy region with srcbase as whole number and dstbase as whole number and spitch as whole number and dpitch as whole number and x as whole number and y as whole number and rw as whole number and rh as whole number
+    Set row to y
+    While row is below y plus rh
+        Set src to srcbase plus row multiplied by spitch plus x multiplied by 4
+        Set dst to dstbase plus row multiplied by dpitch plus x multiplied by 4
+        Set last to dst plus rw multiplied by 4
+        # Device memory must remain naturally aligned. If modulo-8 differs,
+        # the u32 fallback is required for this row.
+        If result of band with (src, 7) is result of band with (dst, 7)
+            If result of band with (dst, 7) is not 0
+                Run mem write u32 with dst, (result of mem read u32 with (src))
+                Increase src by 4
+                Increase dst by 4
+            End if
+            While dst plus 64 is at most last
+                Run mem write u64 with (dst plus 0), (result of mem read u64 with (src plus 0))
+                Run mem write u64 with (dst plus 8), (result of mem read u64 with (src plus 8))
+                Run mem write u64 with (dst plus 16), (result of mem read u64 with (src plus 16))
+                Run mem write u64 with (dst plus 24), (result of mem read u64 with (src plus 24))
+                Run mem write u64 with (dst plus 32), (result of mem read u64 with (src plus 32))
+                Run mem write u64 with (dst plus 40), (result of mem read u64 with (src plus 40))
+                Run mem write u64 with (dst plus 48), (result of mem read u64 with (src plus 48))
+                Run mem write u64 with (dst plus 56), (result of mem read u64 with (src plus 56))
+                Increase src by 64
+                Increase dst by 64
+            End while
+            While dst plus 8 is at most last
+                Run mem write u64 with dst, (result of mem read u64 with (src))
+                Increase src by 8
+                Increase dst by 8
+            End while
+        End if
+        While dst plus 4 is at most last
+            Run mem write u32 with dst, (result of mem read u32 with (src))
+            Increase src by 4
+            Increase dst by 4
+        End while
+        Increase row by 1
+    End while
+    Run arm dsb
+End definition
+
+Define gfx flush dirty with ctx as whole number and x as whole number and y as whole number and rw as whole number and rh as whole number
+    Set drawbuf to result of mem read u64 with (ctx)
+    Set frontbuf to result of mem read u64 with (ctx plus 8)
+    If drawbuf is frontbuf
+        Run arm dsb
+        Return
+    End if
+    Set w to result of mem read u64 with (ctx plus 16)
+    Set h to result of mem read u64 with (ctx plus 24)
+    If x is below 0 or y is below 0 or rw is below 1 or rh is below 1 or x plus rw is greater than w or y plus rh is greater than h
+        Return
+    End if
+    Set dp to result of mem read u64 with (ctx plus 32)
+    Set fp to result of mem read u64 with (ctx plus 40)
+    Set meta to result of bss addr plus 25120
+    If result of mem read u64 with (meta) is 1
+        Set currentpage to result of mem read u64 with (meta plus 16)
+        Set nextpage to 1 minus currentpage
+        Run arm dsb
+        If result of pi fb present offset with ((result of mem read u64 with (meta plus 24)), nextpage multiplied by h) is 1
+            # Display only a complete rendered frame; then bring the old
+            # page up to date offscreen for incremental UI edits.
+            Run mem write u64 with (meta plus 16), nextpage
+            Run mem write u64 with (ctx plus 8), drawbuf
+            Run mem write u64 with ctx, frontbuf
+            Run gfx copy region with drawbuf, frontbuf, dp, fp, x, y, rw, rh
+            Return
+        End if
+        # If flip wasn't acknowledged, preserve offscreen rendering and
+        # use a bounded copy to the last confirmed visible page.
+        Run mem write u64 with meta, 0
+        Run uart putln with "[FLOW-PI4] FB_FLIP_FALLBACK"
+    End if
+    Run gfx copy region with drawbuf, frontbuf, dp, fp, x, y, rw, rh
+End definition
+
+Define gfx flush with ctx as whole number
+    Run gfx flush dirty with ctx, 0, 0, (result of mem read u64 with (ctx plus 16)), (result of mem read u64 with (ctx plus 24))
+End definition
+
+# Interactive views redraw every visible pixel. Flip to the completed frame,
+# leave its old page available for the next full view, and skip the otherwise
+# redundant screen-sized copy. Splash partial updates use gfx flush unchanged.
+Define gfx present view with ctx as whole number
+    Set drawbuf to result of mem read u64 with (ctx)
+    Set frontbuf to result of mem read u64 with (ctx plus 8)
+    If drawbuf is frontbuf
+        Run arm dsb
+        Return
+    End if
+    Set w to result of mem read u64 with (ctx plus 16)
+    Set h to result of mem read u64 with (ctx plus 24)
+    Set dp to result of mem read u64 with (ctx plus 32)
+    Set fp to result of mem read u64 with (ctx plus 40)
+    Set meta to result of bss addr plus 25120
+    If result of mem read u64 with (meta) is 1
+        Set currentpage to result of mem read u64 with (meta plus 16)
+        Set nextpage to 1 minus currentpage
+        Run arm dsb
+        If result of pi fb present offset with ((result of mem read u64 with (meta plus 24)), nextpage multiplied by h) is 1
+            Run mem write u64 with (meta plus 16), nextpage
+            Run mem write u64 with (ctx plus 8), drawbuf
+            Run mem write u64 with ctx, frontbuf
+            Return
+        End if
+        Run mem write u64 with meta, 0
+        Run uart putln with "[FLOW-PI4] FB_FLIP_FALLBACK"
+    End if
+    Run gfx copy region with drawbuf, frontbuf, dp, fp, 0, 0, w, h
+End definition
+
+# Preserve the exact gradient outside a region that is immediately painted
+# opaque. The skipped pixels are guaranteed to be overwritten by the caller.
+Define gfx fill vgrad outside with ctx as whole number and w as whole number and h as whole number and hx as whole number and hy as whole number and hw as whole number and hh as whole number and hex top as whole number and hex bot as whole number
+    Set r0 to result of band with (result of bshr with (hex top, 16), 255)
+    Set g0 to result of band with (result of bshr with (hex top, 8), 255)
+    Set b0 to result of band with (hex top, 255)
+    Set r1 to result of band with (result of bshr with (hex bot, 16), 255)
+    Set g1 to result of band with (result of bshr with (hex bot, 8), 255)
+    Set b1 to result of band with (hex bot, 255)
+    Set dy to 0
+    While dy is below h
+        Set r to r0 plus result of idiv with ((r1 minus r0) multiplied by dy, h)
+        Set g to g0 plus result of idiv with ((g1 minus g0) multiplied by dy, h)
+        Set b to b0 plus result of idiv with ((b1 minus b0) multiplied by dy, h)
+        Set col to result of gfx color with (ctx, r, g, b)
+        If dy is at least hy and dy is below hy plus hh
+            Run gfx fill rect with ctx, 0, dy, hx, 1, col
+            Run gfx fill rect with ctx, (hx plus hw), dy, (w minus hx minus hw), 1, col
+        Otherwise
+            Run gfx fill rect with ctx, 0, dy, w, 1, col
+        End if
+        Increase dy by 1
+    End while
+End definition
+
+# Optional two-page interactive view cache. The caller owns a zeroed,
+# 8-byte-aligned, 1152-byte cache block (two 576-byte records), and passes
+# an exact array of up to 64 u64 visual state words for the current view.
+# Cache is valid only with firmware-acknowledged hardware double buffering.
+# No new screen-sized memory, no hash collisions or stale telemetry.
+Define gfx view cache invalidate with ctx as whole number and cacheptr as whole number
+    Set meta to result of bss addr plus 25120
+    If result of mem read u64 with (meta) is not 1
+        Run mem write u64 with cacheptr, 0
+        Run mem write u64 with (cacheptr plus 576), 0
+        Return
+    End if
+    Set page to 1 minus result of mem read u64 with (meta plus 16)
+    If page is below 0 or page is greater than 1
+        Return
+    End if
+    Run mem write u64 with (cacheptr plus page multiplied by 576), 0
+End definition
+
+Define gfx view cache remember with ctx as whole number and cacheptr as whole number and viewid as whole number and sigptr as whole number and words as whole number
+    Set meta to result of bss addr plus 25120
+    If result of mem read u64 with (meta) is not 1 or words is below 0 or words is greater than 64
+        Return
+    End if
+    If result of band with (sigptr, 7) is not 0
+        Return
+    End if
+    Set page to result of mem read u64 with (meta plus 16)
+    If page is below 0 or page is greater than 1
+        Return
+    End if
+    Set rec to cacheptr plus page multiplied by 576
+    Run mem write u64 with rec, 0
+    Run mem write u64 with (rec plus 8), viewid
+    Run mem write u64 with (rec plus 16), words
+    Run mem write u64 with (rec plus 24), (result of mem read u64 with (ctx plus 16))
+    Run mem write u64 with (rec plus 32), (result of mem read u64 with (ctx plus 24))
+    Run mem write u64 with (rec plus 40), (result of mem read u64 with (ctx plus 40))
+    Run mem write u64 with (rec plus 48), (result of mem read u64 with (ctx plus 56))
+    Run mem write u64 with (rec plus 56), (result of mem read u64 with (ctx plus 8))
+    Set off to 0
+    While off is below words multiplied by 8
+        Run mem write u64 with (rec plus 64 plus off), (result of mem read u64 with (sigptr plus off))
+        Increase off by 8
+    End while
+    Run mem write u64 with rec, 1
+End definition
+
+# Call after hiding the visible cursor, before modifying the hidden page.
+# A successful match presents the fully rendered cached screen instantly.
+Define gfx view cache present with ctx as whole number and cacheptr as whole number and viewid as whole number and sigptr as whole number and words as whole number returning whole number
+    Set meta to result of bss addr plus 25120
+    If result of mem read u64 with (meta) is not 1 or words is below 0 or words is greater than 64 or result of band with (sigptr, 7) is not 0
+        Return 0
+    End if
+    Set page to 1 minus result of mem read u64 with (meta plus 16)
+    If page is below 0 or page is greater than 1
+        Return 0
+    End if
+    Set rec to cacheptr plus page multiplied by 576
+    If result of mem read u64 with (rec) is not 1 or result of mem read u64 with (rec plus 8) is not viewid or result of mem read u64 with (rec plus 16) is not words
+        Return 0
+    End if
+    Set drawbuf to result of mem read u64 with (ctx)
+    Set frontbuf to result of mem read u64 with (ctx plus 8)
+    Set h to result of mem read u64 with (ctx plus 24)
+    If drawbuf is frontbuf or result of mem read u64 with (rec plus 24) is not result of mem read u64 with (ctx plus 16) or result of mem read u64 with (rec plus 32) is not h or result of mem read u64 with (rec plus 40) is not result of mem read u64 with (ctx plus 32) or result of mem read u64 with (rec plus 48) is not result of mem read u64 with (ctx plus 56) or result of mem read u64 with (rec plus 56) is not drawbuf
+        Return 0
+    End if
+    Set off to 0
+    While off is below words multiplied by 8
+        If result of mem read u64 with (rec plus 64 plus off) is not result of mem read u64 with (sigptr plus off)
+            Return 0
+        End if
+        Increase off by 8
+    End while
+    Run arm dsb
+    If result of pi fb present offset with ((result of mem read u64 with (meta plus 24)), page multiplied by h) is not 1
+        # Do not advance page identity on an unacknowledged flip; switch to
+        # normal rendering/copy fallback and clear both records.
+        Run mem write u64 with meta, 0
+        Run mem write u64 with cacheptr, 0
+        Run mem write u64 with (cacheptr plus 576), 0
+        Return 0
+    End if
+    Run mem write u64 with (meta plus 16), page
+    Run mem write u64 with (ctx plus 8), drawbuf
+    Run mem write u64 with ctx, frontbuf
+    Return 1
+End definition
+
+# Convert a canonical 32-bit 0x00RRGGBB canvas to negotiated VideoCore
+# native byte order, two naturally aligned pixels per u64 when possible.
+Define gfx canonical pixel with col as whole number and order as whole number returning whole number
+    If order is 1
+        Set col to result of bor with (result of band with (col, 65280), result of bor with (result of bshl with (result of band with (col, 255), 16), result of band with (result of bshr with (col, 16), 255)))
+    End if
+    Return result of bor with (col, 4278190080)
+End definition
+
+Define gfx blit canonical with ctx as whole number and canvas as whole number
+    Set w to result of mem read u64 with (ctx plus 16)
+    Set h to result of mem read u64 with (ctx plus 24)
+    Set dst to result of mem read u64 with (ctx)
+    Set pitch to result of mem read u64 with (ctx plus 32)
+    Set order to result of mem read u64 with (ctx plus 56)
+    Set alpha to result of bor with (4278190080, result of bshl with (4278190080, 32))
+    Set red to result of bor with (16711680, result of bshl with (16711680, 32))
+    Set green to result of bor with (65280, result of bshl with (65280, 32))
+    Set blue to result of bor with (255, result of bshl with (255, 32))
+    Set y to 0
+    While y is below h
+        Set src to canvas plus y multiplied by w multiplied by 4
+        Set dp to dst plus y multiplied by pitch
+        Set edge to dp plus w multiplied by 4
+        If result of band with (src, 7) is result of band with (dp, 7)
+            If result of band with (dp, 7) is not 0
+                Run mem write u32 with dp, (result of gfx canonical pixel with ((result of mem read u32 with (src)), order))
+                Increase src by 4
+                Increase dp by 4
+            End if
+            If order is 1
+                While dp plus 8 is at most edge
+                    Set pair to result of mem read u64 with (src)
+                    Set rb to result of bshr with ((result of band with (pair, red)), 16)
+                    Set br to result of bshl with ((result of band with (pair, blue)), 16)
+                    Set pair to result of bor with (result of bor with (result of band with (pair, green), alpha), result of bor with (rb, br))
+                    Run mem write u64 with dp, pair
+                    Increase src by 8
+                    Increase dp by 8
+                End while
+            Otherwise
+                While dp plus 32 is at most edge
+                    Run mem write u64 with dp, (result of bor with ((result of mem read u64 with (src)), alpha))
+                    Run mem write u64 with (dp plus 8), (result of bor with ((result of mem read u64 with (src plus 8)), alpha))
+                    Run mem write u64 with (dp plus 16), (result of bor with ((result of mem read u64 with (src plus 16)), alpha))
+                    Run mem write u64 with (dp plus 24), (result of bor with ((result of mem read u64 with (src plus 24)), alpha))
+                    Increase src by 32
+                    Increase dp by 32
+                End while
+                While dp plus 8 is at most edge
+                    Run mem write u64 with dp, (result of bor with ((result of mem read u64 with (src)), alpha))
+                    Increase src by 8
+                    Increase dp by 8
+                End while
+            End if
+        End if
+        # Different modulo-8 pitches or a trailing pixel use natural u32.
+        While dp plus 4 is at most edge
+            Run mem write u32 with dp, (result of gfx canonical pixel with ((result of mem read u32 with (src)), order))
+            Increase src by 4
+            Increase dp by 4
+        End while
+        Increase y by 1
+    End while
+End definition

@@ -1,0 +1,47 @@
+# Read-only security status. No scanning, remote verification or privileged action.
+# Caller supplies live hash KAT, TLS peer trust, package verification gate, SCTLR.
+Define ui security status draw with ctx as whole number and hash status as whole number and tls ready as whole number and package ready as whole number and sctlr as whole number
+    Run ui app base with ctx, "FlowGuard - Security status"
+    Set white to result of gfx rgb with (ctx, 15660543)
+    Set muted to result of gfx rgb with (ctx, 10995919)
+    Set mint to result of gfx rgb with (ctx, 4911780)
+    Set amber to result of gfx rgb with (ctx, 15184476)
+    Run gfx draw str with ctx, 28, 60, "System protections", white
+    Run gfx draw str with ctx, 28, 88, "A read-only view of current safeguards and limitations.", muted
+    Run gfx draw str with ctx, 28, 134, "Cryptographic hash self-test", white
+    If hash status is 1
+        Run gfx draw str with ctx, 340, 134, "Passed", mint
+    Otherwise
+        Run gfx draw str with ctx, 340, 134, "Not verified", amber
+    End if
+    Run gfx draw str with ctx, 28, 158, "SHA-3 / SHA-256 known-answer check; not secure boot.", muted
+    Run gfx draw str with ctx, 28, 205, "Secure web connections", white
+    If tls ready is 1
+        Run gfx draw str with ctx, 340, 205, "Peer trust gate ready", mint
+    Otherwise
+        Run gfx draw str with ctx, 340, 205, "Peer trust unavailable", amber
+    End if
+    Run gfx draw str with ctx, 28, 229, "Do not enter private information into unverified web connections.", muted
+    Run gfx draw str with ctx, 28, 276, "External software", white
+    If package ready is 1
+        Run gfx draw str with ctx, 340, 276, "Package verification gate ready", mint
+    Otherwise
+        Run gfx draw str with ctx, 340, 276, "External installs blocked", amber
+    End if
+    Run gfx draw str with ctx, 28, 300, "Trusted package signatures required; not a malware scan.", muted
+    Run gfx draw str with ctx, 28, 347, "Application isolation", white
+    Run gfx draw str with ctx, 340, 347, "Not enabled", amber
+    Run gfx draw str with ctx, 28, 371, "Built-in apps run within the privileged kernel.", muted
+    If result of band with (sctlr, 1) is 1
+        Run gfx draw str with ctx, 28, 395, "MMU enabled; this does not imply isolated apps.", muted
+    Otherwise
+        Run gfx draw str with ctx, 28, 395, "MMU disabled.", muted
+    End if
+    Run gfx draw str with ctx, 28, 442, "Storage controls", white
+    Run gfx draw str with ctx, 28, 466, "FAT32 file browsing is read-only; Notes saves require a validated journal.", muted
+    Run gfx draw str with ctx, 28, 513, "Wi-Fi credentials", white
+    Run gfx draw str with ctx, 28, 537, "Network menu passwords are masked and cleared after the join attempt.", muted
+    Run gfx draw str with ctx, 28, 561, "Open networks are unencrypted. Never enter sensitive portal credentials.", amber
+    Run gfx draw str with ctx, 28, 616, "FlowGuard does not claim antivirus protection or secure boot.", muted
+    Run gfx present view with ctx
+End definition

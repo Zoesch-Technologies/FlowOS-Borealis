@@ -1,0 +1,28 @@
+PASS empty ready queue
+PASS first stable handle
+PASS second stable handle
+PASS reject duplicate service
+PASS reject invalid service
+PASS first fair dispatch
+PASS service ID
+PASS single dispatch in flight
+PASS reject wrong owner
+PASS yield
+PASS second fair dispatch
+PASS reject zero delay
+PASS sleep in future
+PASS reject clock rollback
+PASS sleep does not block peer
+PASS exit
+PASS stale handle denied
+PASS idle before deadline
+PASS wake exactly at deadline
+PASS next yield
+PASS generation changes
+PASS old handle still invalid after reuse
+PASS new handle valid
+PASS bounded queue capacity
+PASS negative time rejected
+PASS invalid handle
+BOREALIS_SCHEDULER_DONE
+qemu-system-aarch64: terminating on signal 15 from pid 19 (timeout)

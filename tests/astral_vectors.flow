@@ -1,0 +1,39 @@
+Define pi fb present offset with rawbuf as whole number and ypos as whole number returning whole number
+    Return 0
+End definition
+
+Define art test wall with dst as whole number and w as whole number and h as whole number
+    Set start to result of arm cntpct
+    Set ok to result of pi astral wallpaper with (dst, w, h)
+    Set elapsed to result of arm cntpct minus start
+    Set sum to 0
+    Set hash to 0
+    Set p to 0
+    While p is below w multiplied by h
+        Set col to result of mem read u32 with (dst plus p multiplied by 4)
+        Increase sum by col
+        Set hash to result of bmod with (hash multiplied by 31 plus col, 2147483647)
+        Increase p by 1
+    End while
+    Run uart puts with "WALL "
+    Run uart put dec with w
+    Run uart puts with "x"
+    Run uart put dec with h
+    Run uart puts with " OK "
+    Run uart put dec with ok
+    Run uart puts with " TICKS "
+    Run uart put dec with elapsed
+    Run uart puts with " SUM "
+    Run uart put dec with sum
+    Run uart puts with " HASH "
+    Run uart put dec with hash
+    Run uart putln with ""
+End definition
+
+Define kernel main
+    Run pi uart0 init
+    Run art test wall with 100663296, 1920, 1080
+    Run art test wall with 100663296, 1280, 720
+    Run art test wall with 100663296, 1024, 768
+    Run uart putln with "ART_VECTOR_DONE"
+End definition

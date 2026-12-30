@@ -1,0 +1,289 @@
+# Caller-owned 2048-byte state. Private URLs +256/+512/+768, host-only
+# +1024, parser +1280, temporary +1536. Adapter +152 IP,+160 ticket serial.
+Define portal init with st as whole number
+    Run net clear bytes with st, 2048
+    Run mem write u64 with st, 1347375700
+End definition
+
+Define portal status with st as whole number returning whole number
+    If result of mem read u64 with (st) is not 1347375700 or result of mem read u64 with (st plus 16) is not 1
+        Return 0
+    End if
+    If result of mem read u64 with (st plus 24) is not 1
+        Return 1
+    End if
+    Set verdict to result of mem read u64 with (st plus 64)
+    Set probe to result of mem read u64 with (st plus 32)
+    If verdict is 1 or probe is 8
+        Return 8
+    End if
+    If probe is 3 or probe is 4 or probe is 5 or probe is 6
+        Return probe
+    End if
+    If verdict is 2
+        Return 9
+    End if
+    If result of mem read u64 with (st plus 48) is 1
+        Return 7
+    End if
+    Return 2
+End definition
+
+Define portal reason with st as whole number returning whole number
+    If result of mem read u64 with (st plus 64) is 1
+        Return 3
+    End if
+    Return result of mem read u64 with (st plus 40)
+End definition
+
+Define portal host data with st as whole number returning whole number
+    Return st plus 1024
+End definition
+
+Define portal host bytes with st as whole number returning whole number
+    Return result of mem read u64 with (st plus 128)
+End definition
+
+Define portal hint bytes with st as whole number returning whole number
+    Return result of mem read u64 with (st plus 112)
+End definition
+
+Define portal hint data with st as whole number returning whole number
+    Return st plus 512
+End definition
+
+Define portal api data with st as whole number returning whole number
+    Return st plus 256
+End definition
+
+Define portal api bytes with st as whole number returning whole number
+    Return result of mem read u64 with (st plus 56)
+End definition
+
+Define portal user data with st as whole number returning whole number
+    Return st plus 768
+End definition
+
+Define portal user bytes with st as whole number returning whole number
+    Return result of mem read u64 with (st plus 120)
+End definition
+
+Define portal clear host with st as whole number
+    Run net clear bytes with (st plus 1024), 256
+    Run mem write u64 with (st plus 128), 0
+End definition
+
+Define portal host hint with st as whole number and src as whole number and n as whole number
+    Run portal clear host with st
+    If n is at least 1 and n is at most 253
+        Run net copy bytes with (st plus 1024), src, n
+        Run mem write u64 with (st plus 128), n
+    End if
+End definition
+
+Define portal link state with st as whole number and epoch as whole number and link as whole number and ipready as whole number
+    If result of mem read u64 with (st) is not 1347375700 or epoch is below 1 or epoch is not result of mem read u64 with (st plus 8) or link is not result of mem read u64 with (st plus 16) or ipready is not result of mem read u64 with (st plus 24)
+        Run portal init with st
+    End if
+    If epoch is below 1
+        Return
+    End if
+    Run mem write u64 with (st plus 8), epoch
+    If link is not 1
+        Return
+    End if
+    Run mem write u64 with (st plus 16), 1
+    If ipready is 1
+        Run mem write u64 with (st plus 24), 1
+    End if
+End definition
+
+Define portal usable with st as whole number and epoch as whole number returning whole number
+    If result of mem read u64 with (st) is 1347375700 and result of mem read u64 with (st plus 8) is epoch and epoch is greater than 0 and result of mem read u64 with (st plus 16) is 1 and result of mem read u64 with (st plus 24) is 1
+        Return 1
+    End if
+    Return 0
+End definition
+
+Define portal clock valid with st as whole number and now as whole number returning whole number
+    If now is below 0 or now is greater than 8000000000000000 or now is below result of mem read u64 with (st plus 88)
+        Return 0
+    End if
+    Run mem write u64 with (st plus 88), now
+    Return 1
+End definition
+
+Define portal adopt dhcp with st as whole number and epoch as whole number and opts as whole number and n as whole number returning whole number
+    If result of portal usable with (st,epoch) is 0
+        Return 0
+    End if
+    Set mt to st plus 1280
+    Set v to result of portal dhcp hint with (opts,n,st plus 1536,mt)
+    If v is below 0
+        Return v
+    End if
+    Set ln to result of mem read u64 with (mt plus 24)
+    If v is 1
+        If result of mem read u64 with (st plus 48) is 1 and ln is result of mem read u64 with (st plus 56) and result of net compare bytes with (st plus 1536,st plus 256,ln) is 1
+            Run net clear bytes with (st plus 1536), 256
+            Return 1
+        End if
+    End if
+    Run mem write u64 with (st plus 64), 0
+    Run mem write u64 with (st plus 96), 0
+    Run mem write u64 with (st plus 104), 0
+    Run mem write u64 with (st plus 120), 0
+    Run net clear bytes with (st plus 768), 256
+    Run mem write u64 with (st plus 48), v
+    Run mem write u64 with (st plus 56), ln
+    Run net clear bytes with (st plus 256), 256
+    If v is 1
+        Run net copy bytes with (st plus 256), st plus 1536, ln
+        If result of mem read u64 with (st plus 32) is 0
+            Run portal host hint with st, (st plus 256 plus result of mem read u64 with (mt plus 8)), (result of mem read u64 with (mt plus 16))
+            Run mem write u64 with (st plus 40), 6
+        End if
+    Otherwise if result of mem read u64 with (st plus 32) is 0
+        Run portal clear host with st
+        Run mem write u64 with (st plus 40), 0
+    End if
+    Run net clear bytes with (st plus 1536), 256
+    Return v
+End definition
+
+Define portal probe begin with st as whole number and epoch as whole number and now as whole number and ticket as whole number returning whole number
+    If result of portal usable with (st,epoch) is 0 or ticket is below 1 or ticket is result of mem read u64 with (st plus 72) or result of mem read u64 with (st plus 32) is 3 or result of portal clock valid with (st,now) is 0
+        Return 0
+    End if
+    Run mem write u64 with (st plus 32), 3
+    Run mem write u64 with (st plus 40), 0
+    Run mem write u64 with (st plus 72), ticket
+    Run mem write u64 with (st plus 80), (now plus 10000000)
+    Run mem write u64 with (st plus 112), 0
+    Run net clear bytes with (st plus 512), 256
+    If result of mem read u64 with (st plus 64) is 0
+        Run portal clear host with st
+    End if
+    Return 1
+End definition
+
+Define portal probe finish with st as whole number and epoch as whole number and now as whole number and ticket as whole number and ptr as whole number and n as whole number and expected code as whole number and expected ptr as whole number and expected n as whole number returning whole number
+    If result of portal usable with (st,epoch) is 0 or result of mem read u64 with (st plus 32) is not 3 or ticket is not result of mem read u64 with (st plus 72) or result of portal clock valid with (st,now) is 0 or now is at least result of mem read u64 with (st plus 80)
+        Return 0
+    End if
+    Set mt to st plus 1280
+    Run net clear bytes with mt, 112
+    Set v to result of portal http classify with (ptr,n,expected code,expected ptr,expected n,mt)
+    Run mem write u64 with (st plus 32), v
+    If v is 5 or v is 8
+        Set why to 1
+        If v is 8
+            Set why to 2
+        End if
+        Run mem write u64 with (st plus 40), why
+        Set ln to result of mem read u64 with (mt plus 32)
+        Set scheme to result of mem read u64 with (mt plus 40)
+        If ln is greater than 0 and (scheme is 1 or scheme is 2)
+            Run net copy bytes with (st plus 512), (ptr plus result of mem read u64 with (mt plus 24)), ln
+            Run mem write u64 with (st plus 112), ln
+            If result of mem read u64 with (st plus 64) is 0
+                Run portal host hint with st, (ptr plus result of mem read u64 with (mt plus 48)), (result of mem read u64 with (mt plus 56))
+            End if
+        End if
+    Otherwise if v is 4
+        Run mem write u64 with (st plus 40), 7
+    Otherwise
+        Run mem write u64 with (st plus 40), 5
+    End if
+    Return v
+End definition
+
+Define portal probe failed with st as whole number and epoch as whole number and now as whole number and ticket as whole number returning whole number
+    If result of portal usable with (st,epoch) is 0 or result of mem read u64 with (st plus 32) is not 3 or ticket is not result of mem read u64 with (st plus 72)
+        Return 0
+    End if
+    If result of portal clock valid with (st,now) is 0
+        Return 0
+    End if
+    Run mem write u64 with (st plus 32), 6
+    Set why to 5
+    If now is at least result of mem read u64 with (st plus 80)
+        Set why to 4
+    End if
+    Run mem write u64 with (st plus 40), why
+    Return 6
+End definition
+
+Define portal probe tick with st as whole number and now as whole number
+    If result of mem read u64 with (st) is not 1347375700
+        Return
+    End if
+    If result of portal clock valid with (st,now) is 0
+        Set epoch to result of mem read u64 with (st plus 8)
+        Run portal init with st
+        Run mem write u64 with (st plus 8), epoch
+        Return
+    End if
+    If result of mem read u64 with (st plus 32) is 3 and now is at least result of mem read u64 with (st plus 80)
+        Run mem write u64 with (st plus 32), 6
+        Run mem write u64 with (st plus 40), 4
+    End if
+    If result of mem read u64 with (st plus 96) is not 0 and result of mem read u64 with (st plus 104) is not 0 and now is at least result of mem read u64 with (st plus 104)
+        Run mem write u64 with (st plus 104), 0
+    End if
+End definition
+
+Define portal probe cancel with st as whole number
+    If result of mem read u64 with (st plus 32) is 3
+        Run mem write u64 with (st plus 32), 0
+        Run mem write u64 with (st plus 40), 0
+    End if
+    Run mem write u64 with (st plus 104), 0
+End definition
+
+# Future authenticated transport only; do not pass 1 with current trust gate.
+Define portal api begin with st as whole number and epoch as whole number and now as whole number and ticket as whole number and tlsready as whole number returning whole number
+    If result of portal usable with (st,epoch) is 0 or tlsready is not 1 or result of mem read u64 with (st plus 48) is not 1 or ticket is below 1 or ticket is result of mem read u64 with (st plus 96) or result of mem read u64 with (st plus 104) is not 0 or result of portal clock valid with (st,now) is 0
+        Return 0
+    End if
+    Run mem write u64 with (st plus 96), ticket
+    Run mem write u64 with (st plus 104), (now plus 10000000)
+    Return 1
+End definition
+
+Define portal api finish with st as whole number and epoch as whole number and now as whole number and ticket as whole number and authflag as whole number and uri as whole number and uri len as whole number and ptr as whole number and n as whole number returning whole number
+    If result of portal usable with (st,epoch) is 0 or authflag is not 1 or ticket is not result of mem read u64 with (st plus 96) or result of mem read u64 with (st plus 104) is 0 or result of portal clock valid with (st,now) is 0 or now is at least result of mem read u64 with (st plus 104)
+        Return 0
+    End if
+    If uri len is not result of mem read u64 with (st plus 56) or result of net compare bytes with (uri,st plus 256,uri len) is 0
+        Return 0
+    End if
+    Run mem write u64 with (st plus 104), 0
+    Set mt to st plus 1280
+    If result of portal http inspect with (ptr,n,mt) is not 200 or result of mem read u64 with (mt plus 64) is not 1 or result of mem read u64 with (mt plus 32) is not 0
+        Return 0
+    End if
+    Set verdict to result of portal capport json with (ptr plus result of mem read u64 with (mt plus 8), result of mem read u64 with (mt plus 16), st plus 1536, mt)
+    If verdict is 0
+        Return 0
+    End if
+    Run mem write u64 with (st plus 64), verdict
+    Set ln to result of mem read u64 with (mt plus 24)
+    Run mem write u64 with (st plus 120), ln
+    Run net clear bytes with (st plus 768), 256
+    Run mem write u64 with (st plus 112), 0
+    Run net clear bytes with (st plus 512), 256
+    Run portal clear host with st
+    If ln is greater than 0
+        Run net copy bytes with (st plus 768), st plus 1536, ln
+        Run portal host hint with st, (st plus 768 plus result of mem read u64 with (mt plus 8)), (result of mem read u64 with (mt plus 16))
+    End if
+    Run net clear bytes with (st plus 1536), 256
+    Run mem write u64 with (st plus 32), 0
+    If verdict is 1
+        Run mem write u64 with (st plus 40), 3
+        Return 8
+    End if
+    Run mem write u64 with (st plus 40), 8
+    Return 9
+End definition

@@ -1,0 +1,861 @@
+# Original FlowOS Tahoe sunset, menu bar, icons, dock and core widgets.
+# Reused from Lucas's original FlowOS UI modules; ARM64 layout adapted.
+Define ou accent rgb with acc id as whole number returning whole number
+    If acc id is 1
+        Return result of og rgb with (94, 92, 230)
+    Otherwise if acc id is 2
+        Return result of og rgb with (52, 199, 89)
+    Otherwise if acc id is 3
+        Return result of og rgb with (255, 159, 10)
+    Otherwise if acc id is 4
+        Return result of og rgb with (255, 55, 95)
+    Otherwise if acc id is 5
+        Return result of og rgb with (50, 173, 230)
+    End if
+    Return result of og rgb with (0, 122, 255)
+End definition
+
+Define ou isqrt with v as whole number returning whole number
+    If v is at most 0
+        Return 0
+    End if
+    Set res to 0
+    Set bit to 1073741824
+    While bit is greater than v
+        Set bit to result of bshr with (bit, 2)
+    End while
+    Set num to v
+    While bit is not 0
+        If num is at least res plus bit
+            Set num to num minus (res plus bit)
+            Set res to result of bshr with (res, 1) plus bit
+        Otherwise
+            Set res to result of bshr with (res, 1)
+        End if
+        Set bit to result of bshr with (bit, 2)
+    End while
+    Return res
+End definition
+
+Define ou wall dim w returning whole number
+    Set bss to result of bss addr
+    Set ww to result of mem read u64 with (bss plus 24576 plus 16)
+    If ww is below 640 or ww is greater than 1920
+        Return 1024
+    End if
+    Return ww
+End definition
+
+Define ou wall dim h returning whole number
+    Set bss to result of bss addr
+    Set wh to result of mem read u64 with (bss plus 24576 plus 24)
+    If wh is below 480 or wh is greater than 1200
+        Return 768
+    End if
+    Return wh
+End definition
+
+Define ou render tahoe sunset with wall buf as whole number
+    Set fw to result of ou wall dim w
+    Set fh to result of ou wall dim h
+    Set wpitch to fw multiplied by 4
+    Set py to 0
+    While py is below fh
+        Set row0 to wall buf plus py multiplied by wpitch
+        Set row1 to wall buf plus (py plus 1) multiplied by wpitch
+        Set y to result of og idiv with (py multiplied by 768, fh)
+        # Base sky / ocean vertical gradient
+        Set br to 64
+        Set bg to 114
+        Set bb to 188
+        If y is below 200
+            Set br to 62 plus result of og idiv with (50 multiplied by y, 200)
+            Set bg to 112 plus result of og idiv with (44 multiplied by y, 200)
+            Set bb to 188 plus result of og idiv with (18 multiplied by y, 200)
+        Otherwise if y is below 340
+            Set dy to y minus 200
+            Set br to 112 plus result of og idiv with (106 multiplied by dy, 140)
+            Set bg to 156 plus result of og idiv with (26 multiplied by dy, 140)
+            Set bb to 206 minus result of og idiv with (48 multiplied by dy, 140)
+        Otherwise if y is below 416
+            Set dy to y minus 340
+            Set br to 218 plus result of og idiv with (30 multiplied by dy, 76)
+            Set bg to 182 plus result of og idiv with (14 multiplied by dy, 76)
+            Set bb to 158 minus result of og idiv with (34 multiplied by dy, 76)
+        Otherwise
+            # Calm sunset ocean water (y = 416..768)
+            Set dy to y minus 416
+            If dy is below 140
+                Set br to 192 minus result of og idiv with (86 multiplied by dy, 140)
+                Set bg to 156 minus result of og idiv with (42 multiplied by dy, 140)
+                Set bb to 130 plus result of og idiv with (2 multiplied by dy, 140)
+            Otherwise
+                Set dy2 to dy minus 140
+                Set br to 106 minus result of og idiv with (34 multiplied by dy2, 212)
+                Set bg to 114 minus result of og idiv with (32 multiplied by dy2, 212)
+                Set bb to 132 minus result of og idiv with (30 multiplied by dy2, 212)
+            End if
+        End if
+
+        Set px to 0
+        While px is below fw
+            Set x to result of og idiv with (px multiplied by 1024, fw)
+            Set rr to br
+            Set gg to bg
+            Set bb2 to bb
+
+            # Warm golden sun glow centered near left-center horizon (240, 396)
+            Set sx to x minus 240
+            Set sy to y minus 396
+            Set sd to result of ou isqrt with (sx multiplied by sx plus sy multiplied by sy)
+            If sd is below 360
+                Set wq to result of og idiv with ((360 minus sd) multiplied by 256, 360)
+                Set wq to result of bshr with (wq multiplied by wq, 8)
+                Set wq to result of bshr with (wq multiplied by 115, 8)
+                If y is at least 416
+                    Set wq to result of bshr with (wq multiplied by 170, 8)
+                End if
+                If 255 is at least rr
+                    Increase rr by result of bshr with ((255 minus rr) multiplied by wq, 8)
+                End if
+                If 216 is at least gg
+                    Increase gg by result of bshr with ((216 minus gg) multiplied by wq, 8)
+                End if
+                If 142 is at least bb2
+                    Increase bb2 by result of bshr with ((142 minus bb2) multiplied by wq, 8)
+                Otherwise
+                    Decrease bb2 by result of bshr with ((bb2 minus 142) multiplied by wq, 8)
+                End if
+            End if
+
+            # Seamless rolling coastal mountain ridge silhouette (y < 416)
+            If y is below 416 and y is at least 326
+                Set hy to 416
+                Set dx1 to x minus 145
+                Set p1 to 50 minus result of og idiv with (dx1 multiplied by dx1, 680)
+                If p1 is greater than 0 and (416 minus p1) is below hy
+                    Set hy to 416 minus p1
+                End if
+                Set dx2 to x minus 460
+                Set p2 to 66 minus result of og idiv with (dx2 multiplied by dx2, 1050)
+                If p2 is greater than 0 and (416 minus p2) is below hy
+                    Set hy to 416 minus p2
+                End if
+                Set dx3 to x minus 975
+                Set p3 to 54 minus result of og idiv with (dx3 multiplied by dx3, 580)
+                If p3 is greater than 0 and (416 minus p3) is below hy
+                    Set hy to 416 minus p3
+                End if
+                If y is at least hy
+                    Set depth to y minus hy
+                    Set hr to 124 minus result of bshr with (depth, 1)
+                    Set hg to 96 minus result of bshr with (depth, 1)
+                    Set hb to 84 minus result of bshr with (depth, 1)
+                    If hr is below 74
+                        Set hr to 74
+                    End if
+                    If hg is below 60
+                        Set hg to 60
+                    End if
+                    If hb is below 56
+                        Set hb to 56
+                    End if
+                    Set rr to hr
+                    Set gg to hg
+                    Set bb2 to hb
+                End if
+            End if
+
+            # Silky smooth sunset ocean reflection & subtle perspective shimmer (y >= 416)
+            If y is at least 416
+                Set wy to y minus 416
+                Set glx to x minus 248
+                If glx is below 0
+                    Set glx to 0 minus glx
+                End if
+                # Smooth golden sun-path reflection widening gently toward foreground
+                Set spread to 76 plus result of og idiv with (wy multiplied by 190, 352)
+                If glx is below spread
+                    Set sw to result of og idiv with ((spread minus glx) multiplied by 256, spread)
+                    Set sw to result of bshr with (sw multiplied by sw, 8)
+                    Set sh to result of bshr with (sw multiplied by (34 minus result of og idiv with (wy multiplied by 16, 352)), 8)
+                    # Gentle continuous micro-shimmer (smooth triangle wave, zero blocky stripes)
+                    Set wph to result of bmod with (py multiplied by 2 plus result of bshr with (px, 6), 16)
+                    If wph is greater than 8
+                        Set wph to 16 minus wph
+                    End if
+                    Set msh to result of bshr with (wph multiplied by sh, 5)
+                    Increase rr by (sh plus msh)
+                    Increase gg by result of bshr with ((sh plus msh) multiplied by 204, 8)
+                    Increase bb2 by result of bshr with ((sh plus msh) multiplied by 132, 8)
+                Otherwise
+                    # Whisper-soft horizontal calm water micro-undulation (+/- 2 luminance)
+                    Set wph2 to result of bmod with (py, 12)
+                    If wph2 is greater than 6
+                        Set wph2 to 12 minus wph2
+                    End if
+                    Set dv to wph2 minus 3
+                    Increase rr by dv
+                    Increase gg by dv
+                    Increase bb2 by dv
+                End if
+
+                # Subtle foreground coastal rocks (bottom-left & bottom-center-right)
+                Set rock to 0
+                If x is below 190 and y is greater than 616
+                    Set rx1 to x minus 72
+                    Set ry1 to 644 plus result of og idiv with (rx1 multiplied by rx1, 140)
+                    If y is at least ry1
+                        Set rock to 1
+                    End if
+                End if
+                If x is greater than 500 and x is below 680 and y is greater than 596
+                    Set rx2 to x minus 590
+                    Set ry2 to 618 plus result of og idiv with (rx2 multiplied by rx2, 85)
+                    If y is at least ry2
+                        Set rock to 1
+                    End if
+                End if
+                If x is greater than 830 and y is greater than 648
+                    Set rx3 to x minus 940
+                    Set ry3 to 666 plus result of og idiv with (rx3 multiplied by rx3, 190)
+                    If y is at least ry3
+                        Set rock to 1
+                    End if
+                End if
+                If rock is 1
+                    Set rr to 44
+                    Set gg to 38
+                    Set bb2 to 38
+                    If y is below 632
+                        Set rr to 86
+                        Set gg to 66
+                        Set bb2 to 54
+                    End if
+                End if
+            End if
+
+            # Iconic Golden Gate Bridge silhouette on the right (x = 700..1024, y = 148..416)
+            If x is at least 700 and y is at least 148 and y is below 416
+                Set isbr to 0
+                # Left main tower (x = 786..804, y = 148..416)
+                If (x is at least 786 and x is at most 791) or (x is at least 799 and x is at most 804)
+                    Set isbr to 1
+                End if
+                # Left tower crossbars
+                If x is at least 786 and x is at most 804
+                    If (y is at least 160 and y is at most 166) or (y is at least 214 and y is at most 220) or (y is at least 272 and y is at most 278) or (y is at least 330 and y is at most 336)
+                        Set isbr to 1
+                    End if
+                End if
+                # Right main tower (x = 934..952, y = 190..416)
+                If y is at least 190
+                    If (x is at least 934 and x is at most 939) or (x is at least 947 and x is at most 952)
+                        Set isbr to 1
+                    End if
+                    If x is at least 934 and x is at most 952
+                        If (y is at least 200 and y is at most 206) or (y is at least 250 and y is at most 256) or (y is at least 306 and y is at most 312)
+                            Set isbr to 1
+                        End if
+                    End if
+                End if
+                # Bridge roadway deck (y = 378..386)
+                If y is at least 378 and y is at most 386
+                    Set isbr to 1
+                End if
+                # Parabolic main suspension cables
+                If x is at least 700 and x is below 790
+                    Set cx1 to 790 minus x
+                    Set cy1 to 156 plus result of og idiv with (cx1 multiplied by cx1, 36)
+                    If y is at least cy1 minus 2 and y is at most cy1 plus 2
+                        Set isbr to 1
+                    End if
+                    If y is greater than cy1 and y is below 378 and result of bmod with (x, 16) is 0
+                        Set isbr to 1
+                    End if
+                Otherwise if x is at least 804 and x is below 936
+                    Set cx2 to x minus 872
+                    Set cy2 to 362 minus result of og idiv with (cx2 multiplied by cx2, 24)
+                    If y is at least cy2 minus 2 and y is at most cy2 plus 2
+                        Set isbr to 1
+                    End if
+                    If y is greater than cy2 and y is below 378 and result of bmod with (x, 14) is 0
+                        Set isbr to 1
+                    End if
+                Otherwise if x is at least 952
+                    Set cx3 to x minus 952
+                    Set cy3 to 198 plus result of og idiv with (cx3 multiplied by cx3, 28)
+                    If y is at least cy3 minus 2 and y is at most cy3 plus 2
+                        Set isbr to 1
+                    End if
+                    If y is greater than cy3 and y is below 378 and result of bmod with (x, 16) is 0
+                        Set isbr to 1
+                    End if
+                End if
+                If isbr is 1
+                    Set rr to 176
+                    Set gg to 76
+                    Set bb2 to 42
+                    If x is at most 791 or x is at most 939
+                        Set rr to 204
+                        Set gg to 98
+                        Set bb2 to 54
+                    End if
+                End if
+            End if
+
+            If rr is greater than 255
+                Set rr to 255
+            End if
+            If gg is greater than 255
+                Set gg to 255
+            End if
+            If bb2 is greater than 255
+                Set bb2 to 255
+            End if
+            If rr is below 0
+                Set rr to 0
+            End if
+            If gg is below 0
+                Set gg to 0
+            End if
+            If bb2 is below 0
+                Set bb2 to 0
+            End if
+            Set col to result of og rgb with (rr, gg, bb2)
+            Set col64 to result of bor with (col, result of bshl with (col, 32))
+            Set off to px multiplied by 4
+            If px plus 1 is below fw
+                Run mem write u64 with (row0 plus off), col64
+                If py plus 1 is below fh
+                    Run mem write u64 with (row1 plus off), col64
+                End if
+            Otherwise
+                Run mem write u32 with (row0 plus off), col
+                If py plus 1 is below fh
+                    Run mem write u32 with (row1 plus off), col
+                End if
+            End if
+            Increase px by 2
+        End while
+        Increase py by 2
+    End while
+End definition
+
+Define ou w tooltip with ctx as whole number and cx as whole number and y as whole number and label as text
+    Set white to result of og rgb with (28, 28, 30)
+    Set tw to result of og measure str with (ctx, label, 0)
+    Set pw to tw plus 20
+    Set px to cx minus result of bshr with (pw, 1)
+    If px is below 8
+        Set px to 8
+    End if
+    If px plus pw is greater than 1016
+        Set px to 1016 minus pw
+    End if
+    Run og draw shadow small with ctx, px, y, pw, 24
+    Run og fill rrect alpha with ctx, px, y, pw, 24, (result of og rgb with (255, 255, 255)), 238
+    Run og stroke rrect with ctx, px, y, pw, 24, (result of og rgb with (96, 128, 174))
+    Run og hline alpha with ctx, (px plus 5), (y plus 1), (pw minus 10), white, 75
+    Run og draw str with ctx, (px plus 10), (y plus 4), label, white
+End definition
+
+Define ou w circular gauge with ctx as whole number and cx as whole number and cy as whole number and rad as whole number and pct as whole number and label as text and col as whole number
+    Set white to result of og rgb with (28, 28, 30)
+    Set bg to result of og rgb with (48, 66, 96)
+    Run og draw ring with ctx, cx, cy, rad, 5, pct, col, bg
+    Set tw to result of og measure str with (ctx, label, 0)
+    Run og draw str with ctx, (cx minus result of bshr with (tw, 1)), (cy minus 7), label, white
+End definition
+
+Define ou w pill badge with ctx as whole number and x as whole number and y as whole number and label as text and bg col as whole number and txt col as whole number
+    Set tw to result of og measure str with (ctx, label, 0)
+    Set pw to tw plus 20
+    Run og fill rrect alpha with ctx, x, y, pw, 22, bg col, 210
+    Run og hline alpha with ctx, (x plus 4), (y plus 1), (pw minus 8), (result of og rgb with (255, 255, 255)), 65
+    Run og draw str with ctx, (x plus 10), (y plus 3), label, txt col
+End definition
+
+Define ou draw app glyph with ctx as whole number and ix as whole number and iy as whole number and sz as whole number and kind as whole number
+    Set white to result of og rgb with (255, 255, 255)
+    Set cx to ix plus result of bshr with (sz, 1)
+    Set cy to iy plus result of bshr with (sz, 1)
+    Set q4 to result of bshr with (sz, 2)
+    Set q8 to result of bshr with (sz, 3)
+
+    # Subtle 3D drop shadow underneath every FlowOS squircle icon
+    Run og fill rrect alpha with ctx, (ix plus 1), (iy plus 3), sz, sz, (result of og rgb with (8, 12, 24)), 85
+
+    If kind is 0
+        # FlowFiles: Sleek teal/cyan layered data-stream vault icon with Flow wave motif
+        Run og fill rrect vgrad alpha with ctx, ix, iy, sz, sz, 10, 186, 214, 12, 92, 148, 255
+        # Top subtle glass highlight sheen
+        Run og fill rrect alpha with ctx, (ix plus 3), (iy plus 2), (sz minus 6), (q4 plus 2), white, 42
+        # Back vault layer card
+        Run og fill rrect alpha with ctx, (ix plus q8 plus 2), (iy plus q4 minus 2), (sz minus q4 minus 4), (sz minus q4 minus 6), (result of og rgb with (134, 244, 255)), 155
+        # Front layered vault plate
+        Run og fill rrect alpha with ctx, (ix plus q8), (iy plus q4 plus 4), (sz minus q4), (sz minus q4 minus 8), (result of og rgb with (238, 252, 255)), 245
+        # Signature Flow wave data-stream ribbon across vault plate
+        Run og fill rrect alpha with ctx, (ix plus q4), (cy plus 2), (sz minus q4 minus q4), 3, (result of og rgb with (8, 148, 196)), 235
+        Run og fill triangle with ctx, (ix plus q4), (cy plus 2), (cx), (cy minus 4), (cx plus 4), (cy plus 2), (result of og rgb with (14, 196, 224)), 230
+        Run og fill circle aa with ctx, (cx plus q4 minus 4), (cy plus 3), 3, (result of og rgb with (6, 118, 172)), 255
+        # 1px specular glass rim
+        Run og stroke rrect alpha with ctx, ix, iy, sz, sz, white, 140
+    Otherwise if kind is 1
+        # FlowBrowser: Electric cobalt/indigo orbital globe + flowing cyan/violet prism arc (100% original FlowOS)
+        Run og fill rrect vgrad alpha with ctx, ix, iy, sz, sz, 34, 72, 236, 18, 26, 112, 255
+        Run og fill rrect alpha with ctx, (ix plus 3), (iy plus 2), (sz minus 6), (q4 plus 2), white, 38
+        # Inner orbital sphere glow
+        Run og fill circle aa with ctx, cx, cy, (q4 plus 5), (result of og rgb with (38, 176, 255)), 235
+        Run og fill circle aa with ctx, (cx minus 3), (cy minus 3), (q4 plus 1), (result of og rgb with (126, 228, 255)), 165
+        # Equatorial & meridian orbital rings
+        Run og draw ring with ctx, cx, cy, (q4 plus 6), 2, 100, (result of og rgb with (180, 242, 255)), 0
+        # Flowing violet-cyan prism arc sweeping diagonally across the globe
+        Run og fill triangle with ctx, (ix plus q8), (iy plus sz minus q4), (cx plus 2), (cy minus 6), (ix plus sz minus q8), (iy plus q4), (result of og rgb with (148, 92, 255)), 215
+        Run og fill triangle with ctx, (ix plus q8 plus 3), (iy plus sz minus q4), (cx plus 4), (cy minus 2), (ix plus sz minus q8), (iy plus q4 plus 4), (result of og rgb with (56, 242, 255)), 235
+        Run og fill circle aa with ctx, (ix plus sz minus q4), (iy plus q4 plus 1), 3, white, 255
+        Run og stroke rrect alpha with ctx, ix, iy, sz, sz, white, 145
+    Otherwise if kind is 2
+        # FlowGuard: Emerald/mint crystalline hexagonal PQC shield with glowing core
+        Run og fill rrect vgrad alpha with ctx, ix, iy, sz, sz, 16, 198, 134, 8, 96, 78, 255
+        Run og fill rrect alpha with ctx, (ix plus 3), (iy plus 2), (sz minus 6), (q4 plus 2), white, 42
+        # Crystalline hexagonal shield facets
+        Run og fill triangle with ctx, cx, (iy plus q8), (ix plus q8 plus 2), (cy minus 2), (ix plus sz minus q8 minus 2), (cy minus 2), (result of og rgb with (236, 255, 248)), 245
+        Run og fill triangle with ctx, cx, (iy plus sz minus q8), (ix plus q8 plus 2), (cy minus 2), (ix plus sz minus q8 minus 2), (cy minus 2), (result of og rgb with (172, 248, 218)), 235
+        # Glowing emerald PQC quantum core inside shield
+        Run og fill circle aa with ctx, cx, (cy plus 1), (q8 plus 2), (result of og rgb with (10, 152, 108)), 245
+        Run og fill circle aa with ctx, cx, (cy plus 1), q8, (result of og rgb with (94, 255, 206)), 255
+        Run og stroke rrect alpha with ctx, ix, iy, sz, sz, white, 145
+    Otherwise if kind is 3
+        # FlowNotes: Warm amber/gold minimalist stacked frosted-glass cards with Flow accent stripe
+        Run og fill rrect vgrad alpha with ctx, ix, iy, sz, sz, 248, 174, 36, 196, 98, 18, 255
+        Run og fill rrect alpha with ctx, (ix plus 3), (iy plus 2), (sz minus 6), (q4 plus 2), white, 45
+        # Back stacked glass card
+        Run og fill rrect alpha with ctx, (ix plus q8 plus 4), (iy plus q8 plus 1), (sz minus q4 minus 4), (sz minus q4 minus 2), (result of og rgb with (255, 236, 190)), 175
+        # Front minimalist note card
+        Run og fill rrect alpha with ctx, (ix plus q8), (iy plus q8 plus 5), (sz minus q4 minus 4), (sz minus q4 minus 4), (result of og rgb with (255, 252, 244)), 248
+        # Flow amber-coral vertical accent stripe & clean ink lines
+        Run og fill rrect alpha with ctx, (ix plus q8 plus 3), (iy plus q8 plus 9), 3, (sz minus q4 minus 12), (result of og rgb with (242, 132, 24)), 245
+        Run og fill rrect alpha with ctx, (ix plus q4 plus 1), (cy minus 3), (sz minus q4 minus q4), 2, (result of og rgb with (126, 92, 54)), 200
+        Run og fill rrect alpha with ctx, (ix plus q4 plus 1), (cy plus 3), (sz minus q4 minus q4 minus 5), 2, (result of og rgb with (164, 128, 86)), 180
+        Run og stroke rrect alpha with ctx, ix, iy, sz, sz, white, 145
+    Otherwise if kind is 4
+        # Settings: Brushed titanium/slate precision orbital dial + glowing cyan center ring
+        Run og fill rrect vgrad alpha with ctx, ix, iy, sz, sz, 118, 130, 148, 48, 56, 72, 255
+        Run og fill rrect alpha with ctx, (ix plus 3), (iy plus 2), (sz minus 6), (q4 plus 2), white, 46
+        # Precision dial notches (4 cardinal ticks)
+        Run og fill rrect alpha with ctx, (cx minus 2), (iy plus q8), 4, (sz minus q4), (result of og rgb with (216, 228, 244)), 210
+        Run og fill rrect alpha with ctx, (ix plus q8), (cy minus 2), (sz minus q4), 4, (result of og rgb with (216, 228, 244)), 210
+        # Outer metallic orbital dial
+        Run og fill circle aa with ctx, cx, cy, (q4 plus 4), (result of og rgb with (232, 240, 250)), 245
+        Run og fill circle aa with ctx, cx, cy, (q4), (result of og rgb with (44, 52, 68)), 255
+        # Glowing cyan precision ring & core
+        Run og draw ring with ctx, cx, cy, (q8 plus 3), 2, 100, (result of og rgb with (48, 224, 255)), 0
+        Run og fill circle aa with ctx, cx, cy, 3, (result of og rgb with (160, 248, 255)), 255
+        Run og stroke rrect alpha with ctx, ix, iy, sz, sz, white, 150
+    Otherwise if kind is 5
+        # Calculator: Sleek graphite squircle with luminous cyan/coral +-x= 2x2 matrix
+        Run og fill rrect vgrad alpha with ctx, ix, iy, sz, sz, 56, 62, 76, 22, 26, 36, 255
+        Run og fill rrect alpha with ctx, (ix plus 3), (iy plus 2), (sz minus 6), (q4 plus 2), white, 34
+        # 2x2 luminous matrix tiles
+        Set msz to q4 plus 2
+        Run og fill rrect alpha with ctx, (cx minus msz minus 2), (cy minus msz minus 2), msz, msz, (result of og rgb with (72, 82, 102)), 235
+        Run og fill rrect alpha with ctx, (cx plus 2), (cy minus msz minus 2), msz, msz, (result of og rgb with (32, 206, 238)), 245
+        Run og fill rrect alpha with ctx, (cx minus msz minus 2), (cy plus 2), msz, msz, (result of og rgb with (72, 82, 102)), 235
+        Run og fill rrect alpha with ctx, (cx plus 2), (cy plus 2), msz, msz, (result of og rgb with (255, 112, 92)), 250
+        # Crisp + - x = glyphs inside cells
+        Run og fill rect with ctx, (cx minus msz plus 2), (cy minus q8 minus 3), (msz minus 8), 2, white
+        Run og fill rect with ctx, (cx minus q8 minus 3), (cy minus msz plus 2), 2, (msz minus 8), white
+        Run og fill rect with ctx, (cx plus 5), (cy minus q8 minus 3), (msz minus 6), 2, (result of og rgb with (12, 26, 38))
+        Run og fill rect with ctx, (cx plus 5), (cy plus q8), (msz minus 6), 2, white
+        Run og fill rect with ctx, (cx plus 5), (cy plus q8 plus 4), (msz minus 6), 2, white
+        Run og stroke rrect alpha with ctx, ix, iy, sz, sz, white, 130
+    Otherwise if kind is 6
+        # Vault Bin / Trash: Frosted glass cylinder with subtle cyan recycling wave
+        Run og fill rrect vgrad alpha with ctx, ix, iy, sz, sz, 152, 174, 198, 72, 90, 114, 255
+        Run og fill rrect alpha with ctx, (ix plus 3), (iy plus 2), (sz minus 6), (q4 plus 2), white, 52
+        # Glass cylinder body
+        Run og fill rrect alpha with ctx, (ix plus q4 minus 1), (iy plus q4 plus 2), (sz minus q4 minus q4 plus 2), (sz minus q4 minus q8 minus 2), (result of og rgb with (226, 240, 252)), 215
+        # Lid bar
+        Run og fill rrect alpha with ctx, (ix plus q8 plus 2), (iy plus q4 minus 2), (sz minus q4 minus 4), 3, white, 245
+        # Cyan recycling wave ribs
+        Run og fill rrect alpha with ctx, (cx minus 5), (cy minus 1), 2, (q4 plus 2), (result of og rgb with (20, 188, 224)), 230
+        Run og fill rrect alpha with ctx, cx, (cy minus 1), 2, (q4 plus 2), (result of og rgb with (20, 188, 224)), 230
+        Run og fill rrect alpha with ctx, (cx plus 5), (cy minus 1), 2, (q4 plus 2), (result of og rgb with (20, 188, 224)), 230
+        Run og stroke rrect alpha with ctx, ix, iy, sz, sz, white, 145
+    Otherwise if kind is 7
+        # Terminal: Midnight indigo squircle with glowing cyan >_ Flow prompt
+        Run og fill rrect vgrad alpha with ctx, ix, iy, sz, sz, 28, 32, 74, 10, 12, 32, 255
+        Run og fill rrect alpha with ctx, (ix plus 3), (iy plus 2), (sz minus 6), (q4 plus 2), (result of og rgb with (110, 160, 255)), 40
+        # Glowing > chevron
+        Run og fill triangle with ctx, (ix plus q4 minus 2), (cy minus 7), (cx), (cy), (ix plus q4 minus 2), (cy plus 7), (result of og rgb with (48, 234, 255)), 245
+        Run og fill triangle with ctx, (ix plus q4 minus 2), (cy minus 3), (cx minus 5), (cy), (ix plus q4 minus 2), (cy plus 3), (result of og rgb with (18, 22, 52)), 255
+        # Glowing _ cursor bar
+        Run og fill rrect alpha with ctx, (cx plus 2), (cy plus 4), (q4), 3, (result of og rgb with (146, 255, 220)), 250
+        Run og stroke rrect alpha with ctx, ix, iy, sz, sz, (result of og rgb with (120, 220, 255)), 150
+    Otherwise if kind is 8
+        # FlowMedia: Vibrant magenta/amber holographic film-prism / aperture burst
+        Run og fill rrect vgrad alpha with ctx, ix, iy, sz, sz, 238, 54, 146, 244, 148, 34, 255
+        Run og fill rrect alpha with ctx, (ix plus 3), (iy plus 2), (sz minus 6), (q4 plus 2), white, 48
+        # Holographic aperture ring + prismatic blades
+        Run og fill circle aa with ctx, cx, cy, (q4 plus 5), (result of og rgb with (255, 255, 255)), 225
+        Run og fill triangle with ctx, cx, (cy minus q4 minus 3), (cx minus q4), (cy plus q8), (cx plus q4), (cy plus q8), (result of og rgb with (164, 46, 236)), 180
+        Run og fill triangle with ctx, cx, (cy plus q4 plus 3), (cx minus q4), (cy minus q8), (cx plus q4), (cy minus q8), (result of og rgb with (255, 180, 48)), 170
+        # Glowing lens core with play prism
+        Run og fill circle aa with ctx, cx, cy, (q8 plus 3), (result of og rgb with (28, 18, 48)), 245
+        Run og fill triangle with ctx, (cx minus 3), (cy minus 5), (cx minus 3), (cy plus 5), (cx plus 6), cy, (result of og rgb with (255, 248, 255)), 255
+        Run og stroke rrect alpha with ctx, ix, iy, sz, sz, white, 150
+    Otherwise if kind is 9
+        # FlowWord: Deep sapphire stylized Fw / geometric quill-page emblem
+        Run og fill rrect vgrad alpha with ctx, ix, iy, sz, sz, 36, 98, 238, 16, 44, 146, 255
+        Run og fill rrect alpha with ctx, (ix plus 3), (iy plus 2), (sz minus 6), (q4 plus 2), white, 46
+        # Stylized translucent document sheet
+        Run og fill rrect alpha with ctx, (ix plus q8 plus 2), (iy plus q8 plus 2), (sz minus q4 minus 4), (sz minus q4 minus 4), white, 240
+        # Geometric sapphire Fw / quill crest
+        Run og fill rrect alpha with ctx, (ix plus q4), (iy plus q4), 3, (sz minus q4 minus q4), (result of og rgb with (24, 78, 216)), 250
+        Run og fill rrect alpha with ctx, (ix plus q4), (iy plus q4), (q4 plus 2), 3, (result of og rgb with (24, 78, 216)), 250
+        Run og fill rrect alpha with ctx, (ix plus q4), (cy minus 1), (q4), 3, (result of og rgb with (38, 174, 255)), 250
+        # Geometric quill nib accent
+        Run og fill triangle with ctx, (cx plus 2), (cy plus q4), (cx plus q4 plus 2), (cy minus 2), (cx plus 6), (cy plus q4), (result of og rgb with (24, 146, 244)), 240
+        Run og stroke rrect alpha with ctx, ix, iy, sz, sz, white, 145
+    Otherwise if kind is 11
+        # Marketplace: cyan/violet storefront bag in the Astral icon family.
+        Run og fill rrect vgrad alpha with ctx, ix, iy, sz, sz, 85, 94, 245, 36, 40, 135, 255
+        Run og fill rrect alpha with ctx, (ix plus 3), (iy plus 2), (sz minus 6), (q4 plus 2), white, 42
+        Run og draw ring with ctx, cx, (cy minus q8), (q8 plus 1), 2, 100, (result of og rgb with (176, 248, 255)), 0
+        Run og fill rrect alpha with ctx, (ix plus q8 plus 2), (cy minus 3), (sz minus q4 minus 4), (q4 plus 9), white, 240
+        Run og fill triangle with ctx, (cx minus 6), (cy plus 1), (cx plus 6), (cy plus 1), cx, (cy plus 9), (result of og rgb with (57, 103, 231)), 255
+        Run og stroke rrect alpha with ctx, ix, iy, sz, sz, white, 145
+    Otherwise if kind is 12
+        # FlowBench: actual native timing app.
+        Run og fill rrect vgrad alpha with ctx, ix, iy, sz, sz, 28, 182, 165, 12, 70, 119, 255
+        Run og fill rrect alpha with ctx, (ix plus 3), (iy plus 2), (sz minus 6), (q4 plus 2), white, 45
+        Run og fill rrect alpha with ctx, (cx minus q4), (cy plus 2), 5, 10, white, 240
+        Run og fill rrect alpha with ctx, (cx minus 2), (cy minus 5), 5, 17, white, 240
+        Run og fill rrect alpha with ctx, (cx plus q8), (cy minus q4), 5, (q4 plus 12), white, 240
+        Run og stroke rrect alpha with ctx, ix, iy, sz, sz, white, 145
+    Otherwise
+        # FlowCode (kind 10): Neon cyan/violet folded Flow chevron </> prism on dark obsidian squircle
+        Run og fill rrect vgrad alpha with ctx, ix, iy, sz, sz, 22, 26, 48, 8, 10, 22, 255
+        Run og fill rrect alpha with ctx, (ix plus 3), (iy plus 2), (sz minus 6), (q4 plus 2), (result of og rgb with (96, 212, 255)), 42
+        # Left cyan folded chevron <
+        Run og fill triangle with ctx, (ix plus q8 plus 2), cy, (cx minus 2), (cy minus q4), (cx minus 2), (cy minus q4 plus 5), (result of og rgb with (34, 234, 255)), 250
+        Run og fill triangle with ctx, (ix plus q8 plus 2), cy, (cx minus 2), (cy plus q4), (cx minus 2), (cy plus q4 minus 5), (result of og rgb with (24, 184, 248)), 250
+        # Right violet folded chevron >
+        Run og fill triangle with ctx, (ix plus sz minus q8 minus 2), cy, (cx plus 2), (cy minus q4), (cx plus 2), (cy minus q4 plus 5), (result of og rgb with (188, 96, 255)), 250
+        Run og fill triangle with ctx, (ix plus sz minus q8 minus 2), cy, (cx plus 2), (cy plus q4), (cx plus 2), (cy plus q4 minus 5), (result of og rgb with (142, 64, 244)), 250
+        # Center luminous slash prism /
+        Run og fill triangle with ctx, (cx minus 2), (cy plus q4), (cx plus 2), (cy minus q4), (cx plus 4), (cy minus q4), (result of og rgb with (132, 255, 232)), 245
+        Run og stroke rrect alpha with ctx, ix, iy, sz, sz, (result of og rgb with (108, 220, 255)), 160
+    End if
+End definition
+
+# New Astral desktop: real app shortcut grid, snapshot widgets and pinned dock.
+# No clock/calendar until a verified wall-clock source exists; no fake processes.
+Define ou desktop glyph with id as whole number returning whole number
+    If id is 6
+        Return 0
+    Otherwise if id is 7
+        Return 1
+    Otherwise if id is 3
+        Return 3
+    Otherwise if id is 1
+        Return 4
+    Otherwise if id is 2
+        Return 5
+    Otherwise if id is 4
+        Return 7
+    Otherwise if id is 11
+        Return 9
+    Otherwise if id is 8
+        Return 10
+    Otherwise if id is 18
+        Return 11
+    Otherwise if id is 5
+        Return 12
+    End if
+    Return 4
+End definition
+
+Define ou desktop glyph draw with ctx as whole number and x as whole number and y as whole number and sz as whole number and id as whole number
+    Set white to result of og rgb with (255, 255, 255)
+    If id is 17
+        Run og fill rrect vgrad alpha with ctx, x, y, sz, sz, 76, 140, 231, 27, 62, 135, 255
+        Set q to result of idiv with (sz, 4)
+        Run og fill rrect with ctx, (x plus q), (y plus q), (q minus 2), (q minus 2), white
+        Run og fill rrect with ctx, (x plus q multiplied by 2), (y plus q), (q minus 2), (q minus 2), white
+        Run og fill rrect with ctx, (x plus q), (y plus q multiplied by 2), (q minus 2), (q minus 2), white
+        Run og fill rrect with ctx, (x plus q multiplied by 2), (y plus q multiplied by 2), (q minus 2), (q minus 2), white
+    Otherwise if id is 19
+        Run og fill rrect vgrad alpha with ctx, x, y, sz, sz, 231, 104, 102, 148, 40, 64, 255
+        Set cx to x plus result of idiv with (sz, 2)
+        Set cy to y plus result of idiv with (sz, 2)
+        Run og draw ring with ctx, cx, cy, (result of idiv with (sz, 3)), 3, 100, white, 0
+        Run og fill rect alpha with ctx, (cx minus 4), (y plus 4), 8, (result of idiv with (sz, 3)), (result of og rgb with (201, 70, 86)), 255
+        Run og fill rect alpha with ctx, (cx minus 2), (y plus 6), 4, (result of idiv with (sz, 3)), white, 255
+    Otherwise
+        Run ou draw app glyph with ctx, x, y, sz, (result of ou desktop glyph with (id))
+    End if
+End definition
+
+Define ou desktop label with id as whole number returning text
+    If id is 7
+        Return "Browser"
+    Otherwise if id is 18
+        Return "Marketplace"
+    Otherwise if id is 17
+        Return "All apps"
+    Otherwise if id is 19
+        Return "Power"
+    End if
+    Return result of ui app label with (id)
+End definition
+
+Define ou desktop card with ctx as whole number and x as whole number and y as whole number and cw as whole number and ch as whole number
+    Run og fill rrect alpha with ctx, x, y, cw, ch, (result of og rgb with (8, 27, 38)), 208
+    Run og stroke rrect alpha with ctx, x, y, cw, ch, (result of og rgb with (173, 245, 231)), 42
+End definition
+
+Define ou desktop title with ctx as whole number and x as whole number and y as whole number and label as text
+    Run og draw str shadow with ctx, x, y, label, (result of og rgb with (255, 255, 255))
+End definition
+
+Define ou desktop menubar with ctx as whole number and wifi as whole number
+    Set w to result of mem read u64 with (ctx plus 16)
+    Set white to result of og rgb with (255, 255, 255)
+    Set muted to result of og rgb with (202, 245, 234)
+    Run og fill rect alpha with ctx, 0, 0, w, 40, (result of og rgb with (5, 20, 31)), 205
+    Run og fill rrect alpha with ctx, 14, 5, 110, 30, (result of og rgb with (66, 217, 181)), 54
+    Run og draw str with ctx, 26, 13, "FlowOS 2", white
+    Run og draw str with ctx, 144, 13, "BOREALIS", muted
+    Run og draw str with ctx, (result of idiv with (w minus 170, 2)), 13, "Tab / Arrows / Enter", muted
+    Run ui wifi topbar with ctx, wifi, (117440512 plus 786432), (result of ui wifi portal current)
+    Run og draw str with ctx, (w minus 82), 13, "Pi 4", white
+End definition
+
+Define ou desktop grid with ctx as whole number
+    Set w to result of mem read u64 with (ctx plus 16)
+    Set h to result of mem read u64 with (ctx plus 24)
+    Set white to result of og rgb with (255, 255, 255)
+    Set sz to 60
+    If w is at least 1600
+        Set sz to 68
+    End if
+    Run og draw str2x with ctx, 24, 58, "Applications", white
+    Set i to 0
+    While i is below 12
+        Set x to result of ui grid x with (i, w)
+        Set y to result of ui grid y with (i, h)
+        Set cw to result of ui grid step with (w) minus 8
+        Set ch to result of ui grid ystep with (h) minus 10
+        Set id to result of ui grid app with (i)
+        Set label to result of ou desktop label with (id)
+        # Float original app artwork freely over the wallpaper. The entire
+        # shortcut cell remains the clickable target; only the label has a
+        # quiet contrast backing so bright wallpaper never swallows text.
+        Run ou desktop glyph draw with ctx, (x plus result of idiv with (cw minus sz, 2)), (y plus 6), sz, id
+        Set tw to result of og measure str with (ctx, label, 0)
+        Set tx to x plus result of idiv with (cw minus tw, 2)
+        Run og fill rrect alpha with ctx, (tx minus 5), (y plus sz plus 9), (tw plus 10), 22, (result of og rgb with (6, 21, 31)), 140
+        Run og draw str shadow with ctx, tx, (y plus sz plus 12), label, white
+        Increase i by 1
+    End while
+End definition
+
+Define ou desktop dock with ctx as whole number and ds as whole number
+    Set w to result of mem read u64 with (ctx plus 16)
+    Set h to result of mem read u64 with (ctx plus 24)
+    Set dx to result of ui dock x with (w)
+    Set dy to result of ui dock y with (h)
+    Set white to result of og rgb with (255, 255, 255)
+    Set gold to result of og rgb with (131, 246, 207)
+    Set recent to result of mem read u64 with (ds)
+    Run ou desktop card with ctx, dx, dy, 640, 78
+    Set i to 0
+    While i is below 8
+        Set id to result of ui dock app with (i)
+        Set x to dx plus 12 plus i multiplied by 77
+        Set label to result of ou desktop label with (id)
+        If id is 18
+            Set label to "Market"
+        End if
+        Run ou desktop glyph draw with ctx, (x plus 15), (dy plus 9), 44, id
+        Set tw to result of og measure str with (ctx, label, 0)
+        Set color to white
+        If recent is id
+            Set color to gold
+            Run og hline alpha with ctx, (x plus 24), (dy plus 73), 24, gold, 255
+        End if
+        Run og draw str with ctx, (x plus result of idiv with (74 minus tw, 2)), (dy plus 53), label, color
+        Increase i by 1
+    End while
+    If recent is greater than 0
+        Set label to "Last opened: " followed by result of ou desktop label with (recent)
+        Set tw to result of og measure str with (ctx, label, 0)
+        Run og fill rrect alpha with ctx, (dx plus 320 minus result of idiv with (tw plus 24, 2)), (dy minus 27), (tw plus 24), 22, (result of og rgb with (8, 27, 38)), 210
+        Run og draw str with ctx, (dx plus 320 minus result of idiv with (tw, 2)), (dy minus 24), label, gold
+    End if
+End definition
+
+Define ou desktop widgets with ctx as whole number and wifi as whole number and base as whole number
+    Set w to result of mem read u64 with (ctx plus 16)
+    Set wx to result of ui widget x with (w)
+    Set ww to result of ui widget width with (w)
+    Set ds to base plus 4096
+    Set fs to base plus 8192
+    Set white to result of og rgb with (255, 255, 255)
+    Set muted to result of og rgb with (174, 225, 219)
+    Set mint to result of og rgb with (110, 233, 194)
+    Set gold to result of og rgb with (131, 246, 207)
+    Set compact to result of mem read u64 with (ds plus 8)
+    Run og draw str2x with ctx, wx, 58, "At a glance", white
+    Set toggle to "Less (session)"
+    If compact is 1
+        Set toggle to "More (session)"
+    End if
+    Run og fill rrect alpha with ctx, (wx plus ww minus 118), 56, 118, 28, (result of og rgb with (8, 27, 38)), 225
+    Run og draw str with ctx, (wx plus ww minus 110), 63, toggle, white
+    Run ou desktop card with ctx, wx, 96, ww, 96
+    Run og draw str with ctx, (wx plus 14), 106, "Network", white
+    Run og draw str with ctx, (wx plus ww minus 76), 106, "Settings >", muted
+    If result of ui wifi portal current is 8 and result of mem read u64 with (wifi plus 56) is 3
+        Run og draw str with ctx, (wx plus 14), 130, "Sign-in required", gold
+    Otherwise if result of ui wifi portal current is 5 and result of mem read u64 with (wifi plus 56) is 3
+        Run og draw str with ctx, (wx plus 14), 130, "Possible portal; unverified", gold
+    Otherwise if result of mem read u64 with (wifi plus 56) is 3
+        Run og draw str with ctx, (wx plus 14), 130, "Wi-Fi connected", mint
+    Otherwise
+        Run og draw str with ctx, (wx plus 14), 130, "Wi-Fi not connected", gold
+    End if
+    If compact is 0
+        Set ipaddr to result of mem read u64 with (wifi plus 96)
+        If ipaddr is greater than 0 and result of mem read u64 with (wifi plus 56) is 3
+            Run og draw str with ctx, (wx plus 14), 154, "IP:", muted
+            Run ui draw ipv4 with ctx, (wx plus 44), 154, ipaddr, muted
+        Otherwise
+            Run og draw str with ctx, (wx plus 14), 154, "No assigned IP", muted
+        End if
+    End if
+    Run ou desktop card with ctx, wx, 202, ww, 88
+    Run og draw str with ctx, (wx plus 14), 212, "Files", white
+    Run og draw str with ctx, (wx plus ww minus 64), 212, "Open >", muted
+    If compact is 0
+        Set n to result of mem read u64 with (fs plus 8)
+        Set selected to result of mem read u64 with (fs plus 40)
+        If result of mem read u64 with (fs) is 1
+            Run og draw str with ctx, (wx plus 14), 236, "Boot storage (read-only)", white
+            If n is at most 64 and selected is at least 0 and selected is below n
+                Run og draw str with ctx, (wx plus 14), 260, "Last selected:", muted
+                Set nx to result of ui fat name with (ctx, (fs plus 256 plus selected multiplied by 32), (wx plus 132), 260, white)
+            Otherwise
+                Set nx to result of og draw dec with (ctx, (wx plus 14), 260, n, white)
+                Run og draw str with ctx, (nx plus 5), 260, "entries in current folder", muted
+            End if
+        Otherwise
+            Run og draw str with ctx, (wx plus 14), 236, "Storage not opened or unavailable", white
+            Run og draw str with ctx, (wx plus 14), 260, "Open Files to browse", muted
+        End if
+    End if
+    Run ou desktop card with ctx, wx, 300, ww, 88
+    Run og draw str with ctx, (wx plus 14), 310, "Notes workspace", white
+    Run og draw str with ctx, (wx plus ww minus 64), 310, "Open >", muted
+    If compact is 0
+        Set n to result of mem read u64 with (base plus 128)
+        Set status to result of mem read u64 with (base plus 216)
+        Set nx to result of og draw dec with (ctx, (wx plus 14), 334, n, white)
+        Run og draw str with ctx, (nx plus 5), 334, "characters in current note", white
+        If status is 1 or status is 2
+            Run og draw str with ctx, (wx plus 14), 358, "Saved copy verified / loaded", mint
+        Otherwise
+            Run og draw str with ctx, (wx plus 14), 358, "In memory; Save in Notes", gold
+        End if
+    End if
+    Run ou desktop card with ctx, wx, 398, ww, 88
+    Run og draw str with ctx, (wx plus 14), 408, "FlowWord document", white
+    Run og draw str with ctx, (wx plus ww minus 64), 408, "Open >", muted
+    If compact is 0
+        Set nx to result of og draw dec with (ctx, (wx plus 14), 432, (result of mem read u64 with (base plus 32824)), white)
+        Run og draw str with ctx, (nx plus 5), 432, "characters in session document", white
+        Run og draw str with ctx, (wx plus 14), 456, "Session only", gold
+    End if
+    Run ou desktop card with ctx, wx, 496, (ww minus 90), 106
+    Run ou desktop card with ctx, (wx plus ww minus 88), 496, 88, 106
+    Run og draw str with ctx, (wx plus 14), 506, "System / FlowBench >", white
+    Run og draw str with ctx, (wx plus ww minus 74), 534, "Refresh", mint
+    Run og draw str with ctx, (wx plus ww minus 78), 554, "snapshot", muted
+    If compact is 0
+        Set bss to result of bss addr
+        Set mem to result of idiv with ((result of mem read u64 with (bss plus 25184)), 1048576)
+        Set nx to result of og draw dec with (ctx, (wx plus 14), 530, mem, white)
+        Run og draw str with ctx, (nx plus 5), 530, "MiB ARM RAM", white
+        Set elapsed to result of mem read u64 with (ds plus 32)
+        Set nx to result of og draw dec with (ctx, (wx plus 14), 554, (result of idiv with (elapsed, 1000000)), white)
+        Run og draw str with ctx, (nx plus 5), 554, "s session (snapshot)", muted
+        If result of mem read u64 with (base plus 176) is 1 and result of mem read u64 with (base plus 192) is greater than 0
+            Set us to result of idiv with ((result of mem read u64 with (base plus 184)) multiplied by 1000000, (result of mem read u64 with (base plus 192)))
+            Set nx to result of og draw dec with (ctx, (wx plus 14), 578, us, white)
+            Run og draw str with ctx, (nx plus 5), 578, "us last benchmark", muted
+        Otherwise
+            Set nx to result of og draw dec with (ctx, (wx plus 14), 578, (result of idiv with ((result of mem read u64 with (ds plus 24)), 1000000)), white)
+            Run og draw str with ctx, (nx plus 5), 578, "s to desktop draw", muted
+        End if
+    End if
+End definition
+
+# Canonical desktop canvas (80..96 MiB) and cached wallpaper (96..112 MiB).
+# ARM memory size was read from the firmware before allocating anything.
+Define ou render pi home with realctx as whole number and wifi st as whole number and usbst as whole number returning whole number
+    Set bss to result of bss addr
+    If result of mem read u64 with (bss plus 25184) is below 134217728
+        Return 0
+    End if
+    Set w to result of mem read u64 with (realctx plus 16)
+    Set h to result of mem read u64 with (realctx plus 24)
+    If w is below 1024 or w is greater than 1920 or h is below 720 or h is greater than 1080
+        Return 0
+    End if
+    Set octx to bss plus 28800
+    Set canvas to 83886080
+    Set wallbuf to 100663296
+    Set cache to bss plus 28928
+    Run mem write u64 with octx, canvas
+    Run mem write u64 with (octx plus 8), canvas
+    Run mem write u64 with (octx plus 16), w
+    Run mem write u64 with (octx plus 24), h
+    Run mem write u64 with (octx plus 32), (w multiplied by 4)
+    Run mem write u64 with (octx plus 40), (w multiplied by 4)
+    Run mem write u64 with (octx plus 48), (result of mem read u64 with (realctx plus 48))
+    Run mem write u64 with (octx plus 56), 1
+    Run mem write u64 with (octx plus 64), 0
+    Run mem write u64 with (octx plus 72), 0
+    If result of mem read u64 with (cache) is not w or result of mem read u64 with (cache plus 8) is not h
+        Run pi boot stage with "Preparing FlowOS Borealis desktop"
+        If result of pi astral wallpaper with (wallbuf, w, h) is 1
+            Run uart putln with "[FLOW-PI4] ASTRAL_WALLPAPER_READY"
+        Otherwise
+            Run ou render tahoe sunset with wallbuf
+            Run uart putln with "[FLOW-PI4] TAHOE_WALLPAPER_READY"
+        End if
+        Run mem write u64 with cache, w
+        Run mem write u64 with (cache plus 8), h
+    End if
+    Run uart putln with "[FLOW-PI4] HOME_BLIT_BEGIN"
+    Run og blit fast with octx, wallbuf
+    Run uart putln with "[FLOW-PI4] HOME_BLIT_OK"
+    Set base to 117440512
+    Run ui desktop first with (base plus 4096), (result of pi timer us)
+    Run ou desktop menubar with octx, wifi st
+    Run uart putln with "[FLOW-PI4] HOME_MENUBAR_OK"
+    Run ou desktop grid with octx
+    Run uart putln with "[FLOW-PI4] HOME_ICONS_OK"
+    Run ou desktop widgets with octx, wifi st, base
+    Run uart putln with "[FLOW-PI4] HOME_WIDGETS_OK"
+    Run ou desktop dock with octx, (base plus 4096)
+    Run uart putln with "[FLOW-PI4] HOME_DOCK_OK"
+    # Convert canonical 0xRRGGBB pixels into the negotiated Pi channel order,
+    # then present only after the complete frame is in the backbuffer.
+    Run gfx blit canonical with realctx, canvas
+    Run gfx present view with realctx
+    Run uart putln with "[FLOW-PI4] ORIGINAL_HOME_RENDERED"
+    Return 1
+End definition

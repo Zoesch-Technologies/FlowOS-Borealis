@@ -1,0 +1,1300 @@
+# Flow Freestanding Bare-Metal AArch64 (Raspberry Pi 4 BCM2711) Code Generator written in Flow
+# Lowers a checked canonical preorder IR stream directly into:
+#   - arm64-pi4: raw AArch64 flat binary (kernel8.img) linked at 0x00080000
+#     * Parks secondary cores (MPIDR_EL1 & 3 != 0)
+#     * Drops EL2 -> EL1h cleanly if entered in EL2
+#     * Enables FP/SIMD (CPACR_EL1)
+#     * Sets SP = 0x04000000 (16-byte aligned frame stack), X28 = 0x03800000 (8-byte eval/arg stack)
+#     * Emits real ARMv8-A 32-bit little-endian instructions
+
+Define a64 div with n as whole number and d as whole number returning whole number
+    Set neg to n is below 0
+    Set rem to n
+    If neg
+        Set rem to 0 minus n
+    End if
+    If rem is below d
+        Return 0
+    End if
+    Set quot to 0
+    Set bit to 1
+    Set step to d
+    While step is at most rem and step is at most 4611686018427387903
+        If step multiplied by 2 is greater than rem
+            Break
+        End if
+        Set step to step multiplied by 2
+        Set bit to bit multiplied by 2
+    End while
+    While bit is greater than 0
+        If rem is at least step
+            Decrease rem by step
+            Increase quot by bit
+        End if
+        If bit is 1
+            Set bit to 0
+        Otherwise
+            Set h to 1
+            While h multiplied by 2 is below bit
+                Set h to h multiplied by 2
+            End while
+            Set bit to h
+            Set step to bit multiplied by d
+        End if
+    End while
+    If neg
+        Return 0 minus quot
+    End if
+    Return quot
+End definition
+
+Define hex u8 with n as whole number returning text
+    Set d to list of text ("0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f")
+    Set v to n
+    While v is below 0
+        Increase v by 256
+    End while
+    While v is at least 256
+        Decrease v by 256
+    End while
+    Set hi to result of a64 div with (v, 16)
+    Set rem to v minus hi multiplied by 16
+    Return item (hi plus 1) of d followed by item (rem plus 1) of d
+End definition
+
+Define a64 hex u32 with n as whole number returning text
+    Set v to n
+    If v is below 0
+        Increase v by 4294967296
+    End if
+    Set b0 to v minus (result of a64 div with (v, 256)) multiplied by 256
+    Set v to result of a64 div with (v, 256)
+    Set b1 to v minus (result of a64 div with (v, 256)) multiplied by 256
+    Set v to result of a64 div with (v, 256)
+    Set b2 to v minus (result of a64 div with (v, 256)) multiplied by 256
+    Set v to result of a64 div with (v, 256)
+    Set b3 to v minus (result of a64 div with (v, 256)) multiplied by 256
+    Return result of hex u8 with (b0) followed by result of hex u8 with (b1) followed by result of hex u8 with (b2) followed by result of hex u8 with (b3)
+End definition
+
+Define a64 align up with v as whole number and align as whole number returning whole number
+    If v is at most 0
+        Return align
+    End if
+    Set cur to align
+    While cur is below v
+        Increase cur by align
+    End while
+    Return cur
+End definition
+
+Define parse int str with s as text returning whole number
+    Set len to length of s
+    If len is 0
+        Return 0
+    End if
+    Set idx to 1
+    Set neg to byte 1 of s is 45
+    If neg
+        Set idx to 2
+    End if
+    Set acc to 0
+    While idx is at most len
+        Set d to (byte idx of s) minus 48
+        If neg
+            Set acc to acc multiplied by 10 minus d
+        Otherwise
+            Set acc to acc multiplied by 10 plus d
+        End if
+        Increase idx by 1
+    End while
+    Return acc
+End definition
+
+Define a64 drop str with items as list of text and cnt as whole number returning list of text
+    Set out to list of text ()
+    Set n to length of items minus cnt
+    Set i to 1
+    While i is at most n
+        Append item i of items to out
+        Increase i by 1
+    End while
+    Return out
+End definition
+
+Define a64 find patch with items as list of whole number and target as whole number returning whole number
+    Set i to 1
+    Set n to length of items
+    While i is at most n
+        If item i of items is target
+            Return i
+        End if
+        Increase i by 3
+    End while
+    Return 0
+End definition
+
+Define a64 enc b26 with base op as whole number and bdisp as whole number returning whole number
+    Set w to result of a64 div with (bdisp, 4)
+    If w is below 0
+        Increase w by 67108864
+    End if
+    Set w to w minus (result of a64 div with (w, 67108864)) multiplied by 67108864
+    Return base op plus w
+End definition
+
+Define a64 enc b19 with base op as whole number and bdisp as whole number returning whole number
+    Set w to result of a64 div with (bdisp, 4)
+    If w is below 0
+        Increase w by 524288
+    End if
+    Set w to w minus (result of a64 div with (w, 524288)) multiplied by 524288
+    Return base op plus w multiplied by 32
+End definition
+
+Define a64 enc movz with rd as whole number and imm16 as whole number and hw as whole number returning whole number
+    Set u to imm16
+    While u is below 0
+        Increase u by 65536
+    End while
+    Set u to u minus (result of a64 div with (u, 65536)) multiplied by 65536
+    # MOVZ Xd, #imm16, LSL #(hw*16) = 0xD2800000 + hw*0x200000 + u*32 + rd
+    Return 3531603968 plus hw multiplied by 2097152 plus u multiplied by 32 plus rd
+End definition
+
+Define a64 enc movk with rd as whole number and imm16 as whole number and hw as whole number returning whole number
+    Set u to imm16
+    While u is below 0
+        Increase u by 65536
+    End while
+    Set u to u minus (result of a64 div with (u, 65536)) multiplied by 65536
+    # MOVK Xd, #imm16, LSL #(hw*16) = 0xF2800000 + hw*0x200000 + u*32 + rd
+    Return 4068474880 plus hw multiplied by 2097152 plus u multiplied by 32 plus rd
+End definition
+
+Define a64 enc imm64 x0 with val as whole number returning list of text
+    Set out to list of text ()
+    Set neg to val is below 0
+    Set v to val
+    If neg
+        Set v to (0 minus val) minus 1
+    End if
+    Set h0 to v minus (result of a64 div with (v, 65536)) multiplied by 65536
+    Set v to result of a64 div with (v, 65536)
+    Set h1 to v minus (result of a64 div with (v, 65536)) multiplied by 65536
+    Set v to result of a64 div with (v, 65536)
+    Set h2 to v minus (result of a64 div with (v, 65536)) multiplied by 65536
+    Set v to result of a64 div with (v, 65536)
+    Set h3 to v minus (result of a64 div with (v, 65536)) multiplied by 65536
+    If neg
+        Set h0 to 65535 minus h0
+        Set h1 to 65535 minus h1
+        Set h2 to 65535 minus h2
+        Set h3 to 65535 minus h3
+    End if
+    Append result of a64 hex u32 with (result of a64 enc movz with (0, h0, 0)) to out
+    If h1 is not 0 or h2 is not 0 or h3 is not 0
+        Append result of a64 hex u32 with (result of a64 enc movk with (0, h1, 1)) to out
+    End if
+    If h2 is not 0 or h3 is not 0
+        Append result of a64 hex u32 with (result of a64 enc movk with (0, h2, 2)) to out
+    End if
+    If h3 is not 0
+        Append result of a64 hex u32 with (result of a64 enc movk with (0, h3, 3)) to out
+    End if
+    Return out
+End definition
+
+Define a64 enc ldur fp with off as whole number returning list of text
+    Set out to list of text ()
+    If off is at most 255
+        # LDUR X0, [X29, #-off] = 0xF84003A0 + ((512 - off) << 12)
+        Set w to 4164944800 plus (512 minus off) multiplied by 4096
+        Append result of a64 hex u32 with (w) to out
+    Otherwise
+        # MOVZ X9, #off; SUB X9, X29, X9 (0xCB0903A9); LDR X0, [X9] (0xF9400120)
+        Append result of a64 hex u32 with (result of a64 enc movz with (9, off, 0)) to out
+        Append result of a64 hex u32 with (3406365609) to out
+        Append result of a64 hex u32 with (4181721376) to out
+    End if
+    Return out
+End definition
+
+Define a64 enc stur fp with off as whole number returning list of text
+    Set out to list of text ()
+    If off is at most 255
+        # STUR X0, [X29, #-off] = 0xF80003A0 + ((512 - off) << 12)
+        Set w to 4160750500 minus 4 plus (512 minus off) multiplied by 4096
+        Append result of a64 hex u32 with (w) to out
+    Otherwise
+        # MOVZ X9, #off; SUB X9, X29, X9 (0xCB0903A9); STR X0, [X9] (0xF9000120)
+        Append result of a64 hex u32 with (result of a64 enc movz with (9, off, 0)) to out
+        Append result of a64 hex u32 with (3406365609) to out
+        Append result of a64 hex u32 with (4177527072) to out
+    End if
+    Return out
+End definition
+
+Define a64 emit zeros with n as whole number
+    Set rem to n
+    Set z64 to "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+    While rem is at least 64
+        Say z64
+        Decrease rem by 64
+    End while
+    If rem is greater than 0
+        Set out to ""
+        Repeat rem times
+            Set out to out followed by "00"
+        End repeat
+        Say out
+    End if
+End definition
+
+Define a64 emit patched chunks with chunks as list of text and patches as list of whole number
+    Set out to ""
+    Set i to 1
+    Set n to length of chunks
+    While i is at most n
+        Set p to result of a64 find patch with (patches, i)
+        If p is greater than 0
+            Set pk to item (p plus 1) of patches
+            Set pv to item (p plus 2) of patches
+            Set word to 0
+            If pk is 1
+                # B imm26 (0x14000000)
+                Set word to result of a64 enc b26 with (335544320, pv)
+            Otherwise if pk is 2
+                # BL imm26 (0x94000000)
+                Set word to result of a64 enc b26 with (2483027968, pv)
+            Otherwise if pk is 3
+                # CBZ X0, imm19 (0xB4000000)
+                Set word to result of a64 enc b19 with (3019898880, pv)
+            Otherwise if pk is 4
+                # CBNZ X0, imm19 (0xB5000000)
+                Set word to result of a64 enc b19 with (3036676096, pv)
+            Otherwise if pk is 5
+                # B.LE imm19 (0x5400000D)
+                Set word to result of a64 enc b19 with (1409286157, pv)
+            Otherwise if pk is 6
+                # MOVZ X9, #frame_sz
+                Set word to result of a64 enc movz with (9, pv, 0)
+            Otherwise if pk is 7
+                # MOVZ X0, #lo16
+                Set word to result of a64 enc movz with (0, pv, 0)
+            Otherwise if pk is 8
+                # MOVK X0, #hi16, LSL #16
+                Set word to result of a64 enc movk with (0, pv, 1)
+            End if
+            Set out to out followed by result of a64 hex u32 with (word)
+        Otherwise
+            Set out to out followed by item i of chunks
+        End if
+        If length of out is at least 128
+            Say out
+            Set out to ""
+        End if
+        Increase i by 1
+    End while
+    If length of out is greater than 0
+        Say out
+    End if
+End definition
+
+Define a64 emit hex items with items as list of text
+    Set out to ""
+    Set i to 1
+    Set n to length of items
+    While i is at most n
+        Set out to out followed by item i of items
+        If length of out is at least 128
+            Say out
+            Set out to ""
+        End if
+        Increase i by 1
+    End while
+    If length of out is greater than 0
+        Say out
+    End if
+End definition
+
+Define emit native arm64 with ir as list of text and mode as text
+    If length of ir is below 3
+        Say "FLOW_ERR:4001:1:1:Empty IR stream"
+        Return
+    End if
+    If item 1 of ir is not "OK"
+        Say "FLOW_ERR:" followed by item 2 of ir followed by ":" followed by item 3 of ir followed by ":" followed by item 4 of ir followed by ":" followed by item 5 of ir
+        Return
+    End if
+
+    # Load address for Raspberry Pi 4 kernel8.img = 0x00080000 (524288)
+    Set load base to 524288
+    Set rem defs to result of parse int str with (item 3 of ir)
+    Set fn names to list of text ()
+    Set fn rtypes to list of whole number ()
+    Set fn pcounts to list of whole number ()
+    Set fn addrs to list of whole number ()
+    Set cur to 4
+    Repeat rem defs times
+        Append item (cur plus 3) of ir to fn names
+        Append result of parse int str with (item (cur plus 4) of ir) to fn rtypes
+        Set pc to result of parse int str with (item (cur plus 5) of ir)
+        Append pc to fn pcounts
+        Increase cur by 6 plus pc multiplied by 2
+        Set cur to result of jump block with (ir, cur)
+    End repeat
+
+    Set ent fn idx to result of find str with (fn names, "kernel main")
+    Set chunks to list of text ()
+    Set code len to 0
+    Set ent patch slot to 0
+    Set ent patch off to 0
+    Set ent mode to 0
+
+    # --- Raspberry Pi 4 AArch64 Entry Stub at 0x00080000 ---
+    # 0x00: MRS X9, MPIDR_EL1 (0xD53800A9)
+    Append "a90038d5" to chunks
+    # 0x04: AND X9, X9, #3 (0x92400529)
+    Append "29054092" to chunks
+    # 0x08: CBZ X9, +12 -> 0x14 (0xB4000069)
+    Append "690000b4" to chunks
+    # 0x0C: WFE (0xD503205F)
+    Append "5f2003d5" to chunks
+    # 0x10: B -4 -> 0x0C (0x17FFFFFF)
+    Append "ffffff17" to chunks
+    # 0x14: MRS X9, CurrentEL (0xD5384249)
+    Append "494238d5" to chunks
+    # 0x18: CMP X9, #8 (0xF100213F)
+    Append "3f2100f1" to chunks
+    # 0x1C: B.NE +52 -> 0x50 (0x540001A1)
+    Append "a1010054" to chunks
+    # 0x20: MOVZ X10, #0x8000, LSL #16 (0xD2A1000A) -> HCR_EL2.RW=1
+    Append "0a00b0d2" to chunks
+    # 0x24: MSR HCR_EL2, X10 (0xD51C110A)
+    Append "0a111cd5" to chunks
+    # 0x28: MOVZ X10, #3 (0xD280006A) -> CNTHCTL_EL2
+    Append "6a0080d2" to chunks
+    # 0x2C: MSR CNTHCTL_EL2, X10 (0xD51CE10A)
+    Append "0ae11cd5" to chunks
+    # 0x30: MSR CNTVOFF_EL2, XZR (0xD51CE07F)
+    Append "7fe01cd5" to chunks
+    # 0x34: MSR CPTR_EL2, XZR (0xD51C115F)
+    Append "5f111cd5" to chunks
+    # 0x38: MSR SCTLR_EL1, XZR (0xD518101F)
+    Append "1f1018d5" to chunks
+    # 0x3C: MOVZ X10, #0x3C5 (0xD28078AA) -> SPSR_EL2 = EL1h, DAIF masked
+    Append "aa7880d2" to chunks
+    # 0x40: MSR SPSR_EL2, X10 (0xD51C400A)
+    Append "0a401cd5" to chunks
+    # 0x44: ADR X10, +12 -> 0x50 (0x1000006A)
+    Append "6a000010" to chunks
+    # 0x48: MSR ELR_EL2, X10 (0xD51C402A)
+    Append "2a401cd5" to chunks
+    # 0x4C: ERET (0xD69F03E0)
+    Append "e0039fd6" to chunks
+    # 0x50 (el1_entry): MOVZ X10, #0x30, LSL #16 (0xD2A0060A) -> CPACR_EL1 FPEN=11
+    Append "0a06a0d2" to chunks
+    # 0x54: MSR CPACR_EL1, X10 (0xD518104A)
+    Append "4a1018d5" to chunks
+    # 0x58: ISB (0xD5033FDF)
+    Append "df3f03d5" to chunks
+    # 0x5C: MOVZ X10, #0x0400, LSL #16 (0xD2A0800A) -> SP = 0x04000000 (64 MiB)
+    Append "0a80a0d2" to chunks
+    # 0x60: MOV SP, X10 (0x9100015F)
+    Append "5f010091" to chunks
+    # 0x64: MOVZ X28, #0x0380, LSL #16 (0xD2A0701C) -> X28 = 0x03800000 (56 MiB eval stack)
+    Append "1c70a0d2" to chunks
+    Set code len to 104
+
+    If ent fn idx is greater than 0
+        Set epc to item (ent fn idx) of fn pcounts
+        If epc is 0
+            # 0x68: BL kernel_main (patch slot)
+            Append "00000000" to chunks
+            Set ent patch slot to length of chunks
+            Set ent patch off to code len
+            Increase code len by 4
+            # 0x6C: WFI; B -4
+            Append "7f2003d5" to chunks
+            Append "ffffff17" to chunks
+            Increase code len by 8
+            Set ent mode to 1
+        Otherwise
+            Say "FLOW_ERR:4002:1:1:kernel main on arm64-pi4 must take 0 parameters"
+            Return
+        End if
+    Otherwise
+        # 0x68: B main_block
+        Append "00000000" to chunks
+        Set ent patch slot to length of chunks
+        Set ent patch off to code len
+        Increase code len by 4
+        Set ent mode to 2
+    End if
+
+    # Patches format: triples (chunk_idx, patch_kind, patch_value)
+    Set patches to list of whole number ()
+    Set rodata chunks to list of text ()
+    Set rodata len to 0
+    # ro_patches: (chunk_idx_lo, ro_off)
+    Set ro patches to list of whole number ()
+    # bss_patches: (chunk_idx_lo)
+    Set bss patches to list of whole number ()
+    # base_patches: (chunk_idx_lo)
+    Set base patches to list of whole number ()
+    # fn_patches: (chunk_idx, inst_off)
+    Set fn patches to list of whole number ()
+    Set fn patch names to list of text ()
+
+    Set cur to 4
+    Set phase to 0
+    Set seq to 0
+    Set br done to list of whole number ()
+    Set brk items to list of whole number ()
+    Set cyc stk to list of text ()
+    Set local names to list of text ()
+    Set local types to list of whole number ()
+    Set t stk to list of text ("NEXT_UNIT")
+    Set kind to ""
+    Set n1 to 0
+    Set n2 to 0
+    Set n3 to 0
+    Set n4 to 0
+    Set s1 to ""
+
+    While length of t stk is greater than 0
+        Set kind to item (length of t stk) of t stk
+        Set t stk to result of a64 drop str with (t stk, 1)
+
+        If kind is "NEXT_UNIT"
+            If rem defs is greater than 0
+                Decrease rem defs by 1
+                Set n1 to result of parse int str with (item (cur plus 5) of ir)
+                Increase cur by 6
+                Append code len to fn addrs
+                Set local names to list of text ()
+                Set local types to list of whole number ()
+                # Prologue:
+                # STP X29, X30, [SP, #-16]! (0xA9BF7BFD)
+                Append "fd7bbfa9" to chunks
+                # MOV X29, SP (0x910003FD)
+                Append "fd030091" to chunks
+                # MOVZ X9, #frame_sz (patched at DEF_END, kind=6)
+                Append "00000000" to chunks
+                Set n2 to length of chunks
+                # SUB SP, SP, X9, UXTX (0xCB2963FF)
+                Append "ff6329cb" to chunks
+                Increase code len by 16
+                Set n3 to 0
+                While n3 is below n1
+                    Append item cur of ir to local names
+                    Append result of parse int str with (item (cur plus 1) of ir) to local types
+                    Increase cur by 2
+                    # Param n3 is at [X28, #(n1 - 1 - n3)*8] -> LDR X0, [X28, #imm]
+                    Set pslot to n1 minus 1 minus n3
+                    Set ldrw to 4181721984 plus pslot multiplied by 1024
+                    Append result of a64 hex u32 with (ldrw) to chunks
+                    Increase code len by 4
+                    # Store into local (n3 + 1)
+                    Set st ins to result of a64 enc stur fp with ((n3 plus 1) multiplied by 8)
+                    Set si to 1
+                    While si is at most length of st ins
+                        Append item si of st ins to chunks
+                        Increase code len by 4
+                        Increase si by 1
+                    End while
+                    Increase n3 by 1
+                End while
+                Append "NEXT_UNIT" to t stk
+                Append ("" followed by n2) to t stk
+                Append "DEF_END" to t stk
+                Append "BLK" to t stk
+            Otherwise if phase is 0
+                Set phase to 1
+                If ent mode is 2
+                    Append ent patch slot to patches
+                    Append 1 to patches
+                    Append (code len minus ent patch off) to patches
+                End if
+                Set local names to list of text ()
+                Set local types to list of whole number ()
+                Append "fd7bbfa9" to chunks
+                Append "fd030091" to chunks
+                Append "00000000" to chunks
+                Set n2 to length of chunks
+                Append "ff6329cb" to chunks
+                Increase code len by 16
+                Append ("" followed by n2) to t stk
+                Append "MAIN_END" to t stk
+                Append "BLK" to t stk
+            End if
+        Otherwise if kind is "DEF_END" or kind is "MAIN_END"
+            Set n2 to result of parse int str with (item (length of t stk) of t stk)
+            Set t stk to result of a64 drop str with (t stk, 1)
+            Append n2 to patches
+            Append 6 to patches
+            Append (result of a64 align up with (length of local names multiplied by 8 plus 16, 16)) to patches
+            If kind is "DEF_END"
+                # MOVZ X0, #0; MOV SP, X29; LDP X29, X30, [SP], #16; RET
+                Append "000080d2" to chunks
+                Append "bf030091" to chunks
+                Append "fd7bc1a8" to chunks
+                Append "c0035fd6" to chunks
+                Increase code len by 16
+            Otherwise
+                # WFI; B -4
+                Append "7f2003d5" to chunks
+                Append "ffffff17" to chunks
+                Increase code len by 8
+            End if
+        Otherwise if kind is "BLK"
+            Set n1 to result of parse int str with (item (cur plus 1) of ir)
+            Increase cur by 2
+            If n1 is greater than 0
+                Append ("" followed by n1) to t stk
+                Append "BLK_NEXT" to t stk
+            End if
+        Otherwise if kind is "BLK_NEXT"
+            Set n1 to result of parse int str with (item (length of t stk) of t stk)
+            Set t stk to result of a64 drop str with (t stk, 1)
+            If n1 is greater than 1
+                Append ("" followed by (n1 minus 1)) to t stk
+                Append "BLK_NEXT" to t stk
+            End if
+            Append "STMT" to t stk
+        Otherwise if kind is "STMT"
+            Set s1 to item cur of ir
+            If s1 is "S_SET"
+                Set s1 to item (cur plus 3) of ir
+                Set n1 to result of parse int str with (item (cur plus 4) of ir)
+                Increase cur by 5
+                If n1 is 0
+                    Set n1 to 1
+                End if
+                Set n2 to result of find str with (local names, s1)
+                If n2 is 0
+                    Append s1 to local names
+                    Append n1 to local types
+                    Set n2 to length of local names
+                End if
+                Append ("" followed by n2) to t stk
+                Append "SET_POST" to t stk
+                Append "EXPR" to t stk
+            Otherwise if s1 is "S_IF"
+                Set n1 to result of parse int str with (item (cur plus 3) of ir)
+                Increase cur by 4
+                Increase seq by 1
+                Append ("" followed by seq) to t stk
+                Append ("" followed by n1) to t stk
+                Append "IF_NEXT" to t stk
+            Otherwise if s1 is "S_REP"
+                Increase cur by 3
+                Increase seq by 1
+                Append "$rep" to local names
+                Append 1 to local types
+                Append ("" followed by seq) to t stk
+                Append ("" followed by length of local names) to t stk
+                Append "REP_CNT_AFTER" to t stk
+                Append "EXPR" to t stk
+            Otherwise if s1 is "S_WHL"
+                Increase cur by 3
+                Increase seq by 1
+                Append ("" followed by seq) to cyc stk
+                Append ("" followed by code len) to cyc stk
+                Append ("" followed by seq) to t stk
+                Append ("" followed by code len) to t stk
+                Append "WHL_COND_AFTER" to t stk
+                Append "EXPR" to t stk
+            Otherwise if s1 is "S_RUN"
+                Set s1 to item (cur plus 3) of ir
+                Set n1 to result of parse int str with (item (cur plus 4) of ir)
+                Increase cur by 5
+                Append s1 to t stk
+                Append ("" followed by n1) to t stk
+                Append "CALL_DONE" to t stk
+                If n1 is greater than 0
+                    Append ("" followed by n1) to t stk
+                    Append "CALL_ARG" to t stk
+                End if
+            Otherwise if s1 is "S_RETV"
+                Increase cur by 3
+                Append "RETV_POST" to t stk
+                Append "EXPR" to t stk
+            Otherwise if s1 is "S_RET"
+                Increase cur by 3
+                Append "000080d2" to chunks
+                Append "bf030091" to chunks
+                Append "fd7bc1a8" to chunks
+                Append "c0035fd6" to chunks
+                Increase code len by 16
+            Otherwise if s1 is "S_BRK"
+                Increase cur by 3
+                Append "00000000" to chunks
+                Append result of parse int str with (item (length of cyc stk minus 1) of cyc stk) to brk items
+                Append length of chunks to brk items
+                Append code len to brk items
+                Increase code len by 4
+            Otherwise if s1 is "S_CNT"
+                Increase cur by 3
+                Set n1 to result of parse int str with (item (length of cyc stk) of cyc stk)
+                Append result of a64 hex u32 with (result of a64 enc b26 with (335544320, n1 minus code len)) to chunks
+                Increase code len by 4
+            Otherwise if s1 is "S_HLT"
+                Increase cur by 3
+                Append "7f2003d5" to chunks
+                Append "ffffff17" to chunks
+                Increase code len by 8
+            Otherwise
+                Say "FLOW_ERR:4002:1:1:Unsupported statement for arm64-pi4: " followed by s1
+                Return
+            End if
+        Otherwise if kind is "SET_POST"
+            Set n1 to result of parse int str with (item (length of t stk) of t stk)
+            Set t stk to result of a64 drop str with (t stk, 1)
+            Set st ins to result of a64 enc stur fp with (n1 multiplied by 8)
+            Set si to 1
+            While si is at most length of st ins
+                Append item si of st ins to chunks
+                Increase code len by 4
+                Increase si by 1
+            End while
+        Otherwise if kind is "RETV_POST"
+            # MOV SP, X29; LDP X29, X30, [SP], #16; RET
+            Append "bf030091" to chunks
+            Append "fd7bc1a8" to chunks
+            Append "c0035fd6" to chunks
+            Increase code len by 12
+        Otherwise if kind is "IF_NEXT"
+            Set n4 to length of t stk
+            Set n2 to result of parse int str with (item n4 of t stk)
+            Set n1 to result of parse int str with (item (n4 minus 1) of t stk)
+            Set t stk to result of a64 drop str with (t stk, 2)
+            If n2 is 0
+                Set n3 to 1
+                While n3 is at most length of br done
+                    If item n3 of br done is n1
+                        Append item (n3 plus 1) of br done to patches
+                        Append 1 to patches
+                        Append (code len minus item (n3 plus 2) of br done) to patches
+                    End if
+                    Increase n3 by 3
+                End while
+            Otherwise
+                Set s1 to item (cur plus 1) of ir
+                Increase cur by 2
+                Set n3 to 0
+                If n2 is 1
+                    Set n3 to 1
+                End if
+                Append ("" followed by n1) to t stk
+                Append ("" followed by (n2 minus 1)) to t stk
+                Append "IF_NEXT" to t stk
+                If s1 is "1"
+                    Append ("" followed by n1) to t stk
+                    Append ("" followed by n3) to t stk
+                    Append "IF_COND_AFTER" to t stk
+                    Append "EXPR" to t stk
+                Otherwise
+                    Append "BLK" to t stk
+                End if
+            End if
+        Otherwise if kind is "IF_COND_AFTER" or kind is "WHL_COND_AFTER"
+            Set n4 to length of t stk
+            Set n2 to result of parse int str with (item n4 of t stk)
+            Set n1 to result of parse int str with (item (n4 minus 1) of t stk)
+            Set t stk to result of a64 drop str with (t stk, 2)
+            # CBZ X0, target (patch kind=3)
+            Append "00000000" to chunks
+            Set cslot to length of chunks
+            Set coff to code len
+            Increase code len by 4
+            Append ("" followed by n1) to t stk
+            Append ("" followed by n2) to t stk
+            Append ("" followed by cslot) to t stk
+            Append ("" followed by coff) to t stk
+            Append "3" to t stk
+            If kind is "IF_COND_AFTER"
+                Append "IF_BODY_AFTER" to t stk
+            Otherwise
+                Append "LOOP_BODY_AFTER" to t stk
+            End if
+            Append "BLK" to t stk
+        Otherwise if kind is "IF_BODY_AFTER" or kind is "LOOP_BODY_AFTER"
+            Set n4 to length of t stk
+            Set pkind to result of parse int str with (item n4 of t stk)
+            Set coff to result of parse int str with (item (n4 minus 1) of t stk)
+            Set n3 to result of parse int str with (item (n4 minus 2) of t stk)
+            Set n2 to result of parse int str with (item (n4 minus 3) of t stk)
+            Set n1 to result of parse int str with (item (n4 minus 4) of t stk)
+            Set t stk to result of a64 drop str with (t stk, 5)
+            If kind is "IF_BODY_AFTER"
+                If n2 is 0
+                    Append "00000000" to chunks
+                    Append n1 to br done
+                    Append length of chunks to br done
+                    Append code len to br done
+                    Increase code len by 4
+                End if
+                Append n3 to patches
+                Append pkind to patches
+                Append (code len minus coff) to patches
+            Otherwise
+                # B loop_head
+                Append result of a64 hex u32 with (result of a64 enc b26 with (335544320, n2 minus code len)) to chunks
+                Increase code len by 4
+                Append n3 to patches
+                Append pkind to patches
+                Append (code len minus coff) to patches
+                Set n2 to 1
+                While n2 is at most length of brk items
+                    If item n2 of brk items is n1
+                        Append item (n2 plus 1) of brk items to patches
+                        Append 1 to patches
+                        Append (code len minus item (n2 plus 2) of brk items) to patches
+                    End if
+                    Increase n2 by 3
+                End while
+                Set cyc stk to result of a64 drop str with (cyc stk, 2)
+            End if
+        Otherwise if kind is "REP_CNT_AFTER"
+            Set n4 to length of t stk
+            Set lidx to result of parse int str with (item n4 of t stk)
+            Set n1 to result of parse int str with (item (n4 minus 1) of t stk)
+            Set t stk to result of a64 drop str with (t stk, 2)
+            Set loff to lidx multiplied by 8
+            # Store initial count
+            Set st ins to result of a64 enc stur fp with (loff)
+            Set si to 1
+            While si is at most length of st ins
+                Append item si of st ins to chunks
+                Increase code len by 4
+                Increase si by 1
+            End while
+            Set n3 to code len
+            Append ("" followed by n1) to cyc stk
+            Append ("" followed by n3) to cyc stk
+            # Load count
+            Set ld ins to result of a64 enc ldur fp with (loff)
+            Set si to 1
+            While si is at most length of ld ins
+                Append item si of ld ins to chunks
+                Increase code len by 4
+                Increase si by 1
+            End while
+            # CMP X0, #0 (0xF100001F); B.LE loop_end (patch kind=5)
+            Append "1f0000f1" to chunks
+            Increase code len by 4
+            Append "00000000" to chunks
+            Set cslot to length of chunks
+            Set coff to code len
+            Increase code len by 4
+            # SUB X0, X0, #1 (0xD1000400); store back
+            Append "000400d1" to chunks
+            Increase code len by 4
+            Set st ins to result of a64 enc stur fp with (loff)
+            Set si to 1
+            While si is at most length of st ins
+                Append item si of st ins to chunks
+                Increase code len by 4
+                Increase si by 1
+            End while
+            Append ("" followed by n1) to t stk
+            Append ("" followed by n3) to t stk
+            Append ("" followed by cslot) to t stk
+            Append ("" followed by coff) to t stk
+            Append "5" to t stk
+            Append "LOOP_BODY_AFTER" to t stk
+            Append "BLK" to t stk
+        Otherwise if kind is "EXPR"
+            Set s1 to item cur of ir
+            If s1 is "E_TXT"
+                Set n1 to result of parse int str with (item (cur plus 3) of ir)
+                Append (item (cur plus 4) of ir followed by "00") to rodata chunks
+                Increase cur by 5
+                # MOVZ X0, #lo16 (patch kind=7); MOVK X0, #hi16, LSL #16 (patch kind=8)
+                Append "00000000" to chunks
+                Append length of chunks to ro patches
+                Append rodata len to ro patches
+                Append "00000000" to chunks
+                Increase code len by 8
+                Increase rodata len by (n1 plus 1)
+            Otherwise if s1 is "E_WHL"
+                Set iv to result of parse int str with (item (cur plus 3) of ir)
+                Increase cur by 4
+                Set imms to result of a64 enc imm64 x0 with (iv)
+                Set si to 1
+                While si is at most length of imms
+                    Append item si of imms to chunks
+                    Increase code len by 4
+                    Increase si by 1
+                End while
+            Otherwise if s1 is "E_TRU"
+                Increase cur by 3
+                # MOVZ X0, #1 (0xD2800020)
+                Append "200080d2" to chunks
+                Increase code len by 4
+            Otherwise if s1 is "E_FLS"
+                Increase cur by 3
+                # MOVZ X0, #0 (0xD2800000)
+                Append "000080d2" to chunks
+                Increase code len by 4
+            Otherwise if s1 is "E_RD"
+                Set n1 to result of find str with (local names, item (cur plus 3) of ir)
+                Increase cur by 4
+                Set ld ins to result of a64 enc ldur fp with (n1 multiplied by 8)
+                Set si to 1
+                While si is at most length of ld ins
+                    Append item si of ld ins to chunks
+                    Increase code len by 4
+                    Increase si by 1
+                End while
+            Otherwise if s1 is "E_LEN"
+                Increase cur by 3
+                Append "OP_LEN_END" to t stk
+                Append "EXPR" to t stk
+            Otherwise if s1 is "E_BYTE"
+                Increase cur by 3
+                Append "OP_BYTE_END" to t stk
+                Append "OP_BIN_MID" to t stk
+                Append "EXPR" to t stk
+            Otherwise if s1 is "E_CALL"
+                Set s1 to item (cur plus 3) of ir
+                Set n1 to result of parse int str with (item (cur plus 4) of ir)
+                Increase cur by 5
+                Append s1 to t stk
+                Append ("" followed by n1) to t stk
+                Append "CALL_DONE" to t stk
+                If n1 is greater than 0
+                    Append ("" followed by n1) to t stk
+                    Append "CALL_ARG" to t stk
+                End if
+            Otherwise if s1 is "E_OP"
+                Set n1 to result of parse int str with (item (cur plus 3) of ir)
+                Increase cur by 4
+                If n1 is 18
+                    Append "OP_NOT" to t stk
+                Otherwise if n1 is 17
+                    Append "OP_AND_MID" to t stk
+                Otherwise if n1 is 16
+                    Append "OP_OR_MID" to t stk
+                Otherwise
+                    Append ("" followed by n1) to t stk
+                    Append "OP_BIN_END" to t stk
+                    Append "OP_BIN_MID" to t stk
+                End if
+                Append "EXPR" to t stk
+            Otherwise
+                Say "FLOW_ERR:4002:1:1:Unsupported expression for arm64-pi4: " followed by s1
+                Return
+            End if
+        Otherwise if kind is "OP_LEN_END"
+            # strlen(X0): MOV X1,#0; LDRB W2,[X0,X1]; CBZ W2,+12; ADD X1,X1,#1; B -12; MOV X0,X1
+            Append "010080d2" to chunks
+            Append "02686138" to chunks
+            Append "62000034" to chunks
+            Append "21040091" to chunks
+            Append "fdffff17" to chunks
+            Append "e00301aa" to chunks
+            Increase code len by 24
+        Otherwise if kind is "OP_BYTE_END"
+            # 1-based idx popped into X1, str in X0 -> SUB X1,X1,#1; LDRB W0,[X0,X1]
+            Append "818740f8" to chunks
+            Append "210400d1" to chunks
+            Append "00686138" to chunks
+            Increase code len by 12
+        Otherwise if kind is "CALL_ARG"
+            Set n1 to result of parse int str with (item (length of t stk) of t stk)
+            Set t stk to result of a64 drop str with (t stk, 1)
+            If n1 is greater than 1
+                Append ("" followed by (n1 minus 1)) to t stk
+                Append "CALL_ARG" to t stk
+            End if
+            Append "PUSH_RAX" to t stk
+            Append "EXPR" to t stk
+        Otherwise if kind is "PUSH_RAX" or kind is "OP_BIN_MID"
+            # STR X0, [X28, #-8]! (0xF81F8F80)
+            Append "808f1ff8" to chunks
+            Increase code len by 4
+            If kind is "OP_BIN_MID"
+                Append "EXPR" to t stk
+            End if
+        Otherwise if kind is "CALL_DONE"
+            Set n4 to length of t stk
+            Set n1 to result of parse int str with (item n4 of t stk)
+            Set s1 to item (n4 minus 1) of t stk
+            Set t stk to result of a64 drop str with (t stk, 2)
+            # Volatile MMIO memory access intrinsics
+            If s1 is "mem read u8"
+                # LDR X0, [X28], #8; LDRB W0, [X0]
+                Append "808740f8" to chunks
+                Append "00004039" to chunks
+                Increase code len by 8
+            Otherwise if s1 is "mem read u16"
+                Append "808740f8" to chunks
+                Append "00004079" to chunks
+                Increase code len by 8
+            Otherwise if s1 is "mem read u32"
+                Append "808740f8" to chunks
+                Append "000040b9" to chunks
+                Increase code len by 8
+            Otherwise if s1 is "mem read u64"
+                Append "808740f8" to chunks
+                Append "000040f9" to chunks
+                Increase code len by 8
+            Otherwise if s1 is "mem write u8"
+                # LDR X1, [X28], #8; LDR X0, [X28], #8; STRB W1, [X0]
+                Append "818740f8" to chunks
+                Append "808740f8" to chunks
+                Append "01000039" to chunks
+                Increase code len by 12
+            Otherwise if s1 is "mem write u16"
+                Append "818740f8" to chunks
+                Append "808740f8" to chunks
+                Append "01000079" to chunks
+                Increase code len by 12
+            Otherwise if s1 is "mem write u32"
+                Append "818740f8" to chunks
+                Append "808740f8" to chunks
+                Append "010000b9" to chunks
+                Increase code len by 12
+            Otherwise if s1 is "mem write u64"
+                Append "818740f8" to chunks
+                Append "808740f8" to chunks
+                Append "010000f9" to chunks
+                Increase code len by 12
+            # Bitwise & remainder intrinsics
+            Otherwise if s1 is "band"
+                Append "818740f8" to chunks
+                Append "808740f8" to chunks
+                Append "0000018a" to chunks
+                Increase code len by 12
+            Otherwise if s1 is "bor"
+                Append "818740f8" to chunks
+                Append "808740f8" to chunks
+                Append "000001aa" to chunks
+                Increase code len by 12
+            Otherwise if s1 is "bxor"
+                Append "818740f8" to chunks
+                Append "808740f8" to chunks
+                Append "000001ca" to chunks
+                Increase code len by 12
+            Otherwise if s1 is "bnot"
+                Append "808740f8" to chunks
+                Append "e00320aa" to chunks
+                Increase code len by 8
+            Otherwise if s1 is "bshl"
+                Append "818740f8" to chunks
+                Append "808740f8" to chunks
+                Append "0020c19a" to chunks
+                Increase code len by 12
+            Otherwise if s1 is "bshr"
+                Append "818740f8" to chunks
+                Append "808740f8" to chunks
+                Append "0024c19a" to chunks
+                Increase code len by 12
+            Otherwise if s1 is "bmod"
+                # SDIV X2, X0, X1 (0x9AC10C02); MSUB X0, X2, X1, X0 (0x9B018040)
+                Append "818740f8" to chunks
+                Append "808740f8" to chunks
+                Append "020cc19a" to chunks
+                Append "4080019b" to chunks
+                Increase code len by 16
+            Otherwise if s1 is "idiv"
+                # SDIV X0, X0, X1 (0x9AC10C00)
+                Append "818740f8" to chunks
+                Append "808740f8" to chunks
+                Append "000cc19a" to chunks
+                Increase code len by 12
+            # String / static BSS / image base address intrinsics
+            Otherwise if s1 is "str addr"
+                Append "808740f8" to chunks
+                Increase code len by 4
+            Otherwise if s1 is "bss addr"
+                Append "00000000" to chunks
+                Append length of chunks to bss patches
+                Append "00000000" to chunks
+                Increase code len by 8
+            Otherwise if s1 is "image base"
+                Append "00000000" to chunks
+                Append length of chunks to base patches
+                Append "00000000" to chunks
+                Increase code len by 8
+            # ARM64 & portable CPU intrinsics
+            Otherwise if s1 is "cpu rdtsc" or s1 is "arm cntpct"
+                # MRS X0, CNTPCT_EL0 (0xD53BE020)
+                Append "20e03bd5" to chunks
+                Increase code len by 4
+            Otherwise if s1 is "arm cntfrq"
+                # MRS X0, CNTFRQ_EL0 (0xD53BE000)
+                Append "00e03bd5" to chunks
+                Increase code len by 4
+            Otherwise if s1 is "arm currentel"
+                # MRS X0, CurrentEL (0xD5384240); LSR X0, X0, #2 (0xD342FC00)
+                Append "404238d5" to chunks
+                Append "00fc42d3" to chunks
+                Increase code len by 8
+            Otherwise if s1 is "arm mpidr"
+                # MRS X0, MPIDR_EL1 (0xD53800A0)
+                Append "a00038d5" to chunks
+                Increase code len by 4
+            Otherwise if s1 is "cpu pause"
+                # YIELD (0xD503203F)
+                Append "3f2003d5" to chunks
+                Increase code len by 4
+            Otherwise if s1 is "cpu hlt" or s1 is "arm wfi"
+                # WFI (0xD503207F)
+                Append "7f2003d5" to chunks
+                Increase code len by 4
+            Otherwise if s1 is "arm wfe"
+                # WFE (0xD503205F)
+                Append "5f2003d5" to chunks
+                Increase code len by 4
+            Otherwise if s1 is "arm sev"
+                # SEV (0xD503209F)
+                Append "9f2003d5" to chunks
+                Increase code len by 4
+            Otherwise if s1 is "cpu cli"
+                # MSR DAIFSET, #2 (0xD50342DF)
+                Append "df4203d5" to chunks
+                Increase code len by 4
+            Otherwise if s1 is "cpu sti"
+                # MSR DAIFCLR, #2 (0xD50342FF)
+                Append "ff4203d5" to chunks
+                Increase code len by 4
+            Otherwise if s1 is "arm dmb"
+                # DMB SY (0xD5033FBF)
+                Append "bf3f03d5" to chunks
+                Increase code len by 4
+            Otherwise if s1 is "arm dsb"
+                # DSB SY (0xD5033F9F)
+                Append "9f3f03d5" to chunks
+                Increase code len by 4
+            Otherwise if s1 is "arm isb"
+                # ISB (0xD5033FDF)
+                Append "df3f03d5" to chunks
+                Increase code len by 4
+            Otherwise if s1 is "arm dc civac"
+                # LDR X0, [X28], #8; DC CIVAC, X0 (0xD50B7E20)
+                Append "808740f8" to chunks
+                Append "207e0bd5" to chunks
+                Increase code len by 8
+            Otherwise if s1 is "arm vbar write"
+                # LDR X0, [X28], #8; MSR VBAR_EL1, X0 (0xD518C000)
+                Append "808740f8" to chunks
+                Append "00c018d5" to chunks
+                Increase code len by 8
+            Otherwise if s1 is "arm sctlr read"
+                # MRS X0, SCTLR_EL1 (0xD5381000)
+                Append "001038d5" to chunks
+                Increase code len by 4
+            Otherwise if s1 is "arm ttbr0 write"
+                # LDR X0, [X28], #8; MSR TTBR0_EL1, X0 (0xD5182000)
+                Append "808740f8" to chunks
+                Append "002018d5" to chunks
+                Increase code len by 8
+            Otherwise if s1 is "arm mair write"
+                # LDR X0, [X28], #8; MSR MAIR_EL1, X0 (0xD518A200)
+                Append "808740f8" to chunks
+                Append "00a218d5" to chunks
+                Increase code len by 8
+            Otherwise if s1 is "arm tcr write"
+                # LDR X0, [X28], #8; MSR TCR_EL1, X0 (0xD5182040)
+                Append "808740f8" to chunks
+                Append "402018d5" to chunks
+                Increase code len by 8
+            Otherwise if s1 is "arm sctlr write"
+                # LDR X0, [X28], #8; MSR SCTLR_EL1, X0 (0xD5181000)
+                Append "808740f8" to chunks
+                Append "001018d5" to chunks
+                Increase code len by 8
+            Otherwise if s1 is "arm tlbi all"
+                # TLBI VMALLE1 (0xD508871F)
+                Append "1f8708d5" to chunks
+                Increase code len by 4
+            Otherwise if s1 is "cpu rdrand64" or s1 is "cpu rdseed64"
+                # Fallback entropy on BCM2711: CNTPCT_EL0 mixed
+                Append "20e03bd5" to chunks
+                Increase code len by 4
+            Otherwise
+                # Normal user-defined Flow function/procedure call: BL target
+                Append "00000000" to chunks
+                Append length of chunks to fn patches
+                Append code len to fn patches
+                Append s1 to fn patch names
+                Increase code len by 4
+                If n1 is greater than 0
+                    # ADD X28, X28, #(n1 * 8) = 0x9100039C + ((n1 * 8) << 10)
+                    Set addw to 2432697244 plus (n1 multiplied by 8) multiplied by 1024
+                    Append result of a64 hex u32 with (addw) to chunks
+                    Increase code len by 4
+                End if
+            End if
+        Otherwise if kind is "OP_NOT"
+            # CMP X0, #0 (0xF100001F); CSET X0, EQ (0x9A9F17E0)
+            Append "1f0000f1" to chunks
+            Append "e0179f9a" to chunks
+            Increase code len by 8
+        Otherwise if kind is "OP_AND_MID" or kind is "OP_OR_MID"
+            Append "00000000" to chunks
+            Set pkind to 3
+            If kind is "OP_OR_MID"
+                Set pkind to 4
+            End if
+            Append ("" followed by length of chunks) to t stk
+            Append ("" followed by code len) to t stk
+            Append ("" followed by pkind) to t stk
+            Append "OP_SC_END" to t stk
+            Append "EXPR" to t stk
+            Increase code len by 4
+        Otherwise if kind is "OP_SC_END"
+            Set n4 to length of t stk
+            Set pkind to result of parse int str with (item n4 of t stk)
+            Set n2 to result of parse int str with (item (n4 minus 1) of t stk)
+            Set n1 to result of parse int str with (item (n4 minus 2) of t stk)
+            Set t stk to result of a64 drop str with (t stk, 3)
+            Append n1 to patches
+            Append pkind to patches
+            Append (code len minus n2) to patches
+        Otherwise if kind is "OP_BIN_END"
+            Set n1 to result of parse int str with (item (length of t stk) of t stk)
+            Set t stk to result of a64 drop str with (t stk, 1)
+            # MOV X1, X0 (0xAA0003E1); LDR X0, [X28], #8 (0xF8408780)
+            Append "e10300aa" to chunks
+            Append "808740f8" to chunks
+            Increase code len by 8
+            If n1 is 19
+                # EQ: CMP X0, X1 (0xEB01001F); CSET X0, EQ (0x9A9F17E0)
+                Append "1f0001eb" to chunks
+                Append "e0179f9a" to chunks
+                Increase code len by 8
+            Otherwise if n1 is 20
+                # NE: CMP X0, X1; CSET X0, NE (0x9A9F07E0)
+                Append "1f0001eb" to chunks
+                Append "e0079f9a" to chunks
+                Increase code len by 8
+            Otherwise if n1 is 21
+                # GT: CMP X0, X1; CSET X0, GT (0x9A9FD7E0)
+                Append "1f0001eb" to chunks
+                Append "e0d79f9a" to chunks
+                Increase code len by 8
+            Otherwise if n1 is 22
+                # LT: CMP X0, X1; CSET X0, LT (0x9A9FA7E0)
+                Append "1f0001eb" to chunks
+                Append "e0a79f9a" to chunks
+                Increase code len by 8
+            Otherwise if n1 is 23
+                # GE: CMP X0, X1; CSET X0, GE (0x9A9FB7E0)
+                Append "1f0001eb" to chunks
+                Append "e0b79f9a" to chunks
+                Increase code len by 8
+            Otherwise if n1 is 24
+                # LE: CMP X0, X1; CSET X0, LE (0x9A9FC7E0)
+                Append "1f0001eb" to chunks
+                Append "e0c79f9a" to chunks
+                Increase code len by 8
+            Otherwise if n1 is 26
+                # ADD X0, X0, X1 (0x8B010000)
+                Append "0000018b" to chunks
+                Increase code len by 4
+            Otherwise if n1 is 27
+                # SUB X0, X0, X1 (0xCB010000)
+                Append "000001cb" to chunks
+                Increase code len by 4
+            Otherwise if n1 is 28
+                # MUL X0, X0, X1 (0x9B017C00)
+                Append "007c019b" to chunks
+                Increase code len by 4
+            Otherwise if n1 is 29
+                # SDIV X0, X0, X1 (0x9AC10C00)
+                Append "000cc19a" to chunks
+                Increase code len by 4
+            End if
+        End if
+    End while
+
+    # Patch entry call if using kernel main
+    If ent mode is 1
+        Append ent patch slot to patches
+        Append 2 to patches
+        Append ((item (ent fn idx) of fn addrs) minus ent patch off) to patches
+    End if
+
+    # Patch user function calls
+    Set n1 to 1
+    Set n4 to 1
+    While n4 is at most length of fn patch names
+        Set n3 to result of find str with (fn names, item n4 of fn patch names)
+        Append item n1 of fn patches to patches
+        Append 2 to patches
+        Append ((item n3 of fn addrs) minus item (n1 plus 1) of fn patches) to patches
+        Increase n1 by 2
+        Increase n4 by 1
+    End while
+
+    # Compute physical section addresses
+    Set code aligned to result of a64 align up with (code len, 4096)
+    Set rdata addr to load base plus code aligned
+    Set rdata tot to rodata len
+    If rdata tot is 0
+        Set rdata tot to 16
+    End if
+    Set rdata aligned to result of a64 align up with (rdata tot, 4096)
+    Set bss addr val to rdata addr plus rdata aligned
+
+    # Patch .rodata absolute addresses (MOVZ + MOVK)
+    Set n1 to 1
+    While n1 is at most length of ro patches
+        Set cidx to item n1 of ro patches
+        Set addr to rdata addr plus item (n1 plus 1) of ro patches
+        Set lo to addr minus (result of a64 div with (addr, 65536)) multiplied by 65536
+        Set hi to result of a64 div with (addr, 65536)
+        Append cidx to patches
+        Append 7 to patches
+        Append lo to patches
+        Append (cidx plus 1) to patches
+        Append 8 to patches
+        Append hi to patches
+        Increase n1 by 2
+    End while
+
+    # Patch .bss absolute addresses
+    Set n1 to 1
+    While n1 is at most length of bss patches
+        Set cidx to item n1 of bss patches
+        Set lo to bss addr val minus (result of a64 div with (bss addr val, 65536)) multiplied by 65536
+        Set hi to result of a64 div with (bss addr val, 65536)
+        Append cidx to patches
+        Append 7 to patches
+        Append lo to patches
+        Append (cidx plus 1) to patches
+        Append 8 to patches
+        Append hi to patches
+        Increase n1 by 1
+    End while
+
+    # Patch image_base absolute addresses
+    Set n1 to 1
+    While n1 is at most length of base patches
+        Set cidx to item n1 of base patches
+        Set lo to load base minus (result of a64 div with (load base, 65536)) multiplied by 65536
+        Set hi to result of a64 div with (load base, 65536)
+        Append cidx to patches
+        Append 7 to patches
+        Append lo to patches
+        Append (cidx plus 1) to patches
+        Append 8 to patches
+        Append hi to patches
+        Increase n1 by 1
+    End while
+
+    # Emit raw kernel8.img hex stream
+    Say "FLOW_ARM64_HEX_BEGIN"
+    Run a64 emit patched chunks with chunks, patches
+    Run a64 emit zeros with (code aligned minus code len)
+    If rodata len is greater than 0
+        Run a64 emit hex items with rodata chunks
+    End if
+    Run a64 emit zeros with (rdata aligned minus rodata len)
+    Say "FLOW_ARM64_HEX_END"
+End definition

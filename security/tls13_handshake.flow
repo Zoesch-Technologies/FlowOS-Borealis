@@ -1,0 +1,228 @@
+# Recovered TLS handshake sequencing source; public capability hard-disabled.
+# Context >=132096 aligned; separate scratch >=32768.
+Define tls13 session fail with st as whole number returning whole number
+    Run mem write u64 with st, 7
+    Run mem write u64 with (st plus 24), 0
+    Run pqc memzero with (st plus 64), 384
+    Run pqc memzero with (st plus 768), 192
+    Return 0
+End definition
+Define tls13 trpush with st as whole number and msg as whole number and n as whole number returning whole number
+    Set have to result of mem read u64 with (st plus 8)
+    If n is below 4 or n is greater than 65536 or have is greater than 65536 minus n or result of tls13 get24 with (msg plus 1) is not n minus 4
+        Return 0
+    End if
+    Run pqc memcpy with (st plus 1024 plus have), msg, n
+    Run mem write u64 with (st plus 8), (have plus n)
+    Return 1
+End definition
+Define tls13 transcript digest with st as whole number and hash as whole number and scr as whole number
+    Run sha256 hash with (st plus 1024), (result of mem read u64 with (st plus 8)), hash, scr
+End definition
+Define tls13 session prepare with st as whole number and host as whole number and hostlen as whole number and priv as whole number and random as whole number and hello as whole number and cap as whole number and scr as whole number returning whole number
+    Run pqc memzero with st, 1024
+    If hostlen is below 1 or hostlen is greater than 253
+        Return result of tls13 session fail with (st)
+    End if
+    Set pub to scr plus 14336
+    Run x25519 pubkey with pub, priv, scr
+    Set n to result of tls13 client hello with (hello, cap, host, hostlen, random, pub)
+    If n is 0
+        Return result of tls13 session fail with (st)
+    End if
+    Run pqc memcpy with (st plus 64), priv, 32
+    Run pqc memcpy with (st plus 448), host, hostlen
+    Run mem write u64 with (st plus 704), hostlen
+    If result of tls13 trpush with (st, hello, n) is 0
+        Return result of tls13 session fail with (st)
+    End if
+    Run mem write u64 with st, 1
+    Return n
+End definition
+Define tls13 session sh with st as whole number and msg as whole number and n as whole number and scr as whole number returning whole number
+    If result of mem read u64 with (st) is not 1 or result of tls13 server hello with (msg, n, st plus 96) is 0
+        Return result of tls13 session fail with (st)
+    End if
+    Set shared to scr plus 14368
+    Set hash to scr plus 14400
+    Run x25519 scalarmult with shared, st plus 64, st plus 96, scr
+    If result of tls13 trpush with (st, msg, n) is 0
+        Return result of tls13 session fail with (st)
+    End if
+    Run tls13 transcript digest with st, hash, scr
+    Set ok to result of tls13 handshake keys with (shared, hash, st plus 128, scr)
+    Run pqc memzero with (st plus 64), 64
+    Run pqc memzero with shared, 32
+    If ok is 0
+        Return result of tls13 session fail with (st)
+    End if
+    Run tls13 traffic init with st plus 256, st plus 192, scr
+    Run tls13 traffic init with st plus 320, st plus 160, scr
+    Run mem write u64 with st, 2
+    Return 1
+End definition
+Define tls13 parse ee with msg as whole number and n as whole number returning whole number
+    If n is below 6 or n is greater than 128 or result of mem read u8 with (msg) is not 8 or result of tls13 get24 with (msg plus 1) is not n minus 4 or result of tls13 get16 with (msg plus 4) is not n minus 6
+        Return 0
+    End if
+    Set p to 6
+    Set sni to 0
+    Set alpn to 0
+    Set groups to 0
+    While p is below n
+        If p plus 4 is greater than n
+            Return 0
+        End if
+        Set typ to result of tls13 get16 with (msg plus p)
+        Set extlen to result of tls13 get16 with (msg plus p plus 2)
+        Increase p by 4
+        If p plus extlen is greater than n
+            Return 0
+        End if
+        If typ is 0
+            If sni is not 0 or extlen is not 0
+                Return 0
+            End if
+            Set sni to 1
+        Otherwise if typ is 16
+            If alpn is not 0 or extlen is not 11 or result of tls13 get16 with (msg plus p) is not 9 or result of mem read u8 with (msg plus p plus 2) is not 8
+                Return 0
+            End if
+            If result of sha256 rd be32 with (msg plus p plus 3) is not 1752462448 or result of sha256 rd be32 with (msg plus p plus 7) is not 791752241
+                Return 0
+            End if
+            Set alpn to 1
+        Otherwise if typ is 10
+            If groups is not 0 or extlen is below 4 or extlen is greater than 66 or result of tls13 get16 with (msg plus p) is not extlen minus 2 or result of band with (extlen, 1) is not 0
+                Return 0
+            End if
+            Set groups to 1
+        Otherwise
+            Return 0
+        End if
+        Increase p by extlen
+    End while
+    Return 1
+End definition
+Define tls13 session handle hs with st as whole number and msg as whole number and n as whole number and scr as whole number returning whole number
+    Set phase to result of mem read u64 with (st)
+    If phase is 2
+        If result of tls13 parse ee with (msg, n) is 0 or result of tls13 trpush with (st, msg, n) is 0
+            Return result of tls13 session fail with (st)
+        End if
+        Run mem write u64 with st, 3
+        Return 1
+    End if
+    If phase is 3
+        Set meta to scr plus 14528
+        If result of tls13 cert vector with (msg, n, meta) is 0
+            Return result of tls13 session fail with (st)
+        End if
+        Set leaf to st plus 1024 plus result of mem read u64 with (st plus 8) plus result of mem read u64 with (meta)
+        Set ln to result of mem read u64 with (meta plus 8)
+        If result of tls13 trpush with (st, msg, n) is 0
+            Return result of tls13 session fail with (st)
+        End if
+        Run mem write u64 with (st plus 720), leaf
+        Run mem write u64 with (st plus 728), ln
+        Run mem write u64 with (st plus 736), (result of mem read u64 with (meta plus 16))
+        Run mem write u64 with st, 4
+        Return 1
+    End if
+    If phase is 4
+        If n is below 9 or result of mem read u8 with (msg) is not 15 or result of tls13 get24 with (msg plus 1) is not n minus 4 or result of tls13 get16 with (msg plus 4) is not 2052 or result of tls13 get16 with (msg plus 6) is not n minus 8
+            Return result of tls13 session fail with (st)
+        End if
+        Set hash to scr plus 14400
+        Run tls13 transcript digest with st, hash, scr
+        If result of tls13 peer chain check with (st, scr) is 0 or result of tls13 peer sig check with (st, hash, msg plus 8, n minus 8, scr) is 0
+            Return result of tls13 session fail with (st)
+        End if
+        If result of tls13 trpush with (st, msg, n) is 0
+            Return result of tls13 session fail with (st)
+        End if
+        Run mem write u64 with st, 5
+        Return 1
+    End if
+    If phase is 5
+        Set hash to scr plus 14400
+        Run tls13 transcript digest with st, hash, scr
+        If result of tls13 verify finished with (st plus 192, hash, msg, n, scr) is 0 or result of tls13 trpush with (st, msg, n) is 0
+            Return result of tls13 session fail with (st)
+        End if
+        Run tls13 transcript digest with st, hash, scr
+        Run tls13 application keys with st plus 224, hash, st plus 384, scr
+        Run mem write u64 with st, 6
+        Return 1
+    End if
+    Return result of tls13 session fail with (st)
+End definition
+Define tls13 session fragment with st as whole number and data as whole number and n as whole number and scr as whole number returning whole number
+    Set have to result of mem read u64 with (st plus 16)
+    If n is below 1 or n is greater than 16384 or have is greater than 65536 minus n
+        Return result of tls13 session fail with (st)
+    End if
+    Set pending to st plus 66560
+    Run pqc memcpy with (pending plus have), data, n
+    Increase have by n
+    While have is at least 4
+        Set need to result of tls13 get24 with (pending plus 1) plus 4
+        If need is greater than 65536
+            Return result of tls13 session fail with (st)
+        End if
+        If need is greater than have
+            Break
+        End if
+        If result of tls13 session handle hs with (st, pending, need, scr) is 0
+            Return 0
+        End if
+        Set i to 0
+        While i is below have minus need
+            Run mem write u8 with (pending plus i), (result of mem read u8 with (pending plus need plus i))
+            Increase i by 1
+        End while
+        Decrease have by need
+    End while
+    Run mem write u64 with (st plus 16), have
+    Return 1
+End definition
+Define tls13 session hs record with st as whole number and record as whole number and n as whole number and plain as whole number and cap as whole number and scr as whole number returning whole number
+    Set phase to result of mem read u64 with (st)
+    If phase is below 2 or phase is greater than 5
+        Return result of tls13 session fail with (st)
+    End if
+    Set size to result of tls13 record open with (st plus 256, record, n, plain, cap, scr)
+    If size is below 2 or result of mem read u8 with (plain plus size minus 1) is not 22
+        Return result of tls13 session fail with (st)
+    End if
+    Return result of tls13 session fragment with (st, plain, size minus 1, scr)
+End definition
+Define tls13 session authenticated with st as whole number returning whole number
+    Return 0
+End definition
+Define tls13 session bind policy with st as whole number and context as whole number returning whole number
+    If result of mem read u64 with (st) is not 1 or result of mem read u64 with (st plus 712) is not 0 or context is 0
+        Return 0
+    End if
+    Run mem write u64 with (st plus 712), context
+    Return 1
+End definition
+Define tls13 session client finished with st as whole number and out as whole number and cap as whole number and scr as whole number returning whole number
+    If result of mem read u64 with (st) is not 6 or result of mem read u64 with (st plus 16) is not 0
+        Return result of tls13 session fail with (st)
+    End if
+    Set hash to scr plus 14400
+    Set msg to scr plus 14656
+    Run tls13 transcript digest with st, hash, scr
+    Run mem write u8 with msg, 20
+    Run tls13 put24 with (msg plus 1), 32
+    Run tls13 finished data with st plus 160, hash, msg plus 4, scr
+    Run mem write u8 with (msg plus 36), 22
+    Set n to result of tls13 record seal with (st plus 320, msg, 37, out, cap, scr)
+    If n is 0 or result of tls13 trpush with (st, msg, 36) is 0
+        Return result of tls13 session fail with (st)
+    End if
+    Run pqc memzero with (st plus 128), 256
+    Run mem write u64 with st, 8
+    Return n
+End definition

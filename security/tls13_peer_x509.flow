@@ -1,0 +1,27 @@
+# Production adapter; no diagnostic trust. Context kernel-owned root+policy+UTC.
+Define tls13 peer chain check with st as whole number and scr as whole number returning whole number
+    Set ctx to result of mem read u64 with (st plus 712)
+    If ctx is 0 or result of mem read u64 with (st plus 736) is not 1
+        Return 0
+    End if
+    Set xs to result of mem read u64 with (ctx plus 40)
+    If xs is 0
+        Return 0
+    End if
+    If result of x509 direct trusted with (result of mem read u64 with (st plus 720), result of mem read u64 with (st plus 728), result of mem read u64 with (ctx), result of mem read u64 with (ctx plus 8), result of mem read u64 with (ctx plus 16), st plus 448, result of mem read u64 with (st plus 704), result of mem read u64 with (ctx plus 24), result of mem read u64 with (ctx plus 32), xs) is 0
+        Return 0
+    End if
+    Run pqc memcpy with (st plus 768), xs plus 192, 192
+    Return 1
+End definition
+Define tls13 peer sig check with st as whole number and hash as whole number and sig as whole number and n as whole number and scr as whole number returning whole number
+    Set ctx to result of mem read u64 with (st plus 712)
+    If ctx is 0
+        Return 0
+    End if
+    Set xs to result of mem read u64 with (ctx plus 40)
+    If xs is 0
+        Return 0
+    End if
+    Return result of x509 server verify with (st plus 768, 2052, hash, sig, n, xs)
+End definition

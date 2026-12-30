@@ -1,0 +1,66 @@
+# Files state is appbase+8192 and validated only when >=128 MiB ARM RAM.
+# C13 reserves appbase..appbase+65535. Media buffers are the adjacent
+# appbase+65536..+393471, outside wallpaper/cache, USB DMA and editors.
+# fs+128..151 metadata, fs+152 status. File input 64 KiB, bitmap 256 KiB,
+# QOI hash table 256 bytes. No shared network/storage DMA data area.
+Define media file input with fs as whole number returning whole number
+    Return fs plus 57344
+End definition
+Define media file output with fs as whole number returning whole number
+    Return fs plus 122880
+End definition
+Define media file table with fs as whole number returning whole number
+    Return fs plus 385024
+End definition
+# PNG scratch aligned to appbase+397312, 344064 bytes.
+Define media png work with fs as whole number returning whole number
+    Return fs plus 389120
+End definition
+Define media file reset with fs as whole number
+    Run media avi reset with (fs plus 128)
+    Run mem write u64 with (fs plus 152), 0
+End definition
+Define media file load with fs as whole number and xs as whole number and rec as whole number returning whole number
+    Run media file reset with fs
+    Set fmt to result of media format with (rec)
+    If fmt is 0
+        Return 0
+    End if
+    Set attr to result of mem read u8 with (rec plus 11)
+    If result of band with (attr,30) is not 0
+        Run mem write u64 with (fs plus 152), 6
+        Return 6
+    End if
+    Set bytes to result of media le32 with (rec plus 28)
+    Set c to (result of band with (result of media le16 with (rec plus 20),4095)) multiplied by 65536 plus result of media le16 with (rec plus 26)
+    If bytes is below 1 or bytes is greater than 65536
+        Run mem write u64 with (fs plus 152), 4
+        Return 4
+    End if
+    If c is below 2
+        Run mem write u64 with (fs plus 152), 5
+        Return 5
+    End if
+    Set got to result of pi usb files read with (xs,c,bytes,(result of media file input with (fs)),65536)
+    If got is not bytes or result of mem read u64 with (xs plus 3400) is not 3
+        Run mem write u64 with (fs plus 152), 5
+        Return 5
+    End if
+    Set rc to result of media decode extended with ((result of media file input with (fs)),bytes,(result of media file output with (fs)),262144,(result of media file table with (fs)),(fs plus 128),fmt,(result of media png work with (fs)))
+    Run mem write u64 with (fs plus 152), rc
+    Return rc
+End definition
+
+# Explicit bounded frame navigation; no playback timer or background I/O.
+Define media file seek with fs as whole number and frame as whole number returning whole number
+    If result of mem read u64 with (fs plus 152) is not 1 or result of mem read u64 with (fs plus 144) is not 6
+        Return 0
+    End if
+    Set frames to result of mem read u64 with (fs plus 160)
+    If frame is below 0 or frame is at least frames
+        Return 0
+    End if
+    Set rc to result of media avi seek with ((result of media file input with (fs)),(result of mem read u64 with (fs plus 208)),(result of media file output with (fs)),262144,(result of media png work with (fs)),(fs plus 128),frame)
+    Run mem write u64 with (fs plus 152),rc
+    Return 1
+End definition

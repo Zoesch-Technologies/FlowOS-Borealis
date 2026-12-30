@@ -1,0 +1,48 @@
+Define kernel main
+    Run pi uart0 init
+    Set buf to result of bss addr
+    Set scratch to buf plus 4096
+    Run mem write u8 with buf, 97
+    Run mem write u8 with (buf plus 1), 98
+    Run mem write u8 with (buf plus 2), 99
+    Set sha ok to result of wpa sha1 short with (buf, 3, (buf plus 256), scratch)
+    Run uart puts with "SHA1="
+    Set i to 0
+    While i is below 5
+        Run uart put hex32 with (result of sha256 rd be32 with (buf plus 256 plus i multiplied by 4))
+        Increase i by 1
+    End while
+    Run uart putln with ""
+    # password / IEEE — public WPA2-Personal known test vector.
+    Run mem write u8 with (buf plus 0), 112
+    Run mem write u8 with (buf plus 1), 97
+    Run mem write u8 with (buf plus 2), 115
+    Run mem write u8 with (buf plus 3), 115
+    Run mem write u8 with (buf plus 4), 119
+    Run mem write u8 with (buf plus 5), 111
+    Run mem write u8 with (buf plus 6), 114
+    Run mem write u8 with (buf plus 7), 100
+    Run mem write u8 with (buf plus 64), 73
+    Run mem write u8 with (buf plus 65), 69
+    Run mem write u8 with (buf plus 66), 69
+    Run mem write u8 with (buf plus 67), 69
+    Set pmk ok to result of wpa derive pmk with (buf, 8, (buf plus 64), 4, (buf plus 256), scratch)
+    Run uart puts with "PMK="
+    Set i to 0
+    While i is below 8
+        Run uart put hex32 with (result of sha256 rd be32 with (buf plus 256 plus i multiplied by 4))
+        Increase i by 1
+    End while
+    Run uart putln with ""
+    Run uart puts with "STATUS="
+    Run uart put dec with pmk ok
+    Run uart putln with ""
+    Set invalid ok to result of wpa derive pmk with (buf, 7, (buf plus 64), 4, (buf plus 256), scratch)
+    Run uart puts with "INVALID="
+    Run uart put dec with invalid ok
+    Run uart putln with ""
+    Run uart putln with "VECTOR_DONE"
+    While 1 is 1
+        Run cpu pause
+    End while
+End definition

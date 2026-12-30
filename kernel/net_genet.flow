@@ -1,0 +1,85 @@
+# FlowOS-Pi BCM2711 GENET v5 Gigabit Ethernet Driver (0xFD580000)
+# Hardware: Broadcom BCM54213PE RGMII Gigabit PHY + GENET v5 MAC at 0xFD580000 (4250402816)
+# Register groups:
+#   +0x0000 SYS_REV_CTRL (bits 27:24 = major rev 6 for GENET v5)
+#   +0x0004 SYS_PORT_CTRL (3 = EXT_GPHY)
+#   +0x0008 SYS_RBUF_FLUSH_CTRL
+#   +0x0808 UMAC_CMD (TX_EN=1, RX_EN=2, SW_RESET=0x2000)
+#   +0x080C UMAC_MAC0 / +0x0810 UMAC_MAC1
+#   +0x0E14 UMAC_MDIO_CMD (PHY MII management)
+
+Define genet rd32 with off as whole number returning whole number
+    Return result of mem read u32 with (4250402816 plus off)
+End definition
+
+Define genet wr32 with off as whole number and val as whole number
+    Run mem write u32 with (4250402816 plus off), val
+    Run arm dsb
+End definition
+
+Define genet mdio read with phy addr as whole number and reg as whole number returning whole number
+    # UMAC_MDIO_CMD (+0x0E14 = 3604): START_BUSY(1<<29) | READ(2<<26) | (phy<<21) | (reg<<16)
+    Set cmd to 671088640
+    Set cmd to result of bor with (cmd, result of bshl with (result of band with (phy addr, 31), 21))
+    Set cmd to result of bor with (cmd, result of bshl with (result of band with (reg, 31), 16))
+    Run genet wr32 with 3604, cmd
+    Set tries to 0
+    While tries is below 20000
+        Set v to result of genet rd32 with (3604)
+        If result of band with (v, 536870912) is 0
+            Return result of band with (v, 65535)
+        End if
+        Increase tries by 1
+    End while
+    Return 0
+End definition
+
+# State block at eth_st (64 bytes):
+#   +0  present (1/0)
+#   +8  rev_major
+#   +16 link_up (1/0)
+#   +24 speed_mbps (1000/100/10)
+#   +32 mac_hi
+#   +40 mac_lo
+#   +48 ip_addr
+Define genet v5 init with eth st as whole number returning whole number
+    Set i to 0
+    While i is below 64
+        Run mem write u64 with (eth st plus i), 0
+        Increase i by 8
+    End while
+
+    Set rev to result of genet rd32 with (0)
+    Set maj to result of band with (result of bshr with (rev, 24), 15)
+    Run mem write u64 with (eth st plus 8), maj
+
+    # Read MAC address programmed by Pi 4 EEPROM/start4.elf
+    Set mac0 to result of genet rd32 with (2060)
+    Set mac1 to result of genet rd32 with (2064)
+    Run mem write u64 with (eth st plus 32), mac0
+    Run mem write u64 with (eth st plus 40), mac1
+
+    If maj is 0 or rev is 4294967295
+        # QEMU raspi4b does not expose GENET v5 hardware revision
+        Return 0
+    End if
+
+    Run mem write u64 with (eth st plus 0), 1
+    # Select External Gigabit PHY (SYS_PORT_CTRL = 3)
+    Run genet wr32 with 4, 3
+    # Reset UMAC then enable TX & RX (UMAC_CMD +0x0808 = 2056)
+    Run genet wr32 with 2056, 8192
+    Run pi delay us with 50
+    Run genet wr32 with 2056, 0
+    # Set max frame length = 1536 (+0x0814 = 2068)
+    Run genet wr32 with 2068, 1536
+    # Read PHY BMSR (PHY 1, reg 1) for link status (bit 2 = LINK_STATUS)
+    Set bmsr to result of genet mdio read with (1, 1)
+    If result of band with (bmsr, 4) is not 0
+        Run mem write u64 with (eth st plus 16), 1
+        Run mem write u64 with (eth st plus 24), 1000
+    End if
+    # Enable UMAC TX + RX
+    Run genet wr32 with 2056, 3
+    Return 1
+End definition

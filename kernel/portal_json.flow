@@ -1,0 +1,264 @@
+# Recovered RFC8908 bounded JSON; no credential submission.
+Define portal json ws with ptr as whole number and n as whole number and p as whole number returning whole number
+    While p is below n
+        Set c to result of mem read u8 with (ptr plus p)
+        If c is not 32 and c is not 9 and c is not 10 and c is not 13
+            Break
+        End if
+        Increase p by 1
+    End while
+    Return p
+End definition
+
+Define portal json strend with ptr as whole number and n as whole number and p as whole number returning whole number
+    If p is at least n or result of mem read u8 with (ptr plus p) is not 34
+        Return 0 minus 1
+    End if
+    Increase p by 1
+    While p is below n
+        Set c to result of mem read u8 with (ptr plus p)
+        If c is 34
+            Return p plus 1
+        End if
+        If c is below 32 or c is greater than 126
+            Return 0 minus 1
+        End if
+        If c is 92
+            Increase p by 1
+            If p is at least n
+                Return 0 minus 1
+            End if
+            Set c to result of mem read u8 with (ptr plus p)
+            If c is 117
+                If (p plus 4) is at least n
+                    Return 0 minus 1
+                End if
+                Set i to 1
+                While i is at most 4
+                    If result of portal hexdigit with (result of mem read u8 with (ptr plus p plus i)) is below 0
+                        Return 0 minus 1
+                    End if
+                    Increase i by 1
+                End while
+                Increase p by 4
+            Otherwise if c is not 34 and c is not 92 and c is not 47 and c is not 98 and c is not 102 and c is not 110 and c is not 114 and c is not 116
+                Return 0 minus 1
+            End if
+        End if
+        Increase p by 1
+    End while
+    Return 0 minus 1
+End definition
+
+Define portal json digit with c as whole number returning whole number
+    If c is at least 48 and c is at most 57
+        Return 1
+    End if
+    Return 0
+End definition
+
+Define portal json numeric with ptr as whole number and n as whole number and p as whole number returning whole number
+    If p is below n and result of mem read u8 with (ptr plus p) is 45
+        Increase p by 1
+    End if
+    If p is at least n or result of portal json digit with (result of mem read u8 with (ptr plus p)) is 0
+        Return 0 minus 1
+    End if
+    If result of mem read u8 with (ptr plus p) is 48
+        Increase p by 1
+        If p is below n and result of portal json digit with (result of mem read u8 with (ptr plus p)) is 1
+            Return 0 minus 1
+        End if
+    Otherwise
+        While p is below n and result of portal json digit with (result of mem read u8 with (ptr plus p)) is 1
+            Increase p by 1
+        End while
+    End if
+    If p is below n and result of mem read u8 with (ptr plus p) is 46
+        Increase p by 1
+        Set prior to p
+        While p is below n and result of portal json digit with (result of mem read u8 with (ptr plus p)) is 1
+            Increase p by 1
+        End while
+        If p is prior
+            Return 0 minus 1
+        End if
+    End if
+    If p is below n and (result of mem read u8 with (ptr plus p) is 101 or result of mem read u8 with (ptr plus p) is 69)
+        Increase p by 1
+        If p is below n and (result of mem read u8 with (ptr plus p) is 43 or result of mem read u8 with (ptr plus p) is 45)
+            Increase p by 1
+        End if
+        Set prior to p
+        While p is below n and result of portal json digit with (result of mem read u8 with (ptr plus p)) is 1
+            Increase p by 1
+        End while
+        If p is prior
+            Return 0 minus 1
+        End if
+    End if
+    Return p
+End definition
+
+Define portal json skipval with ptr as whole number and n as whole number and p as whole number and depth as whole number returning whole number
+    If depth is greater than 8 or p is below 0
+        Return 0 minus 1
+    End if
+    Set p to result of portal json ws with (ptr,n,p)
+    If p is at least n
+        Return 0 minus 1
+    End if
+    Set c to result of mem read u8 with (ptr plus p)
+    If c is 34
+        Return result of portal json strend with (ptr,n,p)
+    End if
+    If (p plus 4) is at most n and result of portal eqstr with (ptr plus p,4,"true",0) is 1
+        Return p plus 4
+    End if
+    If (p plus 5) is at most n and result of portal eqstr with (ptr plus p,5,"false",0) is 1
+        Return p plus 5
+    End if
+    If (p plus 4) is at most n and result of portal eqstr with (ptr plus p,4,"null",0) is 1
+        Return p plus 4
+    End if
+    If c is not 123 and c is not 91
+        Return result of portal json numeric with (ptr,n,p)
+    End if
+    Set closing to 93
+    If c is 123
+        Set closing to 125
+    End if
+    Increase p by 1
+    Set p to result of portal json ws with (ptr,n,p)
+    If p is below n and result of mem read u8 with (ptr plus p) is closing
+        Return p plus 1
+    End if
+    Set items to 0
+    While p is below n and items is below 64
+        If c is 123
+            Set p to result of portal json strend with (ptr,n,p)
+            If p is below 0
+                Return 0 minus 1
+            End if
+            Set p to result of portal json ws with (ptr,n,p)
+            If p is at least n or result of mem read u8 with (ptr plus p) is not 58
+                Return 0 minus 1
+            End if
+            Increase p by 1
+        End if
+        Set p to result of portal json skipval with (ptr,n,p,depth plus 1)
+        If p is below 0
+            Return 0 minus 1
+        End if
+        Set p to result of portal json ws with (ptr,n,p)
+        If p is at least n
+            Return 0 minus 1
+        End if
+        Set sep to result of mem read u8 with (ptr plus p)
+        If sep is closing
+            Return p plus 1
+        End if
+        If sep is not 44
+            Return 0 minus 1
+        End if
+        Increase p by 1
+        Set p to result of portal json ws with (ptr,n,p)
+        Increase items by 1
+    End while
+    Return 0 minus 1
+End definition
+
+Define portal capport json with ptr as whole number and n as whole number and outptr as whole number and meta as whole number returning whole number
+    If n is below 2 or n is greater than 4096
+        Return 0
+    End if
+    Set p to result of portal json ws with (ptr,n,0)
+    If p is at least n or result of mem read u8 with (ptr plus p) is not 123
+        Return 0
+    End if
+    Increase p by 1
+    Set p to result of portal json ws with (ptr,n,p)
+    Set verdict to 0
+    Set uri off to 0
+    Set uri len to 0
+    Set uriseen to 0
+    Set items to 0
+    Set ended to 0
+    While p is below n and items is below 64
+        Set keystart to p plus 1
+        Set endkey to result of portal json strend with (ptr,n,p)
+        If endkey is below 0
+            Return 0
+        End if
+        Set keylen to endkey minus keystart minus 1
+        Set i to keystart
+        While i is below (endkey minus 1)
+            If result of mem read u8 with (ptr plus i) is 92
+                Return 0
+            End if
+            Increase i by 1
+        End while
+        Set p to result of portal json ws with (ptr,n,endkey)
+        If p is at least n or result of mem read u8 with (ptr plus p) is not 58
+            Return 0
+        End if
+        Set p to result of portal json ws with (ptr,n,p plus 1)
+        If result of portal eqstr with (ptr plus keystart,keylen,"captive",0) is 1
+            If verdict is not 0
+                Return 0
+            End if
+            If (p plus 4) is at most n and result of portal eqstr with (ptr plus p,4,"true",0) is 1
+                Set verdict to 1
+                Increase p by 4
+            Otherwise if (p plus 5) is at most n and result of portal eqstr with (ptr plus p,5,"false",0) is 1
+                Set verdict to 2
+                Increase p by 5
+            Otherwise
+                Return 0
+            End if
+        Otherwise if result of portal eqstr with (ptr plus keystart,keylen,"user-portal-url",0) is 1
+            If uriseen is 1
+                Return 0
+            End if
+            Set uriseen to 1
+            Set uri off to p plus 1
+            Set p to result of portal json strend with (ptr,n,p)
+            If p is below 0
+                Return 0
+            End if
+            Set uri len to p minus uri off minus 1
+            If result of portal uri inspect with (ptr plus uri off,uri len,1,meta) is not 2
+                Return 0
+            End if
+        Otherwise
+            Set p to result of portal json skipval with (ptr,n,p,1)
+            If p is below 0
+                Return 0
+            End if
+        End if
+        Set p to result of portal json ws with (ptr,n,p)
+        If p is at least n
+            Return 0
+        End if
+        Set c to result of mem read u8 with (ptr plus p)
+        If c is 125
+            Increase p by 1
+            Set ended to 1
+            Break
+        End if
+        If c is not 44
+            Return 0
+        End if
+        Set p to result of portal json ws with (ptr,n,p plus 1)
+        Increase items by 1
+    End while
+    If ended is 0 or verdict is 0 or result of portal json ws with (ptr,n,p) is not n
+        Return 0
+    End if
+    Run net clear bytes with outptr, 256
+    Run mem write u64 with (meta plus 24), uri len
+    If uri len is greater than 0
+        Run net copy bytes with outptr, ptr plus uri off, uri len
+    End if
+    Return verdict
+End definition

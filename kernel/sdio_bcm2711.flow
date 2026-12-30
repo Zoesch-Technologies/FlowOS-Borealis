@@ -1,0 +1,364 @@
+# FlowOS-Pi BCM2711 Arasan SDHCI (SD1 -> CYW43455 Wi-Fi) SDIO Bus Driver
+# Hardware:
+#   - Arasan SDHCI at 0xFE300000 (4264558592)
+#   - GPIO 34..39 routed to ALT3 (SD1_CLK, SD1_CMD, SD1_DAT0..3) with pull-ups enabled
+#   - Full SDIO v3.0 command engine: CMD0, CMD5 (IO_SEND_OP_COND), CMD3, CMD7,
+#     CMD52 (IO_RW_DIRECT), CMD53 (IO_RW_EXTENDED block & byte mode)
+
+Define sdio rd with off as whole number returning whole number
+    Return result of mem read u32 with (4264558592 plus off)
+End definition
+
+Define sdio wr with off as whole number and val as whole number
+    Run mem write u32 with (4264558592 plus off), val
+    Run arm dsb
+End definition
+
+Define sdio gpio route sd1
+    # Route GPIO 34..39 to ALT3 (func = 7 on BCM2711 for SD1_CLK/CMD/DAT0..3)
+    # Enable pull-ups on CMD (35) and DAT0..3 (36..39), no pull on CLK (34)
+    Run gpio cfg func with 34, 7
+    Run gpio cfg func with 35, 7
+    Run gpio cfg func with 36, 7
+    Run gpio cfg func with 37, 7
+    Run gpio cfg func with 38, 7
+    Run gpio cfg func with 39, 7
+    Run gpio cfg pull2711 with 34, 0
+    Run gpio cfg pull2711 with 35, 1
+    Run gpio cfg pull2711 with 36, 1
+    Run gpio cfg pull2711 with 37, 1
+    Run gpio cfg pull2711 with 38, 1
+    Run gpio cfg pull2711 with 39, 1
+    Run arm dsb
+End definition
+
+Define sdio wait int with mask as whole number returning whole number
+    Set tries to 0
+    While tries is below 120000
+        Set ir to result of sdio rd with (48)
+        If result of band with (ir, 32768) is not 0
+            Run sdio wr with 48, ir
+            Return 0
+        End if
+        If result of band with (ir, mask) is not 0
+            Run sdio wr with 48, mask
+            Return 1
+        End if
+        Increase tries by 1
+    End while
+    Return 0
+End definition
+
+Define sdio send cmd with cmdtm as whole number and arg as whole number returning whole number
+    Set tries to 0
+    While tries is below 50000
+        If result of band with (result of sdio rd with (36), 3) is 0
+            Break
+        End if
+        Increase tries by 1
+    End while
+    If tries is at least 50000
+        Return 0
+    End if
+    Run sdio wr with 48, 4294967295
+    Run sdio wr with 8, arg
+    Run sdio wr with 12, cmdtm
+    Return result of sdio wait int with (1)
+End definition
+
+# CMD52 (IO_RW_DIRECT) argument packer:
+#   bit 31    : write (1=write, 0=read)
+#   bits 30:28: func (0=CCCR, 1=backplane, 2=wlan)
+#   bit 27    : raw (read-after-write)
+#   bits 25:9 : 17-bit register address
+#   bits 7:0  : write data byte
+Define sdio pack cmd52 arg with wr flag as whole number and func as whole number and addr as whole number and val as whole number returning whole number
+    Set arg v to result of bshl with (result of band with (wr flag, 1), 31)
+    Set arg v to result of bor with (arg v, result of bshl with (result of band with (func, 7), 28))
+    Set arg v to result of bor with (arg v, result of bshl with (result of band with (addr, 131071), 9))
+    Set arg v to result of bor with (arg v, result of band with (val, 255))
+    Return arg v
+End definition
+
+# CMD53 (IO_RW_EXTENDED) argument packer:
+#   bit 31    : write (1=write, 0=read)
+#   bits 30:28: func
+#   bit 27    : block_mode (1=blocks, 0=bytes)
+#   bit 26    : op_code (1=incrementing addr, 0=fixed FIFO)
+#   bits 25:9 : 17-bit register address
+#   bits 8:0  : byte/block count (0 means 512)
+Define sdio pack cmd53 arg with wr flag as whole number and func as whole number and blk mode as whole number and incr as whole number and addr as whole number and cnt as whole number returning whole number
+    Set arg v to result of bshl with (result of band with (wr flag, 1), 31)
+    Set arg v to result of bor with (arg v, result of bshl with (result of band with (func, 7), 28))
+    Set arg v to result of bor with (arg v, result of bshl with (result of band with (blk mode, 1), 27))
+    Set arg v to result of bor with (arg v, result of bshl with (result of band with (incr, 1), 26))
+    Set arg v to result of bor with (arg v, result of bshl with (result of band with (addr, 131071), 9))
+    Set arg v to result of bor with (arg v, result of band with (cnt, 511))
+    Return arg v
+End definition
+
+# SDHCI R5: COM_CRC_ERROR, ILLEGAL_COMMAND, ERROR, FUNCTION_NUMBER, OUT_OF_RANGE.
+Define sdio r5 ok with resp as whole number returning whole number
+    If result of band with (resp, 51968) is not 0
+        Return 0
+    End if
+    Return 1
+End definition
+
+Define sdio cmd52 read with func as whole number and addr as whole number returning whole number
+    If func is below 0 or func is greater than 7 or addr is below 0 or addr is greater than 131071
+        Return 0 minus 1
+    End if
+    Set arg to result of sdio pack cmd52 arg with (0, func, addr, 0)
+    # CMD52 + 48-bit response + CRC/index checks.
+    If result of sdio send cmd with (874119168, arg) is 0
+        Return 0 minus 1
+    End if
+    Set resp to result of sdio rd with (16)
+    If result of sdio r5 ok with (resp) is 0
+        Return 0 minus 1
+    End if
+    Return result of band with (resp, 255)
+End definition
+
+Define sdio cmd52 write with func as whole number and addr as whole number and val as whole number returning whole number
+    If func is below 0 or func is greater than 7 or addr is below 0 or addr is greater than 131071 or val is below 0 or val is greater than 255
+        Return 0
+    End if
+    Set arg to result of sdio pack cmd52 arg with (1, func, addr, val)
+    If result of sdio send cmd with (874119168, arg) is 0
+        Return 0
+    End if
+    Return result of sdio r5 ok with (result of sdio rd with (16))
+End definition
+
+# Byte-mode CMD53, with independently selected FIFO/linear address behavior.
+# The tail of a non-word-aligned transfer never reads/writes beyond nbytes.
+Define sdio cmd53 write transfer with func as whole number and addr as whole number and src as whole number and nbytes as whole number and incr as whole number returning whole number
+    If nbytes is at most 0 or nbytes is greater than 512 or func is below 1 or func is greater than 7 or addr is below 0 or addr is greater than 131071
+        Return 0
+    End if
+    Set cnt field to nbytes
+    If cnt field is 512
+        Set cnt field to 0
+    End if
+    Set arg to result of sdio pack cmd53 arg with (1, func, 0, incr, addr, cnt field)
+    Run sdio wr with 4, (result of bor with (65536, nbytes))
+    # CMD53 + data + 48-bit response + CRC/index checks.
+    If result of sdio send cmd with (892993536, arg) is 0
+        Return 0
+    End if
+    If result of sdio r5 ok with (result of sdio rd with (16)) is 0 or result of sdio wait int with (16) is 0
+        Return 0
+    End if
+    Set pos to 0
+    While pos is below nbytes
+        Set word to 0
+        Set n to 0
+        While n is below 4 and pos plus n is below nbytes
+            Set v to result of mem read u8 with (src plus pos plus n)
+            Set word to result of bor with (word, result of bshl with (v, n multiplied by 8))
+            Increase n by 1
+        End while
+        Run sdio wr with 32, word
+        Increase pos by 4
+    End while
+    Return result of sdio wait int with (2)
+End definition
+
+Define sdio cmd53 read transfer with func as whole number and addr as whole number and dst as whole number and nbytes as whole number and incr as whole number returning whole number
+    If nbytes is at most 0 or nbytes is greater than 512 or func is below 1 or func is greater than 7 or addr is below 0 or addr is greater than 131071
+        Return 0
+    End if
+    Set cnt field to nbytes
+    If cnt field is 512
+        Set cnt field to 0
+    End if
+    Set arg to result of sdio pack cmd53 arg with (0, func, 0, incr, addr, cnt field)
+    Run sdio wr with 4, (result of bor with (65536, nbytes))
+    If result of sdio send cmd with (892993552, arg) is 0
+        Return 0
+    End if
+    If result of sdio r5 ok with (result of sdio rd with (16)) is 0 or result of sdio wait int with (32) is 0
+        Return 0
+    End if
+    Set pos to 0
+    While pos is below nbytes
+        Set word to result of sdio rd with (32)
+        Set n to 0
+        While n is below 4 and pos plus n is below nbytes
+            Run mem write u8 with (dst plus pos plus n), (result of band with (result of bshr with (word, n multiplied by 8), 255))
+            Increase n by 1
+        End while
+        Increase pos by 4
+    End while
+    Return result of sdio wait int with (2)
+End definition
+
+Define sdio cmd53 write bytes with func as whole number and addr as whole number and src as whole number and nbytes as whole number returning whole number
+    Return result of sdio cmd53 write transfer with (func, addr, src, nbytes, 1)
+End definition
+
+Define sdio cmd53 read bytes with func as whole number and addr as whole number and dst as whole number and nbytes as whole number returning whole number
+    Set incr to 1
+    If func is 2
+        Set incr to 0
+    End if
+    Return result of sdio cmd53 read transfer with (func, addr, dst, nbytes, incr)
+End definition
+
+# SDHCI v3 divided clock: base / (2 * divisor); low 8 divisor bits in
+# CONTROL1[15:8], upper two in [7:6]. Round divisor up to never exceed target.
+Define sdio clock divisor with basehz as whole number and targethz as whole number returning whole number
+    If basehz is below 1 or targethz is below 1
+        Return 0
+    End if
+    Set div to result of idiv with ((basehz plus targethz multiplied by 2 minus 1), (targethz multiplied by 2))
+    If div is below 1
+        Set div to 1
+    End if
+    If div is greater than 1023
+        Return 0
+    End if
+    Return result of bor with (result of bshl with (result of band with (div, 255), 8), result of bshr with (result of band with (div, 768), 2))
+End definition
+
+Define sdio tune clock with basehz as whole number and targethz as whole number returning whole number
+    Set bits to result of sdio clock divisor with (basehz, targethz)
+    If bits is 0
+        Return 0
+    End if
+    # Stop external clock during divisor change; then enable internal and wait.
+    Run sdio wr with 44, (result of band with (result of sdio rd with (44), 4294967291))
+    Run sdio wr with 44, (result of bor with (917505, bits))
+    Set retry to 0
+    While retry is below 50000
+        If result of band with (result of sdio rd with (44), 2) is not 0
+            Break
+        End if
+        Increase retry by 1
+    End while
+    If retry is at least 50000
+        Return 0
+    End if
+    Run sdio wr with 44, (result of bor with (result of sdio rd with (44), 4))
+    Return 1
+End definition
+
+# Initialize Arasan SDHCI and enumerate SDIO card (CYW43455)
+# Returns: 1 if CYW43455 SDIO card responded to CMD5+CMD3+CMD7, 0 if no SDIO card present (e.g. QEMU)
+Define sdio bcm2711 init with out rca ptr as whole number returning whole number
+    Run pi boot stage with "04a: Route SDIO pins"
+    Run sdio gpio route sd1
+    Run pi boot stage with "04b: Reset SDIO host"
+    # Software reset Arasan SDHCI
+    Run sdio wr with 44, 16777216
+    Set tries to 0
+    While tries is below 50000
+        If result of band with (result of sdio rd with (44), 16777216) is 0
+            Break
+        End if
+        Increase tries by 1
+    End while
+    If tries is at least 50000
+        Return 0
+    End if
+    Run pi boot stage with "04c: SDIO clock and power"
+    # Host power control: 3.3 V, power on. Preserve other host control bits.
+    Run sdio wr with 40, (result of bor with (result of band with (result of sdio rd with (40), 4294902015), 3840))
+    # Use the host's advertised base clock. When it is absent, choose
+    # a conservative 250 MHz upper estimate for initial enumeration.
+    Set basehz to (result of band with (result of bshr with (result of sdio rd with (64), 8), 255)) multiplied by 1000000
+    If basehz is 0
+        Set basehz to 250000000
+    End if
+    If result of sdio tune clock with (basehz, 400000) is 0
+        Return 0
+    End if
+    Run sdio wr with 52, 4294967295
+    Run sdio wr with 56, 0
+
+    Run pi boot stage with "04d: SDIO card response"
+    # CMD0: reset bus
+    Set ign to result of sdio send cmd with (0, 0)
+    # CMD5 (IO_SEND_OP_COND): (5 << 24) | RSPNS_48(2 << 16) = 0x05020000 = 84017152
+    If result of sdio send cmd with (84017152, 0) is 0
+        Return 0
+    End if
+    Set ocr to result of sdio rd with (16)
+    If ocr is 0
+        Return 0
+    End if
+    # Negotiate 3.3V window (0x00300000) until card ready (bit 31)
+    Set ready to 0
+    Set retry to 0
+    While retry is below 40
+        If result of sdio send cmd with (84017152, 3145728) is 1
+            Set ocr to result of sdio rd with (16)
+            If result of band with (ocr, 2147483648) is not 0
+                Set ready to 1
+                Break
+            End if
+        End if
+        Run pi delay ms with 5
+        Increase retry by 1
+    End while
+    If ready is 0
+        Return 0
+    End if
+
+    Run pi boot stage with "04e: Select SDIO card"
+    # CMD3: SEND_RELATIVE_ADDR (0x03020000 = 50462720)
+    If result of sdio send cmd with (52035584, 0) is 0
+        Return 0
+    End if
+    Set rca to result of band with (result of sdio rd with (16), 4294901760)
+    Run mem write u64 with out rca ptr, rca
+
+    # CMD7: SELECT_CARD (0x07030000 = 117637120)
+    If result of sdio send cmd with (119209984, rca) is 0
+        Return 0
+    End if
+
+    Run pi boot stage with "04f: Enable SDIO function 1"
+    # Enable 4-bit SDIO bus in CCCR Bus Interface Control (func 0, reg 0x07 = 0x02)
+    If result of sdio cmd52 write with (0, 7, 2) is 0
+        Return 0
+    End if
+    # Enable Host 4-bit bus width in CONTROL0 (bit 1 = 2)
+    Run sdio wr with 40, (result of bor with (result of sdio rd with (40), 2))
+    # Enable Function 1 (backplane) in CCCR I/O Enable (func 0, reg 0x02 = 0x02)
+    If result of sdio cmd52 write with (0, 2, 2) is 0
+        Return 0
+    End if
+    # Wait for Function 1 Ready (func 0, reg 0x03 bit 1)
+    Set retry to 0
+    While retry is below 50
+        Set rdy to result of sdio cmd52 read with (0, 3)
+        If rdy is at least 0 and result of band with (rdy, 2) is not 0
+            Break
+        End if
+        Run pi delay ms with 2
+        Increase retry by 1
+    End while
+    If retry is at least 50
+        Return 0
+    End if
+    # Set Function 1 block size = 64 bytes (CCCR 0x110=64, 0x111=0) and Function 2 = 512 bytes (0x210=0, 0x211=2)
+    If result of sdio cmd52 write with (0, 272, 64) is 0
+        Return 0
+    End if
+    If result of sdio cmd52 write with (0, 273, 0) is 0
+        Return 0
+    End if
+    If result of sdio cmd52 write with (0, 528, 0) is 0
+        Return 0
+    End if
+    If result of sdio cmd52 write with (0, 529, 2) is 0
+        Return 0
+    End if
+    If result of sdio tune clock with (basehz, 12000000) is 0
+        Return 0
+    End if
+    Return 1
+End definition

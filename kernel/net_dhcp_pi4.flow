@@ -1,0 +1,250 @@
+# Native Ethernet/IPv4/UDP DHCP packet codec for FlowOS-Pi.
+# DHCP (RFC 2131/2132); BOOTP fields and network byte order.
+# No network side effects in codec functions. Address values are host numeric BE.
+# Lease candidate: +0 address, +8 server, +16 mask, +24 router, +32 DNS,
+# +40 lease seconds. Commit only after validated matching DHCPACK.
+
+Define net read be16 with ptr as whole number returning whole number
+    Return result of bor with (result of bshl with (result of mem read u8 with (ptr), 8), result of mem read u8 with (ptr plus 1))
+End definition
+
+Define net write be16 with ptr as whole number and val as whole number
+    Run mem write u8 with (ptr), (result of band with (result of bshr with (val, 8), 255))
+    Run mem write u8 with (ptr plus 1), (result of band with (val, 255))
+End definition
+
+Define net checksum seed with ptr as whole number and n as whole number and seed as whole number returning whole number
+    Set acc to seed
+    Set pos to 0
+    While pos plus 1 is below n
+        Increase acc by result of net read be16 with (ptr plus pos)
+        Increase pos by 2
+    End while
+    If pos is below n
+        Increase acc by result of bshl with (result of mem read u8 with (ptr plus pos), 8)
+    End if
+    While acc is greater than 65535
+        Set acc to result of band with (acc, 65535) plus result of bshr with (acc, 16)
+    End while
+    Return result of band with (result of bnot with (acc), 65535)
+End definition
+
+Define net ones checksum with ptr as whole number and n as whole number returning whole number
+    Return result of net checksum seed with (ptr, n, 0)
+End definition
+
+Define net ipv4 pseudo sum with ip as whole number and protocol as whole number and n as whole number returning whole number
+    Return (result of net read be16 with (ip plus 12)) plus (result of net read be16 with (ip plus 14)) plus (result of net read be16 with (ip plus 16)) plus (result of net read be16 with (ip plus 18)) plus protocol plus n
+End definition
+
+
+Define net clear bytes with ptr as whole number and n as whole number
+    Set i to 0
+    While i is below n
+        Run mem write u8 with (ptr plus i), 0
+        Increase i by 1
+    End while
+End definition
+
+Define net copy bytes with dst as whole number and src as whole number and n as whole number
+    Set i to 0
+    While i is below n
+        Run mem write u8 with (dst plus i), (result of mem read u8 with (src plus i))
+        Increase i by 1
+    End while
+End definition
+
+Define net compare bytes with leftptr as whole number and rightptr as whole number and n as whole number returning whole number
+    Set i to 0
+    While i is below n
+        If result of mem read u8 with (leftptr plus i) is not result of mem read u8 with (rightptr plus i)
+            Return 0
+        End if
+        Increase i by 1
+    End while
+    Return 1
+End definition
+
+# Ethernet broadcast DHCPDISCOVER / SELECTING DHCPREQUEST.
+# Destination capacity must be >=342 bytes. A zero IPv4 UDP checksum is legal.
+Define net dhcp build with dst as whole number and capacity as whole number and mac as whole number and xid as whole number and msgtype as whole number and reqip as whole number and serverip as whole number returning whole number
+    If capacity is below 342 or xid is 0
+        Return 0
+    End if
+    If msgtype is not 1 and msgtype is not 3
+        Return 0
+    End if
+    If msgtype is 3 and (reqip is 0 or serverip is 0)
+        Return 0
+    End if
+    Run net clear bytes with dst, 342
+    Set i to 0
+    While i is below 6
+        Run mem write u8 with (dst plus i), 255
+        Increase i by 1
+    End while
+    Run net copy bytes with (dst plus 6), mac, 6
+    Run net write be16 with (dst plus 12), 2048
+    Set ip to dst plus 14
+    Run mem write u8 with ip, 69
+    Run net write be16 with (ip plus 2), 328
+    Run net write be16 with (ip plus 4), (result of band with (xid, 65535))
+    Run mem write u8 with (ip plus 8), 64
+    Run mem write u8 with (ip plus 9), 17
+    Run sha256 wr be32 with (ip plus 16), 4294967295
+    Run net write be16 with (ip plus 10), (result of net ones checksum with (ip, 20))
+    Set udp to ip plus 20
+    Run net write be16 with udp, 68
+    Run net write be16 with (udp plus 2), 67
+    Run net write be16 with (udp plus 4), 308
+    Set body to udp plus 8
+    Run mem write u8 with body, 1
+    Run mem write u8 with (body plus 1), 1
+    Run mem write u8 with (body plus 2), 6
+    Run sha256 wr be32 with (body plus 4), xid
+    Run net write be16 with (body plus 10), 32768
+    Run net copy bytes with (body plus 28), mac, 6
+    Run sha256 wr be32 with (body plus 236), 1669485411
+    Set opt to body plus 240
+    Run mem write u8 with opt, 53
+    Run mem write u8 with (opt plus 1), 1
+    Run mem write u8 with (opt plus 2), msgtype
+    Increase opt by 3
+    Run mem write u8 with opt, 61
+    Run mem write u8 with (opt plus 1), 7
+    Run mem write u8 with (opt plus 2), 1
+    Run net copy bytes with (opt plus 3), mac, 6
+    Increase opt by 9
+    If msgtype is 3
+        Run mem write u8 with opt, 50
+        Run mem write u8 with (opt plus 1), 4
+        Run sha256 wr be32 with (opt plus 2), reqip
+        Increase opt by 6
+        Run mem write u8 with opt, 54
+        Run mem write u8 with (opt plus 1), 4
+        Run sha256 wr be32 with (opt plus 2), serverip
+        Increase opt by 6
+    End if
+    Run mem write u8 with opt, 55
+    Run mem write u8 with (opt plus 1), 4
+    Run mem write u8 with (opt plus 2), 1
+    Run mem write u8 with (opt plus 3), 3
+    Run mem write u8 with (opt plus 4), 6
+    Run mem write u8 with (opt plus 5), 51
+    Run mem write u8 with (opt plus 6), 255
+    Return 342
+End definition
+
+# Parse only matching BOOTREPLY, nonfragmented UDP/IPv4 datagrams.
+# Reject truncated, foreign XID/MAC, malformed or duplicate critical options.
+# Returns DHCP type OFFER=2, ACK=5, NAK=6; 0 is invalid/unrelated.
+Define net dhcp parse with frame as whole number and received as whole number and mac as whole number and xid as whole number and lease as whole number returning whole number
+    If received is below 282
+        Return 0
+    End if
+    If result of net read be16 with (frame plus 12) is not 2048
+        Return 0
+    End if
+    Set ip to frame plus 14
+    Set ver to result of mem read u8 with (ip)
+    If result of bshr with (ver, 4) is not 4
+        Return 0
+    End if
+    Set ihl to (result of band with (ver, 15)) multiplied by 4
+    Set iplen to result of net read be16 with (ip plus 2)
+    If ihl is below 20 or iplen is below ihl plus 248 or iplen plus 14 is greater than received
+        Return 0
+    End if
+    If result of net ones checksum with (ip, ihl) is not 0 or result of mem read u8 with (ip plus 9) is not 17 or result of band with (result of net read be16 with (ip plus 6), 16383) is not 0
+        Return 0
+    End if
+    Set udp to ip plus ihl
+    If result of net read be16 with (udp) is not 67 or result of net read be16 with (udp plus 2) is not 68
+        Return 0
+    End if
+    Set udplen to result of net read be16 with (udp plus 4)
+    If udplen is below 248 or udplen is greater than iplen minus ihl
+        Return 0
+    End if
+    If result of net read be16 with (udp plus 6) is not 0 and result of net checksum seed with (udp, udplen, result of net ipv4 pseudo sum with (ip, 17, udplen)) is not 0
+        Return 0
+    End if
+    Set body to udp plus 8
+    If result of mem read u8 with (body) is not 2 or result of mem read u8 with (body plus 1) is not 1 or result of mem read u8 with (body plus 2) is not 6
+        Return 0
+    End if
+    If result of sha256 rd be32 with (body plus 4) is not xid or result of net compare bytes with ((body plus 28), mac, 6) is 0
+        Return 0
+    End if
+    If result of sha256 rd be32 with (body plus 236) is not 1669485411
+        Return 0
+    End if
+    Set opt to body plus 240
+    Set lim to udp plus udplen
+    Set msgtype to 0
+    Set serverip to 0
+    Set mask to 0
+    Set router to 0
+    Set dns to 0
+    Set duration to 0
+    Set stopseen to 0
+    While opt is below lim
+        Set code to result of mem read u8 with (opt)
+        Increase opt by 1
+        If code is 255
+            Set stopseen to 1
+            Break
+        End if
+        If code is 0
+            Continue
+        End if
+        If opt is at least lim
+            Return 0
+        End if
+        Set olen to result of mem read u8 with (opt)
+        Increase opt by 1
+        If opt plus olen is greater than lim
+            Return 0
+        End if
+        If code is 53
+            If olen is not 1 or msgtype is not 0
+                Return 0
+            End if
+            Set msgtype to result of mem read u8 with (opt)
+        Otherwise if code is 54
+            If olen is not 4 or serverip is not 0
+                Return 0
+            End if
+            Set serverip to result of sha256 rd be32 with (opt)
+        Otherwise if code is 1 and olen is 4
+            Set mask to result of sha256 rd be32 with (opt)
+        Otherwise if code is 3 and olen is at least 4
+            Set router to result of sha256 rd be32 with (opt)
+        Otherwise if code is 6 and olen is at least 4
+            Set dns to result of sha256 rd be32 with (opt)
+        Otherwise if code is 51 and olen is 4
+            Set duration to result of sha256 rd be32 with (opt)
+        End if
+        Increase opt by olen
+    End while
+    If stopseen is 0 or serverip is 0
+        Return 0
+    End if
+    If msgtype is 6
+        Return 6
+    End if
+    If msgtype is not 2 and msgtype is not 5
+        Return 0
+    End if
+    Set ipaddr to result of sha256 rd be32 with (body plus 16)
+    If ipaddr is 0
+        Return 0
+    End if
+    Run mem write u64 with (lease), ipaddr
+    Run mem write u64 with (lease plus 8), serverip
+    Run mem write u64 with (lease plus 16), mask
+    Run mem write u64 with (lease plus 24), router
+    Run mem write u64 with (lease plus 32), dns
+    Run mem write u64 with (lease plus 40), duration
+    Return msgtype
+End definition

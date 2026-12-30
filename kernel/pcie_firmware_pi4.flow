@@ -1,0 +1,347 @@
+# Raspberry Pi 4 firmware may shut down PCIe before handing off the kernel.
+# Preserve a live and valid PCIe configuration or initialize BCM2711 if link is down.
+# BCM2711 register fields (MB granularity): BASE[15:4], LIMIT[31:20],
+# upper eight MB bits in companion BASE_HI and LIMIT_HI registers.
+Define pi pcie translate outbound with bar as whole number and bus base as whole number and base limit as whole number and base hi as whole number and limit hi as whole number returning whole number
+    Set bmb to result of bor with (result of band with (result of bshr with (base limit, 4), 4095), result of bshl with (result of band with (base hi, 255), 12))
+    Set lmb to result of bor with (result of band with (result of bshr with (base limit, 20), 4095), result of bshl with (result of band with (limit hi, 255), 12))
+    If bmb is greater than lmb or bmb is below 24576 or lmb is greater than 25599
+        Return 0
+    End if
+    Set size to (lmb minus bmb plus 1) multiplied by 1048576
+    If bar is below bus base or bar minus bus base plus 65536 is greater than size
+        Return 0
+    End if
+    Return bmb multiplied by 1048576 plus bar minus bus base
+End definition
+
+Define pi pcie firmware probe with st as whole number returning whole number
+    Run mem write u64 with st, 0
+    Run mem write u64 with (st plus 8), 0
+    Run mem write u64 with (st plus 16), 0
+    # +24 phase (1 link, 2 VID, 3 BAR, 4 window, 5 enabled)
+    # +32 raw link status; +40 decoded PCI BAR; +48 command readback; +56 matched window (1-based).
+    Run mem write u64 with (st plus 24), 1
+    Run mem write u64 with (st plus 32), 0
+    Run mem write u64 with (st plus 40), 0
+    Run mem write u64 with (st plus 48), 0
+    Run mem write u64 with (st plus 56), 0
+    Run pi boot stage with "USB: Check firmware PCIe link"
+    Set status to result of pcie rd32 with (16488)
+    Run mem write u64 with (st plus 32), status
+    If status is 4294967295 or result of band with (status, 48) is not 48
+        Return 0
+    End if
+    Run mem write u64 with st, 1
+    Run mem write u64 with (st plus 24), 2
+    Run pi boot stage with "USB: Read VL805 PCI configuration"
+    Set vd to result of pcie cfg read32 with (1, 0, 0, 0)
+    Run mem write u64 with (st plus 8), vd
+    If vd is not 881004806
+        Return 0
+    End if
+    Run mem write u64 with (st plus 24), 3
+    Set barlo to result of pcie cfg read32 with (1, 0, 0, 16)
+    Run mem write u64 with (st plus 40), barlo
+    If barlo is 0 or barlo is 4294967295 or result of band with (barlo, 1) is 1
+        Return 0
+    End if
+    Set bar to result of band with (barlo, 4294967280)
+    If result of band with (barlo, 6) is 4
+        Set bar to result of bor with (bar, result of bshl with (result of pcie cfg read32 with (1, 0, 0, 20), 32))
+    End if
+    Run mem write u64 with (st plus 40), bar
+    Run mem write u64 with (st plus 24), 4
+    Set win to 0
+    While win is below 4
+        Set winlo to result of pcie rd32 with (16396 plus win multiplied by 8)
+        Set winhi to result of pcie rd32 with (16400 plus win multiplied by 8)
+        Set busbase to result of bor with (winlo, result of bshl with (winhi, 32))
+        Set bl to result of pcie rd32 with (16496 plus win multiplied by 4)
+        Set bhi to result of pcie rd32 with (16512 plus win multiplied by 8)
+        Set lhi to result of pcie rd32 with (16516 plus win multiplied by 8)
+        Set cpuaddr to result of pi pcie translate outbound with (bar, busbase, bl, bhi, lhi)
+        If cpuaddr is not 0
+            # Only enable memory/bus master; do not write W1C PCI status bits.
+            Set cmd to result of band with (result of pcie cfg read32 with (1, 0, 0, 4), 65535)
+            Run pcie cfg write32 with 1, 0, 0, 4, (result of bor with (cmd, 1030))
+            Set readcmd to result of band with (result of pcie cfg read32 with (1, 0, 0, 4), 65535)
+            Run mem write u64 with (st plus 48), readcmd
+            Run mem write u64 with (st plus 56), (win plus 1)
+            If result of band with (readcmd, 6) is not 6
+                Return 0
+            End if
+            Run mem write u64 with (st plus 16), cpuaddr
+            Run mem write u64 with (st plus 24), 5
+            Return 1
+        End if
+        Increase win by 1
+    End while
+    Return 0
+End definition
+
+# Restore a down link using BCM2711-specific hardware controls. The only
+# downstream device on a Pi 4 Model B is its hardwired VL805. No PCI scans.
+# Register and reset ordering references:
+# https://github.com/torvalds/linux/blob/master/drivers/pci/controller/pcie-brcmstb.c
+# https://github.com/raspberrypi/linux/blob/rpi-6.6.y/drivers/pci/controller/pcie-brcmstb.c
+# Values for the address windows are from the bundled bcm2711-rpi-4-b DTB.
+
+Define pi pcie replace bits with original as whole number and mask as whole number and desired as whole number returning whole number
+    Return result of bor with (result of band with (original, result of bnot with (mask)), result of band with (desired, mask))
+End definition
+
+Define pi pcie update with off as whole number and mask as whole number and desired as whole number
+    Run pcie wr32 with off, (result of pi pcie replace bits with (result of pcie rd32 with (off), mask, desired))
+End definition
+
+# Inbound aperture size encoded by BCM2711 BAR2 (power-of-two >= 64KiB).
+Define pi pcie ibar power with exponent as whole number returning whole number
+    If exponent is below 16 or exponent is greater than 36
+        Return 0
+    End if
+    Return exponent minus 15
+End definition
+
+# Validate mask of a memory BAR after a sizing read; require a bank at most
+# 64KiB (VL805 register block) and a power-of-two size with a sane minimum.
+Define pi pcie bar size with mask as whole number returning whole number
+    Set bits to result of band with (mask, 4294967280)
+    If bits is 0
+        Return 0
+    End if
+    Set bytes to 4294967296 minus bits
+    If bytes is below 4096 or bytes is greater than 65536 or result of band with (bytes, bytes minus 1) is not 0
+        Return 0
+    End if
+    Return bytes
+End definition
+
+# Wrapper readback is safe to inspect before accessing the bridge core.
+Define pi pcie reset bits match with regvalue as whole number and expected as whole number returning whole number
+    If regvalue is 4294967295 or result of band with (regvalue, 3) is not expected
+        Return 0
+    End if
+    Return 1
+End definition
+
+Define pi pcie native reset with st as whole number returning whole number
+    # +24 native phases: 6 RC read/reset, 7 SerDes/RC mode, 8 wait link,
+    # 9 downstream config, 10 endpoint BAR, 11 firmware reset, 12 ready
+    # with mailbox ACK, 13 ready with mailbox unconfirmed; 14 wrapper assert
+    # not latched, 15 bridge release not latched, 16 core revision absent.
+    # On P6/P14/P15/P16: +40 initial SW_INIT; +48 after assert; +56 after
+    # release; +8 revision post-wake (reused as endpoint VID when enumerated).
+    Run mem write u64 with (st plus 24), 6
+    Run pi boot stage with "USB: Wake BCM2711 PCIe bridge"
+    # Revision belongs to the bridge core, and can read zero while the
+    # bootloader holds it in reset. The wrapper SW_INIT register is outside
+    # the bridge. Raspberry Pi Linux probes revision after reset/PHY setup.
+    # First observe the wrapper, then confirm asserted/deasserted state
+    # through bounded readbacks before touching core registers.
+    Set swold to result of pcie rd32 with (37392)
+    Run mem write u64 with (st plus 40), swold
+    If swold is 4294967295
+        Return 0
+    End if
+    Run mem write u64 with (st plus 24), 14
+    # SW_INIT_1 0x9210: assert bridge reset bit1 and endpoint PERST bit0.
+    Run pi pcie update with 37392, 3, 3
+    Run pi delay ms with 1
+    Set swassert to result of pcie rd32 with (37392)
+    Run mem write u64 with (st plus 48), swassert
+    If result of pi pcie reset bits match with (swassert, 3) is 0
+        Return 0
+    End if
+    Run mem write u64 with (st plus 24), 15
+    # Release bridge only, leaving endpoint held in reset.
+    Run pi pcie update with 37392, 2, 0
+    Run pi delay ms with 1
+    Set swrelease to result of pcie rd32 with (37392)
+    Run mem write u64 with (st plus 56), swrelease
+    If result of pi pcie reset bits match with (swrelease, 1) is 0
+        Return 0
+    End if
+    Run mem write u64 with (st plus 24), 16
+    # HARD_DEBUG 0x4204: power up SerDes and keep reference clock active.
+    Run pi pcie update with 16900, 136314882, 0
+    Run pi delay ms with 1
+    Set rev to result of pcie rd32 with (16492)
+    Run mem write u64 with (st plus 8), rev
+    If rev is 0 or rev is 4294967295
+        Return 0
+    End if
+    Run mem write u64 with (st plus 24), 7
+    # Clear L23 request (possibly left asserted by firmware).
+    Run pi pcie update with 16484, 1, 0
+    Set status to result of pcie rd32 with (16488)
+    Run mem write u64 with (st plus 32), status
+    If result of band with (status, 128) is 0 or status is 4294967295
+        Return 0
+    End if
+    # SCB0 size 4GiB, SCB access and unsupported config response enabled.
+    # Known Pi4 DTB has 3GiB identity inbound DMA, rounded to 4GiB aperture.
+    # xHCI DMA allocations are strictly below 48MiB.
+    Set ibsz to result of pi pcie ibar power with (32)
+    Set scbsize to result of bshl with (ibsz, 27)
+    Set misc to result of bor with (scbsize, 13440)
+    Run pi pcie update with 16392, 4163908736, misc
+    # Disable inbound BAR1, BAR3; BAR2 maps PCI bus 0 to physical 0.
+    Run pi pcie update with 16428, 31, 0
+    Run pcie wr32 with 16436, ibsz
+    Run pcie wr32 with 16440, 0
+    Run pi pcie update with 16444, 31, 0
+    Run pi pcie update with 16564, 1, 1
+    Run pi pcie update with 392, 12, 0
+    # Outbound window: known DT range PCI 0xc0000000 -> CPU 0x600000000,
+    # length 0x40000000. BASE/limit lower fields and high nibble.
+    Run pcie wr32 with 16396, 3221225472
+    Run pcie wr32 with 16400, 0
+    Run pi pcie update with 16496, 4293984240, 1072693248
+    Run pi pcie update with 16512, 255, 6
+    Run pi pcie update with 16516, 255, 6
+    # Advertise bridge class; natively use no interrupts/MSI.
+    Run pi pcie update with 1084, 16777215, 394240
+    Run pcie wr32 with 17168, 4294967295
+    Run pcie wr32 with 17680, 4294967295
+    # Hold clock stable before PERST release and allow PCIe reset recovery.
+    Run pi delay ms with 100
+    Run mem write u64 with (st plus 24), 8
+    Run pi boot stage with "USB: Train VL805 PCIe link"
+    Run pi pcie update with 37392, 1, 0
+    Run pi delay ms with 100
+    Set tries to 0
+    While tries is below 40
+        Set status to result of pcie rd32 with (16488)
+        Run mem write u64 with (st plus 32), status
+        If status is not 4294967295 and result of band with (status, 176) is 176
+            Run mem write u64 with st, 1
+            Return 1
+        End if
+        Run pi delay ms with 5
+        Increase tries by 1
+    End while
+    Return 0
+End definition
+
+# Raspberry Pi OS reset driver uses the firmware tag 0x00030058 with BDF
+# encoded as bus<<20, slot<<15, function<<12; the VideoCore loads VL805
+# firmware on boards without the optional dedicated EEPROM.
+# https://github.com/raspberrypi/linux/blob/rpi-6.6.y/drivers/reset/reset-raspberrypi.c
+Define pi pcie notify vl805 with buf as whole number returning whole number
+    Set b to result of band with ((buf plus 15), result of bnot with (15))
+    Run mem write u32 with b, 32
+    Run mem write u32 with (b plus 4), 0
+    Run mem write u32 with (b plus 8), 196696
+    Run mem write u32 with (b plus 12), 4
+    Run mem write u32 with (b plus 16), 4
+    Run mem write u32 with (b plus 20), 1048576
+    Run mem write u32 with (b plus 24), 0
+    Run mem write u32 with (b plus 28), 0
+    If result of mbox call with (b, 8) is 0
+        Return 0
+    End if
+    If result of band with (result of mem read u32 with (b plus 16), 2147483648) is 0
+        Return 0
+    End if
+    Run pi delay ms with 5
+    Return 1
+End definition
+
+Define pi pcie native configure with st as whole number and mbuf as whole number returning whole number
+    Run mem write u64 with (st plus 24), 9
+    # Root bridge config is directly mapped at offset 0. Program primary
+    # bus 0, secondary and subordinate bus 1, memory window 0xc0000000..0xffffffff.
+    Run pi pcie update with 24, 16777215, 65792
+    Run pcie wr32 with 32, 4293967872
+    # Disable prefetch window (base > limit) and its high words.
+    Run pcie wr32 with 36, 65520
+    Run pcie wr32 with 40, 0
+    Run pcie wr32 with 44, 0
+    Set cmd to result of band with (result of pcie rd32 with (4), 65535)
+    Run pcie wr32 with 4, (result of bor with (cmd, 1030))
+    # Read endpoint only while link is up to avoid CPU abort.
+    Set status to result of pcie rd32 with (16488)
+    If result of band with (status, 176) is not 176 or status is 4294967295
+        Return 0
+    End if
+    Set vd to result of pcie cfg read32 with (1, 0, 0, 0)
+    Run mem write u64 with (st plus 8), vd
+    If vd is not 881004806
+        Return 0
+    End if
+    Run mem write u64 with (st plus 24), 10
+    Run pi boot stage with "USB: Assign VL805 memory window"
+    # Disable endpoint decoding/bus mastering while probing BAR size.
+    Set ecmd to result of band with (result of pcie cfg read32 with (1, 0, 0, 4), 65535)
+    Run pcie cfg write32 with 1, 0, 0, 4, (result of band with (ecmd, 65529))
+    Set blo to result of pcie cfg read32 with (1, 0, 0, 16)
+    If result of band with (blo, 1) is not 0 or blo is 4294967295
+        Return 0
+    End if
+    Set wide to 0
+    If result of band with (blo, 6) is 4
+        Set wide to 1
+    End if
+    Run pcie cfg write32 with 1, 0, 0, 16, 4294967295
+    If wide is 1
+        Run pcie cfg write32 with 1, 0, 0, 20, 4294967295
+    End if
+    Set mask to result of pcie cfg read32 with (1, 0, 0, 16)
+    Set bytes to result of pi pcie bar size with (mask)
+    If wide is 1
+        Set himask to result of pcie cfg read32 with (1, 0, 0, 20)
+        If himask is not 4294967295
+            Return 0
+        End if
+        Run pcie cfg write32 with 1, 0, 0, 20, 0
+    End if
+    If bytes is 0
+        Return 0
+    End if
+    Run pcie cfg write32 with 1, 0, 0, 16, (result of bor with (3221225472, result of band with (blo, 15)))
+    Set current to result of band with (result of pcie cfg read32 with (1, 0, 0, 16), 4294967280)
+    Run mem write u64 with (st plus 40), current
+    If current is not 3221225472
+        Return 0
+    End if
+    Run pcie cfg write32 with 1, 0, 0, 4, (result of bor with (ecmd, 1030))
+    Set cnow to result of band with (result of pcie cfg read32 with (1, 0, 0, 4), 65535)
+    Run mem write u64 with (st plus 48), cnow
+    If result of band with (cnow, 6) is not 6
+        Return 0
+    End if
+    # Verify actual outbound register readback before any high MMIO.
+    Set busbase to result of bor with (result of pcie rd32 with (16396), result of bshl with (result of pcie rd32 with (16400), 32))
+    Set cpuaddr to result of pi pcie translate outbound with (current, busbase, result of pcie rd32 with (16496), result of pcie rd32 with (16512), result of pcie rd32 with (16516))
+    If cpuaddr is not 25769803776
+        Return 0
+    End if
+    Run mem write u64 with (st plus 56), 1
+    Run mem write u64 with (st plus 24), 11
+    Run pi boot stage with "USB: Notify firmware of VL805 reset"
+    Set ack to result of pi pcie notify vl805 with (mbuf)
+    Run pi delay ms with 10
+    Run mem write u64 with (st plus 16), cpuaddr
+    If ack is 1
+        Run mem write u64 with (st plus 24), 12
+    Otherwise
+        # Dedicated-EEPROM VL805 boards can start even without mailbox ACK.
+        Run mem write u64 with (st plus 24), 13
+    End if
+    Return 1
+End definition
+
+Define pi pcie bringup with st as whole number and mbuf as whole number returning whole number
+    If result of pi pcie firmware probe with (st) is 1
+        Return 1
+    End if
+    # Never reset a running link. Only retry the precise P1 failure.
+    If result of mem read u64 with (st plus 24) is not 1
+        Return 0
+    End if
+    If result of pi pcie native reset with (st) is not 1
+        Return 0
+    End if
+    Return result of pi pcie native configure with (st, mbuf)
+End definition

@@ -1,0 +1,92 @@
+Define router check with lbl as text and actual as whole number and expected as whole number
+    If actual is expected
+        Run uart puts with "PASS "
+    Otherwise
+        Run uart puts with "FAIL "
+    End if
+    Run uart putln with lbl
+End definition
+Define kernel main
+    Run pi uart0 init
+    Set ds to 33554432
+    Run mem write u64 with (ds minus 8), 1234
+    Run mem write u64 with (ds plus 64), 5678
+    Run ui desktop init with ds, 100000
+    Run router check with "desktop initial recent", (result of mem read u64 with (ds)), 0
+    Run router check with "desktop initial compact", (result of mem read u64 with (ds plus 8)), 0
+    Run ui desktop first with ds, 3100000
+    Run router check with "desktop measured startup", (result of mem read u64 with (ds plus 24)), 3000000
+    Run ui desktop first with ds, 8100000
+    Run router check with "desktop startup stable", (result of mem read u64 with (ds plus 24)), 3000000
+    Run ui desktop recent with ds, 3
+    Run router check with "recent Notes", (result of mem read u64 with (ds)), 3
+    Run ui desktop recent with ds, 17
+    Run router check with "launcher does not overwrite recent", (result of mem read u64 with (ds)), 3
+    Run ui desktop action with ds, 20, 4000000
+    Run router check with "hide details", (result of mem read u64 with (ds plus 8)), 1
+    Run ui desktop action with ds, 20, 4000000
+    Run router check with "show details", (result of mem read u64 with (ds plus 8)), 0
+    Run ui desktop action with ds, 21, 5500000
+    Run router check with "explicit refresh actual elapsed", (result of mem read u64 with (ds plus 32)), 5400000
+    Run router check with "desktop lower canary", (result of mem read u64 with (ds minus 8)), 1234
+    Run router check with "desktop upper canary", (result of mem read u64 with (ds plus 64)), 5678
+    # Literal coordinates independently exercise both native screen geometries.
+    Run router check with "1080 Files icon", (result of ui home click target with (84, 130, 1920, 1080)), 6
+    Run router check with "1080 Browser icon", (result of ui home click target with (212, 130, 1920, 1080)), 7
+    Run router check with "1080 Marketplace icon", (result of ui home click target with (340, 130, 1920, 1080)), 18
+    Run router check with "1080 Notes icon", (result of ui home click target with (84, 250, 1920, 1080)), 3
+    Run router check with "1080 Word icon", (result of ui home click target with (212, 250, 1920, 1080)), 11
+    Run router check with "1080 Code icon", (result of ui home click target with (340, 250, 1920, 1080)), 8
+    Run router check with "1080 Calc icon", (result of ui home click target with (84, 380, 1920, 1080)), 2
+    Run router check with "1080 Terminal icon", (result of ui home click target with (212, 380, 1920, 1080)), 4
+    Run router check with "1080 Bench icon", (result of ui home click target with (340, 380, 1920, 1080)), 5
+    Run router check with "1080 Settings icon", (result of ui home click target with (84, 510, 1920, 1080)), 1
+    Run router check with "1080 All apps", (result of ui home click target with (212, 510, 1920, 1080)), 17
+    Run router check with "1080 Power icon", (result of ui home click target with (340, 510, 1920, 1080)), 19
+    Run router check with "1080 network widget", (result of ui home click target with (1700, 130, 1920, 1080)), 1
+    Run router check with "1080 Files widget", (result of ui home click target with (1700, 250, 1920, 1080)), 6
+    Run router check with "1080 Notes widget", (result of ui home click target with (1700, 350, 1920, 1080)), 3
+    Run router check with "1080 Word widget", (result of ui home click target with (1700, 450, 1920, 1080)), 11
+    Run router check with "1080 System widget", (result of ui home click target with (1700, 550, 1920, 1080)), 5
+    Run router check with "1080 widget refresh", (result of ui home click target with (1840, 550, 1920, 1080)), 21
+    Run router check with "1080 widget toggle", (result of ui home click target with (1840, 65, 1920, 1080)), 20
+    Run router check with "1080 Files dock", (result of ui home click target with (688, 1030, 1920, 1080)), 6
+    Run router check with "1080 Market dock", (result of ui home click target with (1228, 1030, 1920, 1080)), 18
+    Run router check with "1080 menu", (result of ui home click target with (90, 15, 1920, 1080)), 17
+    Run router check with "1080 blank wallpaper", (result of ui home click target with (900, 400, 1920, 1080)), (0 minus 1)
+    Run router check with "720p calculator", (result of ui home click target with (74, 350, 1280, 720)), 2
+    Run router check with "720p Files", (result of ui home click target with (74, 130, 1280, 720)), 6
+    Run router check with "720p Word", (result of ui home click target with (182, 240, 1280, 720)), 11
+    Run router check with "720p marketplace", (result of ui home click target with (290, 130, 1280, 720)), 18
+    Run router check with "720p Settings widget", (result of ui home click target with (1100, 140, 1280, 720)), 1
+    Run router check with "720p Notes widget", (result of ui home click target with (1100, 330, 1280, 720)), 3
+    Run router check with "720p refresh", (result of ui home click target with (1210, 555, 1280, 720)), 21
+    Run router check with "720p Files dock", (result of ui home click target with (370, 660, 1280, 720)), 6
+    Run router check with "720p Market dock", (result of ui home click target with (909, 660, 1280, 720)), 18
+    Run router check with "720p wallpaper", (result of ui home click target with (600, 400, 1280, 720)), (0 minus 1)
+    Run router check with "720p gap between tiles", (result of ui home click target with (128, 130, 1280, 720)), (0 minus 1)
+    Run router check with "720p bar has no fake menus", (result of ui home click target with (350, 15, 1280, 720)), (0 minus 1)
+    Run router check with "ethernet settings", (result of ui settings click target with (100, 160, 1280, 720)), 13
+    Run router check with "USB settings", (result of ui settings click target with (100, 205, 1280, 720)), 14
+    Run router check with "HDMI settings", (result of ui settings click target with (100, 240, 1280, 720)), 15
+    Run router check with "about settings", (result of ui settings click target with (100, 280, 1280, 720)), 16
+    Run router check with "settings close", (result of ui settings click target with (66, 68, 1280, 720)), 0
+    Run router check with "settings dock browser", (result of ui settings click target with (600, 672, 1280, 720)), 7
+    Run router check with "launcher second app", (result of ui launcher click target with (970, 130, 1920)), 2
+    Run router check with "launcher power option", (result of ui launcher click target with (670, 515, 1920)), 19
+    Run router check with "power explicit halt button", (result of ui power click with (700, 320, 1920)), 1
+    Run router check with "power cancel button", (result of ui power click with (1000, 320, 1920)), 2
+    Run router check with "power click outside", (result of ui power click with (700, 250, 1920)), 0
+    Run router check with "keyboard All apps", (result of ui desktop key target with (108)), 17
+    Run router check with "keyboard Bench", (result of ui desktop key target with (66)), 5
+    Run router check with "keyboard Marketplace", (result of ui desktop key target with (109)), 18
+    Run router check with "keyboard Settings", (result of ui desktop key target with (50)), 1
+    Run router check with "keyboard Notes", (result of ui desktop key target with (52)), 3
+    Run router check with "keyboard FlowMedia", (result of ui desktop key target with (120)), 10
+    Run router check with "keyboard unrelated ignored", (result of ui desktop key target with (90)), (0 minus 1)
+    Run router check with "unsupported size no ghost action", (result of ui home click target with (90, 15, 800, 600)), (0 minus 1)
+    Run uart putln with "ROUTER_VECTOR_DONE"
+    While 1 is 1
+        Run cpu pause
+    End while
+End definition

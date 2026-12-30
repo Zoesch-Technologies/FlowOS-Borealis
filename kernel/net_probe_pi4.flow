@@ -1,0 +1,306 @@
+# Native ARP, IPv4, UDP DNS and minimal TCP connectivity probe.
+# No general TCP stream/reassembly or TLS/certificate handling here.
+# All packet buffers are caller-owned; pure codec functions have no I/O.
+
+Define net arp build with dst as whole number and cap as whole number and mac as whole number and srcip as whole number and target as whole number returning whole number
+    If cap is below 60 or srcip is 0 or target is 0
+        Return 0
+    End if
+    Run net clear bytes with dst, 60
+    Set i to 0
+    While i is below 6
+        Run mem write u8 with (dst plus i), 255
+        Increase i by 1
+    End while
+    Run net copy bytes with (dst plus 6), mac, 6
+    Run net write be16 with (dst plus 12), 2054
+    Run net write be16 with (dst plus 14), 1
+    Run net write be16 with (dst plus 16), 2048
+    Run mem write u8 with (dst plus 18), 6
+    Run mem write u8 with (dst plus 19), 4
+    Run net write be16 with (dst plus 20), 1
+    Run net copy bytes with (dst plus 22), mac, 6
+    Run sha256 wr be32 with (dst plus 28), srcip
+    Run sha256 wr be32 with (dst plus 38), target
+    Return 60
+End definition
+
+Define net arp reply with frame as whole number and received as whole number and mac as whole number and ownip as whole number and target as whole number and outmac as whole number returning whole number
+    If received is below 42
+        Return 0
+    End if
+    If result of net read be16 with (frame plus 12) is not 2054 or result of net read be16 with (frame plus 14) is not 1 or result of net read be16 with (frame plus 16) is not 2048 or result of net read be16 with (frame plus 20) is not 2
+        Return 0
+    End if
+    If result of mem read u8 with (frame plus 18) is not 6 or result of mem read u8 with (frame plus 19) is not 4
+        Return 0
+    End if
+    If result of sha256 rd be32 with (frame plus 28) is not target or result of sha256 rd be32 with (frame plus 38) is not ownip
+        Return 0
+    End if
+    If result of net compare bytes with ((frame plus 32), mac, 6) is 0 or result of net compare bytes with ((frame plus 6), (frame plus 22), 6) is 0
+        Return 0
+    End if
+    If result of band with (result of mem read u8 with (frame plus 22), 1) is not 0
+        Return 0
+    End if
+    Set i to 0
+    Set nonzero to 0
+    While i is below 6
+        Set nonzero to result of bor with (nonzero, result of mem read u8 with (frame plus 22 plus i))
+        Increase i by 1
+    End while
+    If nonzero is 0
+        Return 0
+    End if
+    Run net copy bytes with outmac, (frame plus 22), 6
+    Return 1
+End definition
+
+# Build Ethernet + fixed 20-byte IPv4 header; returns IP payload offset.
+Define net ipv4 build with dst as whole number and cap as whole number and mac as whole number and hopmac as whole number and srcip as whole number and dstip as whole number and proto as whole number and ident as whole number and paylen as whole number returning whole number
+    If paylen is below 0 or paylen is greater than 462 or cap is below paylen plus 34 or srcip is 0 or dstip is 0
+        Return 0
+    End if
+    Run net clear bytes with dst, (34 plus paylen)
+    Run net copy bytes with dst, hopmac, 6
+    Run net copy bytes with (dst plus 6), mac, 6
+    Run net write be16 with (dst plus 12), 2048
+    Set ip to dst plus 14
+    Run mem write u8 with ip, 69
+    Run net write be16 with (ip plus 2), (20 plus paylen)
+    Run net write be16 with (ip plus 4), (result of band with (ident, 65535))
+    Run net write be16 with (ip plus 6), 16384
+    Run mem write u8 with (ip plus 8), 64
+    Run mem write u8 with (ip plus 9), proto
+    Run sha256 wr be32 with (ip plus 12), srcip
+    Run sha256 wr be32 with (ip plus 16), dstip
+    Run net write be16 with (ip plus 10), (result of net ones checksum with (ip, 20))
+    Return 34
+End definition
+
+# Reject wrong destination/source, fragments, invalid header checksum.
+# Returns IP header size relative to Ethernet start, or zero.
+Define net ipv4 validate with frame as whole number and received as whole number and srcip as whole number and dstip as whole number and proto as whole number returning whole number
+    If received is below 34 or result of net read be16 with (frame plus 12) is not 2048
+        Return 0
+    End if
+    Set ip to frame plus 14
+    Set ver to result of mem read u8 with (ip)
+    Set ihl to (result of band with (ver, 15)) multiplied by 4
+    Set iplen to result of net read be16 with (ip plus 2)
+    If result of bshr with (ver, 4) is not 4 or ihl is below 20 or iplen is below ihl or iplen plus 14 is greater than received
+        Return 0
+    End if
+    If result of mem read u8 with (ip plus 9) is not proto or result of sha256 rd be32 with (ip plus 12) is not srcip or result of sha256 rd be32 with (ip plus 16) is not dstip
+        Return 0
+    End if
+    If result of band with (result of net read be16 with (ip plus 6), 16383) is not 0 or result of net ones checksum with (ip, ihl) is not 0
+        Return 0
+    End if
+    Return 14 plus ihl
+End definition
+
+# DNS QNAME input is ASCII dot-separated text in a byte buffer. Only A/IN.
+Define net dns query with dst as whole number and cap as whole number and hostptr as whole number and hostlen as whole number and qid as whole number returning whole number
+    If hostlen is below 1 or hostlen is greater than 253 or cap is below hostlen plus 18
+        Return 0
+    End if
+    Run net clear bytes with dst, (hostlen plus 18)
+    Run net write be16 with dst, qid
+    Run net write be16 with (dst plus 2), 256
+    Run net write be16 with (dst plus 4), 1
+    Set pos to 12
+    Set lab to pos
+    Increase pos by 1
+    Set n to 0
+    Set i to 0
+    While i is below hostlen
+        Set ch to result of mem read u8 with (hostptr plus i)
+        If ch is 46
+            If n is below 1
+                Return 0
+            End if
+            Run mem write u8 with (dst plus lab), n
+            Set lab to pos
+            Increase pos by 1
+            Set n to 0
+        Otherwise
+            If ch is below 33 or ch is greater than 126 or n is at least 63
+                Return 0
+            End if
+            Run mem write u8 with (dst plus pos), ch
+            Increase pos by 1
+            Increase n by 1
+        End if
+        Increase i by 1
+    End while
+    If n is below 1
+        Return 0
+    End if
+    Run mem write u8 with (dst plus lab), n
+    Run mem write u8 with (dst plus pos), 0
+    Run net write be16 with (dst plus pos plus 1), 1
+    Run net write be16 with (dst plus pos plus 3), 1
+    Return pos plus 5
+End definition
+
+Define net udp build with dst as whole number and cap as whole number and mac as whole number and hopmac as whole number and srcip as whole number and dstip as whole number and sport as whole number and dport as whole number and ident as whole number and payload as whole number and n as whole number returning whole number
+    If n is below 0 or n is greater than 454
+        Return 0
+    End if
+    Set off to result of net ipv4 build with (dst, cap, mac, hopmac, srcip, dstip, 17, ident, (8 plus n))
+    If off is 0
+        Return 0
+    End if
+    Set udp to dst plus off
+    Run net write be16 with udp, sport
+    Run net write be16 with (udp plus 2), dport
+    Run net write be16 with (udp plus 4), (8 plus n)
+    Run net copy bytes with (udp plus 8), payload, n
+    Set cs to result of net checksum seed with (udp, (8 plus n), result of net ipv4 pseudo sum with ((dst plus 14), 17, (8 plus n)))
+    If cs is 0
+        Set cs to 65535
+    End if
+    Run net write be16 with (udp plus 6), cs
+    Return off plus 8 plus n
+End definition
+
+# Parse direct A/IN response, requiring matching question bytes and ID.
+# Compressed answer owner is accepted only when it points at question start.
+# No arbitrary-pointer following, CNAME chain or TCP fallback yet.
+Define net dns address with response as whole number and received as whole number and query as whole number and qlen as whole number returning whole number
+    If received is below 12 or qlen is below 17 or qlen is greater than received
+        Return 0
+    End if
+    If result of net read be16 with (response) is not result of net read be16 with (query)
+        Return 0
+    End if
+    Set flags to result of net read be16 with (response plus 2)
+    If result of band with (flags, 32768) is 0 or result of band with (flags, 31247) is not 0
+        Return 0
+    End if
+    If result of net read be16 with (response plus 4) is not 1
+        Return 0
+    End if
+    If result of net compare bytes with ((response plus 12), (query plus 12), (qlen minus 12)) is 0
+        Return 0
+    End if
+    Set answers to result of net read be16 with (response plus 6)
+    If answers is greater than 32
+        Return 0
+    End if
+    Set pos to qlen
+    Set idx to 0
+    While idx is below answers
+        If pos plus 2 is greater than received
+            Return 0
+        End if
+        Set first to result of mem read u8 with (response plus pos)
+        Set ownerok to 0
+        If result of band with (first, 192) is 192
+            If result of net read be16 with (response plus pos) is 49164
+                Set ownerok to 1
+            End if
+            Increase pos by 2
+        Otherwise
+            Set start to pos
+            While pos is below received
+                Set n to result of mem read u8 with (response plus pos)
+                Increase pos by 1
+                If n is 0
+                    Break
+                End if
+                If n is greater than 63 or pos plus n is greater than received
+                    Return 0
+                End if
+                Increase pos by n
+            End while
+            If pos minus start is qlen minus 16 and result of net compare bytes with ((response plus start), (query plus 12), (qlen minus 16)) is 1
+                Set ownerok to 1
+            End if
+        End if
+        If pos plus 10 is greater than received
+            Return 0
+        End if
+        Set typ to result of net read be16 with (response plus pos)
+        Set cls to result of net read be16 with (response plus pos plus 2)
+        Set rdlen to result of net read be16 with (response plus pos plus 8)
+        Increase pos by 10
+        If pos plus rdlen is greater than received
+            Return 0
+        End if
+        If ownerok is 1 and typ is 1 and cls is 1 and rdlen is 4
+            Return result of sha256 rd be32 with (response plus pos)
+        End if
+        Increase pos by rdlen
+        Increase idx by 1
+    End while
+    Return 0
+End definition
+
+Define net dns udp reply with frame as whole number and received as whole number and srcip as whole number and dstip as whole number and port as whole number and query as whole number and qlen as whole number returning whole number
+    Set off to result of net ipv4 validate with (frame, received, srcip, dstip, 17)
+    If off is 0 or off plus 8 is greater than received
+        Return 0
+    End if
+    Set udp to frame plus off
+    If result of net read be16 with (udp) is not 53 or result of net read be16 with (udp plus 2) is not port
+        Return 0
+    End if
+    Set udplen to result of net read be16 with (udp plus 4)
+    If udplen is below 20 or off plus udplen is greater than received or off plus udplen is greater than 14 plus (result of net read be16 with (frame plus 16))
+        Return 0
+    End if
+    If result of net read be16 with (udp plus 6) is not 0 and result of net checksum seed with (udp, udplen, result of net ipv4 pseudo sum with ((frame plus 14), 17, udplen)) is not 0
+        Return 0
+    End if
+    Return result of net dns address with ((udp plus 8), (udplen minus 8), query, qlen)
+End definition
+
+# Minimal single SYN/RST probe packet, no general TCP connection APIs.
+Define net tcp probe packet with dst as whole number and cap as whole number and mac as whole number and hopmac as whole number and srcip as whole number and dstip as whole number and sport as whole number and dport as whole number and seq as whole number and ack as whole number and flags as whole number returning whole number
+    Set off to result of net ipv4 build with (dst, cap, mac, hopmac, srcip, dstip, 6, seq, 20)
+    If off is 0
+        Return 0
+    End if
+    Set tcp to dst plus off
+    Run net write be16 with tcp, sport
+    Run net write be16 with (tcp plus 2), dport
+    Run sha256 wr be32 with (tcp plus 4), seq
+    Run sha256 wr be32 with (tcp plus 8), ack
+    Run mem write u8 with (tcp plus 12), 80
+    Run mem write u8 with (tcp plus 13), flags
+    Run net write be16 with (tcp plus 14), 4096
+    Run net write be16 with (tcp plus 16), (result of net checksum seed with (tcp, 20, result of net ipv4 pseudo sum with ((dst plus 14), 6, 20)))
+    Return off plus 20
+End definition
+
+# Accept only valid SYN+ACK with matching tuple, ACK and checksum. Returns
+# remote sequence+1 in outseq, to send a reset instead of leaving half-open state.
+Define net tcp probe reply with frame as whole number and received as whole number and srcip as whole number and dstip as whole number and sport as whole number and dport as whole number and seq as whole number and outseq as whole number returning whole number
+    Set off to result of net ipv4 validate with (frame, received, srcip, dstip, 6)
+    If off is 0
+        Return 0
+    End if
+    Set n to (result of net read be16 with (frame plus 16)) plus 14 minus off
+    If n is below 20 or off plus n is greater than received
+        Return 0
+    End if
+    Set tcp to frame plus off
+    Set hlen to (result of bshr with (result of mem read u8 with (tcp plus 12), 4)) multiplied by 4
+    If hlen is below 20 or hlen is greater than n
+        Return 0
+    End if
+    If result of net read be16 with (tcp) is not dport or result of net read be16 with (tcp plus 2) is not sport or result of sha256 rd be32 with (tcp plus 8) is not result of band with (seq plus 1, 4294967295)
+        Return 0
+    End if
+    If result of band with (result of mem read u8 with (tcp plus 13), 22) is not 18
+        Return 0
+    End if
+    If result of net checksum seed with (tcp, n, result of net ipv4 pseudo sum with ((frame plus 14), 6, n)) is not 0
+        Return 0
+    End if
+    Run mem write u64 with outseq, (result of band with ((result of sha256 rd be32 with (tcp plus 4)) plus 1, 4294967295))
+    Return 1
+End definition

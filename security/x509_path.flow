@@ -1,0 +1,168 @@
+# Scratch >= 40960 bytes, 8-byte alignment, disjoint from immutable DER,
+# host, digest and TLS output buffers. +0 root parse, +192 leaf parse,
+# +384 DER meta, +416 SHA digest, +448 private pin, +512 SHA scratch,
+# +1280 RSA scratch (32768), +35000 CV message (130).
+# Diagnostic profile only: exact pinned root + one leaf. No intermediates,
+# no implicit system roots, no CN fallback/unsupported crypto.
+Define x509 root profile with root as whole number returning whole number
+    If (result of mem read u64 with (root)) is not 1 or (result of mem read u64 with (root plus 104)) is not 1 or (result of mem read u64 with (root plus 112)) is not 1 or (result of mem read u64 with (root plus 120)) is not 1 or (result of mem read u64 with (root plus 176)) is not 1 or (result of mem read u64 with (root plus 136)) is not 1 or (result of mem read u64 with (root plus 184)) is not 0 or (result of mem read u64 with (root plus 88)) is not 0 or (result of mem read u64 with (root plus 152)) is 0
+        Return 0
+    End if
+    Set bits to result of mem read u64 with (root plus 128)
+    If (result of band with (bits,4)) is 0 or (result of band with (bits,249)) is not 0
+        Return 0
+    End if
+    Set n to result of mem read u64 with (root plus 32)
+    If n is not (result of mem read u64 with (root plus 48)) or (result of der octet eq with ((result of mem read u64 with (root plus 24)),(result of mem read u64 with (root plus 40)),n)) is 0
+        Return 0
+    End if
+    Set aki to result of mem read u64 with (root plus 160)
+    If aki is not 0 and (result of der octet eq with (aki,(result of mem read u64 with (root plus 152)),20)) is 0
+        Return 0
+    End if
+    Return 1
+End definition
+
+Define x509 leaf profile with leaf as whole number returning whole number
+    If (result of mem read u64 with (leaf)) is not 1 or (result of mem read u64 with (leaf plus 104)) is not 1 or (result of mem read u64 with (leaf plus 112)) is not 0 or (result of mem read u64 with (leaf plus 120)) is not 1 or (result of mem read u64 with (leaf plus 176)) is not 1 or (result of mem read u64 with (leaf plus 136)) is not 1 or (result of mem read u64 with (leaf plus 184)) is not 1 or (result of mem read u64 with (leaf plus 144)) is not 1 or (result of mem read u64 with (leaf plus 88)) is 0 or (result of mem read u64 with (leaf plus 160)) is 0
+        Return 0
+    End if
+    Set bits to result of mem read u64 with (leaf plus 128)
+    If bits is not 128 and bits is not 160
+        Return 0
+    End if
+    Return 1
+End definition
+
+Define x509 cert signature valid with cert as whole number and issuer as whole number and scratch as whole number returning whole number
+    If (result of mem read u64 with (cert)) is not 1 or (result of mem read u64 with (issuer)) is not 1
+        Return 0
+    End if
+    Run sha256 hash with (result of mem read u64 with (cert plus 8)), (result of mem read u64 with (cert plus 16)), (scratch plus 416), (scratch plus 512)
+    Return result of rsa verify pkcs sha256 with ((result of mem read u64 with (issuer plus 72)),(result of mem read u64 with (cert plus 80)),256,(scratch plus 416),(scratch plus 1280))
+End definition
+
+# Cryptographic direct profile verification using independently provided pin.
+# Caller must use trusted provisioning not pin from peer. Diagnostic API is
+# not a production trust decision; it deliberately lacks authenticated clock.
+Define x509 direct structure with leafder as whole number and leafn as whole number and rootder as whole number and rootn as whole number and host as whole number and hn as whole number and pin as whole number and scratch as whole number returning whole number
+    Run x509 bytes clear with scratch, 384
+    If leafder is below 1 or leafder is greater than 8999999983616 or rootder is below 1 or rootder is greater than 8999999983616 or pin is below 1 or pin is greater than 8999999999968 or leafn is below 1 or leafn is greater than 16384 or rootn is below 1 or rootn is greater than 16384 or (result of x509 dns valid with (host,hn,0)) is 0
+        Return 0
+    End if
+    Run sha256 hash with rootder, rootn, (scratch plus 416), (scratch plus 512)
+    If result of der octet eq with ((scratch plus 416),pin,32) is 0
+        Return 0
+    End if
+    Set root to scratch
+    Set leaf to scratch plus 192
+    Set meta to scratch plus 384
+    If (result of x509 parse cert with (rootder,rootn,root,meta)) is 0 or (result of x509 parse cert with (leafder,leafn,leaf,meta)) is 0
+        Return 0
+    End if
+    If (result of x509 root profile with (root)) is 0 or (result of x509 leaf profile with (leaf)) is 0
+        Return 0
+    End if
+    Set n to result of mem read u64 with (leaf plus 32)
+    If n is not (result of mem read u64 with (root plus 48)) or (result of der octet eq with ((result of mem read u64 with (leaf plus 24)),(result of mem read u64 with (root plus 40)),n)) is 0
+        Return 0
+    End if
+    If result of der octet eq with ((result of mem read u64 with (leaf plus 160)),(result of mem read u64 with (root plus 152)),20) is 0
+        Return 0
+    End if
+    If result of x509 san scan with ((result of mem read u64 with (leaf plus 88)),(result of mem read u64 with (leaf plus 96)),host,hn,meta) is 0
+        Return 0
+    End if
+    If (result of x509 cert signature valid with (root,root,scratch)) is 0 or (result of x509 cert signature valid with (leaf,root,scratch)) is 0
+        Return 0
+    End if
+    Return 1
+End definition
+
+# Diagnostic date evaluation of simulated/supervised time interval.
+Define x509 direct diagnostic with leafder as whole number and leafn as whole number and rootder as whole number and rootn as whole number and host as whole number and hn as whole number and pin as whole number and lo as whole number and hi as whole number and scratch as whole number returning whole number
+    If result of x509 direct structure with (leafder,leafn,rootder,rootn,host,hn,pin,scratch) is 0
+        Return 0
+    End if
+    Set root to scratch
+    Set leaf to scratch plus 192
+    If (result of utc certificate interval valid with (lo,hi,(result of mem read u64 with (root plus 56)),(result of mem read u64 with (root plus 64)))) is 0 or (result of utc certificate interval valid with (lo,hi,(result of mem read u64 with (leaf plus 56)),(result of mem read u64 with (leaf plus 64)))) is 0
+        Return 0
+    End if
+    Return 1
+End definition
+
+# Production direct chain gate. Pin and clock obtained from trusted kernel
+# adapter, both disabled in this build. No synthetic path can grant this.
+Define x509 direct trusted with leafder as whole number and leafn as whole number and rootder as whole number and rootn as whole number and service as whole number and host as whole number and hn as whole number and clock as whole number and now as whole number and scratch as whole number returning whole number
+    Run x509 bytes clear with scratch, 384
+    Run x509 bytes clear with (scratch plus 448), 32
+    If result of x509 provisioned pin with (service,host,hn,(scratch plus 448)) is not 1
+        Return 0
+    End if
+    If result of x509 direct structure with (leafder,leafn,rootder,rootn,host,hn,(scratch plus 448),scratch) is 0
+        Return 0
+    End if
+    Set root to scratch
+    Set leaf to scratch plus 192
+    Set interval to scratch plus 480
+    If (result of utc clock tls validity with (clock,now,(result of mem read u64 with (root plus 56)),(result of mem read u64 with (root plus 64)),interval)) is 0 or (result of utc clock tls validity with (clock,now,(result of mem read u64 with (leaf plus 56)),(result of mem read u64 with (leaf plus 64)),interval)) is 0
+        Return 0
+    End if
+    Return 1
+End definition
+
+# TLS 1.3 server CertificateVerify RSA-PSS-RSAE-SHA256 verification only.
+# TLS parser must enforce scheme 0x0804, cert chain/trust, transcript and Finished independently.
+Define x509 server verify with leaf as whole number and scheme as whole number and transcript as whole number and sig as whole number and n as whole number and scratch as whole number returning whole number
+    If scheme is not 2052 or n is not 256 or (result of x509 leaf profile with (leaf)) is 0
+        Return 0
+    End if
+    Set msg to scratch plus 35000
+    Set i to 0
+    While i is below 64
+        Run mem write u8 with (msg plus i), 32
+        Increase i by 1
+    End while
+    Run mem write u8 with (msg plus 64), 84
+    Run mem write u8 with (msg plus 65), 76
+    Run mem write u8 with (msg plus 66), 83
+    Run mem write u8 with (msg plus 67), 32
+    Run mem write u8 with (msg plus 68), 49
+    Run mem write u8 with (msg plus 69), 46
+    Run mem write u8 with (msg plus 70), 51
+    Run mem write u8 with (msg plus 71), 44
+    Run mem write u8 with (msg plus 72), 32
+    Run mem write u8 with (msg plus 73), 115
+    Run mem write u8 with (msg plus 74), 101
+    Run mem write u8 with (msg plus 75), 114
+    Run mem write u8 with (msg plus 76), 118
+    Run mem write u8 with (msg plus 77), 101
+    Run mem write u8 with (msg plus 78), 114
+    Run mem write u8 with (msg plus 79), 32
+    Run mem write u8 with (msg plus 80), 67
+    Run mem write u8 with (msg plus 81), 101
+    Run mem write u8 with (msg plus 82), 114
+    Run mem write u8 with (msg plus 83), 116
+    Run mem write u8 with (msg plus 84), 105
+    Run mem write u8 with (msg plus 85), 102
+    Run mem write u8 with (msg plus 86), 105
+    Run mem write u8 with (msg plus 87), 99
+    Run mem write u8 with (msg plus 88), 97
+    Run mem write u8 with (msg plus 89), 116
+    Run mem write u8 with (msg plus 90), 101
+    Run mem write u8 with (msg plus 91), 86
+    Run mem write u8 with (msg plus 92), 101
+    Run mem write u8 with (msg plus 93), 114
+    Run mem write u8 with (msg plus 94), 105
+    Run mem write u8 with (msg plus 95), 102
+    Run mem write u8 with (msg plus 96), 121
+    Run mem write u8 with (msg plus 97), 0
+    Set i to 0
+    While i is below 32
+        Run mem write u8 with (msg plus 98 plus i), (result of mem read u8 with (transcript plus i))
+        Increase i by 1
+    End while
+    Run sha256 hash with msg, 130, (scratch plus 416), (scratch plus 512)
+    Return result of rsa verify pss sha256 with ((result of mem read u64 with (leaf plus 72)),sig,256,(scratch plus 416),(scratch plus 1280))
+End definition

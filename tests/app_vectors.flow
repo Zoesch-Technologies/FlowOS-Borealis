@@ -1,0 +1,128 @@
+# Synthetic native app controller assertions, no physical devices.
+Define pi fb present offset with rawbuf as whole number and ypos as whole number returning whole number
+    Return 0
+End definition
+Define app test eq with name as text and got as whole number and expected as whole number
+    If got is expected
+        Run uart puts with "PASS "
+    Otherwise
+        Run uart puts with "FAIL "
+    End if
+    Run uart putln with name
+End definition
+Define app test keys with st as whole number and appid as whole number and s as text
+    Set i to 1
+    While i is at most length of s
+        Set ignore to result of ui app key with (st, appid, byte i of s)
+        Increase i by 1
+    End while
+End definition
+Define kernel main
+    Run pi uart0 init
+    Set st to 33554432
+    Run mem write u64 with (st minus 8), 12345
+    Run mem write u64 with (st plus 4096), 54321
+    Run ui app init with st
+    Run app test eq with "state lower canary", (result of mem read u64 with (st minus 8)), 12345
+    Run app test eq with "state upper canary", (result of mem read u64 with (st plus 4096)), 54321
+    Run app test keys with st, 2, "12+3="
+    Run app test eq with "integer addition", (result of mem read u64 with (st)), 15000
+    Run app test keys with st, 2, "C12.3-15.7="
+    Run app test eq with "signed subtraction", (result of mem read u64 with (st)), (0 minus 3400)
+    Run app test keys with st, 2, "C1.25*2="
+    Run app test eq with "decimal multiplication", (result of mem read u64 with (st)), 2500
+    Run app test keys with st, 2, "C2/3="
+    Run app test eq with "division truncates", (result of mem read u64 with (st)), 666
+    Run app test keys with st, 2, "C-2/3="
+    Run app test eq with "negative division", (result of mem read u64 with (st)), (0 minus 666)
+    Run app test keys with st, 2, "C1/0="
+    Run app test eq with "division by zero error", (result of mem read u64 with (st plus 32)), 1
+    Run app test keys with st, 2, "C999999.999+1="
+    Run app test eq with "range error", (result of mem read u64 with (st plus 32)), 2
+    Run app test keys with st, 2, "C999999.999*999999.999="
+    Run app test eq with "product overflow guarded", (result of mem read u64 with (st plus 32)), 2
+    Run app test keys with st, 2, "C2+3*4="
+    Run app test eq with "chain operations", (result of mem read u64 with (st)), 20000
+    Run app test keys with st, 2, "C9+*2="
+    Run app test eq with "replace pending operator", (result of mem read u64 with (st)), 18000
+    Run app test keys with st, 2, "C123.45"
+    Set discard to result of ui app key with (st, 2, 8)
+    Run app test eq with "fraction delete", (result of mem read u64 with (st)), 123400
+    Set discard to result of ui app key with (st, 2, 8)
+    Set discard to result of ui app key with (st, 2, 8)
+    Set discard to result of ui app key with (st, 2, 8)
+    Run app test eq with "integer delete", (result of mem read u64 with (st)), 12000
+    Run app test keys with st, 2, "C2+"
+    Set discard to result of ui app key with (st, 2, 126)
+    Run app test keys with st, 2, "3="
+    Run app test eq with "negative rhs", (result of mem read u64 with (st)), (0 minus 1000)
+    Run app test keys with st, 2, "C"
+    # For 1280x720: panel x444,y139, keypad x464,y273, cell width 88.
+    Set changed to result of ui app click with (st, 2, 480, 434, 1280, 720)
+    Run app test eq with "keypad click accepted", changed, 1
+    Run app test eq with "keypad 1 input", (result of mem read u64 with (st)), 1000
+    Run app test eq with "close hit", (result of ui app close hit with (2, 760, 160, 1280, 720)), 1
+    Run app test eq with "outside hit not accepted", (result of ui app close hit with (2, 444, 139, 1280, 720)), 0
+    Run app test keys with st, 3, "Hello"
+    Set discard to result of ui app key with (st, 3, 13)
+    Run app test eq with "note newline", (result of mem read u8 with (st plus 261)), 10
+    Set discard to result of ui app key with (st, 3, 8)
+    Run app test eq with "note delete", (result of mem read u64 with (st plus 128)), 5
+    Set n to 0
+    While n is below 1600
+        Set discard to result of ui app key with (st, 3, 65)
+        Increase n by 1
+    End while
+    Run app test eq with "notes bounded length", (result of mem read u64 with (st plus 128)), 1536
+    Run app test eq with "notes end does not touch terminal", (result of mem read u8 with (st plus 1792)), 0
+    Set discard to result of ui app click with (st, 3, 975, 141, 1280, 720)
+    Run app test eq with "notes clear wipes length", (result of mem read u64 with (st plus 128)), 0
+    Run app test eq with "notes clear wipes old bytes", (result of mem read u64 with (st plus 256)), 0
+    # 720p panel x=190,y=75; Save x=758..857, Load x=862..961.
+    Run app test eq with "notes save dispatch", (result of ui app click with (st, 3, 780, 141, 1280, 720)), 2
+    Run app test eq with "notes load dispatch", (result of ui app click with (st, 3, 885, 141, 1280, 720)), 3
+    Run mem write u64 with (st plus 216), 1
+    Set discard to result of ui app key with (st, 3, 65)
+    Run app test eq with "notes edit clears persisted status", (result of mem read u64 with (st plus 216)), 0
+    Run mem write u64 with (st plus 216), 2
+    Set discard to result of ui app key with (st, 3, 8)
+    Run app test eq with "notes delete clears persisted status", (result of mem read u64 with (st plus 216)), 0
+    Run app test keys with st, 4, "HELP"
+    Set discard to result of ui app key with (st, 4, 13)
+    Run app test eq with "terminal case insensitive", (result of mem read u64 with (st plus 144)), 1
+    Run app test eq with "terminal last command length", (result of mem read u64 with (st plus 152)), 4
+    Run app test keys with st, 4, "ip"
+    Set discard to result of ui app key with (st, 4, 13)
+    Run app test eq with "terminal IP built-in", (result of mem read u64 with (st plus 144)), 3
+    Run app test keys with st, 4, "uname"
+    Set discard to result of ui app key with (st, 4, 13)
+    Run app test eq with "terminal uname built-in", (result of mem read u64 with (st plus 144)), 2
+    Run app test keys with st, 4, "nope"
+    Set discard to result of ui app key with (st, 4, 13)
+    Run app test eq with "terminal unknown", (result of mem read u64 with (st plus 144)), 7
+    Run app test keys with st, 4, "clear"
+    Set discard to result of ui app key with (st, 4, 13)
+    Run app test eq with "terminal clear", (result of mem read u64 with (st plus 152)), 0
+    Set i to 0
+    While i is below 100
+        Set discard to result of ui app key with (st, 4, 65)
+        Increase i by 1
+    End while
+    Run app test eq with "terminal bounded command", (result of mem read u64 with (st plus 136)), 63
+    Run app test eq with "terminal buffer trailing guard", (result of mem read u8 with (st plus 2111)), 0
+    Set discard to result of ui app key with (st, 5, 13)
+    Run app test eq with "benchmark executes", (result of mem read u64 with (st plus 176)), 1
+    Set checksum to 1
+    Set i to 0
+    While i is below 100000
+        Set checksum to result of band with (checksum multiplied by 153 plus i, 65535)
+        Increase i by 1
+    End while
+    Run app test eq with "benchmark checksummed", (result of mem read u64 with (st plus 200)), checksum
+    If result of mem read u64 with (st plus 184) is greater than 0
+        Run uart putln with "PASS benchmark real timer"
+    Otherwise
+        Run uart putln with "FAIL benchmark real timer"
+    End if
+    Run uart putln with "APP_VECTOR_DONE"
+End definition

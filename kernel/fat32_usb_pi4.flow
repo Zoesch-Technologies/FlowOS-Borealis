@@ -1,0 +1,275 @@
+# Read-only FAT32 over the USB BOT sector API. Separate state from SD/eMMC.
+# xst+3328 FAT state; xst+3584 512-byte scratch sector.
+# +0 mounted; +8 partition LBA; +16 volume sectors; +24 FAT start;
+# +32 FAT size; +40 data LBA; +48 sectors/cluster; +56 root cluster;
+# +64 maximum valid cluster; +72 FAT operation status.
+# APIs expose complete raw 32-byte SFN directory entries; no long-name reconstruction.
+# Status: 1 mounted,2 list OK,3 read OK,10 invalid MBR,11 invalid BPB,
+# 12 sector I/O error,13 invalid cluster/chain,14 bounded limit exceeded.
+
+Define pi usb fat le16 with ptr as whole number returning whole number
+    Return (result of mem read u8 with (ptr)) plus (result of mem read u8 with (ptr plus 1)) multiplied by 256
+End definition
+
+Define pi usb fat le32 with ptr as whole number returning whole number
+    Return (result of mem read u8 with (ptr)) plus (result of mem read u8 with (ptr plus 1)) multiplied by 256 plus (result of mem read u8 with (ptr plus 2)) multiplied by 65536 plus (result of mem read u8 with (ptr plus 3)) multiplied by 16777216
+End definition
+
+Define pi usb fat cluster valid with fs as whole number and clus as whole number returning whole number
+    If clus is at least 2 and clus is at most result of mem read u64 with (fs plus 64)
+        Return 1
+    End if
+    Return 0
+End definition
+
+Define pi usb fat dir cluster with ent as whole number returning whole number
+    Return result of band with ((result of pi usb fat le16 with (ent plus 20)) multiplied by 65536 plus (result of pi usb fat le16 with (ent plus 26)), 268435455)
+End definition
+
+Define pi usb fat mount with xst as whole number returning whole number
+    Set disk to xst plus 3072
+    Set fs to xst plus 3328
+    Set scratch to xst plus 3584
+    Run k clear mem with fs, 256
+    Run mem write u64 with (fs plus 72), 10
+    If result of pi usb disk read sector with (xst, 0, scratch) is 0
+        Run mem write u64 with (fs plus 72), 12
+        Return 0
+    End if
+    If result of pi usb fat le16 with (scratch plus 510) is not 43605
+        Return 0
+    End if
+    Set dtype to result of mem read u8 with (scratch plus 450)
+    Set pstart to result of pi usb fat le32 with (scratch plus 454)
+    Set pcount to result of pi usb fat le32 with (scratch plus 458)
+    Set lastlba to result of mem read u64 with (disk plus 96)
+    If (dtype is not 11 and dtype is not 12) or pstart is below 1 or pcount is below 64 or pstart plus pcount minus 1 is greater than lastlba
+        Return 0
+    End if
+    Run mem write u64 with (fs plus 72), 11
+    If result of pi usb disk read sector with (xst, pstart, scratch) is 0
+        Run mem write u64 with (fs plus 72), 12
+        Return 0
+    End if
+    Set bsize to result of pi usb fat le16 with (scratch plus 11)
+    Set spc to result of mem read u8 with (scratch plus 13)
+    Set reserved to result of pi usb fat le16 with (scratch plus 14)
+    Set nfats to result of mem read u8 with (scratch plus 16)
+    Set root entries to result of pi usb fat le16 with (scratch plus 17)
+    Set smalltotal to result of pi usb fat le16 with (scratch plus 19)
+    Set fat16size to result of pi usb fat le16 with (scratch plus 22)
+    Set total to result of pi usb fat le32 with (scratch plus 32)
+    Set fatsz to result of pi usb fat le32 with (scratch plus 36)
+    Set flags to result of pi usb fat le16 with (scratch plus 40)
+    Set revision to result of pi usb fat le16 with (scratch plus 42)
+    Set rootclus to result of band with (result of pi usb fat le32 with (scratch plus 44), 268435455)
+    If result of pi usb fat le16 with (scratch plus 510) is not 43605 or bsize is not 512 or spc is below 1 or spc is greater than 128 or result of band with (spc, spc minus 1) is not 0 or reserved is below 1 or nfats is below 1 or nfats is greater than 2 or root entries is not 0 or smalltotal is not 0 or fat16size is not 0 or fatsz is below 1 or total is greater than pcount or total is below 64 or revision is not 0
+        Return 0
+    End if
+    Set overhead to reserved plus nfats multiplied by fatsz
+    If overhead is at least total
+        Return 0
+    End if
+    Set maxclus to (result of idiv with (total minus overhead, spc)) plus 1
+    If maxclus is below 2 or maxclus is at least 268435447 or maxclus is at least fatsz multiplied by 128 or rootclus is below 2 or rootclus is greater than maxclus
+        Return 0
+    End if
+    Set activefat to 0
+    If result of band with (flags, 128) is not 0
+        Set activefat to result of band with (flags, 15)
+        If activefat is at least nfats
+            Return 0
+        End if
+    End if
+    Run mem write u64 with fs, 1
+    Run mem write u64 with (fs plus 8), pstart
+    Run mem write u64 with (fs plus 16), total
+    Run mem write u64 with (fs plus 24), (pstart plus reserved plus activefat multiplied by fatsz)
+    Run mem write u64 with (fs plus 32), fatsz
+    Run mem write u64 with (fs plus 40), (pstart plus overhead)
+    Run mem write u64 with (fs plus 48), spc
+    Run mem write u64 with (fs plus 56), rootclus
+    Run mem write u64 with (fs plus 64), maxclus
+    Run mem write u64 with (fs plus 72), 1
+    Run uart putln with "[FLOW-USB] FAT32_RO_MOUNTED"
+    Return 1
+End definition
+
+# Return next cluster, 0 on invalid chain/I/O, 0x0ffffff8 for end-of-chain.
+Define pi usb fat step cluster with xst as whole number and clus as whole number returning whole number
+    Set fs to xst plus 3328
+    If result of pi usb fat cluster valid with (fs, clus) is 0
+        Return 0
+    End if
+    Set fssec to result of idiv with (clus, 128)
+    If fssec is at least result of mem read u64 with (fs plus 32)
+        Return 0
+    End if
+    Set scratch to xst plus 3584
+    Set lba to (result of mem read u64 with (fs plus 24)) plus fssec
+    If result of pi usb disk read sector with (xst, lba, scratch) is 0
+        Run mem write u64 with (fs plus 72), 12
+        Return 0
+    End if
+    Set offset to (clus minus fssec multiplied by 128) multiplied by 4
+    Set nxt to result of band with (result of pi usb fat le32 with (scratch plus offset), 268435455)
+    If nxt is at least 268435448
+        Return 268435448
+    End if
+    If nxt is clus or result of pi usb fat cluster valid with (fs, nxt) is 0
+        Return 0
+    End if
+    Return nxt
+End definition
+
+# Use the CPU-only portion of the dedicated storage DMA page (above
+# CBW, CSW, and data sector) for 128 bounded cluster IDs; detect cycles
+# before copying duplicated directory entries or file data.
+Define pi usb fat visit with xst as whole number and clus as whole number and hops as whole number returning whole number
+    Set page to result of mem read u64 with (xst plus 3072 plus 72)
+    If page is below 33554432 or page plus 4096 is greater than 50331648 or hops is below 0 or hops is at least 128
+        Return 0
+    End if
+    Set seen to page plus 1024
+    Set i to 0
+    While i is below hops
+        If result of mem read u32 with (seen plus i multiplied by 4) is clus
+            Return 0
+        End if
+        Increase i by 1
+    End while
+    Run mem write u32 with (seen plus hops multiplied by 4), clus
+    Return 1
+End definition
+
+Define pi usb files open with xst as whole number returning whole number
+    If result of pi usb disk open with (xst) is 0
+        Return 0
+    End if
+    If result of mem read u64 with (xst plus 3328) is 1
+        Return 1
+    End if
+    Return result of pi usb fat mount with (xst)
+End definition
+
+# Bound to 64 output entries and 128 sector reads, reject malformed chain.
+# Hidden/system files are listed by metadata only, never read automatically.
+Define pi usb files scan dir with xst as whole number and first cluster as whole number and output addr as whole number and max entries as whole number returning whole number
+    Set fs to xst plus 3328
+    Set scratch to xst plus 3584
+    If result of mem read u64 with (fs) is not 1 or output addr is 0 or max entries is below 1 or max entries is greater than 64 or result of pi usb fat cluster valid with (fs, first cluster) is 0
+        Return 0
+    End if
+    Run mem write u64 with (fs plus 72), 2
+    Set cur to first cluster
+    Set spc to result of mem read u64 with (fs plus 48)
+    Set data lba to result of mem read u64 with (fs plus 40)
+    Set cnt to 0
+    Set sectors to 0
+    Set hops to 0
+    While cur is below 268435448 and sectors is below 128
+        If result of pi usb fat visit with (xst, cur, hops) is 0
+            Run mem write u64 with (fs plus 72), 13
+            Return cnt
+        End if
+        Increase hops by 1
+        Set base lba to data lba plus (cur minus 2) multiplied by spc
+        Set si to 0
+        While si is below spc and sectors is below 128
+            If result of pi usb disk read sector with (xst, base lba plus si, scratch) is 0
+                Run mem write u64 with (fs plus 72), 12
+                Return cnt
+            End if
+            Set ei to 0
+            While ei is below 16
+                Set ent to scratch plus ei multiplied by 32
+                Set firstbyte to result of mem read u8 with (ent)
+                If firstbyte is 0
+                    Return cnt
+                End if
+                Set attr to result of mem read u8 with (ent plus 11)
+                If firstbyte is not 229 and firstbyte is not 46 and attr is not 15 and result of band with (attr, 8) is 0
+                    Run pi usb copy with (output addr plus cnt multiplied by 32), ent, 32
+                    Increase cnt by 1
+                    If cnt is at least max entries
+                        Return cnt
+                    End if
+                End if
+                Increase ei by 1
+            End while
+            Increase si by 1
+            Increase sectors by 1
+        End while
+        Set cur to result of pi usb fat step cluster with (xst, cur)
+        If cur is 0
+            If result of mem read u64 with (fs plus 72) is not 12
+                Run mem write u64 with (fs plus 72), 13
+            End if
+            Return cnt
+        End if
+    End while
+    If sectors is at least 128 and cur is below 268435448
+        Run mem write u64 with (fs plus 72), 14
+    End if
+    Return cnt
+End definition
+
+Define pi usb files scan root with xst as whole number and output addr as whole number and max entries as whole number returning whole number
+    Set fs to xst plus 3328
+    Return result of pi usb files scan dir with (xst, result of mem read u64 with (fs plus 56), output addr, max entries)
+End definition
+
+# Read at most 64KiB (or requested file length, whichever is smaller).
+# Never write a full last sector past the caller's byte bound. A broken
+# chain or I/O error returns 0; the caller must not consume partial output.
+Define pi usb files read with xst as whole number and first cluster as whole number and file bytes as whole number and dst as whole number and max bytes as whole number returning whole number
+    Set fs to xst plus 3328
+    Set scratch to xst plus 3584
+    If result of mem read u64 with (fs) is not 1 or dst is 0 or max bytes is below 1 or max bytes is greater than 65536 or file bytes is below 1 or result of pi usb fat cluster valid with (fs, first cluster) is 0
+        Return 0
+    End if
+    Set want to file bytes
+    If want is greater than max bytes
+        Set want to max bytes
+    End if
+    Set cur to first cluster
+    Set copied to 0
+    Set spc to result of mem read u64 with (fs plus 48)
+    Set data lba to result of mem read u64 with (fs plus 40)
+    Set hops to 0
+    Run mem write u64 with (fs plus 72), 3
+    While cur is below 268435448 and copied is below want and hops is below 128
+        If result of pi usb fat visit with (xst, cur, hops) is 0
+            Run mem write u64 with (fs plus 72), 13
+            Return 0
+        End if
+        Set base lba to data lba plus (cur minus 2) multiplied by spc
+        Set si to 0
+        While si is below spc and copied is below want
+            If result of pi usb disk read sector with (xst, base lba plus si, scratch) is 0
+                Run mem write u64 with (fs plus 72), 12
+                Return 0
+            End if
+            Set nbytes to want minus copied
+            If nbytes is greater than 512
+                Set nbytes to 512
+            End if
+            Run pi usb copy with (dst plus copied), scratch, nbytes
+            Increase copied by nbytes
+            Increase si by 1
+        End while
+        If copied is want
+            Return copied
+        End if
+        Set cur to result of pi usb fat step cluster with (xst, cur)
+        If cur is 0
+            If result of mem read u64 with (fs plus 72) is not 12
+                Run mem write u64 with (fs plus 72), 13
+            End if
+            Return 0
+        End if
+        Increase hops by 1
+    End while
+    Run mem write u64 with (fs plus 72), 13
+    Return 0
+End definition

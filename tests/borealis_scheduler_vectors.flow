@@ -1,0 +1,52 @@
+Define borealis check with label as text and actual as whole number and want as whole number
+    If actual is want
+        Run uart puts with "PASS "
+    Otherwise
+        Run uart puts with "FAIL "
+    End if
+    Run uart putln with label
+End definition
+
+Define kernel main
+    Run pi uart0 init
+    Set st to 33554432
+    Run borealis scheduler init with st
+    Run borealis check with "empty ready queue", (result of borealis scheduler pick with (st,0)),0
+    Set firsthandle to result of borealis scheduler register with (st,101)
+    Set secondhandle to result of borealis scheduler register with (st,102)
+    Run borealis check with "first stable handle",firsthandle,9
+    Run borealis check with "second stable handle",secondhandle,10
+    Run borealis check with "reject duplicate service", (result of borealis scheduler register with (st,102)),0
+    Run borealis check with "reject invalid service", (result of borealis scheduler register with (st,0)),0
+    Run borealis check with "first fair dispatch", (result of borealis scheduler pick with (st,1)),firsthandle
+    Run borealis check with "service ID", (result of borealis scheduler service with (st,firsthandle)),101
+    Run borealis check with "single dispatch in flight", (result of borealis scheduler pick with (st,1)),0
+    Run borealis check with "reject wrong owner", (result of borealis scheduler finish with (st,secondhandle,1,0)),0
+    Run borealis check with "yield", (result of borealis scheduler finish with (st,firsthandle,1,0)),1
+    Run borealis check with "second fair dispatch", (result of borealis scheduler pick with (st,2)),secondhandle
+    Run borealis check with "reject zero delay", (result of borealis scheduler finish with (st,secondhandle,2,2)),0
+    Run borealis check with "sleep in future", (result of borealis scheduler finish with (st,secondhandle,2,10)),1
+    Run borealis check with "reject clock rollback", (result of borealis scheduler pick with (st,1)),0
+    Run borealis check with "sleep does not block peer", (result of borealis scheduler pick with (st,3)),firsthandle
+    Run borealis check with "exit", (result of borealis scheduler finish with (st,firsthandle,3,0)),1
+    Run borealis check with "stale handle denied", (result of borealis scheduler service with (st,firsthandle)),0
+    Run borealis check with "idle before deadline", (result of borealis scheduler pick with (st,9)),0
+    Run borealis check with "wake exactly at deadline", (result of borealis scheduler pick with (st,10)),secondhandle
+    Run borealis check with "next yield", (result of borealis scheduler finish with (st,secondhandle,1,0)),1
+    Set thirdhandle to result of borealis scheduler register with (st,103)
+    Run borealis check with "generation changes",thirdhandle,17
+    Run borealis check with "old handle still invalid after reuse", (result of borealis scheduler service with (st,firsthandle)),0
+    Run borealis check with "new handle valid", (result of borealis scheduler service with (st,thirdhandle)),103
+    Set i to 104
+    While i is below 110
+        Set temphandle to result of borealis scheduler register with (st,i)
+        Set i to i plus 1
+    End while
+    Run borealis check with "bounded queue capacity", (result of borealis scheduler register with (st,110)),0
+    Run borealis check with "negative time rejected", (result of borealis scheduler pick with (st,0 minus 1)),0
+    Run borealis check with "invalid handle", (result of borealis scheduler service with (st,9999999999)),0
+    Run uart putln with "BOREALIS_SCHEDULER_DONE"
+    While 1 is 1
+        Run cpu pause
+    End while
+End definition

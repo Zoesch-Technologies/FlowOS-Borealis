@@ -1,0 +1,3935 @@
+Define pi fb present offset with rawbuf as whole number and ypos as whole number returning whole number
+    Return 0
+End definition
+Define media check with label as text and actual as whole number and expected as whole number
+    If actual is expected
+        Run uart puts with "PASS "
+    Otherwise
+        Run uart puts with "FAIL "
+    End if
+    Run uart putln with label
+End definition
+Define kernel main
+    Run pi uart0 init
+    Set src to 33558528
+    Set dst to 34607104
+    Set table to 35000000
+    Set meta to 35001000
+    Set ctx to 35002000
+    Set screenbuf to 35003000
+
+    # BMP_PILLOW_PADDED
+    Run mem write u8 with (src plus 0), 66
+    Run mem write u8 with (src plus 1), 77
+    Run mem write u8 with (src plus 2), 78
+    Run mem write u8 with (src plus 3), 0
+    Run mem write u8 with (src plus 4), 0
+    Run mem write u8 with (src plus 5), 0
+    Run mem write u8 with (src plus 6), 0
+    Run mem write u8 with (src plus 7), 0
+    Run mem write u8 with (src plus 8), 0
+    Run mem write u8 with (src plus 9), 0
+    Run mem write u8 with (src plus 10), 54
+    Run mem write u8 with (src plus 11), 0
+    Run mem write u8 with (src plus 12), 0
+    Run mem write u8 with (src plus 13), 0
+    Run mem write u8 with (src plus 14), 40
+    Run mem write u8 with (src plus 15), 0
+    Run mem write u8 with (src plus 16), 0
+    Run mem write u8 with (src plus 17), 0
+    Run mem write u8 with (src plus 18), 3
+    Run mem write u8 with (src plus 19), 0
+    Run mem write u8 with (src plus 20), 0
+    Run mem write u8 with (src plus 21), 0
+    Run mem write u8 with (src plus 22), 2
+    Run mem write u8 with (src plus 23), 0
+    Run mem write u8 with (src plus 24), 0
+    Run mem write u8 with (src plus 25), 0
+    Run mem write u8 with (src plus 26), 1
+    Run mem write u8 with (src plus 27), 0
+    Run mem write u8 with (src plus 28), 24
+    Run mem write u8 with (src plus 29), 0
+    Run mem write u8 with (src plus 30), 0
+    Run mem write u8 with (src plus 31), 0
+    Run mem write u8 with (src plus 32), 0
+    Run mem write u8 with (src plus 33), 0
+    Run mem write u8 with (src plus 34), 24
+    Run mem write u8 with (src plus 35), 0
+    Run mem write u8 with (src plus 36), 0
+    Run mem write u8 with (src plus 37), 0
+    Run mem write u8 with (src plus 38), 196
+    Run mem write u8 with (src plus 39), 14
+    Run mem write u8 with (src plus 40), 0
+    Run mem write u8 with (src plus 41), 0
+    Run mem write u8 with (src plus 42), 196
+    Run mem write u8 with (src plus 43), 14
+    Run mem write u8 with (src plus 44), 0
+    Run mem write u8 with (src plus 45), 0
+    Run mem write u8 with (src plus 46), 0
+    Run mem write u8 with (src plus 47), 0
+    Run mem write u8 with (src plus 48), 0
+    Run mem write u8 with (src plus 49), 0
+    Run mem write u8 with (src plus 50), 0
+    Run mem write u8 with (src plus 51), 0
+    Run mem write u8 with (src plus 52), 0
+    Run mem write u8 with (src plus 53), 0
+    Run mem write u8 with (src plus 54), 255
+    Run mem write u8 with (src plus 55), 255
+    Run mem write u8 with (src plus 56), 255
+    Run mem write u8 with (src plus 57), 0
+    Run mem write u8 with (src plus 58), 0
+    Run mem write u8 with (src plus 59), 255
+    Run mem write u8 with (src plus 60), 255
+    Run mem write u8 with (src plus 61), 0
+    Run mem write u8 with (src plus 62), 0
+    Run mem write u8 with (src plus 63), 0
+    Run mem write u8 with (src plus 64), 0
+    Run mem write u8 with (src plus 65), 0
+    Run mem write u8 with (src plus 66), 0
+    Run mem write u8 with (src plus 67), 0
+    Run mem write u8 with (src plus 68), 255
+    Run mem write u8 with (src plus 69), 0
+    Run mem write u8 with (src plus 70), 255
+    Run mem write u8 with (src plus 71), 0
+    Run mem write u8 with (src plus 72), 255
+    Run mem write u8 with (src plus 73), 0
+    Run mem write u8 with (src plus 74), 0
+    Run mem write u8 with (src plus 75), 0
+    Run mem write u8 with (src plus 76), 0
+    Run mem write u8 with (src plus 77), 0
+    Run mem write u32 with (dst minus 4), 3735928559
+    Run mem write u8 with (dst plus 262144), 165
+    Run mem write u32 with (table minus 4), 3735928559
+    Run mem write u32 with (table plus 256), 3735928559
+    Run mem write u64 with meta, 123
+    Run mem write u64 with (meta plus 8), 123
+    Run mem write u64 with (meta plus 16), 123
+    Set rc to result of media decode with (src,78,dst,262144,table,meta,1)
+    Set ok to 1
+    If rc is not 1 or result of mem read u64 with (meta) is not 3 or result of mem read u64 with (meta plus 8) is not 2 or result of mem read u64 with (meta plus 16) is not 1
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 0) is not 4294901760
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 4) is not 4278255360
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 8) is not 4278190335
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 12) is not 4294967295
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 16) is not 4294901760
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 20) is not 4278190335
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (table minus 4) is not 3735928559 or result of mem read u32 with (table plus 256) is not 3735928559
+        Set ok to 0
+    End if
+    Run media check with "BMP_PILLOW_PADDED", ok, 1
+    # BMP_TOPDOWN_GAP
+    Run mem write u8 with (src plus 0), 66
+    Run mem write u8 with (src plus 1), 77
+    Run mem write u8 with (src plus 2), 74
+    Run mem write u8 with (src plus 3), 0
+    Run mem write u8 with (src plus 4), 0
+    Run mem write u8 with (src plus 5), 0
+    Run mem write u8 with (src plus 6), 0
+    Run mem write u8 with (src plus 7), 0
+    Run mem write u8 with (src plus 8), 0
+    Run mem write u8 with (src plus 9), 0
+    Run mem write u8 with (src plus 10), 58
+    Run mem write u8 with (src plus 11), 0
+    Run mem write u8 with (src plus 12), 0
+    Run mem write u8 with (src plus 13), 0
+    Run mem write u8 with (src plus 14), 40
+    Run mem write u8 with (src plus 15), 0
+    Run mem write u8 with (src plus 16), 0
+    Run mem write u8 with (src plus 17), 0
+    Run mem write u8 with (src plus 18), 2
+    Run mem write u8 with (src plus 19), 0
+    Run mem write u8 with (src plus 20), 0
+    Run mem write u8 with (src plus 21), 0
+    Run mem write u8 with (src plus 22), 254
+    Run mem write u8 with (src plus 23), 255
+    Run mem write u8 with (src plus 24), 255
+    Run mem write u8 with (src plus 25), 255
+    Run mem write u8 with (src plus 26), 1
+    Run mem write u8 with (src plus 27), 0
+    Run mem write u8 with (src plus 28), 24
+    Run mem write u8 with (src plus 29), 0
+    Run mem write u8 with (src plus 30), 0
+    Run mem write u8 with (src plus 31), 0
+    Run mem write u8 with (src plus 32), 0
+    Run mem write u8 with (src plus 33), 0
+    Run mem write u8 with (src plus 34), 0
+    Run mem write u8 with (src plus 35), 0
+    Run mem write u8 with (src plus 36), 0
+    Run mem write u8 with (src plus 37), 0
+    Run mem write u8 with (src plus 38), 0
+    Run mem write u8 with (src plus 39), 0
+    Run mem write u8 with (src plus 40), 0
+    Run mem write u8 with (src plus 41), 0
+    Run mem write u8 with (src plus 42), 0
+    Run mem write u8 with (src plus 43), 0
+    Run mem write u8 with (src plus 44), 0
+    Run mem write u8 with (src plus 45), 0
+    Run mem write u8 with (src plus 46), 0
+    Run mem write u8 with (src plus 47), 0
+    Run mem write u8 with (src plus 48), 0
+    Run mem write u8 with (src plus 49), 0
+    Run mem write u8 with (src plus 50), 0
+    Run mem write u8 with (src plus 51), 0
+    Run mem write u8 with (src plus 52), 0
+    Run mem write u8 with (src plus 53), 0
+    Run mem write u8 with (src plus 54), 0
+    Run mem write u8 with (src plus 55), 0
+    Run mem write u8 with (src plus 56), 0
+    Run mem write u8 with (src plus 57), 0
+    Run mem write u8 with (src plus 58), 0
+    Run mem write u8 with (src plus 59), 0
+    Run mem write u8 with (src plus 60), 255
+    Run mem write u8 with (src plus 61), 0
+    Run mem write u8 with (src plus 62), 255
+    Run mem write u8 with (src plus 63), 0
+    Run mem write u8 with (src plus 64), 165
+    Run mem write u8 with (src plus 65), 165
+    Run mem write u8 with (src plus 66), 255
+    Run mem write u8 with (src plus 67), 0
+    Run mem write u8 with (src plus 68), 0
+    Run mem write u8 with (src plus 69), 255
+    Run mem write u8 with (src plus 70), 255
+    Run mem write u8 with (src plus 71), 255
+    Run mem write u8 with (src plus 72), 165
+    Run mem write u8 with (src plus 73), 165
+    Run mem write u32 with (dst minus 4), 3735928559
+    Run mem write u8 with (dst plus 262144), 165
+    Run mem write u32 with (table minus 4), 3735928559
+    Run mem write u32 with (table plus 256), 3735928559
+    Run mem write u64 with meta, 123
+    Run mem write u64 with (meta plus 8), 123
+    Run mem write u64 with (meta plus 16), 123
+    Set rc to result of media decode with (src,74,dst,262144,table,meta,1)
+    Set ok to 1
+    If rc is not 1 or result of mem read u64 with (meta) is not 2 or result of mem read u64 with (meta plus 8) is not 2 or result of mem read u64 with (meta plus 16) is not 1
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 0) is not 4294901760
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 4) is not 4278255360
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 8) is not 4278190335
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 12) is not 4294967295
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (table minus 4) is not 3735928559 or result of mem read u32 with (table plus 256) is not 3735928559
+        Set ok to 0
+    End if
+    Run media check with "BMP_TOPDOWN_GAP", ok, 1
+    # BMP_32_IGNORES_RESERVED_X
+    Run mem write u8 with (src plus 0), 66
+    Run mem write u8 with (src plus 1), 77
+    Run mem write u8 with (src plus 2), 62
+    Run mem write u8 with (src plus 3), 0
+    Run mem write u8 with (src plus 4), 0
+    Run mem write u8 with (src plus 5), 0
+    Run mem write u8 with (src plus 6), 0
+    Run mem write u8 with (src plus 7), 0
+    Run mem write u8 with (src plus 8), 0
+    Run mem write u8 with (src plus 9), 0
+    Run mem write u8 with (src plus 10), 54
+    Run mem write u8 with (src plus 11), 0
+    Run mem write u8 with (src plus 12), 0
+    Run mem write u8 with (src plus 13), 0
+    Run mem write u8 with (src plus 14), 40
+    Run mem write u8 with (src plus 15), 0
+    Run mem write u8 with (src plus 16), 0
+    Run mem write u8 with (src plus 17), 0
+    Run mem write u8 with (src plus 18), 2
+    Run mem write u8 with (src plus 19), 0
+    Run mem write u8 with (src plus 20), 0
+    Run mem write u8 with (src plus 21), 0
+    Run mem write u8 with (src plus 22), 1
+    Run mem write u8 with (src plus 23), 0
+    Run mem write u8 with (src plus 24), 0
+    Run mem write u8 with (src plus 25), 0
+    Run mem write u8 with (src plus 26), 1
+    Run mem write u8 with (src plus 27), 0
+    Run mem write u8 with (src plus 28), 32
+    Run mem write u8 with (src plus 29), 0
+    Run mem write u8 with (src plus 30), 0
+    Run mem write u8 with (src plus 31), 0
+    Run mem write u8 with (src plus 32), 0
+    Run mem write u8 with (src plus 33), 0
+    Run mem write u8 with (src plus 34), 8
+    Run mem write u8 with (src plus 35), 0
+    Run mem write u8 with (src plus 36), 0
+    Run mem write u8 with (src plus 37), 0
+    Run mem write u8 with (src plus 38), 0
+    Run mem write u8 with (src plus 39), 0
+    Run mem write u8 with (src plus 40), 0
+    Run mem write u8 with (src plus 41), 0
+    Run mem write u8 with (src plus 42), 0
+    Run mem write u8 with (src plus 43), 0
+    Run mem write u8 with (src plus 44), 0
+    Run mem write u8 with (src plus 45), 0
+    Run mem write u8 with (src plus 46), 0
+    Run mem write u8 with (src plus 47), 0
+    Run mem write u8 with (src plus 48), 0
+    Run mem write u8 with (src plus 49), 0
+    Run mem write u8 with (src plus 50), 0
+    Run mem write u8 with (src plus 51), 0
+    Run mem write u8 with (src plus 52), 0
+    Run mem write u8 with (src plus 53), 0
+    Run mem write u8 with (src plus 54), 0
+    Run mem write u8 with (src plus 55), 0
+    Run mem write u8 with (src plus 56), 255
+    Run mem write u8 with (src plus 57), 0
+    Run mem write u8 with (src plus 58), 255
+    Run mem write u8 with (src plus 59), 0
+    Run mem write u8 with (src plus 60), 0
+    Run mem write u8 with (src plus 61), 12
+    Run mem write u32 with (dst minus 4), 3735928559
+    Run mem write u8 with (dst plus 262144), 165
+    Run mem write u32 with (table minus 4), 3735928559
+    Run mem write u32 with (table plus 256), 3735928559
+    Run mem write u64 with meta, 123
+    Run mem write u64 with (meta plus 8), 123
+    Run mem write u64 with (meta plus 16), 123
+    Set rc to result of media decode with (src,62,dst,262144,table,meta,1)
+    Set ok to 1
+    If rc is not 1 or result of mem read u64 with (meta) is not 2 or result of mem read u64 with (meta plus 8) is not 1 or result of mem read u64 with (meta plus 16) is not 1
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 0) is not 4294901760
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 4) is not 4278190335
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (table minus 4) is not 3735928559 or result of mem read u32 with (table plus 256) is not 3735928559
+        Set ok to 0
+    End if
+    Run media check with "BMP_32_IGNORES_RESERVED_X", ok, 1
+    # BMP_SINGLE_PIXEL
+    Run mem write u8 with (src plus 0), 66
+    Run mem write u8 with (src plus 1), 77
+    Run mem write u8 with (src plus 2), 58
+    Run mem write u8 with (src plus 3), 0
+    Run mem write u8 with (src plus 4), 0
+    Run mem write u8 with (src plus 5), 0
+    Run mem write u8 with (src plus 6), 0
+    Run mem write u8 with (src plus 7), 0
+    Run mem write u8 with (src plus 8), 0
+    Run mem write u8 with (src plus 9), 0
+    Run mem write u8 with (src plus 10), 54
+    Run mem write u8 with (src plus 11), 0
+    Run mem write u8 with (src plus 12), 0
+    Run mem write u8 with (src plus 13), 0
+    Run mem write u8 with (src plus 14), 40
+    Run mem write u8 with (src plus 15), 0
+    Run mem write u8 with (src plus 16), 0
+    Run mem write u8 with (src plus 17), 0
+    Run mem write u8 with (src plus 18), 1
+    Run mem write u8 with (src plus 19), 0
+    Run mem write u8 with (src plus 20), 0
+    Run mem write u8 with (src plus 21), 0
+    Run mem write u8 with (src plus 22), 1
+    Run mem write u8 with (src plus 23), 0
+    Run mem write u8 with (src plus 24), 0
+    Run mem write u8 with (src plus 25), 0
+    Run mem write u8 with (src plus 26), 1
+    Run mem write u8 with (src plus 27), 0
+    Run mem write u8 with (src plus 28), 24
+    Run mem write u8 with (src plus 29), 0
+    Run mem write u8 with (src plus 30), 0
+    Run mem write u8 with (src plus 31), 0
+    Run mem write u8 with (src plus 32), 0
+    Run mem write u8 with (src plus 33), 0
+    Run mem write u8 with (src plus 34), 4
+    Run mem write u8 with (src plus 35), 0
+    Run mem write u8 with (src plus 36), 0
+    Run mem write u8 with (src plus 37), 0
+    Run mem write u8 with (src plus 38), 0
+    Run mem write u8 with (src plus 39), 0
+    Run mem write u8 with (src plus 40), 0
+    Run mem write u8 with (src plus 41), 0
+    Run mem write u8 with (src plus 42), 0
+    Run mem write u8 with (src plus 43), 0
+    Run mem write u8 with (src plus 44), 0
+    Run mem write u8 with (src plus 45), 0
+    Run mem write u8 with (src plus 46), 0
+    Run mem write u8 with (src plus 47), 0
+    Run mem write u8 with (src plus 48), 0
+    Run mem write u8 with (src plus 49), 0
+    Run mem write u8 with (src plus 50), 0
+    Run mem write u8 with (src plus 51), 0
+    Run mem write u8 with (src plus 52), 0
+    Run mem write u8 with (src plus 53), 0
+    Run mem write u8 with (src plus 54), 0
+    Run mem write u8 with (src plus 55), 255
+    Run mem write u8 with (src plus 56), 0
+    Run mem write u8 with (src plus 57), 165
+    Run mem write u32 with (dst minus 4), 3735928559
+    Run mem write u8 with (dst plus 4), 165
+    Run mem write u32 with (table minus 4), 3735928559
+    Run mem write u32 with (table plus 256), 3735928559
+    Run mem write u64 with meta, 123
+    Run mem write u64 with (meta plus 8), 123
+    Run mem write u64 with (meta plus 16), 123
+    Set rc to result of media decode with (src,58,dst,4,table,meta,1)
+    Set ok to 1
+    If rc is not 1 or result of mem read u64 with (meta) is not 1 or result of mem read u64 with (meta plus 8) is not 1 or result of mem read u64 with (meta plus 16) is not 1
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 0) is not 4278255360
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 4) is not 165 or result of mem read u32 with (table minus 4) is not 3735928559 or result of mem read u32 with (table plus 256) is not 3735928559
+        Set ok to 0
+    End if
+    Run media check with "BMP_SINGLE_PIXEL", ok, 1
+    # BMP_TRUNCATED_HEADER
+    Run mem write u8 with (src plus 0), 66
+    Run mem write u8 with (src plus 1), 77
+    Run mem write u8 with (src plus 2), 78
+    Run mem write u8 with (src plus 3), 0
+    Run mem write u8 with (src plus 4), 0
+    Run mem write u8 with (src plus 5), 0
+    Run mem write u8 with (src plus 6), 0
+    Run mem write u8 with (src plus 7), 0
+    Run mem write u8 with (src plus 8), 0
+    Run mem write u8 with (src plus 9), 0
+    Run mem write u8 with (src plus 10), 54
+    Run mem write u8 with (src plus 11), 0
+    Run mem write u8 with (src plus 12), 0
+    Run mem write u8 with (src plus 13), 0
+    Run mem write u8 with (src plus 14), 40
+    Run mem write u8 with (src plus 15), 0
+    Run mem write u8 with (src plus 16), 0
+    Run mem write u8 with (src plus 17), 0
+    Run mem write u8 with (src plus 18), 3
+    Run mem write u8 with (src plus 19), 0
+    Run mem write u8 with (src plus 20), 0
+    Run mem write u8 with (src plus 21), 0
+    Run mem write u8 with (src plus 22), 2
+    Run mem write u8 with (src plus 23), 0
+    Run mem write u8 with (src plus 24), 0
+    Run mem write u8 with (src plus 25), 0
+    Run mem write u8 with (src plus 26), 1
+    Run mem write u8 with (src plus 27), 0
+    Run mem write u8 with (src plus 28), 24
+    Run mem write u8 with (src plus 29), 0
+    Run mem write u8 with (src plus 30), 0
+    Run mem write u8 with (src plus 31), 0
+    Run mem write u8 with (src plus 32), 0
+    Run mem write u8 with (src plus 33), 0
+    Run mem write u8 with (src plus 34), 24
+    Run mem write u8 with (src plus 35), 0
+    Run mem write u8 with (src plus 36), 0
+    Run mem write u8 with (src plus 37), 0
+    Run mem write u8 with (src plus 38), 196
+    Run mem write u8 with (src plus 39), 14
+    Run mem write u8 with (src plus 40), 0
+    Run mem write u8 with (src plus 41), 0
+    Run mem write u8 with (src plus 42), 196
+    Run mem write u8 with (src plus 43), 14
+    Run mem write u8 with (src plus 44), 0
+    Run mem write u8 with (src plus 45), 0
+    Run mem write u8 with (src plus 46), 0
+    Run mem write u8 with (src plus 47), 0
+    Run mem write u8 with (src plus 48), 0
+    Run mem write u8 with (src plus 49), 0
+    Run mem write u8 with (src plus 50), 0
+    Run mem write u8 with (src plus 51), 0
+    Run mem write u8 with (src plus 52), 0
+    Run mem write u32 with (dst minus 4), 3735928559
+    Run mem write u8 with (dst plus 262144), 165
+    Run mem write u32 with (table minus 4), 3735928559
+    Run mem write u32 with (table plus 256), 3735928559
+    Run mem write u64 with meta, 123
+    Run mem write u64 with (meta plus 8), 123
+    Run mem write u64 with (meta plus 16), 123
+    Set rc to result of media decode with (src,53,dst,262144,table,meta,1)
+    Set ok to 1
+    If rc is not 3 or result of mem read u64 with (meta) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (table minus 4) is not 3735928559 or result of mem read u32 with (table plus 256) is not 3735928559
+        Set ok to 0
+    End if
+    Run media check with "BMP_TRUNCATED_HEADER", ok, 1
+    # BMP_TRUNCATED_PIXELS
+    Run mem write u8 with (src plus 0), 66
+    Run mem write u8 with (src plus 1), 77
+    Run mem write u8 with (src plus 2), 78
+    Run mem write u8 with (src plus 3), 0
+    Run mem write u8 with (src plus 4), 0
+    Run mem write u8 with (src plus 5), 0
+    Run mem write u8 with (src plus 6), 0
+    Run mem write u8 with (src plus 7), 0
+    Run mem write u8 with (src plus 8), 0
+    Run mem write u8 with (src plus 9), 0
+    Run mem write u8 with (src plus 10), 54
+    Run mem write u8 with (src plus 11), 0
+    Run mem write u8 with (src plus 12), 0
+    Run mem write u8 with (src plus 13), 0
+    Run mem write u8 with (src plus 14), 40
+    Run mem write u8 with (src plus 15), 0
+    Run mem write u8 with (src plus 16), 0
+    Run mem write u8 with (src plus 17), 0
+    Run mem write u8 with (src plus 18), 3
+    Run mem write u8 with (src plus 19), 0
+    Run mem write u8 with (src plus 20), 0
+    Run mem write u8 with (src plus 21), 0
+    Run mem write u8 with (src plus 22), 2
+    Run mem write u8 with (src plus 23), 0
+    Run mem write u8 with (src plus 24), 0
+    Run mem write u8 with (src plus 25), 0
+    Run mem write u8 with (src plus 26), 1
+    Run mem write u8 with (src plus 27), 0
+    Run mem write u8 with (src plus 28), 24
+    Run mem write u8 with (src plus 29), 0
+    Run mem write u8 with (src plus 30), 0
+    Run mem write u8 with (src plus 31), 0
+    Run mem write u8 with (src plus 32), 0
+    Run mem write u8 with (src plus 33), 0
+    Run mem write u8 with (src plus 34), 24
+    Run mem write u8 with (src plus 35), 0
+    Run mem write u8 with (src plus 36), 0
+    Run mem write u8 with (src plus 37), 0
+    Run mem write u8 with (src plus 38), 196
+    Run mem write u8 with (src plus 39), 14
+    Run mem write u8 with (src plus 40), 0
+    Run mem write u8 with (src plus 41), 0
+    Run mem write u8 with (src plus 42), 196
+    Run mem write u8 with (src plus 43), 14
+    Run mem write u8 with (src plus 44), 0
+    Run mem write u8 with (src plus 45), 0
+    Run mem write u8 with (src plus 46), 0
+    Run mem write u8 with (src plus 47), 0
+    Run mem write u8 with (src plus 48), 0
+    Run mem write u8 with (src plus 49), 0
+    Run mem write u8 with (src plus 50), 0
+    Run mem write u8 with (src plus 51), 0
+    Run mem write u8 with (src plus 52), 0
+    Run mem write u8 with (src plus 53), 0
+    Run mem write u8 with (src plus 54), 255
+    Run mem write u8 with (src plus 55), 255
+    Run mem write u8 with (src plus 56), 255
+    Run mem write u8 with (src plus 57), 0
+    Run mem write u8 with (src plus 58), 0
+    Run mem write u8 with (src plus 59), 255
+    Run mem write u8 with (src plus 60), 255
+    Run mem write u8 with (src plus 61), 0
+    Run mem write u8 with (src plus 62), 0
+    Run mem write u8 with (src plus 63), 0
+    Run mem write u8 with (src plus 64), 0
+    Run mem write u8 with (src plus 65), 0
+    Run mem write u8 with (src plus 66), 0
+    Run mem write u8 with (src plus 67), 0
+    Run mem write u8 with (src plus 68), 255
+    Run mem write u8 with (src plus 69), 0
+    Run mem write u8 with (src plus 70), 255
+    Run mem write u8 with (src plus 71), 0
+    Run mem write u8 with (src plus 72), 255
+    Run mem write u8 with (src plus 73), 0
+    Run mem write u8 with (src plus 74), 0
+    Run mem write u8 with (src plus 75), 0
+    Run mem write u8 with (src plus 76), 0
+    Run mem write u32 with (dst minus 4), 3735928559
+    Run mem write u8 with (dst plus 262144), 165
+    Run mem write u32 with (table minus 4), 3735928559
+    Run mem write u32 with (table plus 256), 3735928559
+    Run mem write u64 with meta, 123
+    Run mem write u64 with (meta plus 8), 123
+    Run mem write u64 with (meta plus 16), 123
+    Set rc to result of media decode with (src,77,dst,262144,table,meta,1)
+    Set ok to 1
+    If rc is not 3 or result of mem read u64 with (meta) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (table minus 4) is not 3735928559 or result of mem read u32 with (table plus 256) is not 3735928559
+        Set ok to 0
+    End if
+    Run media check with "BMP_TRUNCATED_PIXELS", ok, 1
+    # BMP_WRONG_MAGIC
+    Run mem write u8 with (src plus 0), 90
+    Run mem write u8 with (src plus 1), 90
+    Run mem write u8 with (src plus 2), 78
+    Run mem write u8 with (src plus 3), 0
+    Run mem write u8 with (src plus 4), 0
+    Run mem write u8 with (src plus 5), 0
+    Run mem write u8 with (src plus 6), 0
+    Run mem write u8 with (src plus 7), 0
+    Run mem write u8 with (src plus 8), 0
+    Run mem write u8 with (src plus 9), 0
+    Run mem write u8 with (src plus 10), 54
+    Run mem write u8 with (src plus 11), 0
+    Run mem write u8 with (src plus 12), 0
+    Run mem write u8 with (src plus 13), 0
+    Run mem write u8 with (src plus 14), 40
+    Run mem write u8 with (src plus 15), 0
+    Run mem write u8 with (src plus 16), 0
+    Run mem write u8 with (src plus 17), 0
+    Run mem write u8 with (src plus 18), 3
+    Run mem write u8 with (src plus 19), 0
+    Run mem write u8 with (src plus 20), 0
+    Run mem write u8 with (src plus 21), 0
+    Run mem write u8 with (src plus 22), 2
+    Run mem write u8 with (src plus 23), 0
+    Run mem write u8 with (src plus 24), 0
+    Run mem write u8 with (src plus 25), 0
+    Run mem write u8 with (src plus 26), 1
+    Run mem write u8 with (src plus 27), 0
+    Run mem write u8 with (src plus 28), 24
+    Run mem write u8 with (src plus 29), 0
+    Run mem write u8 with (src plus 30), 0
+    Run mem write u8 with (src plus 31), 0
+    Run mem write u8 with (src plus 32), 0
+    Run mem write u8 with (src plus 33), 0
+    Run mem write u8 with (src plus 34), 24
+    Run mem write u8 with (src plus 35), 0
+    Run mem write u8 with (src plus 36), 0
+    Run mem write u8 with (src plus 37), 0
+    Run mem write u8 with (src plus 38), 196
+    Run mem write u8 with (src plus 39), 14
+    Run mem write u8 with (src plus 40), 0
+    Run mem write u8 with (src plus 41), 0
+    Run mem write u8 with (src plus 42), 196
+    Run mem write u8 with (src plus 43), 14
+    Run mem write u8 with (src plus 44), 0
+    Run mem write u8 with (src plus 45), 0
+    Run mem write u8 with (src plus 46), 0
+    Run mem write u8 with (src plus 47), 0
+    Run mem write u8 with (src plus 48), 0
+    Run mem write u8 with (src plus 49), 0
+    Run mem write u8 with (src plus 50), 0
+    Run mem write u8 with (src plus 51), 0
+    Run mem write u8 with (src plus 52), 0
+    Run mem write u8 with (src plus 53), 0
+    Run mem write u8 with (src plus 54), 255
+    Run mem write u8 with (src plus 55), 255
+    Run mem write u8 with (src plus 56), 255
+    Run mem write u8 with (src plus 57), 0
+    Run mem write u8 with (src plus 58), 0
+    Run mem write u8 with (src plus 59), 255
+    Run mem write u8 with (src plus 60), 255
+    Run mem write u8 with (src plus 61), 0
+    Run mem write u8 with (src plus 62), 0
+    Run mem write u8 with (src plus 63), 0
+    Run mem write u8 with (src plus 64), 0
+    Run mem write u8 with (src plus 65), 0
+    Run mem write u8 with (src plus 66), 0
+    Run mem write u8 with (src plus 67), 0
+    Run mem write u8 with (src plus 68), 255
+    Run mem write u8 with (src plus 69), 0
+    Run mem write u8 with (src plus 70), 255
+    Run mem write u8 with (src plus 71), 0
+    Run mem write u8 with (src plus 72), 255
+    Run mem write u8 with (src plus 73), 0
+    Run mem write u8 with (src plus 74), 0
+    Run mem write u8 with (src plus 75), 0
+    Run mem write u8 with (src plus 76), 0
+    Run mem write u8 with (src plus 77), 0
+    Run mem write u32 with (dst minus 4), 3735928559
+    Run mem write u8 with (dst plus 262144), 165
+    Run mem write u32 with (table minus 4), 3735928559
+    Run mem write u32 with (table plus 256), 3735928559
+    Run mem write u64 with meta, 123
+    Run mem write u64 with (meta plus 8), 123
+    Run mem write u64 with (meta plus 16), 123
+    Set rc to result of media decode with (src,78,dst,262144,table,meta,1)
+    Set ok to 1
+    If rc is not 3 or result of mem read u64 with (meta) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (table minus 4) is not 3735928559 or result of mem read u32 with (table plus 256) is not 3735928559
+        Set ok to 0
+    End if
+    Run media check with "BMP_WRONG_MAGIC", ok, 1
+    # BMP_SIZE_MISMATCH
+    Run mem write u8 with (src plus 0), 66
+    Run mem write u8 with (src plus 1), 77
+    Run mem write u8 with (src plus 2), 79
+    Run mem write u8 with (src plus 3), 0
+    Run mem write u8 with (src plus 4), 0
+    Run mem write u8 with (src plus 5), 0
+    Run mem write u8 with (src plus 6), 0
+    Run mem write u8 with (src plus 7), 0
+    Run mem write u8 with (src plus 8), 0
+    Run mem write u8 with (src plus 9), 0
+    Run mem write u8 with (src plus 10), 54
+    Run mem write u8 with (src plus 11), 0
+    Run mem write u8 with (src plus 12), 0
+    Run mem write u8 with (src plus 13), 0
+    Run mem write u8 with (src plus 14), 40
+    Run mem write u8 with (src plus 15), 0
+    Run mem write u8 with (src plus 16), 0
+    Run mem write u8 with (src plus 17), 0
+    Run mem write u8 with (src plus 18), 3
+    Run mem write u8 with (src plus 19), 0
+    Run mem write u8 with (src plus 20), 0
+    Run mem write u8 with (src plus 21), 0
+    Run mem write u8 with (src plus 22), 2
+    Run mem write u8 with (src plus 23), 0
+    Run mem write u8 with (src plus 24), 0
+    Run mem write u8 with (src plus 25), 0
+    Run mem write u8 with (src plus 26), 1
+    Run mem write u8 with (src plus 27), 0
+    Run mem write u8 with (src plus 28), 24
+    Run mem write u8 with (src plus 29), 0
+    Run mem write u8 with (src plus 30), 0
+    Run mem write u8 with (src plus 31), 0
+    Run mem write u8 with (src plus 32), 0
+    Run mem write u8 with (src plus 33), 0
+    Run mem write u8 with (src plus 34), 24
+    Run mem write u8 with (src plus 35), 0
+    Run mem write u8 with (src plus 36), 0
+    Run mem write u8 with (src plus 37), 0
+    Run mem write u8 with (src plus 38), 196
+    Run mem write u8 with (src plus 39), 14
+    Run mem write u8 with (src plus 40), 0
+    Run mem write u8 with (src plus 41), 0
+    Run mem write u8 with (src plus 42), 196
+    Run mem write u8 with (src plus 43), 14
+    Run mem write u8 with (src plus 44), 0
+    Run mem write u8 with (src plus 45), 0
+    Run mem write u8 with (src plus 46), 0
+    Run mem write u8 with (src plus 47), 0
+    Run mem write u8 with (src plus 48), 0
+    Run mem write u8 with (src plus 49), 0
+    Run mem write u8 with (src plus 50), 0
+    Run mem write u8 with (src plus 51), 0
+    Run mem write u8 with (src plus 52), 0
+    Run mem write u8 with (src plus 53), 0
+    Run mem write u8 with (src plus 54), 255
+    Run mem write u8 with (src plus 55), 255
+    Run mem write u8 with (src plus 56), 255
+    Run mem write u8 with (src plus 57), 0
+    Run mem write u8 with (src plus 58), 0
+    Run mem write u8 with (src plus 59), 255
+    Run mem write u8 with (src plus 60), 255
+    Run mem write u8 with (src plus 61), 0
+    Run mem write u8 with (src plus 62), 0
+    Run mem write u8 with (src plus 63), 0
+    Run mem write u8 with (src plus 64), 0
+    Run mem write u8 with (src plus 65), 0
+    Run mem write u8 with (src plus 66), 0
+    Run mem write u8 with (src plus 67), 0
+    Run mem write u8 with (src plus 68), 255
+    Run mem write u8 with (src plus 69), 0
+    Run mem write u8 with (src plus 70), 255
+    Run mem write u8 with (src plus 71), 0
+    Run mem write u8 with (src plus 72), 255
+    Run mem write u8 with (src plus 73), 0
+    Run mem write u8 with (src plus 74), 0
+    Run mem write u8 with (src plus 75), 0
+    Run mem write u8 with (src plus 76), 0
+    Run mem write u8 with (src plus 77), 0
+    Run mem write u32 with (dst minus 4), 3735928559
+    Run mem write u8 with (dst plus 262144), 165
+    Run mem write u32 with (table minus 4), 3735928559
+    Run mem write u32 with (table plus 256), 3735928559
+    Run mem write u64 with meta, 123
+    Run mem write u64 with (meta plus 8), 123
+    Run mem write u64 with (meta plus 16), 123
+    Set rc to result of media decode with (src,78,dst,262144,table,meta,1)
+    Set ok to 1
+    If rc is not 3 or result of mem read u64 with (meta) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (table minus 4) is not 3735928559 or result of mem read u32 with (table plus 256) is not 3735928559
+        Set ok to 0
+    End if
+    Run media check with "BMP_SIZE_MISMATCH", ok, 1
+    # BMP_RESERVED
+    Run mem write u8 with (src plus 0), 66
+    Run mem write u8 with (src plus 1), 77
+    Run mem write u8 with (src plus 2), 78
+    Run mem write u8 with (src plus 3), 0
+    Run mem write u8 with (src plus 4), 0
+    Run mem write u8 with (src plus 5), 0
+    Run mem write u8 with (src plus 6), 1
+    Run mem write u8 with (src plus 7), 0
+    Run mem write u8 with (src plus 8), 0
+    Run mem write u8 with (src plus 9), 0
+    Run mem write u8 with (src plus 10), 54
+    Run mem write u8 with (src plus 11), 0
+    Run mem write u8 with (src plus 12), 0
+    Run mem write u8 with (src plus 13), 0
+    Run mem write u8 with (src plus 14), 40
+    Run mem write u8 with (src plus 15), 0
+    Run mem write u8 with (src plus 16), 0
+    Run mem write u8 with (src plus 17), 0
+    Run mem write u8 with (src plus 18), 3
+    Run mem write u8 with (src plus 19), 0
+    Run mem write u8 with (src plus 20), 0
+    Run mem write u8 with (src plus 21), 0
+    Run mem write u8 with (src plus 22), 2
+    Run mem write u8 with (src plus 23), 0
+    Run mem write u8 with (src plus 24), 0
+    Run mem write u8 with (src plus 25), 0
+    Run mem write u8 with (src plus 26), 1
+    Run mem write u8 with (src plus 27), 0
+    Run mem write u8 with (src plus 28), 24
+    Run mem write u8 with (src plus 29), 0
+    Run mem write u8 with (src plus 30), 0
+    Run mem write u8 with (src plus 31), 0
+    Run mem write u8 with (src plus 32), 0
+    Run mem write u8 with (src plus 33), 0
+    Run mem write u8 with (src plus 34), 24
+    Run mem write u8 with (src plus 35), 0
+    Run mem write u8 with (src plus 36), 0
+    Run mem write u8 with (src plus 37), 0
+    Run mem write u8 with (src plus 38), 196
+    Run mem write u8 with (src plus 39), 14
+    Run mem write u8 with (src plus 40), 0
+    Run mem write u8 with (src plus 41), 0
+    Run mem write u8 with (src plus 42), 196
+    Run mem write u8 with (src plus 43), 14
+    Run mem write u8 with (src plus 44), 0
+    Run mem write u8 with (src plus 45), 0
+    Run mem write u8 with (src plus 46), 0
+    Run mem write u8 with (src plus 47), 0
+    Run mem write u8 with (src plus 48), 0
+    Run mem write u8 with (src plus 49), 0
+    Run mem write u8 with (src plus 50), 0
+    Run mem write u8 with (src plus 51), 0
+    Run mem write u8 with (src plus 52), 0
+    Run mem write u8 with (src plus 53), 0
+    Run mem write u8 with (src plus 54), 255
+    Run mem write u8 with (src plus 55), 255
+    Run mem write u8 with (src plus 56), 255
+    Run mem write u8 with (src plus 57), 0
+    Run mem write u8 with (src plus 58), 0
+    Run mem write u8 with (src plus 59), 255
+    Run mem write u8 with (src plus 60), 255
+    Run mem write u8 with (src plus 61), 0
+    Run mem write u8 with (src plus 62), 0
+    Run mem write u8 with (src plus 63), 0
+    Run mem write u8 with (src plus 64), 0
+    Run mem write u8 with (src plus 65), 0
+    Run mem write u8 with (src plus 66), 0
+    Run mem write u8 with (src plus 67), 0
+    Run mem write u8 with (src plus 68), 255
+    Run mem write u8 with (src plus 69), 0
+    Run mem write u8 with (src plus 70), 255
+    Run mem write u8 with (src plus 71), 0
+    Run mem write u8 with (src plus 72), 255
+    Run mem write u8 with (src plus 73), 0
+    Run mem write u8 with (src plus 74), 0
+    Run mem write u8 with (src plus 75), 0
+    Run mem write u8 with (src plus 76), 0
+    Run mem write u8 with (src plus 77), 0
+    Run mem write u32 with (dst minus 4), 3735928559
+    Run mem write u8 with (dst plus 262144), 165
+    Run mem write u32 with (table minus 4), 3735928559
+    Run mem write u32 with (table plus 256), 3735928559
+    Run mem write u64 with meta, 123
+    Run mem write u64 with (meta plus 8), 123
+    Run mem write u64 with (meta plus 16), 123
+    Set rc to result of media decode with (src,78,dst,262144,table,meta,1)
+    Set ok to 1
+    If rc is not 3 or result of mem read u64 with (meta) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (table minus 4) is not 3735928559 or result of mem read u32 with (table plus 256) is not 3735928559
+        Set ok to 0
+    End if
+    Run media check with "BMP_RESERVED", ok, 1
+    # BMP_DIB_UNSUPPORTED
+    Run mem write u8 with (src plus 0), 66
+    Run mem write u8 with (src plus 1), 77
+    Run mem write u8 with (src plus 2), 78
+    Run mem write u8 with (src plus 3), 0
+    Run mem write u8 with (src plus 4), 0
+    Run mem write u8 with (src plus 5), 0
+    Run mem write u8 with (src plus 6), 0
+    Run mem write u8 with (src plus 7), 0
+    Run mem write u8 with (src plus 8), 0
+    Run mem write u8 with (src plus 9), 0
+    Run mem write u8 with (src plus 10), 54
+    Run mem write u8 with (src plus 11), 0
+    Run mem write u8 with (src plus 12), 0
+    Run mem write u8 with (src plus 13), 0
+    Run mem write u8 with (src plus 14), 108
+    Run mem write u8 with (src plus 15), 0
+    Run mem write u8 with (src plus 16), 0
+    Run mem write u8 with (src plus 17), 0
+    Run mem write u8 with (src plus 18), 3
+    Run mem write u8 with (src plus 19), 0
+    Run mem write u8 with (src plus 20), 0
+    Run mem write u8 with (src plus 21), 0
+    Run mem write u8 with (src plus 22), 2
+    Run mem write u8 with (src plus 23), 0
+    Run mem write u8 with (src plus 24), 0
+    Run mem write u8 with (src plus 25), 0
+    Run mem write u8 with (src plus 26), 1
+    Run mem write u8 with (src plus 27), 0
+    Run mem write u8 with (src plus 28), 24
+    Run mem write u8 with (src plus 29), 0
+    Run mem write u8 with (src plus 30), 0
+    Run mem write u8 with (src plus 31), 0
+    Run mem write u8 with (src plus 32), 0
+    Run mem write u8 with (src plus 33), 0
+    Run mem write u8 with (src plus 34), 24
+    Run mem write u8 with (src plus 35), 0
+    Run mem write u8 with (src plus 36), 0
+    Run mem write u8 with (src plus 37), 0
+    Run mem write u8 with (src plus 38), 196
+    Run mem write u8 with (src plus 39), 14
+    Run mem write u8 with (src plus 40), 0
+    Run mem write u8 with (src plus 41), 0
+    Run mem write u8 with (src plus 42), 196
+    Run mem write u8 with (src plus 43), 14
+    Run mem write u8 with (src plus 44), 0
+    Run mem write u8 with (src plus 45), 0
+    Run mem write u8 with (src plus 46), 0
+    Run mem write u8 with (src plus 47), 0
+    Run mem write u8 with (src plus 48), 0
+    Run mem write u8 with (src plus 49), 0
+    Run mem write u8 with (src plus 50), 0
+    Run mem write u8 with (src plus 51), 0
+    Run mem write u8 with (src plus 52), 0
+    Run mem write u8 with (src plus 53), 0
+    Run mem write u8 with (src plus 54), 255
+    Run mem write u8 with (src plus 55), 255
+    Run mem write u8 with (src plus 56), 255
+    Run mem write u8 with (src plus 57), 0
+    Run mem write u8 with (src plus 58), 0
+    Run mem write u8 with (src plus 59), 255
+    Run mem write u8 with (src plus 60), 255
+    Run mem write u8 with (src plus 61), 0
+    Run mem write u8 with (src plus 62), 0
+    Run mem write u8 with (src plus 63), 0
+    Run mem write u8 with (src plus 64), 0
+    Run mem write u8 with (src plus 65), 0
+    Run mem write u8 with (src plus 66), 0
+    Run mem write u8 with (src plus 67), 0
+    Run mem write u8 with (src plus 68), 255
+    Run mem write u8 with (src plus 69), 0
+    Run mem write u8 with (src plus 70), 255
+    Run mem write u8 with (src plus 71), 0
+    Run mem write u8 with (src plus 72), 255
+    Run mem write u8 with (src plus 73), 0
+    Run mem write u8 with (src plus 74), 0
+    Run mem write u8 with (src plus 75), 0
+    Run mem write u8 with (src plus 76), 0
+    Run mem write u8 with (src plus 77), 0
+    Run mem write u32 with (dst minus 4), 3735928559
+    Run mem write u8 with (dst plus 262144), 165
+    Run mem write u32 with (table minus 4), 3735928559
+    Run mem write u32 with (table plus 256), 3735928559
+    Run mem write u64 with meta, 123
+    Run mem write u64 with (meta plus 8), 123
+    Run mem write u64 with (meta plus 16), 123
+    Set rc to result of media decode with (src,78,dst,262144,table,meta,1)
+    Set ok to 1
+    If rc is not 2 or result of mem read u64 with (meta) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (table minus 4) is not 3735928559 or result of mem read u32 with (table plus 256) is not 3735928559
+        Set ok to 0
+    End if
+    Run media check with "BMP_DIB_UNSUPPORTED", ok, 1
+    # BMP_BAD_OFFSET
+    Run mem write u8 with (src plus 0), 66
+    Run mem write u8 with (src plus 1), 77
+    Run mem write u8 with (src plus 2), 78
+    Run mem write u8 with (src plus 3), 0
+    Run mem write u8 with (src plus 4), 0
+    Run mem write u8 with (src plus 5), 0
+    Run mem write u8 with (src plus 6), 0
+    Run mem write u8 with (src plus 7), 0
+    Run mem write u8 with (src plus 8), 0
+    Run mem write u8 with (src plus 9), 0
+    Run mem write u8 with (src plus 10), 255
+    Run mem write u8 with (src plus 11), 255
+    Run mem write u8 with (src plus 12), 255
+    Run mem write u8 with (src plus 13), 255
+    Run mem write u8 with (src plus 14), 40
+    Run mem write u8 with (src plus 15), 0
+    Run mem write u8 with (src plus 16), 0
+    Run mem write u8 with (src plus 17), 0
+    Run mem write u8 with (src plus 18), 3
+    Run mem write u8 with (src plus 19), 0
+    Run mem write u8 with (src plus 20), 0
+    Run mem write u8 with (src plus 21), 0
+    Run mem write u8 with (src plus 22), 2
+    Run mem write u8 with (src plus 23), 0
+    Run mem write u8 with (src plus 24), 0
+    Run mem write u8 with (src plus 25), 0
+    Run mem write u8 with (src plus 26), 1
+    Run mem write u8 with (src plus 27), 0
+    Run mem write u8 with (src plus 28), 24
+    Run mem write u8 with (src plus 29), 0
+    Run mem write u8 with (src plus 30), 0
+    Run mem write u8 with (src plus 31), 0
+    Run mem write u8 with (src plus 32), 0
+    Run mem write u8 with (src plus 33), 0
+    Run mem write u8 with (src plus 34), 24
+    Run mem write u8 with (src plus 35), 0
+    Run mem write u8 with (src plus 36), 0
+    Run mem write u8 with (src plus 37), 0
+    Run mem write u8 with (src plus 38), 196
+    Run mem write u8 with (src plus 39), 14
+    Run mem write u8 with (src plus 40), 0
+    Run mem write u8 with (src plus 41), 0
+    Run mem write u8 with (src plus 42), 196
+    Run mem write u8 with (src plus 43), 14
+    Run mem write u8 with (src plus 44), 0
+    Run mem write u8 with (src plus 45), 0
+    Run mem write u8 with (src plus 46), 0
+    Run mem write u8 with (src plus 47), 0
+    Run mem write u8 with (src plus 48), 0
+    Run mem write u8 with (src plus 49), 0
+    Run mem write u8 with (src plus 50), 0
+    Run mem write u8 with (src plus 51), 0
+    Run mem write u8 with (src plus 52), 0
+    Run mem write u8 with (src plus 53), 0
+    Run mem write u8 with (src plus 54), 255
+    Run mem write u8 with (src plus 55), 255
+    Run mem write u8 with (src plus 56), 255
+    Run mem write u8 with (src plus 57), 0
+    Run mem write u8 with (src plus 58), 0
+    Run mem write u8 with (src plus 59), 255
+    Run mem write u8 with (src plus 60), 255
+    Run mem write u8 with (src plus 61), 0
+    Run mem write u8 with (src plus 62), 0
+    Run mem write u8 with (src plus 63), 0
+    Run mem write u8 with (src plus 64), 0
+    Run mem write u8 with (src plus 65), 0
+    Run mem write u8 with (src plus 66), 0
+    Run mem write u8 with (src plus 67), 0
+    Run mem write u8 with (src plus 68), 255
+    Run mem write u8 with (src plus 69), 0
+    Run mem write u8 with (src plus 70), 255
+    Run mem write u8 with (src plus 71), 0
+    Run mem write u8 with (src plus 72), 255
+    Run mem write u8 with (src plus 73), 0
+    Run mem write u8 with (src plus 74), 0
+    Run mem write u8 with (src plus 75), 0
+    Run mem write u8 with (src plus 76), 0
+    Run mem write u8 with (src plus 77), 0
+    Run mem write u32 with (dst minus 4), 3735928559
+    Run mem write u8 with (dst plus 262144), 165
+    Run mem write u32 with (table minus 4), 3735928559
+    Run mem write u32 with (table plus 256), 3735928559
+    Run mem write u64 with meta, 123
+    Run mem write u64 with (meta plus 8), 123
+    Run mem write u64 with (meta plus 16), 123
+    Set rc to result of media decode with (src,78,dst,262144,table,meta,1)
+    Set ok to 1
+    If rc is not 3 or result of mem read u64 with (meta) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (table minus 4) is not 3735928559 or result of mem read u32 with (table plus 256) is not 3735928559
+        Set ok to 0
+    End if
+    Run media check with "BMP_BAD_OFFSET", ok, 1
+    # BMP_OFFSET_BEFORE_HEADER
+    Run mem write u8 with (src plus 0), 66
+    Run mem write u8 with (src plus 1), 77
+    Run mem write u8 with (src plus 2), 78
+    Run mem write u8 with (src plus 3), 0
+    Run mem write u8 with (src plus 4), 0
+    Run mem write u8 with (src plus 5), 0
+    Run mem write u8 with (src plus 6), 0
+    Run mem write u8 with (src plus 7), 0
+    Run mem write u8 with (src plus 8), 0
+    Run mem write u8 with (src plus 9), 0
+    Run mem write u8 with (src plus 10), 53
+    Run mem write u8 with (src plus 11), 0
+    Run mem write u8 with (src plus 12), 0
+    Run mem write u8 with (src plus 13), 0
+    Run mem write u8 with (src plus 14), 40
+    Run mem write u8 with (src plus 15), 0
+    Run mem write u8 with (src plus 16), 0
+    Run mem write u8 with (src plus 17), 0
+    Run mem write u8 with (src plus 18), 3
+    Run mem write u8 with (src plus 19), 0
+    Run mem write u8 with (src plus 20), 0
+    Run mem write u8 with (src plus 21), 0
+    Run mem write u8 with (src plus 22), 2
+    Run mem write u8 with (src plus 23), 0
+    Run mem write u8 with (src plus 24), 0
+    Run mem write u8 with (src plus 25), 0
+    Run mem write u8 with (src plus 26), 1
+    Run mem write u8 with (src plus 27), 0
+    Run mem write u8 with (src plus 28), 24
+    Run mem write u8 with (src plus 29), 0
+    Run mem write u8 with (src plus 30), 0
+    Run mem write u8 with (src plus 31), 0
+    Run mem write u8 with (src plus 32), 0
+    Run mem write u8 with (src plus 33), 0
+    Run mem write u8 with (src plus 34), 24
+    Run mem write u8 with (src plus 35), 0
+    Run mem write u8 with (src plus 36), 0
+    Run mem write u8 with (src plus 37), 0
+    Run mem write u8 with (src plus 38), 196
+    Run mem write u8 with (src plus 39), 14
+    Run mem write u8 with (src plus 40), 0
+    Run mem write u8 with (src plus 41), 0
+    Run mem write u8 with (src plus 42), 196
+    Run mem write u8 with (src plus 43), 14
+    Run mem write u8 with (src plus 44), 0
+    Run mem write u8 with (src plus 45), 0
+    Run mem write u8 with (src plus 46), 0
+    Run mem write u8 with (src plus 47), 0
+    Run mem write u8 with (src plus 48), 0
+    Run mem write u8 with (src plus 49), 0
+    Run mem write u8 with (src plus 50), 0
+    Run mem write u8 with (src plus 51), 0
+    Run mem write u8 with (src plus 52), 0
+    Run mem write u8 with (src plus 53), 0
+    Run mem write u8 with (src plus 54), 255
+    Run mem write u8 with (src plus 55), 255
+    Run mem write u8 with (src plus 56), 255
+    Run mem write u8 with (src plus 57), 0
+    Run mem write u8 with (src plus 58), 0
+    Run mem write u8 with (src plus 59), 255
+    Run mem write u8 with (src plus 60), 255
+    Run mem write u8 with (src plus 61), 0
+    Run mem write u8 with (src plus 62), 0
+    Run mem write u8 with (src plus 63), 0
+    Run mem write u8 with (src plus 64), 0
+    Run mem write u8 with (src plus 65), 0
+    Run mem write u8 with (src plus 66), 0
+    Run mem write u8 with (src plus 67), 0
+    Run mem write u8 with (src plus 68), 255
+    Run mem write u8 with (src plus 69), 0
+    Run mem write u8 with (src plus 70), 255
+    Run mem write u8 with (src plus 71), 0
+    Run mem write u8 with (src plus 72), 255
+    Run mem write u8 with (src plus 73), 0
+    Run mem write u8 with (src plus 74), 0
+    Run mem write u8 with (src plus 75), 0
+    Run mem write u8 with (src plus 76), 0
+    Run mem write u8 with (src plus 77), 0
+    Run mem write u32 with (dst minus 4), 3735928559
+    Run mem write u8 with (dst plus 262144), 165
+    Run mem write u32 with (table minus 4), 3735928559
+    Run mem write u32 with (table plus 256), 3735928559
+    Run mem write u64 with meta, 123
+    Run mem write u64 with (meta plus 8), 123
+    Run mem write u64 with (meta plus 16), 123
+    Set rc to result of media decode with (src,78,dst,262144,table,meta,1)
+    Set ok to 1
+    If rc is not 3 or result of mem read u64 with (meta) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (table minus 4) is not 3735928559 or result of mem read u32 with (table plus 256) is not 3735928559
+        Set ok to 0
+    End if
+    Run media check with "BMP_OFFSET_BEFORE_HEADER", ok, 1
+    # BMP_ZERO_WIDTH
+    Run mem write u8 with (src plus 0), 66
+    Run mem write u8 with (src plus 1), 77
+    Run mem write u8 with (src plus 2), 78
+    Run mem write u8 with (src plus 3), 0
+    Run mem write u8 with (src plus 4), 0
+    Run mem write u8 with (src plus 5), 0
+    Run mem write u8 with (src plus 6), 0
+    Run mem write u8 with (src plus 7), 0
+    Run mem write u8 with (src plus 8), 0
+    Run mem write u8 with (src plus 9), 0
+    Run mem write u8 with (src plus 10), 54
+    Run mem write u8 with (src plus 11), 0
+    Run mem write u8 with (src plus 12), 0
+    Run mem write u8 with (src plus 13), 0
+    Run mem write u8 with (src plus 14), 40
+    Run mem write u8 with (src plus 15), 0
+    Run mem write u8 with (src plus 16), 0
+    Run mem write u8 with (src plus 17), 0
+    Run mem write u8 with (src plus 18), 0
+    Run mem write u8 with (src plus 19), 0
+    Run mem write u8 with (src plus 20), 0
+    Run mem write u8 with (src plus 21), 0
+    Run mem write u8 with (src plus 22), 2
+    Run mem write u8 with (src plus 23), 0
+    Run mem write u8 with (src plus 24), 0
+    Run mem write u8 with (src plus 25), 0
+    Run mem write u8 with (src plus 26), 1
+    Run mem write u8 with (src plus 27), 0
+    Run mem write u8 with (src plus 28), 24
+    Run mem write u8 with (src plus 29), 0
+    Run mem write u8 with (src plus 30), 0
+    Run mem write u8 with (src plus 31), 0
+    Run mem write u8 with (src plus 32), 0
+    Run mem write u8 with (src plus 33), 0
+    Run mem write u8 with (src plus 34), 24
+    Run mem write u8 with (src plus 35), 0
+    Run mem write u8 with (src plus 36), 0
+    Run mem write u8 with (src plus 37), 0
+    Run mem write u8 with (src plus 38), 196
+    Run mem write u8 with (src plus 39), 14
+    Run mem write u8 with (src plus 40), 0
+    Run mem write u8 with (src plus 41), 0
+    Run mem write u8 with (src plus 42), 196
+    Run mem write u8 with (src plus 43), 14
+    Run mem write u8 with (src plus 44), 0
+    Run mem write u8 with (src plus 45), 0
+    Run mem write u8 with (src plus 46), 0
+    Run mem write u8 with (src plus 47), 0
+    Run mem write u8 with (src plus 48), 0
+    Run mem write u8 with (src plus 49), 0
+    Run mem write u8 with (src plus 50), 0
+    Run mem write u8 with (src plus 51), 0
+    Run mem write u8 with (src plus 52), 0
+    Run mem write u8 with (src plus 53), 0
+    Run mem write u8 with (src plus 54), 255
+    Run mem write u8 with (src plus 55), 255
+    Run mem write u8 with (src plus 56), 255
+    Run mem write u8 with (src plus 57), 0
+    Run mem write u8 with (src plus 58), 0
+    Run mem write u8 with (src plus 59), 255
+    Run mem write u8 with (src plus 60), 255
+    Run mem write u8 with (src plus 61), 0
+    Run mem write u8 with (src plus 62), 0
+    Run mem write u8 with (src plus 63), 0
+    Run mem write u8 with (src plus 64), 0
+    Run mem write u8 with (src plus 65), 0
+    Run mem write u8 with (src plus 66), 0
+    Run mem write u8 with (src plus 67), 0
+    Run mem write u8 with (src plus 68), 255
+    Run mem write u8 with (src plus 69), 0
+    Run mem write u8 with (src plus 70), 255
+    Run mem write u8 with (src plus 71), 0
+    Run mem write u8 with (src plus 72), 255
+    Run mem write u8 with (src plus 73), 0
+    Run mem write u8 with (src plus 74), 0
+    Run mem write u8 with (src plus 75), 0
+    Run mem write u8 with (src plus 76), 0
+    Run mem write u8 with (src plus 77), 0
+    Run mem write u32 with (dst minus 4), 3735928559
+    Run mem write u8 with (dst plus 262144), 165
+    Run mem write u32 with (table minus 4), 3735928559
+    Run mem write u32 with (table plus 256), 3735928559
+    Run mem write u64 with meta, 123
+    Run mem write u64 with (meta plus 8), 123
+    Run mem write u64 with (meta plus 16), 123
+    Set rc to result of media decode with (src,78,dst,262144,table,meta,1)
+    Set ok to 1
+    If rc is not 4 or result of mem read u64 with (meta) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (table minus 4) is not 3735928559 or result of mem read u32 with (table plus 256) is not 3735928559
+        Set ok to 0
+    End if
+    Run media check with "BMP_ZERO_WIDTH", ok, 1
+    # BMP_NEGATIVE_WIDTH
+    Run mem write u8 with (src plus 0), 66
+    Run mem write u8 with (src plus 1), 77
+    Run mem write u8 with (src plus 2), 78
+    Run mem write u8 with (src plus 3), 0
+    Run mem write u8 with (src plus 4), 0
+    Run mem write u8 with (src plus 5), 0
+    Run mem write u8 with (src plus 6), 0
+    Run mem write u8 with (src plus 7), 0
+    Run mem write u8 with (src plus 8), 0
+    Run mem write u8 with (src plus 9), 0
+    Run mem write u8 with (src plus 10), 54
+    Run mem write u8 with (src plus 11), 0
+    Run mem write u8 with (src plus 12), 0
+    Run mem write u8 with (src plus 13), 0
+    Run mem write u8 with (src plus 14), 40
+    Run mem write u8 with (src plus 15), 0
+    Run mem write u8 with (src plus 16), 0
+    Run mem write u8 with (src plus 17), 0
+    Run mem write u8 with (src plus 18), 255
+    Run mem write u8 with (src plus 19), 255
+    Run mem write u8 with (src plus 20), 255
+    Run mem write u8 with (src plus 21), 255
+    Run mem write u8 with (src plus 22), 2
+    Run mem write u8 with (src plus 23), 0
+    Run mem write u8 with (src plus 24), 0
+    Run mem write u8 with (src plus 25), 0
+    Run mem write u8 with (src plus 26), 1
+    Run mem write u8 with (src plus 27), 0
+    Run mem write u8 with (src plus 28), 24
+    Run mem write u8 with (src plus 29), 0
+    Run mem write u8 with (src plus 30), 0
+    Run mem write u8 with (src plus 31), 0
+    Run mem write u8 with (src plus 32), 0
+    Run mem write u8 with (src plus 33), 0
+    Run mem write u8 with (src plus 34), 24
+    Run mem write u8 with (src plus 35), 0
+    Run mem write u8 with (src plus 36), 0
+    Run mem write u8 with (src plus 37), 0
+    Run mem write u8 with (src plus 38), 196
+    Run mem write u8 with (src plus 39), 14
+    Run mem write u8 with (src plus 40), 0
+    Run mem write u8 with (src plus 41), 0
+    Run mem write u8 with (src plus 42), 196
+    Run mem write u8 with (src plus 43), 14
+    Run mem write u8 with (src plus 44), 0
+    Run mem write u8 with (src plus 45), 0
+    Run mem write u8 with (src plus 46), 0
+    Run mem write u8 with (src plus 47), 0
+    Run mem write u8 with (src plus 48), 0
+    Run mem write u8 with (src plus 49), 0
+    Run mem write u8 with (src plus 50), 0
+    Run mem write u8 with (src plus 51), 0
+    Run mem write u8 with (src plus 52), 0
+    Run mem write u8 with (src plus 53), 0
+    Run mem write u8 with (src plus 54), 255
+    Run mem write u8 with (src plus 55), 255
+    Run mem write u8 with (src plus 56), 255
+    Run mem write u8 with (src plus 57), 0
+    Run mem write u8 with (src plus 58), 0
+    Run mem write u8 with (src plus 59), 255
+    Run mem write u8 with (src plus 60), 255
+    Run mem write u8 with (src plus 61), 0
+    Run mem write u8 with (src plus 62), 0
+    Run mem write u8 with (src plus 63), 0
+    Run mem write u8 with (src plus 64), 0
+    Run mem write u8 with (src plus 65), 0
+    Run mem write u8 with (src plus 66), 0
+    Run mem write u8 with (src plus 67), 0
+    Run mem write u8 with (src plus 68), 255
+    Run mem write u8 with (src plus 69), 0
+    Run mem write u8 with (src plus 70), 255
+    Run mem write u8 with (src plus 71), 0
+    Run mem write u8 with (src plus 72), 255
+    Run mem write u8 with (src plus 73), 0
+    Run mem write u8 with (src plus 74), 0
+    Run mem write u8 with (src plus 75), 0
+    Run mem write u8 with (src plus 76), 0
+    Run mem write u8 with (src plus 77), 0
+    Run mem write u32 with (dst minus 4), 3735928559
+    Run mem write u8 with (dst plus 262144), 165
+    Run mem write u32 with (table minus 4), 3735928559
+    Run mem write u32 with (table plus 256), 3735928559
+    Run mem write u64 with meta, 123
+    Run mem write u64 with (meta plus 8), 123
+    Run mem write u64 with (meta plus 16), 123
+    Set rc to result of media decode with (src,78,dst,262144,table,meta,1)
+    Set ok to 1
+    If rc is not 4 or result of mem read u64 with (meta) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (table minus 4) is not 3735928559 or result of mem read u32 with (table plus 256) is not 3735928559
+        Set ok to 0
+    End if
+    Run media check with "BMP_NEGATIVE_WIDTH", ok, 1
+    # BMP_MIN_INT_HEIGHT
+    Run mem write u8 with (src plus 0), 66
+    Run mem write u8 with (src plus 1), 77
+    Run mem write u8 with (src plus 2), 78
+    Run mem write u8 with (src plus 3), 0
+    Run mem write u8 with (src plus 4), 0
+    Run mem write u8 with (src plus 5), 0
+    Run mem write u8 with (src plus 6), 0
+    Run mem write u8 with (src plus 7), 0
+    Run mem write u8 with (src plus 8), 0
+    Run mem write u8 with (src plus 9), 0
+    Run mem write u8 with (src plus 10), 54
+    Run mem write u8 with (src plus 11), 0
+    Run mem write u8 with (src plus 12), 0
+    Run mem write u8 with (src plus 13), 0
+    Run mem write u8 with (src plus 14), 40
+    Run mem write u8 with (src plus 15), 0
+    Run mem write u8 with (src plus 16), 0
+    Run mem write u8 with (src plus 17), 0
+    Run mem write u8 with (src plus 18), 3
+    Run mem write u8 with (src plus 19), 0
+    Run mem write u8 with (src plus 20), 0
+    Run mem write u8 with (src plus 21), 0
+    Run mem write u8 with (src plus 22), 0
+    Run mem write u8 with (src plus 23), 0
+    Run mem write u8 with (src plus 24), 0
+    Run mem write u8 with (src plus 25), 128
+    Run mem write u8 with (src plus 26), 1
+    Run mem write u8 with (src plus 27), 0
+    Run mem write u8 with (src plus 28), 24
+    Run mem write u8 with (src plus 29), 0
+    Run mem write u8 with (src plus 30), 0
+    Run mem write u8 with (src plus 31), 0
+    Run mem write u8 with (src plus 32), 0
+    Run mem write u8 with (src plus 33), 0
+    Run mem write u8 with (src plus 34), 24
+    Run mem write u8 with (src plus 35), 0
+    Run mem write u8 with (src plus 36), 0
+    Run mem write u8 with (src plus 37), 0
+    Run mem write u8 with (src plus 38), 196
+    Run mem write u8 with (src plus 39), 14
+    Run mem write u8 with (src plus 40), 0
+    Run mem write u8 with (src plus 41), 0
+    Run mem write u8 with (src plus 42), 196
+    Run mem write u8 with (src plus 43), 14
+    Run mem write u8 with (src plus 44), 0
+    Run mem write u8 with (src plus 45), 0
+    Run mem write u8 with (src plus 46), 0
+    Run mem write u8 with (src plus 47), 0
+    Run mem write u8 with (src plus 48), 0
+    Run mem write u8 with (src plus 49), 0
+    Run mem write u8 with (src plus 50), 0
+    Run mem write u8 with (src plus 51), 0
+    Run mem write u8 with (src plus 52), 0
+    Run mem write u8 with (src plus 53), 0
+    Run mem write u8 with (src plus 54), 255
+    Run mem write u8 with (src plus 55), 255
+    Run mem write u8 with (src plus 56), 255
+    Run mem write u8 with (src plus 57), 0
+    Run mem write u8 with (src plus 58), 0
+    Run mem write u8 with (src plus 59), 255
+    Run mem write u8 with (src plus 60), 255
+    Run mem write u8 with (src plus 61), 0
+    Run mem write u8 with (src plus 62), 0
+    Run mem write u8 with (src plus 63), 0
+    Run mem write u8 with (src plus 64), 0
+    Run mem write u8 with (src plus 65), 0
+    Run mem write u8 with (src plus 66), 0
+    Run mem write u8 with (src plus 67), 0
+    Run mem write u8 with (src plus 68), 255
+    Run mem write u8 with (src plus 69), 0
+    Run mem write u8 with (src plus 70), 255
+    Run mem write u8 with (src plus 71), 0
+    Run mem write u8 with (src plus 72), 255
+    Run mem write u8 with (src plus 73), 0
+    Run mem write u8 with (src plus 74), 0
+    Run mem write u8 with (src plus 75), 0
+    Run mem write u8 with (src plus 76), 0
+    Run mem write u8 with (src plus 77), 0
+    Run mem write u32 with (dst minus 4), 3735928559
+    Run mem write u8 with (dst plus 262144), 165
+    Run mem write u32 with (table minus 4), 3735928559
+    Run mem write u32 with (table plus 256), 3735928559
+    Run mem write u64 with meta, 123
+    Run mem write u64 with (meta plus 8), 123
+    Run mem write u64 with (meta plus 16), 123
+    Set rc to result of media decode with (src,78,dst,262144,table,meta,1)
+    Set ok to 1
+    If rc is not 4 or result of mem read u64 with (meta) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (table minus 4) is not 3735928559 or result of mem read u32 with (table plus 256) is not 3735928559
+        Set ok to 0
+    End if
+    Run media check with "BMP_MIN_INT_HEIGHT", ok, 1
+    # BMP_HEIGHT_LIMIT
+    Run mem write u8 with (src plus 0), 66
+    Run mem write u8 with (src plus 1), 77
+    Run mem write u8 with (src plus 2), 78
+    Run mem write u8 with (src plus 3), 0
+    Run mem write u8 with (src plus 4), 0
+    Run mem write u8 with (src plus 5), 0
+    Run mem write u8 with (src plus 6), 0
+    Run mem write u8 with (src plus 7), 0
+    Run mem write u8 with (src plus 8), 0
+    Run mem write u8 with (src plus 9), 0
+    Run mem write u8 with (src plus 10), 54
+    Run mem write u8 with (src plus 11), 0
+    Run mem write u8 with (src plus 12), 0
+    Run mem write u8 with (src plus 13), 0
+    Run mem write u8 with (src plus 14), 40
+    Run mem write u8 with (src plus 15), 0
+    Run mem write u8 with (src plus 16), 0
+    Run mem write u8 with (src plus 17), 0
+    Run mem write u8 with (src plus 18), 3
+    Run mem write u8 with (src plus 19), 0
+    Run mem write u8 with (src plus 20), 0
+    Run mem write u8 with (src plus 21), 0
+    Run mem write u8 with (src plus 22), 1
+    Run mem write u8 with (src plus 23), 1
+    Run mem write u8 with (src plus 24), 0
+    Run mem write u8 with (src plus 25), 0
+    Run mem write u8 with (src plus 26), 1
+    Run mem write u8 with (src plus 27), 0
+    Run mem write u8 with (src plus 28), 24
+    Run mem write u8 with (src plus 29), 0
+    Run mem write u8 with (src plus 30), 0
+    Run mem write u8 with (src plus 31), 0
+    Run mem write u8 with (src plus 32), 0
+    Run mem write u8 with (src plus 33), 0
+    Run mem write u8 with (src plus 34), 24
+    Run mem write u8 with (src plus 35), 0
+    Run mem write u8 with (src plus 36), 0
+    Run mem write u8 with (src plus 37), 0
+    Run mem write u8 with (src plus 38), 196
+    Run mem write u8 with (src plus 39), 14
+    Run mem write u8 with (src plus 40), 0
+    Run mem write u8 with (src plus 41), 0
+    Run mem write u8 with (src plus 42), 196
+    Run mem write u8 with (src plus 43), 14
+    Run mem write u8 with (src plus 44), 0
+    Run mem write u8 with (src plus 45), 0
+    Run mem write u8 with (src plus 46), 0
+    Run mem write u8 with (src plus 47), 0
+    Run mem write u8 with (src plus 48), 0
+    Run mem write u8 with (src plus 49), 0
+    Run mem write u8 with (src plus 50), 0
+    Run mem write u8 with (src plus 51), 0
+    Run mem write u8 with (src plus 52), 0
+    Run mem write u8 with (src plus 53), 0
+    Run mem write u8 with (src plus 54), 255
+    Run mem write u8 with (src plus 55), 255
+    Run mem write u8 with (src plus 56), 255
+    Run mem write u8 with (src plus 57), 0
+    Run mem write u8 with (src plus 58), 0
+    Run mem write u8 with (src plus 59), 255
+    Run mem write u8 with (src plus 60), 255
+    Run mem write u8 with (src plus 61), 0
+    Run mem write u8 with (src plus 62), 0
+    Run mem write u8 with (src plus 63), 0
+    Run mem write u8 with (src plus 64), 0
+    Run mem write u8 with (src plus 65), 0
+    Run mem write u8 with (src plus 66), 0
+    Run mem write u8 with (src plus 67), 0
+    Run mem write u8 with (src plus 68), 255
+    Run mem write u8 with (src plus 69), 0
+    Run mem write u8 with (src plus 70), 255
+    Run mem write u8 with (src plus 71), 0
+    Run mem write u8 with (src plus 72), 255
+    Run mem write u8 with (src plus 73), 0
+    Run mem write u8 with (src plus 74), 0
+    Run mem write u8 with (src plus 75), 0
+    Run mem write u8 with (src plus 76), 0
+    Run mem write u8 with (src plus 77), 0
+    Run mem write u32 with (dst minus 4), 3735928559
+    Run mem write u8 with (dst plus 262144), 165
+    Run mem write u32 with (table minus 4), 3735928559
+    Run mem write u32 with (table plus 256), 3735928559
+    Run mem write u64 with meta, 123
+    Run mem write u64 with (meta plus 8), 123
+    Run mem write u64 with (meta plus 16), 123
+    Set rc to result of media decode with (src,78,dst,262144,table,meta,1)
+    Set ok to 1
+    If rc is not 4 or result of mem read u64 with (meta) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (table minus 4) is not 3735928559 or result of mem read u32 with (table plus 256) is not 3735928559
+        Set ok to 0
+    End if
+    Run media check with "BMP_HEIGHT_LIMIT", ok, 1
+    # BMP_ZERO_HEIGHT
+    Run mem write u8 with (src plus 0), 66
+    Run mem write u8 with (src plus 1), 77
+    Run mem write u8 with (src plus 2), 78
+    Run mem write u8 with (src plus 3), 0
+    Run mem write u8 with (src plus 4), 0
+    Run mem write u8 with (src plus 5), 0
+    Run mem write u8 with (src plus 6), 0
+    Run mem write u8 with (src plus 7), 0
+    Run mem write u8 with (src plus 8), 0
+    Run mem write u8 with (src plus 9), 0
+    Run mem write u8 with (src plus 10), 54
+    Run mem write u8 with (src plus 11), 0
+    Run mem write u8 with (src plus 12), 0
+    Run mem write u8 with (src plus 13), 0
+    Run mem write u8 with (src plus 14), 40
+    Run mem write u8 with (src plus 15), 0
+    Run mem write u8 with (src plus 16), 0
+    Run mem write u8 with (src plus 17), 0
+    Run mem write u8 with (src plus 18), 3
+    Run mem write u8 with (src plus 19), 0
+    Run mem write u8 with (src plus 20), 0
+    Run mem write u8 with (src plus 21), 0
+    Run mem write u8 with (src plus 22), 0
+    Run mem write u8 with (src plus 23), 0
+    Run mem write u8 with (src plus 24), 0
+    Run mem write u8 with (src plus 25), 0
+    Run mem write u8 with (src plus 26), 1
+    Run mem write u8 with (src plus 27), 0
+    Run mem write u8 with (src plus 28), 24
+    Run mem write u8 with (src plus 29), 0
+    Run mem write u8 with (src plus 30), 0
+    Run mem write u8 with (src plus 31), 0
+    Run mem write u8 with (src plus 32), 0
+    Run mem write u8 with (src plus 33), 0
+    Run mem write u8 with (src plus 34), 24
+    Run mem write u8 with (src plus 35), 0
+    Run mem write u8 with (src plus 36), 0
+    Run mem write u8 with (src plus 37), 0
+    Run mem write u8 with (src plus 38), 196
+    Run mem write u8 with (src plus 39), 14
+    Run mem write u8 with (src plus 40), 0
+    Run mem write u8 with (src plus 41), 0
+    Run mem write u8 with (src plus 42), 196
+    Run mem write u8 with (src plus 43), 14
+    Run mem write u8 with (src plus 44), 0
+    Run mem write u8 with (src plus 45), 0
+    Run mem write u8 with (src plus 46), 0
+    Run mem write u8 with (src plus 47), 0
+    Run mem write u8 with (src plus 48), 0
+    Run mem write u8 with (src plus 49), 0
+    Run mem write u8 with (src plus 50), 0
+    Run mem write u8 with (src plus 51), 0
+    Run mem write u8 with (src plus 52), 0
+    Run mem write u8 with (src plus 53), 0
+    Run mem write u8 with (src plus 54), 255
+    Run mem write u8 with (src plus 55), 255
+    Run mem write u8 with (src plus 56), 255
+    Run mem write u8 with (src plus 57), 0
+    Run mem write u8 with (src plus 58), 0
+    Run mem write u8 with (src plus 59), 255
+    Run mem write u8 with (src plus 60), 255
+    Run mem write u8 with (src plus 61), 0
+    Run mem write u8 with (src plus 62), 0
+    Run mem write u8 with (src plus 63), 0
+    Run mem write u8 with (src plus 64), 0
+    Run mem write u8 with (src plus 65), 0
+    Run mem write u8 with (src plus 66), 0
+    Run mem write u8 with (src plus 67), 0
+    Run mem write u8 with (src plus 68), 255
+    Run mem write u8 with (src plus 69), 0
+    Run mem write u8 with (src plus 70), 255
+    Run mem write u8 with (src plus 71), 0
+    Run mem write u8 with (src plus 72), 255
+    Run mem write u8 with (src plus 73), 0
+    Run mem write u8 with (src plus 74), 0
+    Run mem write u8 with (src plus 75), 0
+    Run mem write u8 with (src plus 76), 0
+    Run mem write u8 with (src plus 77), 0
+    Run mem write u32 with (dst minus 4), 3735928559
+    Run mem write u8 with (dst plus 262144), 165
+    Run mem write u32 with (table minus 4), 3735928559
+    Run mem write u32 with (table plus 256), 3735928559
+    Run mem write u64 with meta, 123
+    Run mem write u64 with (meta plus 8), 123
+    Run mem write u64 with (meta plus 16), 123
+    Set rc to result of media decode with (src,78,dst,262144,table,meta,1)
+    Set ok to 1
+    If rc is not 4 or result of mem read u64 with (meta) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (table minus 4) is not 3735928559 or result of mem read u32 with (table plus 256) is not 3735928559
+        Set ok to 0
+    End if
+    Run media check with "BMP_ZERO_HEIGHT", ok, 1
+    # BMP_PLANES
+    Run mem write u8 with (src plus 0), 66
+    Run mem write u8 with (src plus 1), 77
+    Run mem write u8 with (src plus 2), 78
+    Run mem write u8 with (src plus 3), 0
+    Run mem write u8 with (src plus 4), 0
+    Run mem write u8 with (src plus 5), 0
+    Run mem write u8 with (src plus 6), 0
+    Run mem write u8 with (src plus 7), 0
+    Run mem write u8 with (src plus 8), 0
+    Run mem write u8 with (src plus 9), 0
+    Run mem write u8 with (src plus 10), 54
+    Run mem write u8 with (src plus 11), 0
+    Run mem write u8 with (src plus 12), 0
+    Run mem write u8 with (src plus 13), 0
+    Run mem write u8 with (src plus 14), 40
+    Run mem write u8 with (src plus 15), 0
+    Run mem write u8 with (src plus 16), 0
+    Run mem write u8 with (src plus 17), 0
+    Run mem write u8 with (src plus 18), 3
+    Run mem write u8 with (src plus 19), 0
+    Run mem write u8 with (src plus 20), 0
+    Run mem write u8 with (src plus 21), 0
+    Run mem write u8 with (src plus 22), 2
+    Run mem write u8 with (src plus 23), 0
+    Run mem write u8 with (src plus 24), 0
+    Run mem write u8 with (src plus 25), 0
+    Run mem write u8 with (src plus 26), 2
+    Run mem write u8 with (src plus 27), 0
+    Run mem write u8 with (src plus 28), 24
+    Run mem write u8 with (src plus 29), 0
+    Run mem write u8 with (src plus 30), 0
+    Run mem write u8 with (src plus 31), 0
+    Run mem write u8 with (src plus 32), 0
+    Run mem write u8 with (src plus 33), 0
+    Run mem write u8 with (src plus 34), 24
+    Run mem write u8 with (src plus 35), 0
+    Run mem write u8 with (src plus 36), 0
+    Run mem write u8 with (src plus 37), 0
+    Run mem write u8 with (src plus 38), 196
+    Run mem write u8 with (src plus 39), 14
+    Run mem write u8 with (src plus 40), 0
+    Run mem write u8 with (src plus 41), 0
+    Run mem write u8 with (src plus 42), 196
+    Run mem write u8 with (src plus 43), 14
+    Run mem write u8 with (src plus 44), 0
+    Run mem write u8 with (src plus 45), 0
+    Run mem write u8 with (src plus 46), 0
+    Run mem write u8 with (src plus 47), 0
+    Run mem write u8 with (src plus 48), 0
+    Run mem write u8 with (src plus 49), 0
+    Run mem write u8 with (src plus 50), 0
+    Run mem write u8 with (src plus 51), 0
+    Run mem write u8 with (src plus 52), 0
+    Run mem write u8 with (src plus 53), 0
+    Run mem write u8 with (src plus 54), 255
+    Run mem write u8 with (src plus 55), 255
+    Run mem write u8 with (src plus 56), 255
+    Run mem write u8 with (src plus 57), 0
+    Run mem write u8 with (src plus 58), 0
+    Run mem write u8 with (src plus 59), 255
+    Run mem write u8 with (src plus 60), 255
+    Run mem write u8 with (src plus 61), 0
+    Run mem write u8 with (src plus 62), 0
+    Run mem write u8 with (src plus 63), 0
+    Run mem write u8 with (src plus 64), 0
+    Run mem write u8 with (src plus 65), 0
+    Run mem write u8 with (src plus 66), 0
+    Run mem write u8 with (src plus 67), 0
+    Run mem write u8 with (src plus 68), 255
+    Run mem write u8 with (src plus 69), 0
+    Run mem write u8 with (src plus 70), 255
+    Run mem write u8 with (src plus 71), 0
+    Run mem write u8 with (src plus 72), 255
+    Run mem write u8 with (src plus 73), 0
+    Run mem write u8 with (src plus 74), 0
+    Run mem write u8 with (src plus 75), 0
+    Run mem write u8 with (src plus 76), 0
+    Run mem write u8 with (src plus 77), 0
+    Run mem write u32 with (dst minus 4), 3735928559
+    Run mem write u8 with (dst plus 262144), 165
+    Run mem write u32 with (table minus 4), 3735928559
+    Run mem write u32 with (table plus 256), 3735928559
+    Run mem write u64 with meta, 123
+    Run mem write u64 with (meta plus 8), 123
+    Run mem write u64 with (meta plus 16), 123
+    Set rc to result of media decode with (src,78,dst,262144,table,meta,1)
+    Set ok to 1
+    If rc is not 3 or result of mem read u64 with (meta) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (table minus 4) is not 3735928559 or result of mem read u32 with (table plus 256) is not 3735928559
+        Set ok to 0
+    End if
+    Run media check with "BMP_PLANES", ok, 1
+    # BMP_PALETTE_DEPTH
+    Run mem write u8 with (src plus 0), 66
+    Run mem write u8 with (src plus 1), 77
+    Run mem write u8 with (src plus 2), 78
+    Run mem write u8 with (src plus 3), 0
+    Run mem write u8 with (src plus 4), 0
+    Run mem write u8 with (src plus 5), 0
+    Run mem write u8 with (src plus 6), 0
+    Run mem write u8 with (src plus 7), 0
+    Run mem write u8 with (src plus 8), 0
+    Run mem write u8 with (src plus 9), 0
+    Run mem write u8 with (src plus 10), 54
+    Run mem write u8 with (src plus 11), 0
+    Run mem write u8 with (src plus 12), 0
+    Run mem write u8 with (src plus 13), 0
+    Run mem write u8 with (src plus 14), 40
+    Run mem write u8 with (src plus 15), 0
+    Run mem write u8 with (src plus 16), 0
+    Run mem write u8 with (src plus 17), 0
+    Run mem write u8 with (src plus 18), 3
+    Run mem write u8 with (src plus 19), 0
+    Run mem write u8 with (src plus 20), 0
+    Run mem write u8 with (src plus 21), 0
+    Run mem write u8 with (src plus 22), 2
+    Run mem write u8 with (src plus 23), 0
+    Run mem write u8 with (src plus 24), 0
+    Run mem write u8 with (src plus 25), 0
+    Run mem write u8 with (src plus 26), 1
+    Run mem write u8 with (src plus 27), 0
+    Run mem write u8 with (src plus 28), 8
+    Run mem write u8 with (src plus 29), 0
+    Run mem write u8 with (src plus 30), 0
+    Run mem write u8 with (src plus 31), 0
+    Run mem write u8 with (src plus 32), 0
+    Run mem write u8 with (src plus 33), 0
+    Run mem write u8 with (src plus 34), 24
+    Run mem write u8 with (src plus 35), 0
+    Run mem write u8 with (src plus 36), 0
+    Run mem write u8 with (src plus 37), 0
+    Run mem write u8 with (src plus 38), 196
+    Run mem write u8 with (src plus 39), 14
+    Run mem write u8 with (src plus 40), 0
+    Run mem write u8 with (src plus 41), 0
+    Run mem write u8 with (src plus 42), 196
+    Run mem write u8 with (src plus 43), 14
+    Run mem write u8 with (src plus 44), 0
+    Run mem write u8 with (src plus 45), 0
+    Run mem write u8 with (src plus 46), 0
+    Run mem write u8 with (src plus 47), 0
+    Run mem write u8 with (src plus 48), 0
+    Run mem write u8 with (src plus 49), 0
+    Run mem write u8 with (src plus 50), 0
+    Run mem write u8 with (src plus 51), 0
+    Run mem write u8 with (src plus 52), 0
+    Run mem write u8 with (src plus 53), 0
+    Run mem write u8 with (src plus 54), 255
+    Run mem write u8 with (src plus 55), 255
+    Run mem write u8 with (src plus 56), 255
+    Run mem write u8 with (src plus 57), 0
+    Run mem write u8 with (src plus 58), 0
+    Run mem write u8 with (src plus 59), 255
+    Run mem write u8 with (src plus 60), 255
+    Run mem write u8 with (src plus 61), 0
+    Run mem write u8 with (src plus 62), 0
+    Run mem write u8 with (src plus 63), 0
+    Run mem write u8 with (src plus 64), 0
+    Run mem write u8 with (src plus 65), 0
+    Run mem write u8 with (src plus 66), 0
+    Run mem write u8 with (src plus 67), 0
+    Run mem write u8 with (src plus 68), 255
+    Run mem write u8 with (src plus 69), 0
+    Run mem write u8 with (src plus 70), 255
+    Run mem write u8 with (src plus 71), 0
+    Run mem write u8 with (src plus 72), 255
+    Run mem write u8 with (src plus 73), 0
+    Run mem write u8 with (src plus 74), 0
+    Run mem write u8 with (src plus 75), 0
+    Run mem write u8 with (src plus 76), 0
+    Run mem write u8 with (src plus 77), 0
+    Run mem write u32 with (dst minus 4), 3735928559
+    Run mem write u8 with (dst plus 262144), 165
+    Run mem write u32 with (table minus 4), 3735928559
+    Run mem write u32 with (table plus 256), 3735928559
+    Run mem write u64 with meta, 123
+    Run mem write u64 with (meta plus 8), 123
+    Run mem write u64 with (meta plus 16), 123
+    Set rc to result of media decode with (src,78,dst,262144,table,meta,1)
+    Set ok to 1
+    If rc is not 2 or result of mem read u64 with (meta) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (table minus 4) is not 3735928559 or result of mem read u32 with (table plus 256) is not 3735928559
+        Set ok to 0
+    End if
+    Run media check with "BMP_PALETTE_DEPTH", ok, 1
+    # BMP_COMPRESSION
+    Run mem write u8 with (src plus 0), 66
+    Run mem write u8 with (src plus 1), 77
+    Run mem write u8 with (src plus 2), 78
+    Run mem write u8 with (src plus 3), 0
+    Run mem write u8 with (src plus 4), 0
+    Run mem write u8 with (src plus 5), 0
+    Run mem write u8 with (src plus 6), 0
+    Run mem write u8 with (src plus 7), 0
+    Run mem write u8 with (src plus 8), 0
+    Run mem write u8 with (src plus 9), 0
+    Run mem write u8 with (src plus 10), 54
+    Run mem write u8 with (src plus 11), 0
+    Run mem write u8 with (src plus 12), 0
+    Run mem write u8 with (src plus 13), 0
+    Run mem write u8 with (src plus 14), 40
+    Run mem write u8 with (src plus 15), 0
+    Run mem write u8 with (src plus 16), 0
+    Run mem write u8 with (src plus 17), 0
+    Run mem write u8 with (src plus 18), 3
+    Run mem write u8 with (src plus 19), 0
+    Run mem write u8 with (src plus 20), 0
+    Run mem write u8 with (src plus 21), 0
+    Run mem write u8 with (src plus 22), 2
+    Run mem write u8 with (src plus 23), 0
+    Run mem write u8 with (src plus 24), 0
+    Run mem write u8 with (src plus 25), 0
+    Run mem write u8 with (src plus 26), 1
+    Run mem write u8 with (src plus 27), 0
+    Run mem write u8 with (src plus 28), 24
+    Run mem write u8 with (src plus 29), 0
+    Run mem write u8 with (src plus 30), 1
+    Run mem write u8 with (src plus 31), 0
+    Run mem write u8 with (src plus 32), 0
+    Run mem write u8 with (src plus 33), 0
+    Run mem write u8 with (src plus 34), 24
+    Run mem write u8 with (src plus 35), 0
+    Run mem write u8 with (src plus 36), 0
+    Run mem write u8 with (src plus 37), 0
+    Run mem write u8 with (src plus 38), 196
+    Run mem write u8 with (src plus 39), 14
+    Run mem write u8 with (src plus 40), 0
+    Run mem write u8 with (src plus 41), 0
+    Run mem write u8 with (src plus 42), 196
+    Run mem write u8 with (src plus 43), 14
+    Run mem write u8 with (src plus 44), 0
+    Run mem write u8 with (src plus 45), 0
+    Run mem write u8 with (src plus 46), 0
+    Run mem write u8 with (src plus 47), 0
+    Run mem write u8 with (src plus 48), 0
+    Run mem write u8 with (src plus 49), 0
+    Run mem write u8 with (src plus 50), 0
+    Run mem write u8 with (src plus 51), 0
+    Run mem write u8 with (src plus 52), 0
+    Run mem write u8 with (src plus 53), 0
+    Run mem write u8 with (src plus 54), 255
+    Run mem write u8 with (src plus 55), 255
+    Run mem write u8 with (src plus 56), 255
+    Run mem write u8 with (src plus 57), 0
+    Run mem write u8 with (src plus 58), 0
+    Run mem write u8 with (src plus 59), 255
+    Run mem write u8 with (src plus 60), 255
+    Run mem write u8 with (src plus 61), 0
+    Run mem write u8 with (src plus 62), 0
+    Run mem write u8 with (src plus 63), 0
+    Run mem write u8 with (src plus 64), 0
+    Run mem write u8 with (src plus 65), 0
+    Run mem write u8 with (src plus 66), 0
+    Run mem write u8 with (src plus 67), 0
+    Run mem write u8 with (src plus 68), 255
+    Run mem write u8 with (src plus 69), 0
+    Run mem write u8 with (src plus 70), 255
+    Run mem write u8 with (src plus 71), 0
+    Run mem write u8 with (src plus 72), 255
+    Run mem write u8 with (src plus 73), 0
+    Run mem write u8 with (src plus 74), 0
+    Run mem write u8 with (src plus 75), 0
+    Run mem write u8 with (src plus 76), 0
+    Run mem write u8 with (src plus 77), 0
+    Run mem write u32 with (dst minus 4), 3735928559
+    Run mem write u8 with (dst plus 262144), 165
+    Run mem write u32 with (table minus 4), 3735928559
+    Run mem write u32 with (table plus 256), 3735928559
+    Run mem write u64 with meta, 123
+    Run mem write u64 with (meta plus 8), 123
+    Run mem write u64 with (meta plus 16), 123
+    Set rc to result of media decode with (src,78,dst,262144,table,meta,1)
+    Set ok to 1
+    If rc is not 2 or result of mem read u64 with (meta) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (table minus 4) is not 3735928559 or result of mem read u32 with (table plus 256) is not 3735928559
+        Set ok to 0
+    End if
+    Run media check with "BMP_COMPRESSION", ok, 1
+    # BMP_DECLARED_DATA_SIZE
+    Run mem write u8 with (src plus 0), 66
+    Run mem write u8 with (src plus 1), 77
+    Run mem write u8 with (src plus 2), 78
+    Run mem write u8 with (src plus 3), 0
+    Run mem write u8 with (src plus 4), 0
+    Run mem write u8 with (src plus 5), 0
+    Run mem write u8 with (src plus 6), 0
+    Run mem write u8 with (src plus 7), 0
+    Run mem write u8 with (src plus 8), 0
+    Run mem write u8 with (src plus 9), 0
+    Run mem write u8 with (src plus 10), 54
+    Run mem write u8 with (src plus 11), 0
+    Run mem write u8 with (src plus 12), 0
+    Run mem write u8 with (src plus 13), 0
+    Run mem write u8 with (src plus 14), 40
+    Run mem write u8 with (src plus 15), 0
+    Run mem write u8 with (src plus 16), 0
+    Run mem write u8 with (src plus 17), 0
+    Run mem write u8 with (src plus 18), 3
+    Run mem write u8 with (src plus 19), 0
+    Run mem write u8 with (src plus 20), 0
+    Run mem write u8 with (src plus 21), 0
+    Run mem write u8 with (src plus 22), 2
+    Run mem write u8 with (src plus 23), 0
+    Run mem write u8 with (src plus 24), 0
+    Run mem write u8 with (src plus 25), 0
+    Run mem write u8 with (src plus 26), 1
+    Run mem write u8 with (src plus 27), 0
+    Run mem write u8 with (src plus 28), 24
+    Run mem write u8 with (src plus 29), 0
+    Run mem write u8 with (src plus 30), 0
+    Run mem write u8 with (src plus 31), 0
+    Run mem write u8 with (src plus 32), 0
+    Run mem write u8 with (src plus 33), 0
+    Run mem write u8 with (src plus 34), 1
+    Run mem write u8 with (src plus 35), 0
+    Run mem write u8 with (src plus 36), 0
+    Run mem write u8 with (src plus 37), 0
+    Run mem write u8 with (src plus 38), 196
+    Run mem write u8 with (src plus 39), 14
+    Run mem write u8 with (src plus 40), 0
+    Run mem write u8 with (src plus 41), 0
+    Run mem write u8 with (src plus 42), 196
+    Run mem write u8 with (src plus 43), 14
+    Run mem write u8 with (src plus 44), 0
+    Run mem write u8 with (src plus 45), 0
+    Run mem write u8 with (src plus 46), 0
+    Run mem write u8 with (src plus 47), 0
+    Run mem write u8 with (src plus 48), 0
+    Run mem write u8 with (src plus 49), 0
+    Run mem write u8 with (src plus 50), 0
+    Run mem write u8 with (src plus 51), 0
+    Run mem write u8 with (src plus 52), 0
+    Run mem write u8 with (src plus 53), 0
+    Run mem write u8 with (src plus 54), 255
+    Run mem write u8 with (src plus 55), 255
+    Run mem write u8 with (src plus 56), 255
+    Run mem write u8 with (src plus 57), 0
+    Run mem write u8 with (src plus 58), 0
+    Run mem write u8 with (src plus 59), 255
+    Run mem write u8 with (src plus 60), 255
+    Run mem write u8 with (src plus 61), 0
+    Run mem write u8 with (src plus 62), 0
+    Run mem write u8 with (src plus 63), 0
+    Run mem write u8 with (src plus 64), 0
+    Run mem write u8 with (src plus 65), 0
+    Run mem write u8 with (src plus 66), 0
+    Run mem write u8 with (src plus 67), 0
+    Run mem write u8 with (src plus 68), 255
+    Run mem write u8 with (src plus 69), 0
+    Run mem write u8 with (src plus 70), 255
+    Run mem write u8 with (src plus 71), 0
+    Run mem write u8 with (src plus 72), 255
+    Run mem write u8 with (src plus 73), 0
+    Run mem write u8 with (src plus 74), 0
+    Run mem write u8 with (src plus 75), 0
+    Run mem write u8 with (src plus 76), 0
+    Run mem write u8 with (src plus 77), 0
+    Run mem write u32 with (dst minus 4), 3735928559
+    Run mem write u8 with (dst plus 262144), 165
+    Run mem write u32 with (table minus 4), 3735928559
+    Run mem write u32 with (table plus 256), 3735928559
+    Run mem write u64 with meta, 123
+    Run mem write u64 with (meta plus 8), 123
+    Run mem write u64 with (meta plus 16), 123
+    Set rc to result of media decode with (src,78,dst,262144,table,meta,1)
+    Set ok to 1
+    If rc is not 3 or result of mem read u64 with (meta) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (table minus 4) is not 3735928559 or result of mem read u32 with (table plus 256) is not 3735928559
+        Set ok to 0
+    End if
+    Run media check with "BMP_DECLARED_DATA_SIZE", ok, 1
+    # BMP_PALETTE_PRESENT
+    Run mem write u8 with (src plus 0), 66
+    Run mem write u8 with (src plus 1), 77
+    Run mem write u8 with (src plus 2), 78
+    Run mem write u8 with (src plus 3), 0
+    Run mem write u8 with (src plus 4), 0
+    Run mem write u8 with (src plus 5), 0
+    Run mem write u8 with (src plus 6), 0
+    Run mem write u8 with (src plus 7), 0
+    Run mem write u8 with (src plus 8), 0
+    Run mem write u8 with (src plus 9), 0
+    Run mem write u8 with (src plus 10), 54
+    Run mem write u8 with (src plus 11), 0
+    Run mem write u8 with (src plus 12), 0
+    Run mem write u8 with (src plus 13), 0
+    Run mem write u8 with (src plus 14), 40
+    Run mem write u8 with (src plus 15), 0
+    Run mem write u8 with (src plus 16), 0
+    Run mem write u8 with (src plus 17), 0
+    Run mem write u8 with (src plus 18), 3
+    Run mem write u8 with (src plus 19), 0
+    Run mem write u8 with (src plus 20), 0
+    Run mem write u8 with (src plus 21), 0
+    Run mem write u8 with (src plus 22), 2
+    Run mem write u8 with (src plus 23), 0
+    Run mem write u8 with (src plus 24), 0
+    Run mem write u8 with (src plus 25), 0
+    Run mem write u8 with (src plus 26), 1
+    Run mem write u8 with (src plus 27), 0
+    Run mem write u8 with (src plus 28), 24
+    Run mem write u8 with (src plus 29), 0
+    Run mem write u8 with (src plus 30), 0
+    Run mem write u8 with (src plus 31), 0
+    Run mem write u8 with (src plus 32), 0
+    Run mem write u8 with (src plus 33), 0
+    Run mem write u8 with (src plus 34), 24
+    Run mem write u8 with (src plus 35), 0
+    Run mem write u8 with (src plus 36), 0
+    Run mem write u8 with (src plus 37), 0
+    Run mem write u8 with (src plus 38), 196
+    Run mem write u8 with (src plus 39), 14
+    Run mem write u8 with (src plus 40), 0
+    Run mem write u8 with (src plus 41), 0
+    Run mem write u8 with (src plus 42), 196
+    Run mem write u8 with (src plus 43), 14
+    Run mem write u8 with (src plus 44), 0
+    Run mem write u8 with (src plus 45), 0
+    Run mem write u8 with (src plus 46), 1
+    Run mem write u8 with (src plus 47), 0
+    Run mem write u8 with (src plus 48), 0
+    Run mem write u8 with (src plus 49), 0
+    Run mem write u8 with (src plus 50), 0
+    Run mem write u8 with (src plus 51), 0
+    Run mem write u8 with (src plus 52), 0
+    Run mem write u8 with (src plus 53), 0
+    Run mem write u8 with (src plus 54), 255
+    Run mem write u8 with (src plus 55), 255
+    Run mem write u8 with (src plus 56), 255
+    Run mem write u8 with (src plus 57), 0
+    Run mem write u8 with (src plus 58), 0
+    Run mem write u8 with (src plus 59), 255
+    Run mem write u8 with (src plus 60), 255
+    Run mem write u8 with (src plus 61), 0
+    Run mem write u8 with (src plus 62), 0
+    Run mem write u8 with (src plus 63), 0
+    Run mem write u8 with (src plus 64), 0
+    Run mem write u8 with (src plus 65), 0
+    Run mem write u8 with (src plus 66), 0
+    Run mem write u8 with (src plus 67), 0
+    Run mem write u8 with (src plus 68), 255
+    Run mem write u8 with (src plus 69), 0
+    Run mem write u8 with (src plus 70), 255
+    Run mem write u8 with (src plus 71), 0
+    Run mem write u8 with (src plus 72), 255
+    Run mem write u8 with (src plus 73), 0
+    Run mem write u8 with (src plus 74), 0
+    Run mem write u8 with (src plus 75), 0
+    Run mem write u8 with (src plus 76), 0
+    Run mem write u8 with (src plus 77), 0
+    Run mem write u32 with (dst minus 4), 3735928559
+    Run mem write u8 with (dst plus 262144), 165
+    Run mem write u32 with (table minus 4), 3735928559
+    Run mem write u32 with (table plus 256), 3735928559
+    Run mem write u64 with meta, 123
+    Run mem write u64 with (meta plus 8), 123
+    Run mem write u64 with (meta plus 16), 123
+    Set rc to result of media decode with (src,78,dst,262144,table,meta,1)
+    Set ok to 1
+    If rc is not 2 or result of mem read u64 with (meta) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (table minus 4) is not 3735928559 or result of mem read u32 with (table plus 256) is not 3735928559
+        Set ok to 0
+    End if
+    Run media check with "BMP_PALETTE_PRESENT", ok, 1
+    # BMP_TOO_SMALL_OUTPUT
+    Run mem write u8 with (src plus 0), 66
+    Run mem write u8 with (src plus 1), 77
+    Run mem write u8 with (src plus 2), 78
+    Run mem write u8 with (src plus 3), 0
+    Run mem write u8 with (src plus 4), 0
+    Run mem write u8 with (src plus 5), 0
+    Run mem write u8 with (src plus 6), 0
+    Run mem write u8 with (src plus 7), 0
+    Run mem write u8 with (src plus 8), 0
+    Run mem write u8 with (src plus 9), 0
+    Run mem write u8 with (src plus 10), 54
+    Run mem write u8 with (src plus 11), 0
+    Run mem write u8 with (src plus 12), 0
+    Run mem write u8 with (src plus 13), 0
+    Run mem write u8 with (src plus 14), 40
+    Run mem write u8 with (src plus 15), 0
+    Run mem write u8 with (src plus 16), 0
+    Run mem write u8 with (src plus 17), 0
+    Run mem write u8 with (src plus 18), 3
+    Run mem write u8 with (src plus 19), 0
+    Run mem write u8 with (src plus 20), 0
+    Run mem write u8 with (src plus 21), 0
+    Run mem write u8 with (src plus 22), 2
+    Run mem write u8 with (src plus 23), 0
+    Run mem write u8 with (src plus 24), 0
+    Run mem write u8 with (src plus 25), 0
+    Run mem write u8 with (src plus 26), 1
+    Run mem write u8 with (src plus 27), 0
+    Run mem write u8 with (src plus 28), 24
+    Run mem write u8 with (src plus 29), 0
+    Run mem write u8 with (src plus 30), 0
+    Run mem write u8 with (src plus 31), 0
+    Run mem write u8 with (src plus 32), 0
+    Run mem write u8 with (src plus 33), 0
+    Run mem write u8 with (src plus 34), 24
+    Run mem write u8 with (src plus 35), 0
+    Run mem write u8 with (src plus 36), 0
+    Run mem write u8 with (src plus 37), 0
+    Run mem write u8 with (src plus 38), 196
+    Run mem write u8 with (src plus 39), 14
+    Run mem write u8 with (src plus 40), 0
+    Run mem write u8 with (src plus 41), 0
+    Run mem write u8 with (src plus 42), 196
+    Run mem write u8 with (src plus 43), 14
+    Run mem write u8 with (src plus 44), 0
+    Run mem write u8 with (src plus 45), 0
+    Run mem write u8 with (src plus 46), 0
+    Run mem write u8 with (src plus 47), 0
+    Run mem write u8 with (src plus 48), 0
+    Run mem write u8 with (src plus 49), 0
+    Run mem write u8 with (src plus 50), 0
+    Run mem write u8 with (src plus 51), 0
+    Run mem write u8 with (src plus 52), 0
+    Run mem write u8 with (src plus 53), 0
+    Run mem write u8 with (src plus 54), 255
+    Run mem write u8 with (src plus 55), 255
+    Run mem write u8 with (src plus 56), 255
+    Run mem write u8 with (src plus 57), 0
+    Run mem write u8 with (src plus 58), 0
+    Run mem write u8 with (src plus 59), 255
+    Run mem write u8 with (src plus 60), 255
+    Run mem write u8 with (src plus 61), 0
+    Run mem write u8 with (src plus 62), 0
+    Run mem write u8 with (src plus 63), 0
+    Run mem write u8 with (src plus 64), 0
+    Run mem write u8 with (src plus 65), 0
+    Run mem write u8 with (src plus 66), 0
+    Run mem write u8 with (src plus 67), 0
+    Run mem write u8 with (src plus 68), 255
+    Run mem write u8 with (src plus 69), 0
+    Run mem write u8 with (src plus 70), 255
+    Run mem write u8 with (src plus 71), 0
+    Run mem write u8 with (src plus 72), 255
+    Run mem write u8 with (src plus 73), 0
+    Run mem write u8 with (src plus 74), 0
+    Run mem write u8 with (src plus 75), 0
+    Run mem write u8 with (src plus 76), 0
+    Run mem write u8 with (src plus 77), 0
+    Run mem write u32 with (dst minus 4), 3735928559
+    Run mem write u8 with (dst plus 20), 165
+    Run mem write u32 with (table minus 4), 3735928559
+    Run mem write u32 with (table plus 256), 3735928559
+    Run mem write u64 with meta, 123
+    Run mem write u64 with (meta plus 8), 123
+    Run mem write u64 with (meta plus 16), 123
+    Set rc to result of media decode with (src,78,dst,20,table,meta,1)
+    Set ok to 1
+    If rc is not 4 or result of mem read u64 with (meta) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 20) is not 165 or result of mem read u32 with (table minus 4) is not 3735928559 or result of mem read u32 with (table plus 256) is not 3735928559
+        Set ok to 0
+    End if
+    Run media check with "BMP_TOO_SMALL_OUTPUT", ok, 1
+    # BMP_TRAILING_DATA
+    Run mem write u8 with (src plus 0), 66
+    Run mem write u8 with (src plus 1), 77
+    Run mem write u8 with (src plus 2), 79
+    Run mem write u8 with (src plus 3), 0
+    Run mem write u8 with (src plus 4), 0
+    Run mem write u8 with (src plus 5), 0
+    Run mem write u8 with (src plus 6), 0
+    Run mem write u8 with (src plus 7), 0
+    Run mem write u8 with (src plus 8), 0
+    Run mem write u8 with (src plus 9), 0
+    Run mem write u8 with (src plus 10), 54
+    Run mem write u8 with (src plus 11), 0
+    Run mem write u8 with (src plus 12), 0
+    Run mem write u8 with (src plus 13), 0
+    Run mem write u8 with (src plus 14), 40
+    Run mem write u8 with (src plus 15), 0
+    Run mem write u8 with (src plus 16), 0
+    Run mem write u8 with (src plus 17), 0
+    Run mem write u8 with (src plus 18), 3
+    Run mem write u8 with (src plus 19), 0
+    Run mem write u8 with (src plus 20), 0
+    Run mem write u8 with (src plus 21), 0
+    Run mem write u8 with (src plus 22), 2
+    Run mem write u8 with (src plus 23), 0
+    Run mem write u8 with (src plus 24), 0
+    Run mem write u8 with (src plus 25), 0
+    Run mem write u8 with (src plus 26), 1
+    Run mem write u8 with (src plus 27), 0
+    Run mem write u8 with (src plus 28), 24
+    Run mem write u8 with (src plus 29), 0
+    Run mem write u8 with (src plus 30), 0
+    Run mem write u8 with (src plus 31), 0
+    Run mem write u8 with (src plus 32), 0
+    Run mem write u8 with (src plus 33), 0
+    Run mem write u8 with (src plus 34), 24
+    Run mem write u8 with (src plus 35), 0
+    Run mem write u8 with (src plus 36), 0
+    Run mem write u8 with (src plus 37), 0
+    Run mem write u8 with (src plus 38), 196
+    Run mem write u8 with (src plus 39), 14
+    Run mem write u8 with (src plus 40), 0
+    Run mem write u8 with (src plus 41), 0
+    Run mem write u8 with (src plus 42), 196
+    Run mem write u8 with (src plus 43), 14
+    Run mem write u8 with (src plus 44), 0
+    Run mem write u8 with (src plus 45), 0
+    Run mem write u8 with (src plus 46), 0
+    Run mem write u8 with (src plus 47), 0
+    Run mem write u8 with (src plus 48), 0
+    Run mem write u8 with (src plus 49), 0
+    Run mem write u8 with (src plus 50), 0
+    Run mem write u8 with (src plus 51), 0
+    Run mem write u8 with (src plus 52), 0
+    Run mem write u8 with (src plus 53), 0
+    Run mem write u8 with (src plus 54), 255
+    Run mem write u8 with (src plus 55), 255
+    Run mem write u8 with (src plus 56), 255
+    Run mem write u8 with (src plus 57), 0
+    Run mem write u8 with (src plus 58), 0
+    Run mem write u8 with (src plus 59), 255
+    Run mem write u8 with (src plus 60), 255
+    Run mem write u8 with (src plus 61), 0
+    Run mem write u8 with (src plus 62), 0
+    Run mem write u8 with (src plus 63), 0
+    Run mem write u8 with (src plus 64), 0
+    Run mem write u8 with (src plus 65), 0
+    Run mem write u8 with (src plus 66), 0
+    Run mem write u8 with (src plus 67), 0
+    Run mem write u8 with (src plus 68), 255
+    Run mem write u8 with (src plus 69), 0
+    Run mem write u8 with (src plus 70), 255
+    Run mem write u8 with (src plus 71), 0
+    Run mem write u8 with (src plus 72), 255
+    Run mem write u8 with (src plus 73), 0
+    Run mem write u8 with (src plus 74), 0
+    Run mem write u8 with (src plus 75), 0
+    Run mem write u8 with (src plus 76), 0
+    Run mem write u8 with (src plus 77), 0
+    Run mem write u8 with (src plus 78), 0
+    Run mem write u32 with (dst minus 4), 3735928559
+    Run mem write u8 with (dst plus 262144), 165
+    Run mem write u32 with (table minus 4), 3735928559
+    Run mem write u32 with (table plus 256), 3735928559
+    Run mem write u64 with meta, 123
+    Run mem write u64 with (meta plus 8), 123
+    Run mem write u64 with (meta plus 16), 123
+    Set rc to result of media decode with (src,79,dst,262144,table,meta,1)
+    Set ok to 1
+    If rc is not 3 or result of mem read u64 with (meta) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (table minus 4) is not 3735928559 or result of mem read u32 with (table plus 256) is not 3735928559
+        Set ok to 0
+    End if
+    Run media check with "BMP_TRAILING_DATA", ok, 1
+    # QOI_ALL_OPS
+    Run mem write u8 with (src plus 0), 113
+    Run mem write u8 with (src plus 1), 111
+    Run mem write u8 with (src plus 2), 105
+    Run mem write u8 with (src plus 3), 102
+    Run mem write u8 with (src plus 4), 0
+    Run mem write u8 with (src plus 5), 0
+    Run mem write u8 with (src plus 6), 0
+    Run mem write u8 with (src plus 7), 8
+    Run mem write u8 with (src plus 8), 0
+    Run mem write u8 with (src plus 9), 0
+    Run mem write u8 with (src plus 10), 0
+    Run mem write u8 with (src plus 11), 1
+    Run mem write u8 with (src plus 12), 4
+    Run mem write u8 with (src plus 13), 0
+    Run mem write u8 with (src plus 14), 254
+    Run mem write u8 with (src plus 15), 10
+    Run mem write u8 with (src plus 16), 20
+    Run mem write u8 with (src plus 17), 30
+    Run mem write u8 with (src plus 18), 114
+    Run mem write u8 with (src plus 19), 165
+    Run mem write u8 with (src plus 20), 181
+    Run mem write u8 with (src plus 21), 255
+    Run mem write u8 with (src plus 22), 70
+    Run mem write u8 with (src plus 23), 80
+    Run mem write u8 with (src plus 24), 90
+    Run mem write u8 with (src plus 25), 123
+    Run mem write u8 with (src plus 26), 193
+    Run mem write u8 with (src plus 27), 9
+    Run mem write u8 with (src plus 28), 192
+    Run mem write u8 with (src plus 29), 0
+    Run mem write u8 with (src plus 30), 0
+    Run mem write u8 with (src plus 31), 0
+    Run mem write u8 with (src plus 32), 0
+    Run mem write u8 with (src plus 33), 0
+    Run mem write u8 with (src plus 34), 0
+    Run mem write u8 with (src plus 35), 0
+    Run mem write u8 with (src plus 36), 1
+    Run mem write u32 with (dst minus 4), 3735928559
+    Run mem write u8 with (dst plus 262144), 165
+    Run mem write u32 with (table minus 4), 3735928559
+    Run mem write u32 with (table plus 256), 3735928559
+    Run mem write u64 with meta, 123
+    Run mem write u64 with (meta plus 8), 123
+    Run mem write u64 with (meta plus 16), 123
+    Set rc to result of media decode with (src,37,dst,262144,table,meta,2)
+    Set ok to 1
+    If rc is not 1 or result of mem read u64 with (meta) is not 8 or result of mem read u64 with (meta plus 8) is not 1 or result of mem read u64 with (meta plus 16) is not 2
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 0) is not 4278850590
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 4) is not 4278915614
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 8) is not 4279441184
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 12) is not 2068205658
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 16) is not 2068205658
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 20) is not 2068205658
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 24) is not 4278850590
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 28) is not 4278850590
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (table minus 4) is not 3735928559 or result of mem read u32 with (table plus 256) is not 3735928559
+        Set ok to 0
+    End if
+    Run media check with "QOI_ALL_OPS", ok, 1
+    # QOI_INITIAL_RUN
+    Run mem write u8 with (src plus 0), 113
+    Run mem write u8 with (src plus 1), 111
+    Run mem write u8 with (src plus 2), 105
+    Run mem write u8 with (src plus 3), 102
+    Run mem write u8 with (src plus 4), 0
+    Run mem write u8 with (src plus 5), 0
+    Run mem write u8 with (src plus 6), 0
+    Run mem write u8 with (src plus 7), 3
+    Run mem write u8 with (src plus 8), 0
+    Run mem write u8 with (src plus 9), 0
+    Run mem write u8 with (src plus 10), 0
+    Run mem write u8 with (src plus 11), 1
+    Run mem write u8 with (src plus 12), 4
+    Run mem write u8 with (src plus 13), 0
+    Run mem write u8 with (src plus 14), 194
+    Run mem write u8 with (src plus 15), 0
+    Run mem write u8 with (src plus 16), 0
+    Run mem write u8 with (src plus 17), 0
+    Run mem write u8 with (src plus 18), 0
+    Run mem write u8 with (src plus 19), 0
+    Run mem write u8 with (src plus 20), 0
+    Run mem write u8 with (src plus 21), 0
+    Run mem write u8 with (src plus 22), 1
+    Run mem write u32 with (dst minus 4), 3735928559
+    Run mem write u8 with (dst plus 262144), 165
+    Run mem write u32 with (table minus 4), 3735928559
+    Run mem write u32 with (table plus 256), 3735928559
+    Run mem write u64 with meta, 123
+    Run mem write u64 with (meta plus 8), 123
+    Run mem write u64 with (meta plus 16), 123
+    Set rc to result of media decode with (src,23,dst,262144,table,meta,2)
+    Set ok to 1
+    If rc is not 1 or result of mem read u64 with (meta) is not 3 or result of mem read u64 with (meta plus 8) is not 1 or result of mem read u64 with (meta plus 16) is not 2
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 0) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 4) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 8) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (table minus 4) is not 3735928559 or result of mem read u32 with (table plus 256) is not 3735928559
+        Set ok to 0
+    End if
+    Run media check with "QOI_INITIAL_RUN", ok, 1
+    # QOI_WRAP_DIFF
+    Run mem write u8 with (src plus 0), 113
+    Run mem write u8 with (src plus 1), 111
+    Run mem write u8 with (src plus 2), 105
+    Run mem write u8 with (src plus 3), 102
+    Run mem write u8 with (src plus 4), 0
+    Run mem write u8 with (src plus 5), 0
+    Run mem write u8 with (src plus 6), 0
+    Run mem write u8 with (src plus 7), 2
+    Run mem write u8 with (src plus 8), 0
+    Run mem write u8 with (src plus 9), 0
+    Run mem write u8 with (src plus 10), 0
+    Run mem write u8 with (src plus 11), 1
+    Run mem write u8 with (src plus 12), 4
+    Run mem write u8 with (src plus 13), 0
+    Run mem write u8 with (src plus 14), 64
+    Run mem write u8 with (src plus 15), 127
+    Run mem write u8 with (src plus 16), 0
+    Run mem write u8 with (src plus 17), 0
+    Run mem write u8 with (src plus 18), 0
+    Run mem write u8 with (src plus 19), 0
+    Run mem write u8 with (src plus 20), 0
+    Run mem write u8 with (src plus 21), 0
+    Run mem write u8 with (src plus 22), 0
+    Run mem write u8 with (src plus 23), 1
+    Run mem write u32 with (dst minus 4), 3735928559
+    Run mem write u8 with (dst plus 262144), 165
+    Run mem write u32 with (table minus 4), 3735928559
+    Run mem write u32 with (table plus 256), 3735928559
+    Run mem write u64 with meta, 123
+    Run mem write u64 with (meta plus 8), 123
+    Run mem write u64 with (meta plus 16), 123
+    Set rc to result of media decode with (src,24,dst,262144,table,meta,2)
+    Set ok to 1
+    If rc is not 1 or result of mem read u64 with (meta) is not 2 or result of mem read u64 with (meta plus 8) is not 1 or result of mem read u64 with (meta plus 16) is not 2
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 0) is not 4294901502
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 4) is not 4294967295
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (table minus 4) is not 3735928559 or result of mem read u32 with (table plus 256) is not 3735928559
+        Set ok to 0
+    End if
+    Run media check with "QOI_WRAP_DIFF", ok, 1
+    # QOI_TRANSPARENT_INDEX
+    Run mem write u8 with (src plus 0), 113
+    Run mem write u8 with (src plus 1), 111
+    Run mem write u8 with (src plus 2), 105
+    Run mem write u8 with (src plus 3), 102
+    Run mem write u8 with (src plus 4), 0
+    Run mem write u8 with (src plus 5), 0
+    Run mem write u8 with (src plus 6), 0
+    Run mem write u8 with (src plus 7), 1
+    Run mem write u8 with (src plus 8), 0
+    Run mem write u8 with (src plus 9), 0
+    Run mem write u8 with (src plus 10), 0
+    Run mem write u8 with (src plus 11), 1
+    Run mem write u8 with (src plus 12), 4
+    Run mem write u8 with (src plus 13), 0
+    Run mem write u8 with (src plus 14), 0
+    Run mem write u8 with (src plus 15), 0
+    Run mem write u8 with (src plus 16), 0
+    Run mem write u8 with (src plus 17), 0
+    Run mem write u8 with (src plus 18), 0
+    Run mem write u8 with (src plus 19), 0
+    Run mem write u8 with (src plus 20), 0
+    Run mem write u8 with (src plus 21), 0
+    Run mem write u8 with (src plus 22), 1
+    Run mem write u32 with (dst minus 4), 3735928559
+    Run mem write u8 with (dst plus 262144), 165
+    Run mem write u32 with (table minus 4), 3735928559
+    Run mem write u32 with (table plus 256), 3735928559
+    Run mem write u64 with meta, 123
+    Run mem write u64 with (meta plus 8), 123
+    Run mem write u64 with (meta plus 16), 123
+    Set rc to result of media decode with (src,23,dst,262144,table,meta,2)
+    Set ok to 1
+    If rc is not 1 or result of mem read u64 with (meta) is not 1 or result of mem read u64 with (meta plus 8) is not 1 or result of mem read u64 with (meta plus 16) is not 2
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 0) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (table minus 4) is not 3735928559 or result of mem read u32 with (table plus 256) is not 3735928559
+        Set ok to 0
+    End if
+    Run media check with "QOI_TRANSPARENT_INDEX", ok, 1
+    # QOI_RGB_PRESERVE_ALPHA
+    Run mem write u8 with (src plus 0), 113
+    Run mem write u8 with (src plus 1), 111
+    Run mem write u8 with (src plus 2), 105
+    Run mem write u8 with (src plus 3), 102
+    Run mem write u8 with (src plus 4), 0
+    Run mem write u8 with (src plus 5), 0
+    Run mem write u8 with (src plus 6), 0
+    Run mem write u8 with (src plus 7), 2
+    Run mem write u8 with (src plus 8), 0
+    Run mem write u8 with (src plus 9), 0
+    Run mem write u8 with (src plus 10), 0
+    Run mem write u8 with (src plus 11), 1
+    Run mem write u8 with (src plus 12), 4
+    Run mem write u8 with (src plus 13), 0
+    Run mem write u8 with (src plus 14), 255
+    Run mem write u8 with (src plus 15), 1
+    Run mem write u8 with (src plus 16), 2
+    Run mem write u8 with (src plus 17), 3
+    Run mem write u8 with (src plus 18), 9
+    Run mem write u8 with (src plus 19), 254
+    Run mem write u8 with (src plus 20), 100
+    Run mem write u8 with (src plus 21), 110
+    Run mem write u8 with (src plus 22), 120
+    Run mem write u8 with (src plus 23), 0
+    Run mem write u8 with (src plus 24), 0
+    Run mem write u8 with (src plus 25), 0
+    Run mem write u8 with (src plus 26), 0
+    Run mem write u8 with (src plus 27), 0
+    Run mem write u8 with (src plus 28), 0
+    Run mem write u8 with (src plus 29), 0
+    Run mem write u8 with (src plus 30), 1
+    Run mem write u32 with (dst minus 4), 3735928559
+    Run mem write u8 with (dst plus 262144), 165
+    Run mem write u32 with (table minus 4), 3735928559
+    Run mem write u32 with (table plus 256), 3735928559
+    Run mem write u64 with meta, 123
+    Run mem write u64 with (meta plus 8), 123
+    Run mem write u64 with (meta plus 16), 123
+    Set rc to result of media decode with (src,31,dst,262144,table,meta,2)
+    Set ok to 1
+    If rc is not 1 or result of mem read u64 with (meta) is not 2 or result of mem read u64 with (meta plus 8) is not 1 or result of mem read u64 with (meta plus 16) is not 2
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 0) is not 151060995
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 4) is not 157576824
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (table minus 4) is not 3735928559 or result of mem read u32 with (table plus 256) is not 3735928559
+        Set ok to 0
+    End if
+    Run media check with "QOI_RGB_PRESERVE_ALPHA", ok, 1
+    # QOI_HEADER_RGB_LINEAR
+    Run mem write u8 with (src plus 0), 113
+    Run mem write u8 with (src plus 1), 111
+    Run mem write u8 with (src plus 2), 105
+    Run mem write u8 with (src plus 3), 102
+    Run mem write u8 with (src plus 4), 0
+    Run mem write u8 with (src plus 5), 0
+    Run mem write u8 with (src plus 6), 0
+    Run mem write u8 with (src plus 7), 1
+    Run mem write u8 with (src plus 8), 0
+    Run mem write u8 with (src plus 9), 0
+    Run mem write u8 with (src plus 10), 0
+    Run mem write u8 with (src plus 11), 1
+    Run mem write u8 with (src plus 12), 3
+    Run mem write u8 with (src plus 13), 1
+    Run mem write u8 with (src plus 14), 254
+    Run mem write u8 with (src plus 15), 20
+    Run mem write u8 with (src plus 16), 40
+    Run mem write u8 with (src plus 17), 60
+    Run mem write u8 with (src plus 18), 0
+    Run mem write u8 with (src plus 19), 0
+    Run mem write u8 with (src plus 20), 0
+    Run mem write u8 with (src plus 21), 0
+    Run mem write u8 with (src plus 22), 0
+    Run mem write u8 with (src plus 23), 0
+    Run mem write u8 with (src plus 24), 0
+    Run mem write u8 with (src plus 25), 1
+    Run mem write u32 with (dst minus 4), 3735928559
+    Run mem write u8 with (dst plus 262144), 165
+    Run mem write u32 with (table minus 4), 3735928559
+    Run mem write u32 with (table plus 256), 3735928559
+    Run mem write u64 with meta, 123
+    Run mem write u64 with (meta plus 8), 123
+    Run mem write u64 with (meta plus 16), 123
+    Set rc to result of media decode with (src,26,dst,262144,table,meta,2)
+    Set ok to 1
+    If rc is not 1 or result of mem read u64 with (meta) is not 1 or result of mem read u64 with (meta plus 8) is not 1 or result of mem read u64 with (meta plus 16) is not 2
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 0) is not 4279511100
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (table minus 4) is not 3735928559 or result of mem read u32 with (table plus 256) is not 3735928559
+        Set ok to 0
+    End if
+    Run media check with "QOI_HEADER_RGB_LINEAR", ok, 1
+    # QOI_MAX_RUN
+    Run mem write u8 with (src plus 0), 113
+    Run mem write u8 with (src plus 1), 111
+    Run mem write u8 with (src plus 2), 105
+    Run mem write u8 with (src plus 3), 102
+    Run mem write u8 with (src plus 4), 0
+    Run mem write u8 with (src plus 5), 0
+    Run mem write u8 with (src plus 6), 0
+    Run mem write u8 with (src plus 7), 62
+    Run mem write u8 with (src plus 8), 0
+    Run mem write u8 with (src plus 9), 0
+    Run mem write u8 with (src plus 10), 0
+    Run mem write u8 with (src plus 11), 1
+    Run mem write u8 with (src plus 12), 4
+    Run mem write u8 with (src plus 13), 0
+    Run mem write u8 with (src plus 14), 253
+    Run mem write u8 with (src plus 15), 0
+    Run mem write u8 with (src plus 16), 0
+    Run mem write u8 with (src plus 17), 0
+    Run mem write u8 with (src plus 18), 0
+    Run mem write u8 with (src plus 19), 0
+    Run mem write u8 with (src plus 20), 0
+    Run mem write u8 with (src plus 21), 0
+    Run mem write u8 with (src plus 22), 1
+    Run mem write u32 with (dst minus 4), 3735928559
+    Run mem write u8 with (dst plus 262144), 165
+    Run mem write u32 with (table minus 4), 3735928559
+    Run mem write u32 with (table plus 256), 3735928559
+    Run mem write u64 with meta, 123
+    Run mem write u64 with (meta plus 8), 123
+    Run mem write u64 with (meta plus 16), 123
+    Set rc to result of media decode with (src,23,dst,262144,table,meta,2)
+    Set ok to 1
+    If rc is not 1 or result of mem read u64 with (meta) is not 62 or result of mem read u64 with (meta plus 8) is not 1 or result of mem read u64 with (meta plus 16) is not 2
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 0) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 4) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 8) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 12) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 16) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 20) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 24) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 28) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 32) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 36) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 40) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 44) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 48) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 52) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 56) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 60) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 64) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 68) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 72) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 76) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 80) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 84) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 88) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 92) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 96) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 100) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 104) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 108) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 112) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 116) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 120) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 124) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 128) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 132) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 136) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 140) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 144) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 148) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 152) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 156) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 160) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 164) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 168) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 172) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 176) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 180) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 184) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 188) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 192) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 196) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 200) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 204) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 208) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 212) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 216) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 220) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 224) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 228) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 232) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 236) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 240) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst plus 244) is not 4278190080
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (table minus 4) is not 3735928559 or result of mem read u32 with (table plus 256) is not 3735928559
+        Set ok to 0
+    End if
+    Run media check with "QOI_MAX_RUN", ok, 1
+    # QOI_TRUNCATED_HEADER
+    Run mem write u8 with (src plus 0), 113
+    Run mem write u8 with (src plus 1), 111
+    Run mem write u8 with (src plus 2), 105
+    Run mem write u8 with (src plus 3), 102
+    Run mem write u8 with (src plus 4), 0
+    Run mem write u8 with (src plus 5), 0
+    Run mem write u8 with (src plus 6), 0
+    Run mem write u8 with (src plus 7), 8
+    Run mem write u8 with (src plus 8), 0
+    Run mem write u8 with (src plus 9), 0
+    Run mem write u8 with (src plus 10), 0
+    Run mem write u8 with (src plus 11), 1
+    Run mem write u8 with (src plus 12), 4
+    Run mem write u8 with (src plus 13), 0
+    Run mem write u32 with (dst minus 4), 3735928559
+    Run mem write u8 with (dst plus 262144), 165
+    Run mem write u32 with (table minus 4), 3735928559
+    Run mem write u32 with (table plus 256), 3735928559
+    Run mem write u64 with meta, 123
+    Run mem write u64 with (meta plus 8), 123
+    Run mem write u64 with (meta plus 16), 123
+    Set rc to result of media decode with (src,14,dst,262144,table,meta,2)
+    Set ok to 1
+    If rc is not 3 or result of mem read u64 with (meta) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (table minus 4) is not 3735928559 or result of mem read u32 with (table plus 256) is not 3735928559
+        Set ok to 0
+    End if
+    Run media check with "QOI_TRUNCATED_HEADER", ok, 1
+    # QOI_WRONG_MAGIC
+    Run mem write u8 with (src plus 0), 97
+    Run mem write u8 with (src plus 1), 98
+    Run mem write u8 with (src plus 2), 99
+    Run mem write u8 with (src plus 3), 100
+    Run mem write u8 with (src plus 4), 0
+    Run mem write u8 with (src plus 5), 0
+    Run mem write u8 with (src plus 6), 0
+    Run mem write u8 with (src plus 7), 8
+    Run mem write u8 with (src plus 8), 0
+    Run mem write u8 with (src plus 9), 0
+    Run mem write u8 with (src plus 10), 0
+    Run mem write u8 with (src plus 11), 1
+    Run mem write u8 with (src plus 12), 4
+    Run mem write u8 with (src plus 13), 0
+    Run mem write u8 with (src plus 14), 254
+    Run mem write u8 with (src plus 15), 10
+    Run mem write u8 with (src plus 16), 20
+    Run mem write u8 with (src plus 17), 30
+    Run mem write u8 with (src plus 18), 114
+    Run mem write u8 with (src plus 19), 165
+    Run mem write u8 with (src plus 20), 181
+    Run mem write u8 with (src plus 21), 255
+    Run mem write u8 with (src plus 22), 70
+    Run mem write u8 with (src plus 23), 80
+    Run mem write u8 with (src plus 24), 90
+    Run mem write u8 with (src plus 25), 123
+    Run mem write u8 with (src plus 26), 193
+    Run mem write u8 with (src plus 27), 9
+    Run mem write u8 with (src plus 28), 192
+    Run mem write u8 with (src plus 29), 0
+    Run mem write u8 with (src plus 30), 0
+    Run mem write u8 with (src plus 31), 0
+    Run mem write u8 with (src plus 32), 0
+    Run mem write u8 with (src plus 33), 0
+    Run mem write u8 with (src plus 34), 0
+    Run mem write u8 with (src plus 35), 0
+    Run mem write u8 with (src plus 36), 1
+    Run mem write u32 with (dst minus 4), 3735928559
+    Run mem write u8 with (dst plus 262144), 165
+    Run mem write u32 with (table minus 4), 3735928559
+    Run mem write u32 with (table plus 256), 3735928559
+    Run mem write u64 with meta, 123
+    Run mem write u64 with (meta plus 8), 123
+    Run mem write u64 with (meta plus 16), 123
+    Set rc to result of media decode with (src,37,dst,262144,table,meta,2)
+    Set ok to 1
+    If rc is not 3 or result of mem read u64 with (meta) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (table minus 4) is not 3735928559 or result of mem read u32 with (table plus 256) is not 3735928559
+        Set ok to 0
+    End if
+    Run media check with "QOI_WRONG_MAGIC", ok, 1
+    # QOI_ZERO_WIDTH
+    Run mem write u8 with (src plus 0), 113
+    Run mem write u8 with (src plus 1), 111
+    Run mem write u8 with (src plus 2), 105
+    Run mem write u8 with (src plus 3), 102
+    Run mem write u8 with (src plus 4), 0
+    Run mem write u8 with (src plus 5), 0
+    Run mem write u8 with (src plus 6), 0
+    Run mem write u8 with (src plus 7), 0
+    Run mem write u8 with (src plus 8), 0
+    Run mem write u8 with (src plus 9), 0
+    Run mem write u8 with (src plus 10), 0
+    Run mem write u8 with (src plus 11), 1
+    Run mem write u8 with (src plus 12), 4
+    Run mem write u8 with (src plus 13), 0
+    Run mem write u8 with (src plus 14), 254
+    Run mem write u8 with (src plus 15), 10
+    Run mem write u8 with (src plus 16), 20
+    Run mem write u8 with (src plus 17), 30
+    Run mem write u8 with (src plus 18), 114
+    Run mem write u8 with (src plus 19), 165
+    Run mem write u8 with (src plus 20), 181
+    Run mem write u8 with (src plus 21), 255
+    Run mem write u8 with (src plus 22), 70
+    Run mem write u8 with (src plus 23), 80
+    Run mem write u8 with (src plus 24), 90
+    Run mem write u8 with (src plus 25), 123
+    Run mem write u8 with (src plus 26), 193
+    Run mem write u8 with (src plus 27), 9
+    Run mem write u8 with (src plus 28), 192
+    Run mem write u8 with (src plus 29), 0
+    Run mem write u8 with (src plus 30), 0
+    Run mem write u8 with (src plus 31), 0
+    Run mem write u8 with (src plus 32), 0
+    Run mem write u8 with (src plus 33), 0
+    Run mem write u8 with (src plus 34), 0
+    Run mem write u8 with (src plus 35), 0
+    Run mem write u8 with (src plus 36), 1
+    Run mem write u32 with (dst minus 4), 3735928559
+    Run mem write u8 with (dst plus 262144), 165
+    Run mem write u32 with (table minus 4), 3735928559
+    Run mem write u32 with (table plus 256), 3735928559
+    Run mem write u64 with meta, 123
+    Run mem write u64 with (meta plus 8), 123
+    Run mem write u64 with (meta plus 16), 123
+    Set rc to result of media decode with (src,37,dst,262144,table,meta,2)
+    Set ok to 1
+    If rc is not 4 or result of mem read u64 with (meta) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (table minus 4) is not 3735928559 or result of mem read u32 with (table plus 256) is not 3735928559
+        Set ok to 0
+    End if
+    Run media check with "QOI_ZERO_WIDTH", ok, 1
+    # QOI_WIDTH_LIMIT
+    Run mem write u8 with (src plus 0), 113
+    Run mem write u8 with (src plus 1), 111
+    Run mem write u8 with (src plus 2), 105
+    Run mem write u8 with (src plus 3), 102
+    Run mem write u8 with (src plus 4), 0
+    Run mem write u8 with (src plus 5), 0
+    Run mem write u8 with (src plus 6), 1
+    Run mem write u8 with (src plus 7), 1
+    Run mem write u8 with (src plus 8), 0
+    Run mem write u8 with (src plus 9), 0
+    Run mem write u8 with (src plus 10), 0
+    Run mem write u8 with (src plus 11), 1
+    Run mem write u8 with (src plus 12), 4
+    Run mem write u8 with (src plus 13), 0
+    Run mem write u8 with (src plus 14), 254
+    Run mem write u8 with (src plus 15), 10
+    Run mem write u8 with (src plus 16), 20
+    Run mem write u8 with (src plus 17), 30
+    Run mem write u8 with (src plus 18), 114
+    Run mem write u8 with (src plus 19), 165
+    Run mem write u8 with (src plus 20), 181
+    Run mem write u8 with (src plus 21), 255
+    Run mem write u8 with (src plus 22), 70
+    Run mem write u8 with (src plus 23), 80
+    Run mem write u8 with (src plus 24), 90
+    Run mem write u8 with (src plus 25), 123
+    Run mem write u8 with (src plus 26), 193
+    Run mem write u8 with (src plus 27), 9
+    Run mem write u8 with (src plus 28), 192
+    Run mem write u8 with (src plus 29), 0
+    Run mem write u8 with (src plus 30), 0
+    Run mem write u8 with (src plus 31), 0
+    Run mem write u8 with (src plus 32), 0
+    Run mem write u8 with (src plus 33), 0
+    Run mem write u8 with (src plus 34), 0
+    Run mem write u8 with (src plus 35), 0
+    Run mem write u8 with (src plus 36), 1
+    Run mem write u32 with (dst minus 4), 3735928559
+    Run mem write u8 with (dst plus 262144), 165
+    Run mem write u32 with (table minus 4), 3735928559
+    Run mem write u32 with (table plus 256), 3735928559
+    Run mem write u64 with meta, 123
+    Run mem write u64 with (meta plus 8), 123
+    Run mem write u64 with (meta plus 16), 123
+    Set rc to result of media decode with (src,37,dst,262144,table,meta,2)
+    Set ok to 1
+    If rc is not 4 or result of mem read u64 with (meta) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (table minus 4) is not 3735928559 or result of mem read u32 with (table plus 256) is not 3735928559
+        Set ok to 0
+    End if
+    Run media check with "QOI_WIDTH_LIMIT", ok, 1
+    # QOI_HEIGHT_U32_MAX
+    Run mem write u8 with (src plus 0), 113
+    Run mem write u8 with (src plus 1), 111
+    Run mem write u8 with (src plus 2), 105
+    Run mem write u8 with (src plus 3), 102
+    Run mem write u8 with (src plus 4), 0
+    Run mem write u8 with (src plus 5), 0
+    Run mem write u8 with (src plus 6), 0
+    Run mem write u8 with (src plus 7), 8
+    Run mem write u8 with (src plus 8), 255
+    Run mem write u8 with (src plus 9), 255
+    Run mem write u8 with (src plus 10), 255
+    Run mem write u8 with (src plus 11), 255
+    Run mem write u8 with (src plus 12), 4
+    Run mem write u8 with (src plus 13), 0
+    Run mem write u8 with (src plus 14), 254
+    Run mem write u8 with (src plus 15), 10
+    Run mem write u8 with (src plus 16), 20
+    Run mem write u8 with (src plus 17), 30
+    Run mem write u8 with (src plus 18), 114
+    Run mem write u8 with (src plus 19), 165
+    Run mem write u8 with (src plus 20), 181
+    Run mem write u8 with (src plus 21), 255
+    Run mem write u8 with (src plus 22), 70
+    Run mem write u8 with (src plus 23), 80
+    Run mem write u8 with (src plus 24), 90
+    Run mem write u8 with (src plus 25), 123
+    Run mem write u8 with (src plus 26), 193
+    Run mem write u8 with (src plus 27), 9
+    Run mem write u8 with (src plus 28), 192
+    Run mem write u8 with (src plus 29), 0
+    Run mem write u8 with (src plus 30), 0
+    Run mem write u8 with (src plus 31), 0
+    Run mem write u8 with (src plus 32), 0
+    Run mem write u8 with (src plus 33), 0
+    Run mem write u8 with (src plus 34), 0
+    Run mem write u8 with (src plus 35), 0
+    Run mem write u8 with (src plus 36), 1
+    Run mem write u32 with (dst minus 4), 3735928559
+    Run mem write u8 with (dst plus 262144), 165
+    Run mem write u32 with (table minus 4), 3735928559
+    Run mem write u32 with (table plus 256), 3735928559
+    Run mem write u64 with meta, 123
+    Run mem write u64 with (meta plus 8), 123
+    Run mem write u64 with (meta plus 16), 123
+    Set rc to result of media decode with (src,37,dst,262144,table,meta,2)
+    Set ok to 1
+    If rc is not 4 or result of mem read u64 with (meta) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (table minus 4) is not 3735928559 or result of mem read u32 with (table plus 256) is not 3735928559
+        Set ok to 0
+    End if
+    Run media check with "QOI_HEIGHT_U32_MAX", ok, 1
+    # QOI_CHANNELS
+    Run mem write u8 with (src plus 0), 113
+    Run mem write u8 with (src plus 1), 111
+    Run mem write u8 with (src plus 2), 105
+    Run mem write u8 with (src plus 3), 102
+    Run mem write u8 with (src plus 4), 0
+    Run mem write u8 with (src plus 5), 0
+    Run mem write u8 with (src plus 6), 0
+    Run mem write u8 with (src plus 7), 8
+    Run mem write u8 with (src plus 8), 0
+    Run mem write u8 with (src plus 9), 0
+    Run mem write u8 with (src plus 10), 0
+    Run mem write u8 with (src plus 11), 1
+    Run mem write u8 with (src plus 12), 2
+    Run mem write u8 with (src plus 13), 0
+    Run mem write u8 with (src plus 14), 254
+    Run mem write u8 with (src plus 15), 10
+    Run mem write u8 with (src plus 16), 20
+    Run mem write u8 with (src plus 17), 30
+    Run mem write u8 with (src plus 18), 114
+    Run mem write u8 with (src plus 19), 165
+    Run mem write u8 with (src plus 20), 181
+    Run mem write u8 with (src plus 21), 255
+    Run mem write u8 with (src plus 22), 70
+    Run mem write u8 with (src plus 23), 80
+    Run mem write u8 with (src plus 24), 90
+    Run mem write u8 with (src plus 25), 123
+    Run mem write u8 with (src plus 26), 193
+    Run mem write u8 with (src plus 27), 9
+    Run mem write u8 with (src plus 28), 192
+    Run mem write u8 with (src plus 29), 0
+    Run mem write u8 with (src plus 30), 0
+    Run mem write u8 with (src plus 31), 0
+    Run mem write u8 with (src plus 32), 0
+    Run mem write u8 with (src plus 33), 0
+    Run mem write u8 with (src plus 34), 0
+    Run mem write u8 with (src plus 35), 0
+    Run mem write u8 with (src plus 36), 1
+    Run mem write u32 with (dst minus 4), 3735928559
+    Run mem write u8 with (dst plus 262144), 165
+    Run mem write u32 with (table minus 4), 3735928559
+    Run mem write u32 with (table plus 256), 3735928559
+    Run mem write u64 with meta, 123
+    Run mem write u64 with (meta plus 8), 123
+    Run mem write u64 with (meta plus 16), 123
+    Set rc to result of media decode with (src,37,dst,262144,table,meta,2)
+    Set ok to 1
+    If rc is not 3 or result of mem read u64 with (meta) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (table minus 4) is not 3735928559 or result of mem read u32 with (table plus 256) is not 3735928559
+        Set ok to 0
+    End if
+    Run media check with "QOI_CHANNELS", ok, 1
+    # QOI_COLORSPACE
+    Run mem write u8 with (src plus 0), 113
+    Run mem write u8 with (src plus 1), 111
+    Run mem write u8 with (src plus 2), 105
+    Run mem write u8 with (src plus 3), 102
+    Run mem write u8 with (src plus 4), 0
+    Run mem write u8 with (src plus 5), 0
+    Run mem write u8 with (src plus 6), 0
+    Run mem write u8 with (src plus 7), 8
+    Run mem write u8 with (src plus 8), 0
+    Run mem write u8 with (src plus 9), 0
+    Run mem write u8 with (src plus 10), 0
+    Run mem write u8 with (src plus 11), 1
+    Run mem write u8 with (src plus 12), 4
+    Run mem write u8 with (src plus 13), 2
+    Run mem write u8 with (src plus 14), 254
+    Run mem write u8 with (src plus 15), 10
+    Run mem write u8 with (src plus 16), 20
+    Run mem write u8 with (src plus 17), 30
+    Run mem write u8 with (src plus 18), 114
+    Run mem write u8 with (src plus 19), 165
+    Run mem write u8 with (src plus 20), 181
+    Run mem write u8 with (src plus 21), 255
+    Run mem write u8 with (src plus 22), 70
+    Run mem write u8 with (src plus 23), 80
+    Run mem write u8 with (src plus 24), 90
+    Run mem write u8 with (src plus 25), 123
+    Run mem write u8 with (src plus 26), 193
+    Run mem write u8 with (src plus 27), 9
+    Run mem write u8 with (src plus 28), 192
+    Run mem write u8 with (src plus 29), 0
+    Run mem write u8 with (src plus 30), 0
+    Run mem write u8 with (src plus 31), 0
+    Run mem write u8 with (src plus 32), 0
+    Run mem write u8 with (src plus 33), 0
+    Run mem write u8 with (src plus 34), 0
+    Run mem write u8 with (src plus 35), 0
+    Run mem write u8 with (src plus 36), 1
+    Run mem write u32 with (dst minus 4), 3735928559
+    Run mem write u8 with (dst plus 262144), 165
+    Run mem write u32 with (table minus 4), 3735928559
+    Run mem write u32 with (table plus 256), 3735928559
+    Run mem write u64 with meta, 123
+    Run mem write u64 with (meta plus 8), 123
+    Run mem write u64 with (meta plus 16), 123
+    Set rc to result of media decode with (src,37,dst,262144,table,meta,2)
+    Set ok to 1
+    If rc is not 3 or result of mem read u64 with (meta) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (table minus 4) is not 3735928559 or result of mem read u32 with (table plus 256) is not 3735928559
+        Set ok to 0
+    End if
+    Run media check with "QOI_COLORSPACE", ok, 1
+    # QOI_BAD_MARKER
+    Run mem write u8 with (src plus 0), 113
+    Run mem write u8 with (src plus 1), 111
+    Run mem write u8 with (src plus 2), 105
+    Run mem write u8 with (src plus 3), 102
+    Run mem write u8 with (src plus 4), 0
+    Run mem write u8 with (src plus 5), 0
+    Run mem write u8 with (src plus 6), 0
+    Run mem write u8 with (src plus 7), 8
+    Run mem write u8 with (src plus 8), 0
+    Run mem write u8 with (src plus 9), 0
+    Run mem write u8 with (src plus 10), 0
+    Run mem write u8 with (src plus 11), 1
+    Run mem write u8 with (src plus 12), 4
+    Run mem write u8 with (src plus 13), 0
+    Run mem write u8 with (src plus 14), 254
+    Run mem write u8 with (src plus 15), 10
+    Run mem write u8 with (src plus 16), 20
+    Run mem write u8 with (src plus 17), 30
+    Run mem write u8 with (src plus 18), 114
+    Run mem write u8 with (src plus 19), 165
+    Run mem write u8 with (src plus 20), 181
+    Run mem write u8 with (src plus 21), 255
+    Run mem write u8 with (src plus 22), 70
+    Run mem write u8 with (src plus 23), 80
+    Run mem write u8 with (src plus 24), 90
+    Run mem write u8 with (src plus 25), 123
+    Run mem write u8 with (src plus 26), 193
+    Run mem write u8 with (src plus 27), 9
+    Run mem write u8 with (src plus 28), 192
+    Run mem write u8 with (src plus 29), 0
+    Run mem write u8 with (src plus 30), 0
+    Run mem write u8 with (src plus 31), 0
+    Run mem write u8 with (src plus 32), 0
+    Run mem write u8 with (src plus 33), 0
+    Run mem write u8 with (src plus 34), 0
+    Run mem write u8 with (src plus 35), 0
+    Run mem write u8 with (src plus 36), 0
+    Run mem write u32 with (dst minus 4), 3735928559
+    Run mem write u8 with (dst plus 262144), 165
+    Run mem write u32 with (table minus 4), 3735928559
+    Run mem write u32 with (table plus 256), 3735928559
+    Run mem write u64 with meta, 123
+    Run mem write u64 with (meta plus 8), 123
+    Run mem write u64 with (meta plus 16), 123
+    Set rc to result of media decode with (src,37,dst,262144,table,meta,2)
+    Set ok to 1
+    If rc is not 3 or result of mem read u64 with (meta) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (table minus 4) is not 3735928559 or result of mem read u32 with (table plus 256) is not 3735928559
+        Set ok to 0
+    End if
+    Run media check with "QOI_BAD_MARKER", ok, 1
+    # QOI_END_MARKER_GARBAGE
+    Run mem write u8 with (src plus 0), 113
+    Run mem write u8 with (src plus 1), 111
+    Run mem write u8 with (src plus 2), 105
+    Run mem write u8 with (src plus 3), 102
+    Run mem write u8 with (src plus 4), 0
+    Run mem write u8 with (src plus 5), 0
+    Run mem write u8 with (src plus 6), 0
+    Run mem write u8 with (src plus 7), 8
+    Run mem write u8 with (src plus 8), 0
+    Run mem write u8 with (src plus 9), 0
+    Run mem write u8 with (src plus 10), 0
+    Run mem write u8 with (src plus 11), 1
+    Run mem write u8 with (src plus 12), 4
+    Run mem write u8 with (src plus 13), 0
+    Run mem write u8 with (src plus 14), 254
+    Run mem write u8 with (src plus 15), 10
+    Run mem write u8 with (src plus 16), 20
+    Run mem write u8 with (src plus 17), 30
+    Run mem write u8 with (src plus 18), 114
+    Run mem write u8 with (src plus 19), 165
+    Run mem write u8 with (src plus 20), 181
+    Run mem write u8 with (src plus 21), 255
+    Run mem write u8 with (src plus 22), 70
+    Run mem write u8 with (src plus 23), 80
+    Run mem write u8 with (src plus 24), 90
+    Run mem write u8 with (src plus 25), 123
+    Run mem write u8 with (src plus 26), 193
+    Run mem write u8 with (src plus 27), 9
+    Run mem write u8 with (src plus 28), 192
+    Run mem write u8 with (src plus 29), 0
+    Run mem write u8 with (src plus 30), 0
+    Run mem write u8 with (src plus 31), 0
+    Run mem write u8 with (src plus 32), 1
+    Run mem write u8 with (src plus 33), 0
+    Run mem write u8 with (src plus 34), 0
+    Run mem write u8 with (src plus 35), 0
+    Run mem write u8 with (src plus 36), 1
+    Run mem write u32 with (dst minus 4), 3735928559
+    Run mem write u8 with (dst plus 262144), 165
+    Run mem write u32 with (table minus 4), 3735928559
+    Run mem write u32 with (table plus 256), 3735928559
+    Run mem write u64 with meta, 123
+    Run mem write u64 with (meta plus 8), 123
+    Run mem write u64 with (meta plus 16), 123
+    Set rc to result of media decode with (src,37,dst,262144,table,meta,2)
+    Set ok to 1
+    If rc is not 3 or result of mem read u64 with (meta) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (table minus 4) is not 3735928559 or result of mem read u32 with (table plus 256) is not 3735928559
+        Set ok to 0
+    End if
+    Run media check with "QOI_END_MARKER_GARBAGE", ok, 1
+    # QOI_RGB_SHORT
+    Run mem write u8 with (src plus 0), 113
+    Run mem write u8 with (src plus 1), 111
+    Run mem write u8 with (src plus 2), 105
+    Run mem write u8 with (src plus 3), 102
+    Run mem write u8 with (src plus 4), 0
+    Run mem write u8 with (src plus 5), 0
+    Run mem write u8 with (src plus 6), 0
+    Run mem write u8 with (src plus 7), 1
+    Run mem write u8 with (src plus 8), 0
+    Run mem write u8 with (src plus 9), 0
+    Run mem write u8 with (src plus 10), 0
+    Run mem write u8 with (src plus 11), 1
+    Run mem write u8 with (src plus 12), 4
+    Run mem write u8 with (src plus 13), 0
+    Run mem write u8 with (src plus 14), 254
+    Run mem write u8 with (src plus 15), 1
+    Run mem write u8 with (src plus 16), 2
+    Run mem write u8 with (src plus 17), 0
+    Run mem write u8 with (src plus 18), 0
+    Run mem write u8 with (src plus 19), 0
+    Run mem write u8 with (src plus 20), 0
+    Run mem write u8 with (src plus 21), 0
+    Run mem write u8 with (src plus 22), 0
+    Run mem write u8 with (src plus 23), 0
+    Run mem write u8 with (src plus 24), 1
+    Run mem write u32 with (dst minus 4), 3735928559
+    Run mem write u8 with (dst plus 262144), 165
+    Run mem write u32 with (table minus 4), 3735928559
+    Run mem write u32 with (table plus 256), 3735928559
+    Run mem write u64 with meta, 123
+    Run mem write u64 with (meta plus 8), 123
+    Run mem write u64 with (meta plus 16), 123
+    Set rc to result of media decode with (src,25,dst,262144,table,meta,2)
+    Set ok to 1
+    If rc is not 3 or result of mem read u64 with (meta) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (table minus 4) is not 3735928559 or result of mem read u32 with (table plus 256) is not 3735928559
+        Set ok to 0
+    End if
+    Run media check with "QOI_RGB_SHORT", ok, 1
+    # QOI_RGBA_SHORT
+    Run mem write u8 with (src plus 0), 113
+    Run mem write u8 with (src plus 1), 111
+    Run mem write u8 with (src plus 2), 105
+    Run mem write u8 with (src plus 3), 102
+    Run mem write u8 with (src plus 4), 0
+    Run mem write u8 with (src plus 5), 0
+    Run mem write u8 with (src plus 6), 0
+    Run mem write u8 with (src plus 7), 1
+    Run mem write u8 with (src plus 8), 0
+    Run mem write u8 with (src plus 9), 0
+    Run mem write u8 with (src plus 10), 0
+    Run mem write u8 with (src plus 11), 1
+    Run mem write u8 with (src plus 12), 4
+    Run mem write u8 with (src plus 13), 0
+    Run mem write u8 with (src plus 14), 255
+    Run mem write u8 with (src plus 15), 1
+    Run mem write u8 with (src plus 16), 2
+    Run mem write u8 with (src plus 17), 3
+    Run mem write u8 with (src plus 18), 0
+    Run mem write u8 with (src plus 19), 0
+    Run mem write u8 with (src plus 20), 0
+    Run mem write u8 with (src plus 21), 0
+    Run mem write u8 with (src plus 22), 0
+    Run mem write u8 with (src plus 23), 0
+    Run mem write u8 with (src plus 24), 0
+    Run mem write u8 with (src plus 25), 1
+    Run mem write u32 with (dst minus 4), 3735928559
+    Run mem write u8 with (dst plus 262144), 165
+    Run mem write u32 with (table minus 4), 3735928559
+    Run mem write u32 with (table plus 256), 3735928559
+    Run mem write u64 with meta, 123
+    Run mem write u64 with (meta plus 8), 123
+    Run mem write u64 with (meta plus 16), 123
+    Set rc to result of media decode with (src,26,dst,262144,table,meta,2)
+    Set ok to 1
+    If rc is not 3 or result of mem read u64 with (meta) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (table minus 4) is not 3735928559 or result of mem read u32 with (table plus 256) is not 3735928559
+        Set ok to 0
+    End if
+    Run media check with "QOI_RGBA_SHORT", ok, 1
+    # QOI_LUMA_SHORT
+    Run mem write u8 with (src plus 0), 113
+    Run mem write u8 with (src plus 1), 111
+    Run mem write u8 with (src plus 2), 105
+    Run mem write u8 with (src plus 3), 102
+    Run mem write u8 with (src plus 4), 0
+    Run mem write u8 with (src plus 5), 0
+    Run mem write u8 with (src plus 6), 0
+    Run mem write u8 with (src plus 7), 1
+    Run mem write u8 with (src plus 8), 0
+    Run mem write u8 with (src plus 9), 0
+    Run mem write u8 with (src plus 10), 0
+    Run mem write u8 with (src plus 11), 1
+    Run mem write u8 with (src plus 12), 4
+    Run mem write u8 with (src plus 13), 0
+    Run mem write u8 with (src plus 14), 160
+    Run mem write u8 with (src plus 15), 0
+    Run mem write u8 with (src plus 16), 0
+    Run mem write u8 with (src plus 17), 0
+    Run mem write u8 with (src plus 18), 0
+    Run mem write u8 with (src plus 19), 0
+    Run mem write u8 with (src plus 20), 0
+    Run mem write u8 with (src plus 21), 0
+    Run mem write u8 with (src plus 22), 1
+    Run mem write u32 with (dst minus 4), 3735928559
+    Run mem write u8 with (dst plus 262144), 165
+    Run mem write u32 with (table minus 4), 3735928559
+    Run mem write u32 with (table plus 256), 3735928559
+    Run mem write u64 with meta, 123
+    Run mem write u64 with (meta plus 8), 123
+    Run mem write u64 with (meta plus 16), 123
+    Set rc to result of media decode with (src,23,dst,262144,table,meta,2)
+    Set ok to 1
+    If rc is not 3 or result of mem read u64 with (meta) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (table minus 4) is not 3735928559 or result of mem read u32 with (table plus 256) is not 3735928559
+        Set ok to 0
+    End if
+    Run media check with "QOI_LUMA_SHORT", ok, 1
+    # QOI_RUN_OVERRUN
+    Run mem write u8 with (src plus 0), 113
+    Run mem write u8 with (src plus 1), 111
+    Run mem write u8 with (src plus 2), 105
+    Run mem write u8 with (src plus 3), 102
+    Run mem write u8 with (src plus 4), 0
+    Run mem write u8 with (src plus 5), 0
+    Run mem write u8 with (src plus 6), 0
+    Run mem write u8 with (src plus 7), 1
+    Run mem write u8 with (src plus 8), 0
+    Run mem write u8 with (src plus 9), 0
+    Run mem write u8 with (src plus 10), 0
+    Run mem write u8 with (src plus 11), 1
+    Run mem write u8 with (src plus 12), 4
+    Run mem write u8 with (src plus 13), 0
+    Run mem write u8 with (src plus 14), 193
+    Run mem write u8 with (src plus 15), 0
+    Run mem write u8 with (src plus 16), 0
+    Run mem write u8 with (src plus 17), 0
+    Run mem write u8 with (src plus 18), 0
+    Run mem write u8 with (src plus 19), 0
+    Run mem write u8 with (src plus 20), 0
+    Run mem write u8 with (src plus 21), 0
+    Run mem write u8 with (src plus 22), 1
+    Run mem write u32 with (dst minus 4), 3735928559
+    Run mem write u8 with (dst plus 262144), 165
+    Run mem write u32 with (table minus 4), 3735928559
+    Run mem write u32 with (table plus 256), 3735928559
+    Run mem write u64 with meta, 123
+    Run mem write u64 with (meta plus 8), 123
+    Run mem write u64 with (meta plus 16), 123
+    Set rc to result of media decode with (src,23,dst,262144,table,meta,2)
+    Set ok to 1
+    If rc is not 3 or result of mem read u64 with (meta) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (table minus 4) is not 3735928559 or result of mem read u32 with (table plus 256) is not 3735928559
+        Set ok to 0
+    End if
+    Run media check with "QOI_RUN_OVERRUN", ok, 1
+    # QOI_EXTRA_CHUNK
+    Run mem write u8 with (src plus 0), 113
+    Run mem write u8 with (src plus 1), 111
+    Run mem write u8 with (src plus 2), 105
+    Run mem write u8 with (src plus 3), 102
+    Run mem write u8 with (src plus 4), 0
+    Run mem write u8 with (src plus 5), 0
+    Run mem write u8 with (src plus 6), 0
+    Run mem write u8 with (src plus 7), 1
+    Run mem write u8 with (src plus 8), 0
+    Run mem write u8 with (src plus 9), 0
+    Run mem write u8 with (src plus 10), 0
+    Run mem write u8 with (src plus 11), 1
+    Run mem write u8 with (src plus 12), 4
+    Run mem write u8 with (src plus 13), 0
+    Run mem write u8 with (src plus 14), 192
+    Run mem write u8 with (src plus 15), 192
+    Run mem write u8 with (src plus 16), 0
+    Run mem write u8 with (src plus 17), 0
+    Run mem write u8 with (src plus 18), 0
+    Run mem write u8 with (src plus 19), 0
+    Run mem write u8 with (src plus 20), 0
+    Run mem write u8 with (src plus 21), 0
+    Run mem write u8 with (src plus 22), 0
+    Run mem write u8 with (src plus 23), 1
+    Run mem write u32 with (dst minus 4), 3735928559
+    Run mem write u8 with (dst plus 262144), 165
+    Run mem write u32 with (table minus 4), 3735928559
+    Run mem write u32 with (table plus 256), 3735928559
+    Run mem write u64 with meta, 123
+    Run mem write u64 with (meta plus 8), 123
+    Run mem write u64 with (meta plus 16), 123
+    Set rc to result of media decode with (src,24,dst,262144,table,meta,2)
+    Set ok to 1
+    If rc is not 3 or result of mem read u64 with (meta) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (table minus 4) is not 3735928559 or result of mem read u32 with (table plus 256) is not 3735928559
+        Set ok to 0
+    End if
+    Run media check with "QOI_EXTRA_CHUNK", ok, 1
+    # QOI_UNDERFLOW
+    Run mem write u8 with (src plus 0), 113
+    Run mem write u8 with (src plus 1), 111
+    Run mem write u8 with (src plus 2), 105
+    Run mem write u8 with (src plus 3), 102
+    Run mem write u8 with (src plus 4), 0
+    Run mem write u8 with (src plus 5), 0
+    Run mem write u8 with (src plus 6), 0
+    Run mem write u8 with (src plus 7), 2
+    Run mem write u8 with (src plus 8), 0
+    Run mem write u8 with (src plus 9), 0
+    Run mem write u8 with (src plus 10), 0
+    Run mem write u8 with (src plus 11), 1
+    Run mem write u8 with (src plus 12), 4
+    Run mem write u8 with (src plus 13), 0
+    Run mem write u8 with (src plus 14), 192
+    Run mem write u8 with (src plus 15), 0
+    Run mem write u8 with (src plus 16), 0
+    Run mem write u8 with (src plus 17), 0
+    Run mem write u8 with (src plus 18), 0
+    Run mem write u8 with (src plus 19), 0
+    Run mem write u8 with (src plus 20), 0
+    Run mem write u8 with (src plus 21), 0
+    Run mem write u8 with (src plus 22), 1
+    Run mem write u32 with (dst minus 4), 3735928559
+    Run mem write u8 with (dst plus 262144), 165
+    Run mem write u32 with (table minus 4), 3735928559
+    Run mem write u32 with (table plus 256), 3735928559
+    Run mem write u64 with meta, 123
+    Run mem write u64 with (meta plus 8), 123
+    Run mem write u64 with (meta plus 16), 123
+    Set rc to result of media decode with (src,23,dst,262144,table,meta,2)
+    Set ok to 1
+    If rc is not 3 or result of mem read u64 with (meta) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (table minus 4) is not 3735928559 or result of mem read u32 with (table plus 256) is not 3735928559
+        Set ok to 0
+    End if
+    Run media check with "QOI_UNDERFLOW", ok, 1
+    # QOI_SMALL_DST
+    Run mem write u8 with (src plus 0), 113
+    Run mem write u8 with (src plus 1), 111
+    Run mem write u8 with (src plus 2), 105
+    Run mem write u8 with (src plus 3), 102
+    Run mem write u8 with (src plus 4), 0
+    Run mem write u8 with (src plus 5), 0
+    Run mem write u8 with (src plus 6), 0
+    Run mem write u8 with (src plus 7), 8
+    Run mem write u8 with (src plus 8), 0
+    Run mem write u8 with (src plus 9), 0
+    Run mem write u8 with (src plus 10), 0
+    Run mem write u8 with (src plus 11), 1
+    Run mem write u8 with (src plus 12), 4
+    Run mem write u8 with (src plus 13), 0
+    Run mem write u8 with (src plus 14), 254
+    Run mem write u8 with (src plus 15), 10
+    Run mem write u8 with (src plus 16), 20
+    Run mem write u8 with (src plus 17), 30
+    Run mem write u8 with (src plus 18), 114
+    Run mem write u8 with (src plus 19), 165
+    Run mem write u8 with (src plus 20), 181
+    Run mem write u8 with (src plus 21), 255
+    Run mem write u8 with (src plus 22), 70
+    Run mem write u8 with (src plus 23), 80
+    Run mem write u8 with (src plus 24), 90
+    Run mem write u8 with (src plus 25), 123
+    Run mem write u8 with (src plus 26), 193
+    Run mem write u8 with (src plus 27), 9
+    Run mem write u8 with (src plus 28), 192
+    Run mem write u8 with (src plus 29), 0
+    Run mem write u8 with (src plus 30), 0
+    Run mem write u8 with (src plus 31), 0
+    Run mem write u8 with (src plus 32), 0
+    Run mem write u8 with (src plus 33), 0
+    Run mem write u8 with (src plus 34), 0
+    Run mem write u8 with (src plus 35), 0
+    Run mem write u8 with (src plus 36), 1
+    Run mem write u32 with (dst minus 4), 3735928559
+    Run mem write u8 with (dst plus 31), 165
+    Run mem write u32 with (table minus 4), 3735928559
+    Run mem write u32 with (table plus 256), 3735928559
+    Run mem write u64 with meta, 123
+    Run mem write u64 with (meta plus 8), 123
+    Run mem write u64 with (meta plus 16), 123
+    Set rc to result of media decode with (src,37,dst,31,table,meta,2)
+    Set ok to 1
+    If rc is not 4 or result of mem read u64 with (meta) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 31) is not 165 or result of mem read u32 with (table minus 4) is not 3735928559 or result of mem read u32 with (table plus 256) is not 3735928559
+        Set ok to 0
+    End if
+    Run media check with "QOI_SMALL_DST", ok, 1
+    # INPUT_LIMIT
+    Run mem write u8 with (src plus 0), 66
+    Run mem write u8 with (src plus 1), 77
+    Run mem write u8 with (src plus 2), 78
+    Run mem write u8 with (src plus 3), 0
+    Run mem write u8 with (src plus 4), 0
+    Run mem write u8 with (src plus 5), 0
+    Run mem write u8 with (src plus 6), 0
+    Run mem write u8 with (src plus 7), 0
+    Run mem write u8 with (src plus 8), 0
+    Run mem write u8 with (src plus 9), 0
+    Run mem write u8 with (src plus 10), 54
+    Run mem write u8 with (src plus 11), 0
+    Run mem write u8 with (src plus 12), 0
+    Run mem write u8 with (src plus 13), 0
+    Run mem write u8 with (src plus 14), 40
+    Run mem write u8 with (src plus 15), 0
+    Run mem write u8 with (src plus 16), 0
+    Run mem write u8 with (src plus 17), 0
+    Run mem write u8 with (src plus 18), 3
+    Run mem write u8 with (src plus 19), 0
+    Run mem write u8 with (src plus 20), 0
+    Run mem write u8 with (src plus 21), 0
+    Run mem write u8 with (src plus 22), 2
+    Run mem write u8 with (src plus 23), 0
+    Run mem write u8 with (src plus 24), 0
+    Run mem write u8 with (src plus 25), 0
+    Run mem write u8 with (src plus 26), 1
+    Run mem write u8 with (src plus 27), 0
+    Run mem write u8 with (src plus 28), 24
+    Run mem write u8 with (src plus 29), 0
+    Run mem write u8 with (src plus 30), 0
+    Run mem write u8 with (src plus 31), 0
+    Run mem write u8 with (src plus 32), 0
+    Run mem write u8 with (src plus 33), 0
+    Run mem write u8 with (src plus 34), 24
+    Run mem write u8 with (src plus 35), 0
+    Run mem write u8 with (src plus 36), 0
+    Run mem write u8 with (src plus 37), 0
+    Run mem write u8 with (src plus 38), 196
+    Run mem write u8 with (src plus 39), 14
+    Run mem write u8 with (src plus 40), 0
+    Run mem write u8 with (src plus 41), 0
+    Run mem write u8 with (src plus 42), 196
+    Run mem write u8 with (src plus 43), 14
+    Run mem write u8 with (src plus 44), 0
+    Run mem write u8 with (src plus 45), 0
+    Run mem write u8 with (src plus 46), 0
+    Run mem write u8 with (src plus 47), 0
+    Run mem write u8 with (src plus 48), 0
+    Run mem write u8 with (src plus 49), 0
+    Run mem write u8 with (src plus 50), 0
+    Run mem write u8 with (src plus 51), 0
+    Run mem write u8 with (src plus 52), 0
+    Run mem write u8 with (src plus 53), 0
+    Run mem write u8 with (src plus 54), 255
+    Run mem write u8 with (src plus 55), 255
+    Run mem write u8 with (src plus 56), 255
+    Run mem write u8 with (src plus 57), 0
+    Run mem write u8 with (src plus 58), 0
+    Run mem write u8 with (src plus 59), 255
+    Run mem write u8 with (src plus 60), 255
+    Run mem write u8 with (src plus 61), 0
+    Run mem write u8 with (src plus 62), 0
+    Run mem write u8 with (src plus 63), 0
+    Run mem write u8 with (src plus 64), 0
+    Run mem write u8 with (src plus 65), 0
+    Run mem write u8 with (src plus 66), 0
+    Run mem write u8 with (src plus 67), 0
+    Run mem write u8 with (src plus 68), 255
+    Run mem write u8 with (src plus 69), 0
+    Run mem write u8 with (src plus 70), 255
+    Run mem write u8 with (src plus 71), 0
+    Run mem write u8 with (src plus 72), 255
+    Run mem write u8 with (src plus 73), 0
+    Run mem write u8 with (src plus 74), 0
+    Run mem write u8 with (src plus 75), 0
+    Run mem write u8 with (src plus 76), 0
+    Run mem write u8 with (src plus 77), 0
+    Run mem write u32 with (dst minus 4), 3735928559
+    Run mem write u8 with (dst plus 262144), 165
+    Run mem write u32 with (table minus 4), 3735928559
+    Run mem write u32 with (table plus 256), 3735928559
+    Run mem write u64 with meta, 123
+    Run mem write u64 with (meta plus 8), 123
+    Run mem write u64 with (meta plus 16), 123
+    Set rc to result of media decode with (src,65537,dst,262144,table,meta,1)
+    Set ok to 1
+    If rc is not 4 or result of mem read u64 with (meta) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (table minus 4) is not 3735928559 or result of mem read u32 with (table plus 256) is not 3735928559
+        Set ok to 0
+    End if
+    Run media check with "INPUT_LIMIT", ok, 1
+    # OUTPUT_LIMIT
+    Run mem write u8 with (src plus 0), 66
+    Run mem write u8 with (src plus 1), 77
+    Run mem write u8 with (src plus 2), 78
+    Run mem write u8 with (src plus 3), 0
+    Run mem write u8 with (src plus 4), 0
+    Run mem write u8 with (src plus 5), 0
+    Run mem write u8 with (src plus 6), 0
+    Run mem write u8 with (src plus 7), 0
+    Run mem write u8 with (src plus 8), 0
+    Run mem write u8 with (src plus 9), 0
+    Run mem write u8 with (src plus 10), 54
+    Run mem write u8 with (src plus 11), 0
+    Run mem write u8 with (src plus 12), 0
+    Run mem write u8 with (src plus 13), 0
+    Run mem write u8 with (src plus 14), 40
+    Run mem write u8 with (src plus 15), 0
+    Run mem write u8 with (src plus 16), 0
+    Run mem write u8 with (src plus 17), 0
+    Run mem write u8 with (src plus 18), 3
+    Run mem write u8 with (src plus 19), 0
+    Run mem write u8 with (src plus 20), 0
+    Run mem write u8 with (src plus 21), 0
+    Run mem write u8 with (src plus 22), 2
+    Run mem write u8 with (src plus 23), 0
+    Run mem write u8 with (src plus 24), 0
+    Run mem write u8 with (src plus 25), 0
+    Run mem write u8 with (src plus 26), 1
+    Run mem write u8 with (src plus 27), 0
+    Run mem write u8 with (src plus 28), 24
+    Run mem write u8 with (src plus 29), 0
+    Run mem write u8 with (src plus 30), 0
+    Run mem write u8 with (src plus 31), 0
+    Run mem write u8 with (src plus 32), 0
+    Run mem write u8 with (src plus 33), 0
+    Run mem write u8 with (src plus 34), 24
+    Run mem write u8 with (src plus 35), 0
+    Run mem write u8 with (src plus 36), 0
+    Run mem write u8 with (src plus 37), 0
+    Run mem write u8 with (src plus 38), 196
+    Run mem write u8 with (src plus 39), 14
+    Run mem write u8 with (src plus 40), 0
+    Run mem write u8 with (src plus 41), 0
+    Run mem write u8 with (src plus 42), 196
+    Run mem write u8 with (src plus 43), 14
+    Run mem write u8 with (src plus 44), 0
+    Run mem write u8 with (src plus 45), 0
+    Run mem write u8 with (src plus 46), 0
+    Run mem write u8 with (src plus 47), 0
+    Run mem write u8 with (src plus 48), 0
+    Run mem write u8 with (src plus 49), 0
+    Run mem write u8 with (src plus 50), 0
+    Run mem write u8 with (src plus 51), 0
+    Run mem write u8 with (src plus 52), 0
+    Run mem write u8 with (src plus 53), 0
+    Run mem write u8 with (src plus 54), 255
+    Run mem write u8 with (src plus 55), 255
+    Run mem write u8 with (src plus 56), 255
+    Run mem write u8 with (src plus 57), 0
+    Run mem write u8 with (src plus 58), 0
+    Run mem write u8 with (src plus 59), 255
+    Run mem write u8 with (src plus 60), 255
+    Run mem write u8 with (src plus 61), 0
+    Run mem write u8 with (src plus 62), 0
+    Run mem write u8 with (src plus 63), 0
+    Run mem write u8 with (src plus 64), 0
+    Run mem write u8 with (src plus 65), 0
+    Run mem write u8 with (src plus 66), 0
+    Run mem write u8 with (src plus 67), 0
+    Run mem write u8 with (src plus 68), 255
+    Run mem write u8 with (src plus 69), 0
+    Run mem write u8 with (src plus 70), 255
+    Run mem write u8 with (src plus 71), 0
+    Run mem write u8 with (src plus 72), 255
+    Run mem write u8 with (src plus 73), 0
+    Run mem write u8 with (src plus 74), 0
+    Run mem write u8 with (src plus 75), 0
+    Run mem write u8 with (src plus 76), 0
+    Run mem write u8 with (src plus 77), 0
+    Run mem write u32 with (dst minus 4), 3735928559
+    Run mem write u8 with (dst plus 262144), 165
+    Run mem write u32 with (table minus 4), 3735928559
+    Run mem write u32 with (table plus 256), 3735928559
+    Run mem write u64 with meta, 123
+    Run mem write u64 with (meta plus 8), 123
+    Run mem write u64 with (meta plus 16), 123
+    Set rc to result of media decode with (src,78,dst,262145,table,meta,1)
+    Set ok to 1
+    If rc is not 4 or result of mem read u64 with (meta) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (table minus 4) is not 3735928559 or result of mem read u32 with (table plus 256) is not 3735928559
+        Set ok to 0
+    End if
+    Run media check with "OUTPUT_LIMIT", ok, 1
+    # UNKNOWN_FORMAT
+    Run mem write u8 with (src plus 0), 66
+    Run mem write u8 with (src plus 1), 77
+    Run mem write u8 with (src plus 2), 78
+    Run mem write u8 with (src plus 3), 0
+    Run mem write u8 with (src plus 4), 0
+    Run mem write u8 with (src plus 5), 0
+    Run mem write u8 with (src plus 6), 0
+    Run mem write u8 with (src plus 7), 0
+    Run mem write u8 with (src plus 8), 0
+    Run mem write u8 with (src plus 9), 0
+    Run mem write u8 with (src plus 10), 54
+    Run mem write u8 with (src plus 11), 0
+    Run mem write u8 with (src plus 12), 0
+    Run mem write u8 with (src plus 13), 0
+    Run mem write u8 with (src plus 14), 40
+    Run mem write u8 with (src plus 15), 0
+    Run mem write u8 with (src plus 16), 0
+    Run mem write u8 with (src plus 17), 0
+    Run mem write u8 with (src plus 18), 3
+    Run mem write u8 with (src plus 19), 0
+    Run mem write u8 with (src plus 20), 0
+    Run mem write u8 with (src plus 21), 0
+    Run mem write u8 with (src plus 22), 2
+    Run mem write u8 with (src plus 23), 0
+    Run mem write u8 with (src plus 24), 0
+    Run mem write u8 with (src plus 25), 0
+    Run mem write u8 with (src plus 26), 1
+    Run mem write u8 with (src plus 27), 0
+    Run mem write u8 with (src plus 28), 24
+    Run mem write u8 with (src plus 29), 0
+    Run mem write u8 with (src plus 30), 0
+    Run mem write u8 with (src plus 31), 0
+    Run mem write u8 with (src plus 32), 0
+    Run mem write u8 with (src plus 33), 0
+    Run mem write u8 with (src plus 34), 24
+    Run mem write u8 with (src plus 35), 0
+    Run mem write u8 with (src plus 36), 0
+    Run mem write u8 with (src plus 37), 0
+    Run mem write u8 with (src plus 38), 196
+    Run mem write u8 with (src plus 39), 14
+    Run mem write u8 with (src plus 40), 0
+    Run mem write u8 with (src plus 41), 0
+    Run mem write u8 with (src plus 42), 196
+    Run mem write u8 with (src plus 43), 14
+    Run mem write u8 with (src plus 44), 0
+    Run mem write u8 with (src plus 45), 0
+    Run mem write u8 with (src plus 46), 0
+    Run mem write u8 with (src plus 47), 0
+    Run mem write u8 with (src plus 48), 0
+    Run mem write u8 with (src plus 49), 0
+    Run mem write u8 with (src plus 50), 0
+    Run mem write u8 with (src plus 51), 0
+    Run mem write u8 with (src plus 52), 0
+    Run mem write u8 with (src plus 53), 0
+    Run mem write u8 with (src plus 54), 255
+    Run mem write u8 with (src plus 55), 255
+    Run mem write u8 with (src plus 56), 255
+    Run mem write u8 with (src plus 57), 0
+    Run mem write u8 with (src plus 58), 0
+    Run mem write u8 with (src plus 59), 255
+    Run mem write u8 with (src plus 60), 255
+    Run mem write u8 with (src plus 61), 0
+    Run mem write u8 with (src plus 62), 0
+    Run mem write u8 with (src plus 63), 0
+    Run mem write u8 with (src plus 64), 0
+    Run mem write u8 with (src plus 65), 0
+    Run mem write u8 with (src plus 66), 0
+    Run mem write u8 with (src plus 67), 0
+    Run mem write u8 with (src plus 68), 255
+    Run mem write u8 with (src plus 69), 0
+    Run mem write u8 with (src plus 70), 255
+    Run mem write u8 with (src plus 71), 0
+    Run mem write u8 with (src plus 72), 255
+    Run mem write u8 with (src plus 73), 0
+    Run mem write u8 with (src plus 74), 0
+    Run mem write u8 with (src plus 75), 0
+    Run mem write u8 with (src plus 76), 0
+    Run mem write u8 with (src plus 77), 0
+    Run mem write u32 with (dst minus 4), 3735928559
+    Run mem write u8 with (dst plus 262144), 165
+    Run mem write u32 with (table minus 4), 3735928559
+    Run mem write u32 with (table plus 256), 3735928559
+    Run mem write u64 with meta, 123
+    Run mem write u64 with (meta plus 8), 123
+    Run mem write u64 with (meta plus 16), 123
+    Set rc to result of media decode with (src,78,dst,262144,table,meta,99)
+    Set ok to 1
+    If rc is not 2 or result of mem read u64 with (meta) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (table minus 4) is not 3735928559 or result of mem read u32 with (table plus 256) is not 3735928559
+        Set ok to 0
+    End if
+    Run media check with "UNKNOWN_FORMAT", ok, 1
+    Run mem write u8 with (src plus 0), 113
+    Run mem write u8 with (src plus 1), 111
+    Run mem write u8 with (src plus 2), 105
+    Run mem write u8 with (src plus 3), 102
+    Run mem write u8 with (src plus 4), 0
+    Run mem write u8 with (src plus 5), 0
+    Run mem write u8 with (src plus 6), 1
+    Run mem write u8 with (src plus 7), 0
+    Run mem write u8 with (src plus 8), 0
+    Run mem write u8 with (src plus 9), 0
+    Run mem write u8 with (src plus 10), 1
+    Run mem write u8 with (src plus 11), 0
+    Run mem write u8 with (src plus 12), 4
+    Run mem write u8 with (src plus 13), 0
+    Set i to 0
+    While i is below 1057
+        Run mem write u8 with (src plus 14 plus i), 253
+        Increase i by 1
+    End while
+    Run mem write u8 with (src plus 14 plus 1057), 193
+    Set i to 0
+    While i is below 7
+        Run mem write u8 with (src plus 15 plus 1057 plus i), 0
+        Increase i by 1
+    End while
+    Run mem write u8 with (src plus 22 plus 1057), 1
+    Set rc to result of media decode with (src,1080,dst,262144,table,meta,2)
+    Set ok to 1
+    If rc is not 1 or result of mem read u64 with (meta) is not 256 or result of mem read u64 with (meta plus 8) is not 256
+        Set ok to 0
+    End if
+    Set i to 0
+    While i is below 65536
+        If result of mem read u32 with (dst plus i multiplied by 4) is not 4278190080
+            Set ok to 0
+        End if
+        Increase i by 1
+    End while
+    If result of mem read u8 with (dst plus 262144) is not 165
+        Set ok to 0
+    End if
+    Run media check with "QOI_MAX_256x256_ALL_PIXELS", ok, 1
+
+    Run mem write u64 with meta, 2
+    Run mem write u64 with (meta plus 8), 1
+    Run mem write u64 with (meta plus 16), 2
+    Run mem write u32 with dst, 2160616498
+    Run mem write u32 with (dst plus 4), 66051
+    Run mem write u64 with ctx, screenbuf
+    Run mem write u64 with (ctx plus 16), 4
+    Run mem write u64 with (ctx plus 24), 4
+    Run mem write u64 with (ctx plus 32), 16
+    Run mem write u64 with (ctx plus 56), 0
+    Run mem write u32 with (screenbuf plus 16), 3735928559
+    Run media draw bitmap with ctx,dst,meta,1,1
+    Run media check with "RENDER_BGR_ALPHA", (result of mem read u32 with (screenbuf plus 20)), 4285349420
+    Run media check with "RENDER_FULL_TRANSPARENT", (result of mem read u32 with (screenbuf plus 24)), 4279375910
+    Run media check with "RENDER_OUTSIDE_REGION_UNCHANGED", (result of mem read u32 with (screenbuf plus 16)), 3735928559
+    Run mem write u64 with (ctx plus 56), 1
+    Run media draw bitmap with ctx,dst,meta,1,1
+    Run media check with "RENDER_RGB_ALPHA", (result of mem read u32 with (screenbuf plus 20)), 4281089645
+    Run mem write u32 with (screenbuf minus 4), 3735928559
+    Run media draw bitmap with ctx,dst,meta,-1,0
+    Run media check with "RENDER_NEGATIVE_X_CLIP", (result of mem read u32 with (screenbuf minus 4)), 3735928559
+    Run media check with "RENDER_CLIPPED_PIXEL", (result of mem read u32 with (screenbuf)), 4280686610
+    Run mem write u32 with (screenbuf plus 64), 3735928559
+    Run media draw bitmap with ctx,dst,meta,3,3
+    Run media check with "RENDER_RIGHT_BOTTOM_GUARD", (result of mem read u32 with (screenbuf plus 64)), 3735928559
+    Run uart putln with "MEDIA_VECTOR_DONE"
+End definition

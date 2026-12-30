@@ -1,0 +1,833 @@
+# Native Wi-Fi menu. Driver state appbase+786432 (16KiB); UI +802816 (4KiB).
+# UI +0 mode 0 list,1 WPA2 local password,2 joining,3 explicit open confirm.
+# +8 first row, +16 selected, +24 generation, +32 length, +40 last edit,
+# +48 message, +56 focused row, +64..127 password, +128 auth, +256 viewport.
+# Action 0 no action,1 redraw,2 scan,3 join,4 Home,13..16 Settings,22 Advanced,
+# 24 explicit portal check (disabled until real portal adapter wired).
+Define ui wifi wipe with us as whole number
+    Run net clear bytes with (us plus 64), 64
+    Run mem write u64 with (us plus 32), 0
+    Run mem write u64 with (us plus 40), 0
+End definition
+
+Define ui wifi init with us as whole number
+    Run net clear bytes with us, 4096
+    Run mem write u64 with (us plus 16), (0 minus 1)
+    Run mem write u64 with (us plus 56), (0 minus 1)
+End definition
+
+Define ui wifi cancel with us as whole number and reason as whole number
+    Run ui wifi wipe with us
+    Run mem write u64 with us, 0
+    Run mem write u64 with (us plus 16), (0 minus 1)
+    Run mem write u64 with (us plus 24), 0
+    Run mem write u64 with (us plus 128), 0
+    Run mem write u64 with (us plus 48), reason
+End definition
+
+Define ui wifi count with ss as whole number returning whole number
+    Set n to result of mem read u64 with (ss plus 8)
+    If result of mem read u64 with (ss) is 2 and n is at least 0 and n is at most 64
+        Return n
+    End if
+    Return 0
+End definition
+
+Define ui wifi page with us as whole number and ss as whole number returning whole number
+    Set firstrow to result of mem read u64 with (us plus 8)
+    Set n to result of ui wifi count with (ss)
+    If firstrow is at least 0 and firstrow is below n and result of idiv with (firstrow, 6) multiplied by 6 is firstrow
+        Return firstrow
+    End if
+    Return 0
+End definition
+
+Define ui wifi rec with ss as whole number and idx as whole number returning whole number
+    If idx is at least 0 and idx is below result of ui wifi count with (ss)
+        Return ss plus 256 plus idx multiplied by 128
+    End if
+    Return 0
+End definition
+
+Define ui wifi current selection with us as whole number and ss as whole number returning whole number
+    If result of mem read u64 with (us plus 24) is not result of mem read u64 with (ss plus 24)
+        Return 0
+    End if
+    Set rec to result of ui wifi rec with (ss, result of mem read u64 with (us plus 16))
+    If rec is 0
+        Return 0
+    End if
+    Set n to result of mem read u64 with (rec)
+    Set auth to result of mem read u64 with (rec plus 56)
+    If n is below 1 or n is greater than 32 or (auth is not 1 and auth is not 2) or auth is not result of mem read u64 with (us plus 128)
+        Return 0
+    End if
+    Return rec
+End definition
+
+Define ui wifi select with us as whole number and ss as whole number and idx as whole number and now as whole number returning whole number
+    Run ui wifi cancel with us, 0
+    Set rec to result of ui wifi rec with (ss, idx)
+    If rec is 0
+        Run mem write u64 with (us plus 48), 2
+        Return 1
+    End if
+    Run mem write u64 with (us plus 56), idx
+    Set n to result of mem read u64 with (rec)
+    Set security to result of mem read u64 with (rec plus 56)
+    If n is below 1 or n is greater than 32
+        Run mem write u64 with (us plus 48), 7
+        Return 1
+    End if
+    If security is not 1 and security is not 2
+        Run mem write u64 with (us plus 48), 9
+        Return 1
+    End if
+    Run mem write u64 with (us plus 16), idx
+    Run mem write u64 with (us plus 24), (result of mem read u64 with (ss plus 24))
+    Run mem write u64 with (us plus 40), now
+    Run mem write u64 with (us plus 128), security
+    If security is 1
+        Run mem write u64 with us, 3
+    Otherwise
+        Run mem write u64 with us, 1
+    End if
+    Return 1
+End definition
+
+Define ui wifi submit with us as whole number and ss as whole number returning whole number
+    Set mode to result of mem read u64 with (us)
+    If mode is not 1 and mode is not 3
+        Return 0
+    End if
+    If result of ui wifi current selection with (us, ss) is 0
+        Run ui wifi cancel with us, 2
+        Return 1
+    End if
+    Set n to result of mem read u64 with (us plus 32)
+    Set auth to result of mem read u64 with (us plus 128)
+    If mode is 3
+        If auth is not 1 or n is not 0
+            Run ui wifi cancel with us, 2
+            Return 1
+        End if
+        Run ui wifi wipe with us
+    Otherwise if auth is not 2 or n is below 8 or n is greater than 63
+        Run mem write u64 with (us plus 48), 1
+        Return 1
+    End if
+    Run mem write u64 with us, 2
+    Run mem write u64 with (us plus 48), 0
+    Return 3
+End definition
+
+Define ui wifi complete with us as whole number and success as whole number
+    If success is 1
+        Run ui wifi cancel with us, 5
+    Otherwise
+        Run ui wifi cancel with us, 6
+    End if
+End definition
+
+Define ui wifi timeout with us as whole number and ss as whole number and now as whole number returning whole number
+    Set mode to result of mem read u64 with (us)
+    If mode is not 1 and mode is not 3
+        Return 0
+    End if
+    If result of ui wifi current selection with (us, ss) is 0
+        Run ui wifi cancel with us, 2
+        Return 1
+    End if
+    Set last to result of mem read u64 with (us plus 40)
+    If now is at least last and now minus last is at least 120000000
+        Run ui wifi cancel with us, 4
+        Return 1
+    End if
+    Return 0
+End definition
+
+Define ui wifi turn page with us as whole number and ss as whole number and direction as whole number returning whole number
+    Set firstrow to result of ui wifi page with (us, ss)
+    Set n to result of ui wifi count with (ss)
+    If direction is 1 and firstrow plus 6 is below n
+        Run mem write u64 with (us plus 8), (firstrow plus 6)
+    Otherwise if direction is 0 and firstrow is at least 6
+        Run mem write u64 with (us plus 8), (firstrow minus 6)
+    Otherwise
+        Return 0
+    End if
+    Run mem write u64 with (us plus 56), (0 minus 1)
+    Return 1
+End definition
+
+Define ui wifi refresh request with us as whole number returning whole number
+    Run ui wifi cancel with us, 0
+    Run mem write u64 with (us plus 8), 0
+    Run mem write u64 with (us plus 56), (0 minus 1)
+    Return 2
+End definition
+
+# Root must enable only after actual adapter wired; unknown by default.
+Define ui wifi portal available returning whole number
+    Return 1
+End definition
+
+Define ui wifi portal current returning whole number
+    If result of mem read u64 with (result of bss addr plus 25184) is below 134217728
+        Return 0
+    End if
+    Return result of portal status with (117440512 plus 806912)
+End definition
+
+Define ui wifi portal preview ready returning whole number
+    If result of ui wifi portal current is 8 and result of ui portal count with (117440512 plus 811008) is greater than 0
+        Return 1
+    End if
+    Return 0
+End definition
+
+Define ui wifi portal can check returning whole number
+    If result of ui wifi portal available is 0
+        Return 0
+    End if
+    Set wifi to result of bss addr plus 24768
+    If result of mem read u64 with (wifi plus 56) is 3 and result of mem read u64 with (wifi plus 96) is not 0
+        Return 1
+    End if
+    Return 0
+End definition
+
+Define ui wifi key with us as whole number and ss as whole number and ch as whole number and local as whole number and now as whole number returning whole number
+    Set mode to result of mem read u64 with (us)
+    If mode is 2
+        Return 0
+    End if
+    If mode is 3
+        If local is not 1
+            Return 0
+        End if
+        If ch is 27
+            Run ui wifi cancel with us, 3
+            Return 1
+        Otherwise if ch is 13 or ch is 10
+            Return result of ui wifi submit with (us, ss)
+        End if
+        Return 0
+    End if
+    If mode is 1
+        If local is not 1
+            Return 0
+        End if
+        If ch is 27
+            Run ui wifi cancel with us, 3
+            Return 1
+        End if
+        If result of ui wifi current selection with (us, ss) is 0
+            Run ui wifi cancel with us, 2
+            Return 1
+        End if
+        If ch is 13 or ch is 10
+            Return result of ui wifi submit with (us, ss)
+        End if
+        Set n to result of mem read u64 with (us plus 32)
+        If n is below 0 or n is greater than 63
+            Run ui wifi cancel with us, 2
+            Return 1
+        End if
+        If (ch is 8 or ch is 127) and n is greater than 0
+            Decrease n by 1
+            Run net clear bytes with (us plus 64 plus n), (64 minus n)
+            Run mem write u64 with (us plus 32), n
+        Otherwise if ch is at least 32 and ch is at most 126 and n is below 63
+            Run mem write u8 with (us plus 64 plus n), ch
+            Increase n by 1
+            Run mem write u64 with (us plus 32), n
+        Otherwise
+            Return 0
+        End if
+        Run mem write u64 with (us plus 40), now
+        Run mem write u64 with (us plus 48), 0
+        Return 1
+    End if
+    If ch is 27 or ch is 49
+        Run ui wifi cancel with us, 0
+        Return 4
+    Otherwise if ch is 114 or ch is 82
+        Return result of ui wifi refresh request with (us)
+    Otherwise if ch is 97 or ch is 65
+        Return 22
+    Otherwise if (ch is 118 or ch is 86) and result of ui wifi portal preview ready is 1
+        Return 23
+    Otherwise if (ch is 99 or ch is 67) and result of ui wifi portal can check is 1
+        Return 24
+    Otherwise if ch is 110 or ch is 78
+        Return result of ui wifi turn page with (us, ss, 1)
+    Otherwise if ch is 112 or ch is 80
+        Return result of ui wifi turn page with (us, ss, 0)
+    Otherwise if ch is 9 or ch is 19 or ch is 20
+        Set firstrow to result of ui wifi page with (us, ss)
+        Set n to result of ui wifi count with (ss)
+        If n is 0
+            Return 0
+        End if
+        Set focus to result of mem read u64 with (us plus 56)
+        If focus is below firstrow or focus is at least firstrow plus 6 or focus is at least n
+            Set focus to firstrow
+        Otherwise if ch is 19
+            If focus is greater than 0
+                Decrease focus by 1
+            End if
+        Otherwise if ch is 20
+            If focus plus 1 is below n
+                Increase focus by 1
+            End if
+        Otherwise
+            Increase focus by 1
+            If focus is at least firstrow plus 6 or focus is at least n
+                Set focus to firstrow
+            End if
+        End if
+        If focus is below firstrow or focus is at least firstrow plus 6
+            Run mem write u64 with (us plus 8), (result of idiv with (focus, 6) multiplied by 6)
+        End if
+        Run mem write u64 with (us plus 56), focus
+        Return 1
+    Otherwise if ch is 13 or ch is 10
+        Set focus to result of mem read u64 with (us plus 56)
+        If focus is at least 0
+            Return result of ui wifi select with (us, ss, focus, now)
+        End if
+    End if
+    Return 0
+End definition
+
+Define ui wifi width with w as whole number returning whole number
+    If w is greater than 1280
+        Return 1280
+    End if
+    Return w
+End definition
+Define ui wifi offset x with w as whole number returning whole number
+    Return result of idiv with (w minus result of ui wifi width with (w), 2)
+End definition
+Define ui wifi offset y with h as whole number returning whole number
+    Return result of idiv with (h minus 720, 2)
+End definition
+
+Define ui wifi viewport with realctx as whole number and us as whole number returning whole number
+    Set vc to us plus 256
+    Set w to result of mem read u64 with (realctx plus 16)
+    Set h to result of mem read u64 with (realctx plus 24)
+    Set pitch to result of mem read u64 with (realctx plus 32)
+    Set shift to result of ui wifi offset y with (h) multiplied by pitch plus result of ui wifi offset x with (w) multiplied by 4
+    Run mem write u64 with vc, ((result of mem read u64 with (realctx)) plus shift)
+    Run mem write u64 with (vc plus 8), ((result of mem read u64 with (realctx)) plus shift)
+    Run mem write u64 with (vc plus 16), (result of ui wifi width with (w))
+    Run mem write u64 with (vc plus 24), 720
+    Run mem write u64 with (vc plus 32), pitch
+    Run mem write u64 with (vc plus 40), pitch
+    Run mem write u64 with (vc plus 48), (result of mem read u64 with (realctx plus 48))
+    Run mem write u64 with (vc plus 56), (result of mem read u64 with (realctx plus 56))
+    Run mem write u64 with (vc plus 64), 0
+    Run mem write u64 with (vc plus 72), 0
+    Return vc
+End definition
+
+Define ui wifi click with us as whole number and ss as whole number and mx as whole number and my as whole number and w as whole number and h as whole number and now as whole number returning whole number
+    If w is below 1024 or h is below 720
+        Return 0
+    End if
+    Set mode to result of mem read u64 with (us)
+    If mode is not 2 and result of ui point inside with (mx, my, 12, 4, 100, 32) is 1
+        Run ui wifi cancel with us, 0
+        Return 4
+    End if
+    Set mx to mx minus result of ui wifi offset x with (w)
+    Set my to my minus result of ui wifi offset y with (h)
+    Set w to result of ui wifi width with (w)
+    Set rightedge to w minus 64
+    If mode is 2
+        Return 1
+    End if
+    If mode is 1 or mode is 3
+        If result of ui point inside with (mx, my, 318, 418, 120, 36) is 1
+            Run ui wifi cancel with us, 3
+            Return 1
+        Otherwise if mode is 1 and result of ui point inside with (mx, my, 452, 418, 160, 36) is 1
+            Run ui wifi wipe with us
+            Run mem write u64 with (us plus 40), now
+            Run mem write u64 with (us plus 48), 0
+            Return 1
+        Otherwise if result of ui point inside with (mx, my, (rightedge minus 150), 418, 150, 36) is 1
+            Return result of ui wifi submit with (us, ss)
+        End if
+        Return 1
+    End if
+    If result of ui point inside with (mx, my, 64, 150, 192, 30) is 1
+        Return 13
+    Otherwise if result of ui point inside with (mx, my, 64, 190, 192, 30) is 1
+        Return 14
+    Otherwise if result of ui point inside with (mx, my, 64, 230, 192, 30) is 1
+        Return 15
+    Otherwise if result of ui point inside with (mx, my, 64, 270, 192, 30) is 1
+        Return 16
+    Otherwise if result of ui point inside with (mx, my, 64, 310, 192, 30) is 1
+        Return 22
+    End if
+    If result of ui wifi portal can check is 1 and result of ui point inside with (mx, my, (rightedge minus 292), 108, 152, 30) is 1
+        If result of ui wifi portal preview ready is 1
+            Return 23
+        End if
+        Return 24
+    End if
+    If result of ui point inside with (mx, my, (rightedge minus 128), 108, 128, 30) is 1
+        Return result of ui wifi refresh request with (us)
+    End if
+    If result of ui point inside with (mx, my, 296, 244, (rightedge minus 296), 240) is 1
+        Set row to result of idiv with (my minus 244, 40)
+        If my minus 244 minus row multiplied by 40 is below 34
+            Set idx to result of ui wifi page with (us, ss) plus row
+            If idx is below result of ui wifi count with (ss)
+                Return result of ui wifi select with (us, ss, idx, now)
+            End if
+        End if
+        Return 1
+    End if
+    If result of ui point inside with (mx, my, 296, 488, 110, 30) is 1
+        Return result of ui wifi turn page with (us, ss, 0)
+    Otherwise if result of ui point inside with (mx, my, 418, 488, 110, 30) is 1
+        Return result of ui wifi turn page with (us, ss, 1)
+    End if
+    Return 0
+End definition
+
+Define ui wifi bars with dbm as whole number returning whole number
+    If dbm is below (0 minus 127) or dbm is greater than 0
+        Return 0
+    Otherwise if dbm is at least (0 minus 55)
+        Return 4
+    Otherwise if dbm is at least (0 minus 67)
+        Return 3
+    Otherwise if dbm is at least (0 minus 80)
+        Return 2
+    End if
+    Return 1
+End definition
+Define ui wifi rate bucket with rate as whole number returning whole number
+    If rate is below 0 or rate is greater than 1000000000
+        Return 0 minus 1
+    End if
+    If rate is greater than 0 and rate is below 1024
+        Return 0 minus 2
+    End if
+    Return result of idiv with (rate, 1024)
+End definition
+Define ui wifi signal glyph with ctx as whole number and x as whole number and y as whole number and dbm as whole number
+    Set bars to result of ui wifi bars with (dbm)
+    Set i to 0
+    While i is below 4
+        Set col to result of gfx rgb with (ctx, 4539978)
+        If i is below bars
+            Set col to result of gfx rgb with (ctx, 4911780)
+        End if
+        Set bh to 4 plus i multiplied by 4
+        Run gfx fill rect with ctx, (x plus i multiplied by 6), (y plus 16 minus bh), 4, bh, col
+        Increase i by 1
+    End while
+End definition
+Define ui wifi draw rate with ctx as whole number and x as whole number and y as whole number and rate as whole number and tag as text
+    Set muted to result of gfx rgb with (ctx, 10995919)
+    Set white to result of gfx rgb with (ctx, 15660543)
+    Run gfx draw str with ctx, x, y, tag, muted
+    Set r to result of ui wifi rate bucket with (rate)
+    Set nx to x plus 36
+    If r is 0 minus 1
+        Run gfx draw str with ctx, nx, y, "--", muted
+    Otherwise if r is 0 minus 2
+        Run gfx draw str with ctx, nx, y, "<1 KiB/s", white
+    Otherwise
+        Set nx to result of gfx draw dec with (ctx, nx, y, r, white)
+        Run gfx draw str with ctx, (nx plus 4), y, "KiB/s", muted
+    End if
+End definition
+
+Define ui wifi topbar with ctx as whole number and wifi as whole number and ss as whole number and portal as whole number
+    Set w to result of mem read u64 with (ctx plus 16)
+    Set x to w minus 390
+    Set white to result of gfx rgb with (ctx, 15660543)
+    Set muted to result of gfx rgb with (ctx, 10995919)
+    Set amber to result of gfx rgb with (ctx, 16763218)
+    Run gfx fill rect with ctx, x, 0, 310, 40, (result of gfx rgb with (ctx, 665648))
+    Set link to result of mem read u64 with (wifi plus 56)
+    Set dbm to 0 minus 128
+    Set rx to 0 minus 1
+    Set tx to 0 minus 1
+    If link is 3
+        Set dbm to result of mem read u64 with (ss plus 32)
+        Set rx to result of mem read u64 with (ss plus 40)
+        Set tx to result of mem read u64 with (ss plus 48)
+    End if
+    Run ui wifi signal glyph with ctx, (x plus 9), 6, dbm
+    If link is 3
+        If portal is 8
+            Run gfx draw str with ctx, (x plus 42), 4, "Sign-in required", amber
+        Otherwise if portal is 5
+            Run gfx draw str with ctx, (x plus 42), 4, "Possible portal", amber
+        Otherwise if result of mem read u64 with (ss plus 168) is 1
+            Run gfx draw str with ctx, (x plus 42), 4, "Open Wi-Fi", amber
+        Otherwise
+            Run gfx draw str with ctx, (x plus 42), 4, "Wi-Fi connected", white
+        End if
+        If result of ui wifi bars with (dbm) is greater than 0
+            Set nx to result of gfx draw dec with (ctx, (x plus 212), 4, dbm, white)
+            Run gfx draw str with ctx, (nx plus 4), 4, "dBm", muted
+        Otherwise
+            Run gfx draw str with ctx, (x plus 212), 4, "RSSI --", muted
+        End if
+    Otherwise
+        Run gfx draw str with ctx, (x plus 42), 4, "Wi-Fi not connected", muted
+    End if
+    Run ui wifi draw rate with ctx, (x plus 42), 22, rx, "Down"
+    Run ui wifi draw rate with ctx, (x plus 174), 22, tx, "Up"
+End definition
+Define ui wifi topbar refresh with ctx as whole number and wifi as whole number and ss as whole number and portal as whole number
+    Set oldbase to result of mem read u64 with (ctx)
+    Set oldpitch to result of mem read u64 with (ctx plus 32)
+    Run mem write u64 with ctx, (result of mem read u64 with (ctx plus 8))
+    Run mem write u64 with (ctx plus 32), (result of mem read u64 with (ctx plus 40))
+    Run ui wifi topbar with ctx, wifi, ss, portal
+    Run arm dsb
+    Run mem write u64 with ctx, oldbase
+    Run mem write u64 with (ctx plus 32), oldpitch
+End definition
+Define ui wifi security label with sec as whole number returning text
+    If sec is 2
+        Return "WPA2 Personal"
+    Otherwise if sec is 1
+        Return "Open / unencrypted"
+    Otherwise if sec is 3
+        Return "WPA / WPA2 mixed"
+    Otherwise if sec is 4
+        Return "WPA3"
+    Otherwise if sec is 5
+        Return "Enterprise"
+    Otherwise if sec is 6
+        Return "WEP"
+    End if
+    Return "Security unknown"
+End definition
+Define ui wifi draw ssid with ctx as whole number and x as whole number and y as whole number and rec as whole number and maxchars as whole number and col as whole number
+    Set n to result of mem read u64 with (rec)
+    If n is below 1 or n is greater than 32
+        Run gfx draw str with ctx, x, y, "(Hidden network)", col
+        Return
+    End if
+    Set i to 0
+    Set nx to x
+    While i is below n and i is below maxchars
+        Set c to result of mem read u8 with (rec plus 8 plus i)
+        If c is below 32 or c is greater than 126
+            Set c to 63
+        End if
+        Increase nx by result of gfx draw char with (ctx, nx, y, c, col)
+        Increase i by 1
+    End while
+    If i is below n
+        Run gfx draw str with ctx, nx, y, "...", col
+    End if
+End definition
+
+Define ui wifi status card with ctx as whole number and wifi as whole number and ss as whole number and portal as whole number
+    Set w to result of mem read u64 with (ctx plus 16)
+    Set px to 296
+    Set rw to w minus px minus 64
+    Set white to result of gfx rgb with (ctx, 15660543)
+    Set muted to result of gfx rgb with (ctx, 10995919)
+    Set mint to result of gfx rgb with (ctx, 4911780)
+    Set amber to result of gfx rgb with (ctx, 16763218)
+    Run gfx fill rect with ctx, px, 148, rw, 64, (result of gfx rgb with (ctx, 729644))
+    Run gfx stroke rect with ctx, px, 148, rw, 64, (result of gfx rgb with (ctx, 2317404))
+    Set link to result of mem read u64 with (wifi plus 56)
+    Set ipaddr to result of mem read u64 with (wifi plus 96)
+    Set probe to result of mem read u64 with (wifi plus 128)
+    Set rx to 0 minus 1
+    Set tx to 0 minus 1
+    If link is 3
+        Set rx to result of mem read u64 with (ss plus 40)
+        Set tx to result of mem read u64 with (ss plus 48)
+        If portal is 8
+            Run gfx draw str with ctx, (px plus 12), 156, "Sign-in required; secure submission unavailable", amber
+        Otherwise if portal is 5
+            Run gfx draw str with ctx, (px plus 12), 156, "Possible sign-in portal; unverified", amber
+        Otherwise if portal is 7
+            Run gfx draw str with ctx, (px plus 12), 156, "Portal API advertised; sign-in status unknown", amber
+        Otherwise if portal is 3
+            Run gfx draw str with ctx, (px plus 12), 156, "Checking for sign-in...", muted
+        Otherwise if portal is 4
+            Run gfx draw str with ctx, (px plus 12), 156, "Plain HTTP probe reachable; HTTPS unverified", white
+        Otherwise if portal is 6
+            Run gfx draw str with ctx, (px plus 12), 156, "Portal check inconclusive; no verified Internet", amber
+        Otherwise if portal is 9
+            Run gfx draw str with ctx, (px plus 12), 156, "Portal API noncaptive; Internet not verified", white
+        Otherwise if ipaddr is 0
+            Run gfx draw str with ctx, (px plus 12), 156, "Associated; waiting for IPv4", amber
+        Otherwise if probe is 2
+            Run gfx draw str with ctx, (px plus 12), 156, "Connected; TCP reachable, HTTPS unverified", mint
+        Otherwise
+            Run gfx draw str with ctx, (px plus 12), 156, "Connected; Internet not verified", white
+        End if
+        If ipaddr is not 0
+            Run gfx draw str with ctx, (px plus 12), 179, "IPv4:", muted
+            Run ui draw ipv4 with ctx, (px plus 64), 179, ipaddr, white
+            If result of mem read u64 with (ss plus 168) is 1
+                Run gfx draw str with ctx, (px plus 205), 179, "Open link", amber
+            End if
+        End if
+    Otherwise if link is 2
+        Run gfx draw str with ctx, (px plus 12), 156, "Waiting for authentication", amber
+    Otherwise
+        Run gfx draw str with ctx, (px plus 12), 156, "Not connected", muted
+    End if
+    Run ui wifi draw rate with ctx, (w minus 346), 178, rx, "Down"
+    Run ui wifi draw rate with ctx, (w minus 206), 178, tx, "Up"
+End definition
+
+Define ui wifi status refresh with ctx as whole number and wifi as whole number and ss as whole number and us as whole number and portal as whole number
+    Set oldbase to result of mem read u64 with (ctx)
+    Set oldpitch to result of mem read u64 with (ctx plus 32)
+    Run mem write u64 with ctx, (result of mem read u64 with (ctx plus 8))
+    Run mem write u64 with (ctx plus 32), (result of mem read u64 with (ctx plus 40))
+    Set vc to result of ui wifi viewport with (ctx, us)
+    Run ui wifi status card with vc, wifi, ss, portal
+    Run ui wifi portal button with vc
+    Run arm dsb
+    Run mem write u64 with ctx, oldbase
+    Run mem write u64 with (ctx plus 32), oldpitch
+End definition
+Define ui wifi body with ctx as whole number and wifi as whole number and ss as whole number and us as whole number
+    Set w to result of mem read u64 with (ctx plus 16)
+    Set rightedge to w minus 64
+    Set pw to rightedge minus 296
+    Set white to result of gfx rgb with (ctx, 15660543)
+    Set muted to result of gfx rgb with (ctx, 10995919)
+    Set mint to result of gfx rgb with (ctx, 4911780)
+    Set amber to result of gfx rgb with (ctx, 16763218)
+    Set mode to result of mem read u64 with (us)
+    Run gfx fill rect with ctx, 296, 218, pw, 382, (result of gfx rgb with (ctx, 1059894))
+    If mode is 3
+        Run gfx fill rect with ctx, 296, 218, pw, 294, (result of gfx rgb with (ctx, 729644))
+        Run gfx stroke rect with ctx, 296, 218, pw, 294, (result of gfx rgb with (ctx, 2317404))
+        Run gfx draw str2x with ctx, 318, 240, "Connect to an open network?", white
+        Set rec to result of ui wifi current selection with (us, ss)
+        If rec is not 0
+            Run ui wifi draw ssid with ctx, 318, 274, rec, 32, mint
+        End if
+        Run gfx draw str with ctx, 318, 308, "Open Wi-Fi is unencrypted and may require web sign-in.", amber
+        Run gfx draw str with ctx, 318, 334, "Do not send sensitive information over an untrusted link.", muted
+        Run gfx draw str with ctx, 318, 360, "Open association is experimental; no password is sent.", muted
+        Run gfx draw str with ctx, 318, 386, "Connecting switches from any current network.", muted
+        Run ui app button with ctx, 318, 418, 120, 36, "Cancel", 0
+        Set active to 0
+        If rec is not 0
+            Set active to 1
+        End if
+        Run ui app button with ctx, (rightedge minus 150), 418, 150, 36, "Connect open", active
+        Return
+    End if
+    If mode is 1 or mode is 2
+        Run gfx fill rect with ctx, 296, 218, pw, 294, (result of gfx rgb with (ctx, 729644))
+        Run gfx stroke rect with ctx, 296, 218, pw, 294, (result of gfx rgb with (ctx, 2317404))
+        If mode is 2
+            Run gfx draw str2x with ctx, 318, 248, "Connecting...", white
+            Run gfx draw str with ctx, 318, 290, "Waiting for radio authentication and DHCP.", muted
+            Run gfx draw str with ctx, 318, 314, "This may take a moment. No passphrase is displayed.", muted
+            Return
+        End if
+        Run gfx draw str2x with ctx, 318, 240, "Enter Wi-Fi password", white
+        Set rec to result of ui wifi current selection with (us, ss)
+        If rec is 0
+            Run gfx draw str with ctx, 318, 274, "Network list changed; cancel and select again.", amber
+        Otherwise
+            Run ui wifi draw ssid with ctx, 318, 274, rec, 32, mint
+        End if
+        Run gfx draw str with ctx, 318, 302, "WPA2 Personal. Local USB keyboard only; not saved to disk.", muted
+        Run gfx fill rect with ctx, 318, 330, (pw minus 44), 42, (result of gfx rgb with (ctx, 662566))
+        Run gfx stroke rect with ctx, 318, 330, (pw minus 44), 42, (result of gfx rgb with (ctx, 3762580))
+        Set n to result of mem read u64 with (us plus 32)
+        Set i to 0
+        Set nx to 330
+        While i is below n and i is below 63 and nx is below rightedge minus 38
+            Increase nx by result of gfx draw char with (ctx, nx, 342, 42, white)
+            Increase i by 1
+        End while
+        Set nx to result of gfx draw dec with (ctx, 318, 382, n, muted)
+        Run gfx draw str with ctx, (nx plus 6), 382, "/63 characters  (8 minimum)", muted
+        Run ui app button with ctx, 318, 418, 120, 36, "Cancel", 0
+        Run ui app button with ctx, 452, 418, 160, 36, "Clear password", 0
+        Set active to 0
+        If n is at least 8 and n is at most 63 and rec is not 0
+            Set active to 1
+        End if
+        Run ui app button with ctx, (rightedge minus 150), 418, 150, 36, "Connect", active
+        If result of mem read u64 with (us plus 48) is 1
+            Run gfx draw str with ctx, 318, 466, "Use 8 to 63 printable characters.", amber
+        Otherwise if result of mem read u64 with (wifi plus 56) is 3
+            Run gfx draw str with ctx, 318, 466, "Connecting will switch from the current network.", amber
+        Otherwise
+            Run gfx draw str with ctx, 318, 466, "Enter connects; Esc cancels. Clears after 2 minutes idle.", muted
+        End if
+        Return
+    End if
+    Set status to result of mem read u64 with (ss)
+    Set count to result of ui wifi count with (ss)
+    If status is 1
+        Run gfx draw str with ctx, 310, 224, "Scanning for nearby networks...", mint
+    Otherwise if status is 2
+        Set nx to result of gfx draw dec with (ctx, 310, 224, count, white)
+        Run gfx draw str with ctx, (nx plus 5), 224, "nearby network records", muted
+    Otherwise if status is 4 or result of mem read u64 with (wifi plus 104) is not 6
+        Run gfx draw str with ctx, 310, 224, "Scan unavailable - radio not verified.", amber
+    Otherwise if status is 3
+        Run gfx draw str with ctx, 310, 224, "Scan failed. Try Scan again.", amber
+    Otherwise if status is 5
+        Run gfx draw str with ctx, 310, 224, "Radio is busy. Try again.", amber
+    Otherwise
+        Run gfx draw str with ctx, 310, 224, "Select Scan to discover nearby networks.", muted
+    End if
+    Set row to 0
+    Set firstrow to result of ui wifi page with (us, ss)
+    While row is below 6 and firstrow plus row is below count
+        Set idx to firstrow plus row
+        Set rec to result of ui wifi rec with (ss, idx)
+        Set py to 244 plus row multiplied by 40
+        Set shade to 859454
+        If result of mem read u64 with (us plus 56) is idx
+            Set shade to 2195140
+        End if
+        Run gfx fill rect with ctx, 296, py, pw, 34, (result of gfx rgb with (ctx, shade))
+        Run gfx stroke rect with ctx, 296, py, pw, 34, (result of gfx rgb with (ctx, 2317404))
+        Run ui wifi draw ssid with ctx, 310, (py plus 9), rec, 32, white
+        Set security to result of mem read u64 with (rec plus 56)
+        Set secname to result of ui wifi security label with (security)
+        Run gfx draw str with ctx, (rightedge minus 304), (py plus 9), secname, muted
+        Run ui wifi signal glyph with ctx, (rightedge minus 136), (py plus 8), (result of mem read u64 with (rec plus 48))
+        If (security is 2 or security is 1) and result of mem read u64 with (rec) is greater than 0
+            Run gfx draw str with ctx, (rightedge minus 91), (py plus 9), "Select >", mint
+        Otherwise
+            Run gfx draw str with ctx, (rightedge minus 91), (py plus 9), "Limited", amber
+        End if
+        Increase row by 1
+    End while
+    If count is 0 and status is 2
+        Run gfx draw str with ctx, 310, 274, "No network returned by radio scan.", muted
+    Otherwise if status is 4 or result of mem read u64 with (wifi plus 104) is not 6
+        Run gfx draw str2x with ctx, 310, 268, "No available Wi-Fi radio", white
+        Run gfx draw str with ctx, 310, 306, "The radio has not acknowledged wireless control.", muted
+        Run gfx draw str with ctx, 310, 332, "Open Wi-Fi Advanced for hardware diagnostics.", muted
+    End if
+    If firstrow is at least 6
+        Run ui app button with ctx, 296, 488, 110, 30, "Previous", 1
+    End if
+    If firstrow plus 6 is below count
+        Run ui app button with ctx, 418, 488, 110, 30, "Next", 1
+    End if
+    Set message to result of mem read u64 with (us plus 48)
+    If message is 2
+        Run gfx draw str with ctx, 296, 530, "Network list changed. Scan and select again.", amber
+    Otherwise if message is 3
+        Run gfx draw str with ctx, 296, 530, "Password cleared. Connection canceled.", muted
+    Otherwise if message is 4
+        Run gfx draw str with ctx, 296, 530, "Password cleared after inactivity.", amber
+    Otherwise if message is 5
+        Run gfx draw str with ctx, 296, 530, "Connection completed. Internet status shown above.", mint
+    Otherwise if message is 6
+        Run gfx draw str with ctx, 296, 530, "Connection did not complete. Password cleared.", amber
+    Otherwise if message is 7
+        Run gfx draw str with ctx, 296, 530, "Hidden SSID: manual SSID entry is not supported.", amber
+    Otherwise if message is 9
+        Run gfx draw str with ctx, 296, 530, "This security mode is not supported. WPA2 Personal AES only.", amber
+    Otherwise
+        Run gfx draw str with ctx, 296, 530, "WPA2 Personal AES; experimental open join. Mixed/WPA3/enterprise pending.", muted
+    End if
+    Run gfx draw str with ctx, 296, 554, "R: Scan  Tab/Arrows: select  Enter: open  N/P: pages  A: Advanced  Esc: Home", muted
+    Run gfx draw str with ctx, 296, 578, "Rates are measured traffic, not maximum Internet speed.", muted
+End definition
+
+Define ui wifi nav with ctx as whole number and y as whole number and label as text and active as whole number
+    Set col to result of gfx rgb with (ctx, 10995919)
+    If active is 1
+        Run gfx fill rect with ctx, 64, y, 192, 30, (result of gfx rgb with (ctx, 2195140))
+        Run gfx fill rect with ctx, 64, y, 3, 30, (result of gfx rgb with (ctx, 8248791))
+        Set col to result of gfx rgb with (ctx, 15660543)
+    End if
+    Run gfx draw str with ctx, 78, (y plus 8), label, col
+End definition
+Define ui wifi portal button with vc as whole number
+    Set vw to result of mem read u64 with (vc plus 16)
+    Run gfx fill rect with vc, (vw minus 356), 108, 152, 30, (result of gfx rgb with (vc, 1059894))
+    If result of ui wifi portal can check is 1
+        If result of ui wifi portal preview ready is 1
+            Run ui app button with vc, (vw minus 356), 108, 152, 30, "Preview page (V)", 1
+        Otherwise
+            Run ui app button with vc, (vw minus 356), 108, 152, 30, "Check sign-in (C)", 1
+        End if
+    End if
+End definition
+
+Define ui wifi draw with ctx as whole number and wifi as whole number and eth as whole number and ss as whole number and us as whole number and portal as whole number
+    Set w to result of mem read u64 with (ctx plus 16)
+    Set h to result of mem read u64 with (ctx plus 24)
+    Set white to result of gfx rgb with (ctx, 15660543)
+    Run gfx fill rect with ctx, 0, 0, w, h, (result of gfx rgb with (ctx, 399392))
+    Run gfx fill rect with ctx, 0, 0, w, 40, (result of gfx rgb with (ctx, 665648))
+    Run ui app button with ctx, 12, 4, 100, 32, "< Home", 0
+    Run gfx draw str with ctx, 132, 12, "FlowOS Borealis / Settings", white
+    Run ui wifi topbar with ctx, wifi, ss, portal
+    Run gfx draw str with ctx, (w minus 58), 12, "Pi 4", white
+    Set vc to result of ui wifi viewport with (ctx, us)
+    Set vw to result of mem read u64 with (vc plus 16)
+    Run gfx fill rect with vc, 48, 56, (vw minus 96), 548, (result of gfx rgb with (vc, 1059894))
+    Run gfx stroke rect with vc, 48, 56, (vw minus 96), 548, (result of gfx rgb with (vc, 2317404))
+    Run gfx fill rect with vc, 49, 57, 221, 546, (result of gfx rgb with (vc, 729644))
+    Run gfx draw str2x with vc, 64, 72, "Settings", white
+    Run ui wifi nav with vc, 110, "Wi-Fi", 1
+    Run ui wifi nav with vc, 150, "Ethernet", 0
+    Run ui wifi nav with vc, 190, "USB devices", 0
+    Run ui wifi nav with vc, 230, "HDMI & Audio", 0
+    Run ui wifi nav with vc, 270, "About", 0
+    Run ui wifi nav with vc, 310, "Wi-Fi Advanced", 0
+    Run gfx draw str2x with vc, 296, 108, "Wi-Fi networks", white
+    Run ui wifi portal button with vc
+    Run ui app button with vc, (vw minus 192), 108, 128, 30, "Scan (R)", 1
+    Run ui wifi status card with vc, wifi, ss, portal
+    Run ui wifi portal button with vc
+    Run ui wifi body with vc, wifi, ss, us
+    Run gfx present view with ctx
+End definition
+Define ui wifi update with ctx as whole number and wifi as whole number and ss as whole number and us as whole number and portal as whole number
+    Set oldbase to result of mem read u64 with (ctx)
+    Set oldpitch to result of mem read u64 with (ctx plus 32)
+    Run mem write u64 with ctx, (result of mem read u64 with (ctx plus 8))
+    Run mem write u64 with (ctx plus 32), (result of mem read u64 with (ctx plus 40))
+    Set vc to result of ui wifi viewport with (ctx, us)
+    Run ui wifi status card with vc, wifi, ss, portal
+    Run ui wifi portal button with vc
+    Run ui wifi body with vc, wifi, ss, us
+    Run arm dsb
+    Run mem write u64 with ctx, oldbase
+    Run mem write u64 with (ctx plus 32), oldpitch
+End definition
+Define ui wifi invalidate front with ctx as whole number
+    Set bss to result of bss addr
+    Set meta to bss plus 25120
+    Set cacheptr to bss plus 30000
+    If result of mem read u64 with (meta) is not 1
+        Run mem write u64 with cacheptr, 0
+        Run mem write u64 with (cacheptr plus 576), 0
+        Return
+    End if
+    Set pg to result of mem read u64 with (meta plus 16)
+    If pg is 0 or pg is 1
+        Run mem write u64 with (cacheptr plus pg multiplied by 576), 0
+    End if
+End definition

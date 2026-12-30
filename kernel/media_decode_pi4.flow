@@ -1,0 +1,258 @@
+# Native bounded image decoder. Trusted kernel caller provides disjoint,
+# validated memory: in[0..n), out[0..capacity), table[0..256), meta[0..24).
+# Result codes 1 decoded, 2 unsupported, 3 malformed, 4 bounds. Metadata
+# width/height/format are zero on ANY failure. Partial output is never live.
+# Input at most 64 KiB; width and height both 1..256; output canonical
+# straight-alpha AARRGGBB in aligned u32 cells, top-down row-major.
+Define media le16 with p as whole number returning whole number
+    Return (result of mem read u8 with (p)) plus (result of mem read u8 with (p plus 1)) multiplied by 256
+End definition
+Define media le32 with p as whole number returning whole number
+    Return (result of media le16 with (p)) plus (result of media le16 with (p plus 2)) multiplied by 65536
+End definition
+Define media be32 with p as whole number returning whole number
+    Return (result of mem read u8 with (p)) multiplied by 16777216 plus (result of mem read u8 with (p plus 1)) multiplied by 65536 plus (result of mem read u8 with (p plus 2)) multiplied by 256 plus (result of mem read u8 with (p plus 3))
+End definition
+Define media pixel with r as whole number and g as whole number and b as whole number and alpha as whole number returning whole number
+    Return alpha multiplied by 16777216 plus r multiplied by 65536 plus g multiplied by 256 plus b
+End definition
+Define media format with rec as whole number returning whole number
+    # Only explicit FAT short BMP, QOI, PNG, JPG/JPE and WAV extensions are permitted.
+    Set c0 to result of mem read u8 with (rec plus 8)
+    Set c1 to result of mem read u8 with (rec plus 9)
+    Set c2 to result of mem read u8 with (rec plus 10)
+    If c0 is 66 and c1 is 77 and c2 is 80
+        Return 1
+    Otherwise if c0 is 81 and c1 is 79 and c2 is 73
+        Return 2
+    Otherwise if c0 is 80 and c1 is 78 and c2 is 71
+        Return 3
+    Otherwise if c0 is 74 and c1 is 80 and (c2 is 71 or c2 is 69)
+        Return 4
+    Otherwise if c0 is 87 and c1 is 65 and c2 is 86
+        Return 5
+    Otherwise if c0 is 65 and c1 is 86 and c2 is 73
+        Return 6
+    End if
+    Return 0
+End definition
+
+Define media bmp decode with src as whole number and n as whole number and dst as whole number and cap as whole number and meta as whole number returning whole number
+    If n is below 54
+        Return 3
+    End if
+    If result of mem read u8 with (src) is not 66 or result of mem read u8 with (src plus 1) is not 77
+        Return 3
+    End if
+    If result of media le32 with (src plus 2) is not n or result of media le32 with (src plus 6) is not 0
+        Return 3
+    End if
+    Set offset to result of media le32 with (src plus 10)
+    If result of media le32 with (src plus 14) is not 40
+        Return 2
+    End if
+    Set w to result of media le32 with (src plus 18)
+    Set h to result of media le32 with (src plus 22)
+    Set topdown to 0
+    If h is at least 2147483648
+        Set h to 4294967296 minus h
+        Set topdown to 1
+    End if
+    If w is below 1 or w is greater than 256 or h is below 1 or h is greater than 256
+        Return 4
+    End if
+    If w multiplied by h multiplied by 4 is greater than cap
+        Return 4
+    End if
+    If result of media le16 with (src plus 26) is not 1
+        Return 3
+    End if
+    Set bits to result of media le16 with (src plus 28)
+    If (bits is not 24 and bits is not 32) or result of media le32 with (src plus 30) is not 0
+        Return 2
+    End if
+    # No palette/bitfields. Strictly preserve unused 32-bit X byte as opaque.
+    If result of media le32 with (src plus 46) is not 0 or result of media le32 with (src plus 50) is not 0
+        Return 2
+    End if
+    Set bpp to result of idiv with (bits, 8)
+    Set stride to (result of idiv with ((w multiplied by bpp plus 3), 4)) multiplied by 4
+    Set datasize to stride multiplied by h
+    Set declared to result of media le32 with (src plus 34)
+    If declared is not 0 and declared is not datasize
+        Return 3
+    End if
+    If offset is below 54 or offset is greater than n or datasize is not n minus offset
+        Return 3
+    End if
+    Set y to 0
+    While y is below h
+        Set row to y
+        If topdown is 0
+            Set row to h minus y minus 1
+        End if
+        Set p to src plus offset plus row multiplied by stride
+        Set x to 0
+        While x is below w
+            Set b to result of mem read u8 with (p)
+            Set g to result of mem read u8 with (p plus 1)
+            Set r to result of mem read u8 with (p plus 2)
+            Run mem write u32 with (dst plus (y multiplied by w plus x) multiplied by 4), (result of media pixel with (r,g,b,255))
+            Increase p by bpp
+            Increase x by 1
+        End while
+        Increase y by 1
+    End while
+    Run mem write u64 with meta, w
+    Run mem write u64 with (meta plus 8), h
+    Run mem write u64 with (meta plus 16), 1
+    Return 1
+End definition
+
+# QOI v1 RGBA decoder: exact final marker and payload consumption, all
+# six chunk families, byte wrapping and 64-pixel hash index. A pixel run
+# may not exceed the remaining image. No dynamic allocation.
+Define media qoi decode with src as whole number and n as whole number and dst as whole number and cap as whole number and table as whole number and meta as whole number returning whole number
+    If n is below 23
+        Return 3
+    End if
+    If result of media be32 with (src) is not 1903126886
+        Return 3
+    End if
+    Set w to result of media be32 with (src plus 4)
+    Set h to result of media be32 with (src plus 8)
+    If w is below 1 or w is greater than 256 or h is below 1 or h is greater than 256
+        Return 4
+    End if
+    Set pixels to w multiplied by h
+    If pixels multiplied by 4 is greater than cap
+        Return 4
+    End if
+    Set channels to result of mem read u8 with (src plus 12)
+    Set colorspace to result of mem read u8 with (src plus 13)
+    If (channels is not 3 and channels is not 4) or colorspace is greater than 1
+        Return 3
+    End if
+    Set limit to n minus 8
+    Set i to 0
+    While i is below 7
+        If result of mem read u8 with (src plus limit plus i) is not 0
+            Return 3
+        End if
+        Increase i by 1
+    End while
+    If result of mem read u8 with (src plus n minus 1) is not 1
+        Return 3
+    End if
+    Set i to 0
+    While i is below 64
+        Run mem write u32 with (table plus i multiplied by 4), 0
+        Increase i by 1
+    End while
+    Set r to 0
+    Set g to 0
+    Set b to 0
+    Set alpha to 255
+    Set pos to 14
+    Set written to 0
+    While written is below pixels
+        If pos is at least limit
+            Return 3
+        End if
+        Set tag to result of mem read u8 with (src plus pos)
+        Increase pos by 1
+        Set runlen to 1
+        If tag is 254 or tag is 255
+            Set need to 3
+            If tag is 255
+                Set need to 4
+            End if
+            If need is greater than limit minus pos
+                Return 3
+            End if
+            Set r to result of mem read u8 with (src plus pos)
+            Set g to result of mem read u8 with (src plus pos plus 1)
+            Set b to result of mem read u8 with (src plus pos plus 2)
+            If tag is 255
+                Set alpha to result of mem read u8 with (src plus pos plus 3)
+            End if
+            Increase pos by need
+        Otherwise if tag is below 64
+            Set col to result of mem read u32 with (table plus tag multiplied by 4)
+            Set b to result of band with (col,255)
+            Set g to result of band with (result of bshr with (col,8),255)
+            Set r to result of band with (result of bshr with (col,16),255)
+            Set alpha to result of band with (result of bshr with (col,24),255)
+        Otherwise if tag is below 128
+            Set r to result of band with ((r plus result of band with (result of bshr with (tag,4),3) minus 2),255)
+            Set g to result of band with ((g plus result of band with (result of bshr with (tag,2),3) minus 2),255)
+            Set b to result of band with ((b plus result of band with (tag,3) minus 2),255)
+        Otherwise if tag is below 192
+            If pos is at least limit
+                Return 3
+            End if
+            Set fine to result of mem read u8 with (src plus pos)
+            Increase pos by 1
+            Set dg to (result of band with (tag,63)) minus 32
+            Set r to result of band with ((r plus dg plus result of bshr with (fine,4) minus 8),255)
+            Set g to result of band with ((g plus dg),255)
+            Set b to result of band with ((b plus dg plus result of band with (fine,15) minus 8),255)
+        Otherwise
+            Set runlen to (result of band with (tag,63)) plus 1
+        End if
+        If runlen is greater than pixels minus written
+            Return 3
+        End if
+        Set col to result of media pixel with (r,g,b,alpha)
+        Set slot to result of band with ((r multiplied by 3 plus g multiplied by 5 plus b multiplied by 7 plus alpha multiplied by 11),63)
+        Run mem write u32 with (table plus slot multiplied by 4), col
+        Repeat runlen times
+            Run mem write u32 with (dst plus written multiplied by 4), col
+            Increase written by 1
+        End repeat
+    End while
+    If pos is not limit
+        Return 3
+    End if
+    Run mem write u64 with meta, w
+    Run mem write u64 with (meta plus 8), h
+    Run mem write u64 with (meta plus 16), 2
+    Return 1
+End definition
+
+Define media decode with src as whole number and n as whole number and dst as whole number and cap as whole number and table as whole number and meta as whole number and fmt as whole number returning whole number
+    Run mem write u64 with meta, 0
+    Run mem write u64 with (meta plus 8), 0
+    Run mem write u64 with (meta plus 16), 0
+    If n is below 1 or n is greater than 65536 or cap is below 4 or cap is greater than 262144
+        Return 4
+    End if
+    If fmt is 1
+        Return result of media bmp decode with (src,n,dst,cap,meta)
+    Otherwise if fmt is 2
+        Return result of media qoi decode with (src,n,dst,cap,table,meta)
+    End if
+    Return 2
+End definition
+
+Define media decode extended with src as whole number and n as whole number and dst as whole number and cap as whole number and table as whole number and meta as whole number and fmt as whole number and work as whole number returning whole number
+    If fmt is 6
+        Return result of media avi decode with (src,n,dst,cap,work,meta)
+    End if
+    If fmt is 5
+        Return result of media wav decode with (src,n,dst,cap,meta)
+    End if
+    If fmt is not 3 and fmt is not 4
+        Return result of media decode with (src,n,dst,cap,table,meta,fmt)
+    End if
+    Run mem write u64 with meta,0
+    Run mem write u64 with (meta plus 8),0
+    Run mem write u64 with (meta plus 16),0
+    If n is below 1 or n is greater than 65536 or cap is below 4 or cap is greater than 262144
+        Return 4
+    End if
+    If fmt is 4
+        Return result of media jpeg decode with (src,n,dst,cap,work,meta)
+    End if
+    Return result of media png decode with (src,n,dst,cap,work,meta)
+End definition

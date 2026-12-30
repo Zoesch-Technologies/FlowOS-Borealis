@@ -1,0 +1,506 @@
+{
+  "schema": "flow-marketplace-idea-batch/1",
+  "label": "50 additional creative and fun concepts; proposed only, not a distribution catalog",
+  "entries": [
+    {
+      "number": 1,
+      "id": "com.zoesch.floworbit",
+      "name": "FlowOrbit",
+      "category": "Games & simulations",
+      "description": "explore a miniature solar system",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 2,
+      "id": "com.zoesch.flowtown",
+      "name": "FlowTown",
+      "category": "Games & simulations",
+      "description": "build and manage a city",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 3,
+      "id": "com.zoesch.flowkart",
+      "name": "FlowKart",
+      "category": "Games & simulations",
+      "description": "arcade racing",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 4,
+      "id": "com.zoesch.flowquest",
+      "name": "FlowQuest",
+      "category": "Games & simulations",
+      "description": "pixel adventure",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 5,
+      "id": "com.zoesch.flowrhythm",
+      "name": "FlowRhythm",
+      "category": "Games & simulations",
+      "description": "musical timing game",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 6,
+      "id": "com.zoesch.flowfishing",
+      "name": "FlowFishing",
+      "category": "Games & simulations",
+      "description": "relaxing fishing simulator",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 7,
+      "id": "com.zoesch.flowwordplay",
+      "name": "FlowWordPlay",
+      "category": "Games & simulations",
+      "description": "word challenges",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 8,
+      "id": "com.zoesch.flowmaze",
+      "name": "FlowMaze",
+      "category": "Games & simulations",
+      "description": "procedural mazes",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 9,
+      "id": "com.zoesch.flowtactics",
+      "name": "FlowTactics",
+      "category": "Games & simulations",
+      "description": "turn-based strategy",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 10,
+      "id": "com.zoesch.flowparty",
+      "name": "FlowParty",
+      "category": "Games & simulations",
+      "description": "local multiplayer mini-games",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 11,
+      "id": "com.zoesch.flowavatar",
+      "name": "FlowAvatar",
+      "category": "Creative playgrounds",
+      "description": "design customizable characters",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 12,
+      "id": "com.zoesch.flowcomic",
+      "name": "FlowComic",
+      "category": "Creative playgrounds",
+      "description": "build comic panels",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 13,
+      "id": "com.zoesch.flowmeme",
+      "name": "FlowMeme",
+      "category": "Creative playgrounds",
+      "description": "meme creator",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 14,
+      "id": "com.zoesch.flowstickers",
+      "name": "FlowStickers",
+      "category": "Creative playgrounds",
+      "description": "custom sticker design",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 15,
+      "id": "com.zoesch.flowworldsmith",
+      "name": "FlowWorldsmith",
+      "category": "Creative playgrounds",
+      "description": "fictional world builder",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 16,
+      "id": "com.zoesch.flowstoryboard",
+      "name": "FlowStoryboard",
+      "category": "Creative playgrounds",
+      "description": "movie and animation scenes",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 17,
+      "id": "com.zoesch.flowsynth",
+      "name": "FlowSynth",
+      "category": "Creative playgrounds",
+      "description": "play electronic sounds",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 18,
+      "id": "com.zoesch.flowbeat",
+      "name": "FlowBeat",
+      "category": "Creative playgrounds",
+      "description": "beat-making workstation",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 19,
+      "id": "com.zoesch.flowlightshow",
+      "name": "FlowLightShow",
+      "category": "Creative playgrounds",
+      "description": "animated color patterns",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 20,
+      "id": "com.zoesch.flowgenerative",
+      "name": "FlowGenerative",
+      "category": "Creative playgrounds",
+      "description": "interactive algorithmic art",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 21,
+      "id": "com.zoesch.flowcircuit",
+      "name": "FlowCircuit",
+      "category": "Science & maker apps",
+      "description": "circuit design and visualization",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 22,
+      "id": "com.zoesch.flowphysics",
+      "name": "FlowPhysics",
+      "category": "Science & maker apps",
+      "description": "interactive physics lab",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 23,
+      "id": "com.zoesch.flowplanetarium",
+      "name": "FlowPlanetarium",
+      "category": "Science & maker apps",
+      "description": "sky exploration",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 24,
+      "id": "com.zoesch.flowsolar",
+      "name": "FlowSolar",
+      "category": "Science & maker apps",
+      "description": "solar system modeling",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 25,
+      "id": "com.zoesch.flowsignal",
+      "name": "FlowSignal",
+      "category": "Science & maker apps",
+      "description": "oscilloscope-style visualization",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 26,
+      "id": "com.zoesch.flowrobotics",
+      "name": "FlowRobotics",
+      "category": "Science & maker apps",
+      "description": "robot simulator",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 27,
+      "id": "com.zoesch.flowsensors",
+      "name": "FlowSensors",
+      "category": "Science & maker apps",
+      "description": "Raspberry Pi sensor dashboard",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 28,
+      "id": "com.zoesch.flowmolecule",
+      "name": "FlowMolecule",
+      "category": "Science & maker apps",
+      "description": "molecule visualizer",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 29,
+      "id": "com.zoesch.flowspacelab",
+      "name": "FlowSpaceLab",
+      "category": "Science & maker apps",
+      "description": "orbital mechanics sandbox",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 30,
+      "id": "com.zoesch.flowterrain",
+      "name": "FlowTerrain",
+      "category": "Science & maker apps",
+      "description": "procedural terrain generator",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 31,
+      "id": "com.zoesch.flowmovienight",
+      "name": "FlowMovieNight",
+      "category": "Social & everyday fun",
+      "description": "movie selection voting",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 32,
+      "id": "com.zoesch.flowcamp",
+      "name": "FlowCamp",
+      "category": "Social & everyday fun",
+      "description": "group trip coordination",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 33,
+      "id": "com.zoesch.flowpetjournal",
+      "name": "FlowPetJournal",
+      "category": "Social & everyday fun",
+      "description": "pet milestones",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 34,
+      "id": "com.zoesch.flowrandom",
+      "name": "FlowRandom",
+      "category": "Social & everyday fun",
+      "description": "random choice generator",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 35,
+      "id": "com.zoesch.flowdice",
+      "name": "FlowDice",
+      "category": "Social & everyday fun",
+      "description": "tabletop dice rolling",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 36,
+      "id": "com.zoesch.flowchallenge",
+      "name": "FlowChallenge",
+      "category": "Social & everyday fun",
+      "description": "shared challenges",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 37,
+      "id": "com.zoesch.flowcountdown",
+      "name": "FlowCountdown",
+      "category": "Social & everyday fun",
+      "description": "countdowns to events",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 38,
+      "id": "com.zoesch.flowgiftplanner",
+      "name": "FlowGiftPlanner",
+      "category": "Social & everyday fun",
+      "description": "gift wishlists",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 39,
+      "id": "com.zoesch.flowfortune",
+      "name": "FlowFortune",
+      "category": "Social & everyday fun",
+      "description": "playful daily prompts",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 40,
+      "id": "com.zoesch.flowboardgame",
+      "name": "FlowBoardGame",
+      "category": "Social & everyday fun",
+      "description": "tabletop game companion",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 41,
+      "id": "com.zoesch.flowlanguagequest",
+      "name": "FlowLanguageQuest",
+      "category": "Learning through play",
+      "description": "language challenges",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 42,
+      "id": "com.zoesch.flowtypingrace",
+      "name": "FlowTypingRace",
+      "category": "Learning through play",
+      "description": "typing speed games",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 43,
+      "id": "com.zoesch.flowgeography",
+      "name": "FlowGeography",
+      "category": "Learning through play",
+      "description": "map quizzes",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 44,
+      "id": "com.zoesch.flowtimeline",
+      "name": "FlowTimeline",
+      "category": "Learning through play",
+      "description": "explore history",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 45,
+      "id": "com.zoesch.flowperiodic",
+      "name": "FlowPeriodic",
+      "category": "Learning through play",
+      "description": "interactive periodic table",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 46,
+      "id": "com.zoesch.flowlogic",
+      "name": "FlowLogic",
+      "category": "Learning through play",
+      "description": "logic puzzles",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 47,
+      "id": "com.zoesch.flowmusictheory",
+      "name": "FlowMusicTheory",
+      "category": "Learning through play",
+      "description": "musical exercises",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 48,
+      "id": "com.zoesch.flowmapquest",
+      "name": "FlowMapQuest",
+      "category": "Learning through play",
+      "description": "geography adventures",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 49,
+      "id": "com.zoesch.flowstorycraft",
+      "name": "FlowStoryCraft",
+      "category": "Learning through play",
+      "description": "collaborative stories",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 50,
+      "id": "com.zoesch.flowmemorypalace",
+      "name": "FlowMemoryPalace",
+      "category": "Learning through play",
+      "description": "mnemonic practice",
+      "status": "planned",
+      "available": false,
+      "package": null
+    }
+  ]
+}

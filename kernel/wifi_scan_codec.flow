@@ -1,0 +1,375 @@
+# Caller-owned 16384 bytes. Status/count/error/generation +0/8/16/24,
+# RSSI +32, RX/TX B/s +40/+48, join +56. Records +256 stride128 max64.
+# +0 SSID len,+8 bytes32,+40 BSSID6,+48 RSSI,+56 security,+64 channel.
+Define wifi scan clear with ptr as whole number and n as whole number
+    Set i to 0
+    While i is below n
+        Run mem write u8 with (ptr plus i), 0
+        Increase i by 1
+    End while
+End definition
+Define wifi scan copy with dst as whole number and src as whole number and n as whole number
+    Set i to 0
+    While i is below n
+        Run mem write u8 with (dst plus i), (result of mem read u8 with (src plus i))
+        Increase i by 1
+    End while
+End definition
+Define wifi scan le16 with p as whole number returning whole number
+    Return (result of mem read u8 with (p)) plus (result of mem read u8 with (p plus 1)) multiplied by 256
+End definition
+Define wifi scan le32 with p as whole number returning whole number
+    Return (result of wifi scan le16 with (p)) plus (result of wifi scan le16 with (p plus 2)) multiplied by 65536
+End definition
+Define wifi scan be32 with p as whole number returning whole number
+    Return (result of mem read u8 with (p)) multiplied by 16777216 plus (result of mem read u8 with (p plus 1)) multiplied by 65536 plus (result of mem read u8 with (p plus 2)) multiplied by 256 plus (result of mem read u8 with (p plus 3))
+End definition
+Define wifi scan put le16 with p as whole number and v as whole number
+    Run mem write u8 with p, (result of band with (v,255))
+    Run mem write u8 with (p plus 1), (result of band with ((result of bshr with (v,8)),255))
+End definition
+Define wifi scan put le32 with p as whole number and v as whole number
+    Run wifi scan put le16 with p, (result of band with (v,65535))
+    Run wifi scan put le16 with (p plus 2), (result of band with ((result of bshr with (v,16)),65535))
+End definition
+Define wifi scan octets eq with pa as whole number and pb as whole number and n as whole number returning whole number
+    Set i to 0
+    While i is below n
+        If (result of mem read u8 with (pa plus i)) is not (result of mem read u8 with (pb plus i))
+            Return 0
+        End if
+        Increase i by 1
+    End while
+    Return 1
+End definition
+Define wifi scan init with st as whole number
+    Run wifi scan clear with st, 16384
+    Run mem write u64 with (st plus 32), (0 minus 128)
+    Run mem write u64 with (st plus 40), (0 minus 1)
+    Run mem write u64 with (st plus 48), (0 minus 1)
+End definition
+Define wifi scan erase records with st as whole number
+    Run wifi scan clear with (st plus 256), 8192
+    Run mem write u64 with (st plus 8), 0
+    Run mem write u64 with (st plus 16), 0
+    Run mem write u64 with (st plus 56), 0
+End definition
+Define wifi scan bssid valid with p as whole number returning whole number
+    If result of band with ((result of mem read u8 with (p)),1) is not 0
+        Return 0
+    End if
+    Set any to 0
+    Set i to 0
+    While i is below 6
+        Set any to result of bor with (any,(result of mem read u8 with (p plus i)))
+        Increase i by 1
+    End while
+    If any is 0
+        Return 0
+    End if
+    Return 1
+End definition
+Define wifi scan rsn suite with p as whole number returning whole number
+    If (result of mem read u8 with (p)) is not 0 or (result of mem read u8 with (p plus 1)) is not 15 or (result of mem read u8 with (p plus 2)) is not 172
+        Return 0
+    End if
+    Return result of mem read u8 with (p plus 3)
+End definition
+Define wifi scan rsn parse with p as whole number and n as whole number returning whole number
+    If n is below 18 or (result of wifi scan le16 with (p)) is not 1
+        Return 0
+    End if
+    Set secure to 1
+    If result of wifi scan rsn suite with (p plus 2) is not 4
+        Set secure to 0
+    End if
+    Set pairs to result of wifi scan le16 with (p plus 6)
+    If pairs is below 1 or pairs is greater than 16 or 8 plus pairs multiplied by 4 plus 2 is greater than n
+        Return 0
+    End if
+    Set pos to 8
+    Set i to 0
+    While i is below pairs
+        If result of wifi scan rsn suite with (p plus pos) is not 4
+            Set secure to 0
+        End if
+        Increase pos by 4
+        Increase i by 1
+    End while
+    Set akms to result of wifi scan le16 with (p plus pos)
+    Increase pos by 2
+    If akms is below 1 or akms is greater than 16 or pos plus akms multiplied by 4 is greater than n
+        Return 0
+    End if
+    Set psk to 0
+    Set sae to 0
+    Set ent to 0
+    Set other to 0
+    Set i to 0
+    While i is below akms
+        Set suite to result of wifi scan rsn suite with (p plus pos)
+        If suite is 2
+            Set psk to 1
+        Otherwise if suite is 8 or suite is 9
+            Set sae to 1
+        Otherwise if suite is 1 or suite is 3 or suite is 5 or suite is 11 or suite is 12 or suite is 13
+            Set ent to 1
+        Otherwise
+            Set other to 1
+        End if
+        Increase pos by 4
+        Increase i by 1
+    End while
+    If pos is below n
+        If n minus pos is below 2
+            Return 0
+        End if
+        Set caps to result of wifi scan le16 with (p plus pos)
+        If result of band with (caps,64) is not 0
+            Set secure to 0
+        End if
+        Increase pos by 2
+        If pos is below n
+            If n minus pos is below 2
+                Return 0
+            End if
+            Set pmkids to result of wifi scan le16 with (p plus pos)
+            Increase pos by 2
+            If pmkids is greater than 16 or pos plus pmkids multiplied by 16 is greater than n
+                Return 0
+            End if
+            Increase pos by (pmkids multiplied by 16)
+            If pos is below n
+                If n minus pos is not 4
+                    Return 0
+                End if
+                If result of wifi scan rsn suite with (p plus pos) is not 6
+                    Set secure to 0
+                End if
+                Increase pos by 4
+            End if
+        End if
+    End if
+    If pos is not n
+        Return 0
+    End if
+    If sae is 1
+        Return 4
+    End if
+    If ent is 1
+        Return 5
+    End if
+    If secure is 1 and psk is 1 and other is 0 and akms is 1 and pairs is 1
+        Return 2
+    End if
+    Return 7
+End definition
+Define wifi scan security with ie as whole number and n as whole number and capability as whole number returning whole number
+    If n is below 0 or n is greater than 3968
+        Return 0
+    End if
+    Set pos to 0
+    Set rsn to 0
+    Set seen to 0
+    Set wpa to 0
+    Set owe to 0
+    While pos is below n
+        If n minus pos is below 2
+            Return 0
+        End if
+        Set typ to result of mem read u8 with (ie plus pos)
+        Set size to result of mem read u8 with (ie plus pos plus 1)
+        Increase pos by 2
+        If size is greater than n minus pos
+            Return 0
+        End if
+        Set body to ie plus pos
+        If typ is 48
+            If seen is 1
+                Return 0
+            End if
+            Set seen to 1
+            Set rsn to result of wifi scan rsn parse with (body,size)
+            If rsn is 0
+                Return 0
+            End if
+        Otherwise if typ is 221 and size is at least 4
+            If (result of mem read u8 with (body)) is 0 and (result of mem read u8 with (body plus 1)) is 80 and (result of mem read u8 with (body plus 2)) is 242 and (result of mem read u8 with (body plus 3)) is 1
+                Set wpa to 1
+            End if
+            If (result of mem read u8 with (body)) is 80 and (result of mem read u8 with (body plus 1)) is 111 and (result of mem read u8 with (body plus 2)) is 154 and (result of mem read u8 with (body plus 3)) is 28
+                Set owe to 1
+            End if
+        End if
+        Increase pos by size
+    End while
+    If owe is 1
+        Return 7
+    End if
+    Set privacy to result of band with (capability,16)
+    If seen is 1 or wpa is 1
+        If privacy is 0
+            Return 0
+        End if
+        If rsn is 4 or rsn is 5
+            Return rsn
+        End if
+        If wpa is 1
+            Return 3
+        End if
+        Return rsn
+    End if
+    If privacy is not 0
+        Return 6
+    End if
+    Return 1
+End definition
+Define wifi scan parse bss with st as whole number and rec as whole number and n as whole number returning whole number
+    If n is below 128 or n is greater than 3968 or (result of wifi scan le32 with (rec)) is not 109 or (result of wifi scan le32 with (rec plus 4)) is not n
+        Return 0
+    End if
+    Set slen to result of mem read u8 with (rec plus 18)
+    If slen is greater than 32 or (result of wifi scan bssid valid with (rec plus 8)) is 0
+        Return 0
+    End if
+    If result of wifi scan le32 with (rec plus 52) is greater than 16
+        Return 0
+    End if
+    Set cap to result of wifi scan le16 with (rec plus 16)
+    If (result of band with (cap,3)) is not 1
+        Return 0
+    End if
+    Set ieoff to result of wifi scan le16 with (rec plus 116)
+    Set ielen to result of wifi scan le32 with (rec plus 120)
+    If ieoff is below 128 or ieoff is greater than n or ielen is greater than n minus ieoff
+        Return 0
+    End if
+    Set rssi to result of wifi scan le16 with (rec plus 78)
+    If rssi is at least 32768
+        Decrease rssi by 65536
+    End if
+    If rssi is below (0 minus 127) or rssi is greater than (0 minus 1)
+        Set rssi to 0 minus 128
+    End if
+    Set ch to result of mem read u8 with (rec plus 88)
+    If ch is 0
+        Set ch to result of band with ((result of wifi scan le16 with (rec plus 72)),255)
+    End if
+    If ch is below 1 or ch is greater than 196
+        Set ch to 0
+    End if
+    Set security to result of wifi scan security with ((rec plus ieoff),ielen,cap)
+    Set count to result of mem read u64 with (st plus 8)
+    If count is greater than 64
+        Return 0
+    End if
+    Set i to 0
+    While i is below count
+        Set dest to st plus 256 plus i multiplied by 128
+        If (result of mem read u64 with (dest)) is slen and (result of wifi scan octets eq with ((dest plus 8),(rec plus 19),slen)) is 1 and (result of wifi scan octets eq with ((dest plus 40),(rec plus 8),6)) is 1
+            Break
+        End if
+        Increase i by 1
+    End while
+    If i is at least 64
+        Run mem write u64 with (st plus 16), 7
+        Return 1
+    End if
+    Set dest to st plus 256 plus i multiplied by 128
+    Run wifi scan clear with dest, 128
+    Run mem write u64 with dest, slen
+    Run wifi scan copy with (dest plus 8), (rec plus 19), slen
+    Run wifi scan copy with (dest plus 40), (rec plus 8), 6
+    Run mem write u64 with (dest plus 48), rssi
+    Run mem write u64 with (dest plus 56), security
+    Run mem write u64 with (dest plus 64), ch
+    If i is count
+        Run mem write u64 with (st plus 8), (count plus 1)
+    End if
+    Return 1
+End definition
+Define wifi scan partial with st as whole number and p as whole number and n as whole number returning whole number
+    If n is below 12 or n is greater than 4008
+        Return 0
+    End if
+    If (result of wifi scan le16 with (p plus 8)) is not (result of mem read u64 with (st plus 64))
+        Return 2
+    End if
+    If (result of wifi scan le32 with (p)) is not n or (result of wifi scan le32 with (p plus 4)) is not 109 or (result of wifi scan le16 with (p plus 10)) is not 1
+        Return 0
+    End if
+    Return result of wifi scan parse bss with (st,(p plus 12),(n minus 12))
+End definition
+Define wifi scan build escan with p as whole number and sync as whole number returning whole number
+    If sync is below 1 or sync is greater than 65535
+        Return 0
+    End if
+    Run wifi scan clear with p, 78
+    Run mem write u8 with p, 101
+    Run mem write u8 with (p plus 1), 115
+    Run mem write u8 with (p plus 2), 99
+    Run mem write u8 with (p plus 3), 97
+    Run mem write u8 with (p plus 4), 110
+    Set q to p plus 6
+    Run wifi scan put le32 with q, 1
+    Run wifi scan put le16 with (q plus 4), 1
+    Run wifi scan put le16 with (q plus 6), sync
+    Set i to 0
+    While i is below 6
+        Run mem write u8 with (q plus 44 plus i), 255
+        Increase i by 1
+    End while
+    Run mem write u8 with (q plus 50), 0
+    Run mem write u8 with (q plus 51), 1
+    Set i to 0
+    While i is below 4
+        Run wifi scan put le32 with (q plus 52 plus i multiplied by 4), 4294967295
+        Increase i by 1
+    End while
+    Return 78
+End definition
+Define wifi scan event data with st as whole number and stat as whole number and p as whole number and n as whole number returning whole number
+    If n is below 12
+        Return 3
+    End if
+    If (result of wifi scan le16 with (p plus 8)) is not (result of mem read u64 with (st plus 64))
+        Return 0
+    End if
+    If stat is 8
+        Set rc to result of wifi scan partial with (st,p,n)
+        If rc is 1
+            Return 1
+        End if
+        Return 3
+    End if
+    If n is 12 and (result of wifi scan le32 with (p)) is 12 and (result of wifi scan le32 with (p plus 4)) is 109 and (result of wifi scan le16 with (p plus 10)) is 0
+        If stat is 0
+            Return 2
+        End if
+        Return 4
+    End if
+    Return 3
+End definition
+Define wifi scan rssi value with p as whole number and n as whole number returning whole number
+    If n is not 4
+        Return 0 minus 128
+    End if
+    Set v to result of wifi scan le32 with (p)
+    If v is greater than 2147483647
+        Decrease v by 4294967296
+    End if
+    If v is below (0 minus 127) or v is greater than (0 minus 1)
+        Return 0 minus 128
+    End if
+    Return v
+End definition
+Define wifi scan rate with previous as whole number and current as whole number and elapsed as whole number returning whole number
+    If previous is below 0 or current is below previous or elapsed is below 1000000 or elapsed is greater than 5000000
+        Return 0 minus 1
+    End if
+    Set delta to current minus previous
+    If delta is greater than 1000000000
+        Return 0 minus 1
+    End if
+    Return result of idiv with ((delta multiplied by 1000000),elapsed)
+End definition

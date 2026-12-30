@@ -1,0 +1,321 @@
+# Verification-only port from existing FlowOS x86 crypto/slh_dsa.flow.
+# FIPS 205 SLH-DSA-SHAKE-128f: public-only operations; signing/keygen deliberately omitted.
+# Scratch core 16 KiB, H_msg input separate at +16384.
+Define slh put be32 with dst as whole number and val as whole number
+    Run mem write u8 with (dst plus 0), (result of band with (result of bshr with (val, 24), 255))
+    Run mem write u8 with (dst plus 1), (result of band with (result of bshr with (val, 16), 255))
+    Run mem write u8 with (dst plus 2), (result of band with (result of bshr with (val, 8), 255))
+    Run mem write u8 with (dst plus 3), (result of band with (val, 255))
+End definition
+
+Define slh put be64 with dst as whole number and val as whole number
+    Run slh put be32 with dst, (result of bshr with (val, 32))
+    Run slh put be32 with (dst plus 4), (result of band with (val, 4294967295))
+End definition
+
+Define slh adrs put layer with adrs as whole number and layer as whole number
+    Run slh put be32 with (adrs plus 0), layer
+End definition
+
+Define slh adrs put tree with adrs as whole number and tree as whole number
+    Run slh put be32 with (adrs plus 4), 0
+    Run slh put be64 with (adrs plus 8), tree
+End definition
+
+Define slh adrs put type with adrs as whole number and ty as whole number
+    Run slh put be32 with (adrs plus 16), ty
+    Run slh put be32 with (adrs plus 20), 0
+    Run slh put be32 with (adrs plus 24), 0
+    Run slh put be32 with (adrs plus 28), 0
+End definition
+
+Define slh adrs put kp with adrs as whole number and kp as whole number
+    Run slh put be32 with (adrs plus 20), kp
+End definition
+
+Define slh adrs put chain with adrs as whole number and ch as whole number
+    Run slh put be32 with (adrs plus 24), ch
+End definition
+
+Define slh adrs put hash with adrs as whole number and hidx as whole number
+    Run slh put be32 with (adrs plus 28), hidx
+End definition
+
+Define slh f hash with pk seed as whole number and adrs as whole number and m1 as whole number and dst as whole number and scratch as whole number
+    Set hin to scratch plus 544
+    Run pqc memcpy with hin, pk seed, 16
+    Run pqc memcpy with (hin plus 16), adrs, 32
+    Run pqc memcpy with (hin plus 48), m1, 16
+    Run shake256 with hin, 64, dst, 16, scratch
+End definition
+
+Define slh h hash with pk seed as whole number and adrs as whole number and left16 as whole number and right16 as whole number and dst as whole number and scratch as whole number
+    Set hin to scratch plus 544
+    Run pqc memcpy with hin, pk seed, 16
+    Run pqc memcpy with (hin plus 16), adrs, 32
+    Run pqc memcpy with (hin plus 48), left16, 16
+    Run pqc memcpy with (hin plus 64), right16, 16
+    Run shake256 with hin, 80, dst, 16, scratch
+End definition
+
+Define slh tl hash with pk seed as whole number and adrs as whole number and src ptr as whole number and src len as whole number and dst as whole number and scratch as whole number
+    Set hin to scratch plus 544
+    Run pqc memcpy with hin, pk seed, 16
+    Run pqc memcpy with (hin plus 16), adrs, 32
+    Run pqc memcpy with (hin plus 48), src ptr, src len
+    Run shake256 with hin, (48 plus src len), dst, 16, scratch
+End definition
+
+Define slh wots chain with x16 as whole number and start as whole number and steps as whole number and pk seed as whole number and adrs as whole number and dst as whole number and scratch as whole number
+    Run pqc memcpy with dst, x16, 16
+    Set i to start
+    Set limit to start plus steps
+    While i is below limit
+        Run slh adrs put hash with adrs, i
+        Run slh f hash with pk seed, adrs, dst, dst, scratch
+        Increase i by 1
+    End while
+End definition
+
+Define slh wots base16 with msg16 as whole number and out35 as whole number
+    Set csum to 0
+    Set i to 0
+    While i is below 16
+        Set bv to result of mem read u8 with (msg16 plus i)
+        Set hi to result of bshr with (bv, 4)
+        Set lo to result of band with (bv, 15)
+        Run mem write u8 with (out35 plus i multiplied by 2), hi
+        Run mem write u8 with (out35 plus i multiplied by 2 plus 1), lo
+        Increase csum by (15 minus hi) plus (15 minus lo)
+        Increase i by 1
+    End while
+    # 3 checksum nibbles (12 bits, big-endian)
+    Run mem write u8 with (out35 plus 32), (result of band with (result of bshr with (csum, 8), 15))
+    Run mem write u8 with (out35 plus 33), (result of band with (result of bshr with (csum, 4), 15))
+    Run mem write u8 with (out35 plus 34), (result of band with (csum, 15))
+End definition
+
+Define slh wots pk sig with sig560 as whole number and msg16 as whole number and pk seed as whole number and layer as whole number and tree as whole number and kp as whole number and pk out as whole number and scratch as whole number
+    Set adrs to scratch plus 512
+    Set wtmp to scratch plus 1152
+    Set nibs to scratch plus 1760
+    Run slh wots base16 with msg16, nibs
+    Set i to 0
+    While i is below 35
+        Set step to result of mem read u8 with (nibs plus i)
+        Run slh adrs put layer with adrs, layer
+        Run slh adrs put tree with adrs, tree
+        Run slh adrs put type with adrs, 0
+        Run slh adrs put kp with adrs, kp
+        Run slh adrs put chain with adrs, i
+        Run slh wots chain with (sig560 plus i multiplied by 16), step, (15 minus step), pk seed, adrs, (wtmp plus i multiplied by 16), scratch
+        Increase i by 1
+    End while
+    Run slh adrs put layer with adrs, layer
+    Run slh adrs put tree with adrs, tree
+    Run slh adrs put type with adrs, 1
+    Run slh adrs put kp with adrs, kp
+    Run slh tl hash with pk seed, adrs, wtmp, 560, pk out, scratch
+End definition
+
+Define slh xmss pk sig with sig608 as whole number and msg16 as whole number and pk seed as whole number and layer as whole number and tree as whole number and leaf as whole number and root out as whole number and scratch as whole number
+    Set adrs to scratch plus 512
+    Run slh wots pk sig with sig608, msg16, pk seed, layer, tree, leaf, root out, scratch
+    Set idx to leaf
+    Set h to 0
+    While h is below 3
+        Set auth to sig608 plus 560 plus h multiplied by 16
+        Set parent to result of bshr with (idx, 1)
+        Run slh adrs put layer with adrs, layer
+        Run slh adrs put tree with adrs, tree
+        Run slh adrs put type with adrs, 2
+        Run slh adrs put chain with adrs, (h plus 1)
+        Run slh adrs put hash with adrs, parent
+        If result of band with (idx, 1) is 0
+            Run slh h hash with pk seed, adrs, root out, auth, root out, scratch
+        Otherwise
+            Run slh h hash with pk seed, adrs, auth, root out, root out, scratch
+        End if
+        Set idx to parent
+        Increase h by 1
+    End while
+End definition
+
+Define slh fors read idx with md as whole number and t as whole number returning whole number
+    Set bit off to t multiplied by 6
+    Set val to 0
+    Set j to 0
+    While j is below 6
+        Set bpos to bit off plus j
+        Set bval to result of mem read u8 with (md plus result of bshr with (bpos, 3))
+        Set bi to 7 minus result of band with (bpos, 7)
+        Set bit to result of band with (result of bshr with (bval, bi), 1)
+        Set val to result of bor with (result of bshl with (val, 1), bit)
+        Increase j by 1
+    End while
+    Return val
+End definition
+
+Define slh fors pk sig with sig fors as whole number and md as whole number and pk seed as whole number and tree as whole number and kp as whole number and pk out as whole number and scratch as whole number
+    Set adrs to scratch plus 512
+    Set roots to scratch plus 4224
+    Set t to 0
+    While t is below 33
+        Set idx to result of slh fors read idx with (md, t)
+        Set sig t to sig fors plus t multiplied by 112
+        Set cur to roots plus t multiplied by 16
+        Run slh adrs put layer with adrs, 0
+        Run slh adrs put tree with adrs, tree
+        Run slh adrs put type with adrs, 3
+        Run slh adrs put kp with adrs, kp
+        Run slh adrs put chain with adrs, 0
+        Run slh adrs put hash with adrs, (t multiplied by 64 plus idx)
+        Run slh f hash with pk seed, adrs, sig t, cur, scratch
+
+        Set gidx to t multiplied by 64 plus idx
+        Set h to 0
+        While h is below 6
+            Set auth to sig t plus 16 plus h multiplied by 16
+            Set parent to result of bshr with (gidx, 1)
+            Run slh adrs put layer with adrs, 0
+            Run slh adrs put tree with adrs, tree
+            Run slh adrs put type with adrs, 3
+            Run slh adrs put kp with adrs, kp
+            Run slh adrs put chain with adrs, (h plus 1)
+            Run slh adrs put hash with adrs, parent
+            If result of band with (gidx, 1) is 0
+                Run slh h hash with pk seed, adrs, cur, auth, cur, scratch
+            Otherwise
+                Run slh h hash with pk seed, adrs, auth, cur, cur, scratch
+            End if
+            Set gidx to parent
+            Increase h by 1
+        End while
+        Increase t by 1
+    End while
+    Run slh adrs put layer with adrs, 0
+    Run slh adrs put tree with adrs, tree
+    Run slh adrs put type with adrs, 4
+    Run slh adrs put kp with adrs, kp
+    Run slh tl hash with pk seed, adrs, roots, 528, pk out, scratch
+End definition
+
+# Bounded pointers to trusted caller-allocated CPU memory, not raw package
+# pointers; physical allocation proof is still required upstream. All input
+# ranges must be disjoint from scratch and from each other.
+Define slh verify range with ptr as whole number and nbytes as whole number returning whole number
+    If ptr is below 1048576 or ptr is greater than 2147483647 or nbytes is below 0 or nbytes is greater than 1048576 or ptr is greater than 2147483648 minus nbytes
+        Return 0
+    End if
+    Return 1
+End definition
+
+Define slh verify disjoint with xp as whole number and xn as whole number and yp as whole number and yn as whole number returning whole number
+    If xp plus xn is at most yp or yp plus yn is at most xp
+        Return 1
+    End if
+    Return 0
+End definition
+
+Define slh verify bounds with msg as whole number and nbytes as whole number and sig as whole number and pk32 as whole number and scratch as whole number returning whole number
+    If result of slh verify range with (msg, nbytes) is 0 or result of slh verify range with (sig, 17088) is 0 or result of slh verify range with (pk32, 32) is 0 or result of slh verify range with (scratch, 81984) is 0
+        Return 0
+    End if
+    If result of band with (sig, 7) is not 0 or result of band with (pk32, 7) is not 0 or result of band with (scratch, 7) is not 0
+        Return 0
+    End if
+    If result of slh verify disjoint with (msg, nbytes, sig, 17088) is 0 or result of slh verify disjoint with (msg, nbytes, pk32, 32) is 0 or result of slh verify disjoint with (msg, nbytes, scratch, 81984) is 0 or result of slh verify disjoint with (sig, 17088, pk32, 32) is 0 or result of slh verify disjoint with (sig, 17088, scratch, 81984) is 0 or result of slh verify disjoint with (pk32, 32, scratch, 81984) is 0
+        Return 0
+    End if
+    Return 1
+End definition
+
+Define slh verify pure with msg as whole number and nbytes as whole number and sig as whole number and siglen as whole number and pk32 as whole number and pklen as whole number and scratch as whole number and scratchlen as whole number returning whole number
+    # Empty FIPS205 context. Caller must provide disjoint bounded ranges.
+    If msg is 0 or sig is 0 or pk32 is 0 or scratch is 0 or nbytes is below 0 or nbytes is greater than 65550 or siglen is not 17088 or pklen is not 32 or scratchlen is below 81984
+        Return 0
+    End if
+    If result of slh verify bounds with (msg, nbytes, sig, pk32, scratch) is 0
+        Return 0
+    End if
+    Set pk seed to pk32
+    Set pk root to pk32 plus 16
+    Set hin to scratch plus 16384
+    Set dig to scratch plus 4752
+    Set cur root to scratch plus 4800
+
+    # Pure SLH-DSA: M-prime = 0x00 || 0x00 || M (empty context).
+    Run pqc memcpy with hin, sig, 16
+    Run pqc memcpy with (hin plus 16), pk seed, 16
+    Run pqc memcpy with (hin plus 32), pk root, 16
+    Run mem write u8 with (hin plus 48), 0
+    Run mem write u8 with (hin plus 49), 0
+    # +50 is intentionally unaligned; byte copy avoids bare-metal alignment faults.
+    Set copy pos to 0
+    While copy pos is below nbytes
+        Run mem write u8 with (hin plus 50 plus copy pos), (result of mem read u8 with (msg plus copy pos))
+        Increase copy pos by 1
+    End while
+    Run shake256 with hin, (50 plus nbytes), dig, 34, scratch
+
+    Return result of slh verify digest with (sig, pk32, scratch)
+End definition
+
+# Diagnostic/test primitive for an externally constructed FIPS205 Pure M-prime.
+# Context and message policy are caller's responsibility. The package gate
+# below always calls slh verify pure using empty context and domain prefix.
+Define slh verify framed with frame as whole number and nbytes as whole number and sig as whole number and siglen as whole number and pk32 as whole number and pklen as whole number and scratch as whole number and scratchlen as whole number returning whole number
+    If frame is 0 or sig is 0 or pk32 is 0 or scratch is 0 or nbytes is below 2 or nbytes is greater than 65552 or siglen is not 17088 or pklen is not 32 or scratchlen is below 81984
+        Return 0
+    End if
+    If result of slh verify bounds with (frame, nbytes, sig, pk32, scratch) is 0
+        Return 0
+    End if
+    If result of mem read u8 with (frame) is not 0 or result of mem read u8 with (frame plus 1) plus 2 is greater than nbytes
+        Return 0
+    End if
+    Set hin to scratch plus 16384
+    Set dig to scratch plus 4752
+    Run pqc memcpy with hin, sig, 16
+    Run pqc memcpy with (hin plus 16), pk32, 32
+    Set copy pos to 0
+    While copy pos is below nbytes
+        Run mem write u8 with (hin plus 48 plus copy pos), (result of mem read u8 with (frame plus copy pos))
+        Increase copy pos by 1
+    End while
+    Run shake256 with hin, (48 plus nbytes), dig, 34, scratch
+    Return result of slh verify digest with (sig, pk32, scratch)
+End definition
+
+# Internal digest helper, not an external signature API; callers above
+# construct H_msg with the actual message and FIPS205 framing.
+Define slh verify digest with sig as whole number and pk32 as whole number and scratch as whole number returning whole number
+    Set pk seed to pk32
+    Set pk root to pk32 plus 16
+    Set dig to scratch plus 4752
+    Set cur root to scratch plus 4800
+    # Parse idx_tree (63 bits) and idx_leaf (3 bits)
+    Set idx tree to 0
+    Set i to 0
+    While i is below 8
+        Set idx tree to result of bor with (result of bshl with (idx tree, 8), result of mem read u8 with (dig plus 25 plus i))
+        Increase i by 1
+    End while
+    Set idx tree to result of band with (idx tree, 9223372036854775807)
+    Set idx leaf to result of band with (result of mem read u8 with (dig plus 33), 7)
+
+    # Reconstruct FORS PK
+    Run slh fors pk sig with (sig plus 16), dig, pk seed, idx tree, idx leaf, cur root, scratch
+
+    # Walk 22-layer Hypertree to top root
+    Set layer to 0
+    While layer is below 22
+        Set sig layer to sig plus 3712 plus layer multiplied by 608
+        Run slh xmss pk sig with sig layer, cur root, pk seed, layer, idx tree, idx leaf, cur root, scratch
+        Set idx leaf to result of band with (idx tree, 7)
+        Set idx tree to result of bshr with (idx tree, 3)
+        Increase layer by 1
+    End while
+
+    Return result of pqc ct eq with (cur root, pk root, 16)
+End definition

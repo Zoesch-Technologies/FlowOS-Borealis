@@ -1,0 +1,568 @@
+# Optional native fullscreen Celestial boot artwork. No external runtime,
+# artificial delay, audio dependency, or extra framebuffer allocation.
+# Immutable native-order motion reference lives in 80..96 MiB (the existing
+# desktop canvas) only until Home rendering starts. Trailer stays below F00000.
+
+Define pi celestial locate returning whole number
+    If result of mem read u32 with (10485764) is not 842018864
+        Return 0
+    End if
+    Set total to result of mem read u32 with (10805784 plus 4320)
+    If total is below 1 or total is greater than 1229633
+        Return 0
+    End if
+    Set ptr to 10810108 plus total multiplied by 4
+    If ptr plus 80 is greater than 15728640
+        Return 0
+    End if
+    If result of mem read u32 with (ptr) is not 1397507395 or result of mem read u32 with (ptr plus 4) is not 842018864
+        Return 0
+    End if
+    Set bytes to result of mem read u32 with (ptr plus 8)
+    If bytes is below 80 or ptr plus bytes is greater than 15728640
+        Return 0
+    End if
+    If result of mem read u32 with (ptr plus 12) is not 1920 or result of mem read u32 with (ptr plus 16) is not 1080 or result of mem read u32 with (ptr plus 20) is not 442 or result of mem read u32 with (ptr plus 24) is not 8 or result of mem read u32 with (ptr plus 28) is not 1036 or result of mem read u32 with (ptr plus 32) is not 8 or result of mem read u32 with (ptr plus 36) is not 80
+        Return 0
+    End if
+    Set baselen to result of mem read u32 with (ptr plus 40)
+    If baselen is below 4328 or result of band with (baselen, 3) is not 0 or baselen plus 80 is greater than bytes
+        Return 0
+    End if
+    Set prev to baselen plus 80
+    If result of mem read u32 with (ptr plus 44) is not prev
+        Return 0
+    End if
+    Set i to 1
+    While i is at most 8
+        Set offs to result of mem read u32 with (ptr plus 44 plus i multiplied by 4)
+        If offs is below prev plus 4324 or offs is greater than bytes or result of band with (offs, 3) is not 0
+            Return 0
+        End if
+        Set prev to offs
+        Increase i by 1
+    End while
+    If prev is not bytes
+        Return 0
+    End if
+    Return ptr
+End definition
+
+Define pi celestial crop width with w as whole number and h as whole number returning whole number
+    Set cw to result of idiv with (w multiplied by 1080, h)
+    If cw is greater than 1920
+        Return 1920
+    End if
+    Return cw
+End definition
+
+# Decode complete RLE scene directly into negotiated native framebuffer order.
+# 16:9 modes scale evenly; narrower screens center-crop the atmospheric sides,
+# preserving the original square logo (never stretch it to screen aspect).
+Define pi celestial base image with ctx as whole number and ptr as whole number and cw as whole number and cl as whole number returning whole number
+    Set w to result of mem read u64 with (ctx plus 16)
+    Set h to result of mem read u64 with (ctx plus 24)
+    Set dst to result of mem read u64 with (ctx)
+    Set pitch to result of mem read u64 with (ctx plus 32)
+    Set order to result of mem read u64 with (ctx plus 56)
+    Set rows to ptr plus 80
+    Set runs to rows plus 4324
+    Set total to result of idiv with ((result of mem read u32 with (ptr plus 40)) minus 4324, 4)
+    If total is below 1 or result of mem read u32 with (rows) is not 0 or result of mem read u32 with (rows plus 4320) is not total
+        Return 0
+    End if
+    Set ystep to result of idiv with (1080, h)
+    Set yrem to 1080 minus ystep multiplied by h
+    Set xstep to result of idiv with (cw, w)
+    Set xrem to cw minus xstep multiplied by w
+    Set sy to 0
+    Set yacc to 0
+    Set y to 0
+    While y is below h
+        Set beginidx to result of mem read u32 with (rows plus sy multiplied by 4)
+        Set endidx to result of mem read u32 with (rows plus (sy plus 1) multiplied by 4)
+        If beginidx is at least endidx or endidx is greater than total
+            Return 0
+        End if
+        Set sp to runs plus beginidx multiplied by 4
+        Set send to runs plus endidx multiplied by 4
+        Set dp to dst plus y multiplied by pitch
+        Set edge to dp plus w multiplied by 4
+        Set runend to 0
+        Set sx to cl
+        Set xacc to 0
+        While sp is below send
+            Set token to result of mem read u32 with (sp)
+            Increase sp by 4
+            Set count to result of bshr with (token, 24)
+            Set col to result of band with (token, 16777215)
+            Increase runend by count
+            If count is below 1 or runend is greater than 1920
+                Return 0
+            End if
+            # Only convert runs intersecting the displayed crop.
+            If sx is below runend or (w is 1920 and cw is 1920)
+                If order is 1
+                    Set col to result of bor with (result of band with (col, 65280), result of bor with (result of bshl with (result of band with (col, 255), 16), result of band with (result of bshr with (col, 16), 255)))
+                End if
+                Set col to result of bor with (col, 4278190080)
+                If w is 1920 and cw is 1920
+                    Set runedge to dp plus count multiplied by 4
+                    If runedge is greater than edge
+                        Return 0
+                    End if
+                    If count is 1
+                        Run mem write u32 with dp, col
+                        Increase dp by 4
+                    Otherwise
+                        If result of band with (dp, 7) is not 0
+                            Run mem write u32 with dp, col
+                            Increase dp by 4
+                        End if
+                        Set pair to result of bor with (col, result of bshl with (col, 32))
+                        While dp plus 32 is at most runedge
+                            Run mem write u64 with dp, pair
+                            Run mem write u64 with (dp plus 8), pair
+                            Run mem write u64 with (dp plus 16), pair
+                            Run mem write u64 with (dp plus 24), pair
+                            Increase dp by 32
+                        End while
+                        While dp plus 8 is at most runedge
+                            Run mem write u64 with dp, pair
+                            Increase dp by 8
+                        End while
+                        If dp plus 4 is at most runedge
+                            Run mem write u32 with dp, col
+                            Increase dp by 4
+                        End if
+                    End if
+                Otherwise
+                    While sx is below runend and dp is below edge
+                        Run mem write u32 with dp, col
+                        Increase dp by 4
+                        Increase sx by xstep
+                        Increase xacc by xrem
+                        If xacc is at least w
+                            Decrease xacc by w
+                            Increase sx by 1
+                        End if
+                    End while
+                End if
+            End if
+        End while
+        If runend is not 1920 or dp is not edge
+            Return 0
+        End if
+        Increase y by 1
+        Increase sy by ystep
+        Increase yacc by yrem
+        If yacc is at least h
+            Decrease yacc by h
+            Increase sy by 1
+        End if
+    End while
+    Return 1
+End definition
+
+# Natural-alignment copy of a contiguous native pixel run.
+Define pi celestial copy span with dst as whole number and src as whole number and count as whole number
+    Set edge to dst plus count multiplied by 4
+    If result of band with (src, 7) is result of band with (dst, 7)
+        If result of band with (dst, 7) is not 0 and dst is below edge
+            Run mem write u32 with dst, (result of mem read u32 with (src))
+            Increase dst by 4
+            Increase src by 4
+        End if
+        While dst plus 32 is at most edge
+            Run mem write u64 with dst, (result of mem read u64 with (src))
+            Run mem write u64 with (dst plus 8), (result of mem read u64 with (src plus 8))
+            Run mem write u64 with (dst plus 16), (result of mem read u64 with (src plus 16))
+            Run mem write u64 with (dst plus 24), (result of mem read u64 with (src plus 24))
+            Increase dst by 32
+            Increase src by 32
+        End while
+        While dst plus 8 is at most edge
+            Run mem write u64 with dst, (result of mem read u64 with (src))
+            Increase dst by 8
+            Increase src by 8
+        End while
+    End if
+    While dst plus 4 is at most edge
+        Run mem write u32 with dst, (result of mem read u32 with (src))
+        Increase dst by 4
+        Increase src by 4
+    End while
+End definition
+
+# Half-pixel displacement interpolates original high-resolution pixels.
+# Per-channel packed average preserves opaque alpha and avoids 565/edge steps.
+Define pi celestial blend span with dst as whole number and src as whole number and count as whole number and stride as whole number and fx as whole number and fy as whole number
+    If fx is 0 and fy is 0
+        Run pi celestial copy span with dst, src, count
+        Return
+    End if
+    Set edge to dst plus count multiplied by 4
+    Set mask to 4278124286
+    If fx is 1
+        # Adjacent pixels overlap between samples; keep previous pixel(s).
+        Set pxa to result of mem read u32 with (src)
+        Set pxc to 0
+        If fy is 1
+            Set pxc to result of mem read u32 with (src plus stride)
+        End if
+        While dst is below edge
+            Set pxb to result of mem read u32 with (src plus 4)
+            Set blended to (result of band with (pxa, pxb)) plus result of bshr with ((result of band with ((result of bxor with (pxa, pxb)), mask)), 1)
+            Set pxa to pxb
+            If fy is 1
+                Set pxd to result of mem read u32 with (src plus stride plus 4)
+                Set lower to (result of band with (pxc, pxd)) plus result of bshr with ((result of band with ((result of bxor with (pxc, pxd)), mask)), 1)
+                Set pxc to pxd
+                Set blended to (result of band with (blended, lower)) plus result of bshr with ((result of band with ((result of bxor with (blended, lower)), mask)), 1)
+            End if
+            Run mem write u32 with dst, blended
+            Increase src by 4
+            Increase dst by 4
+        End while
+    Otherwise
+        # Vertical interpolation can process two naturally aligned pixels
+        # per iteration whenever both rows and destination share alignment.
+        If result of band with (src, 7) is result of band with (dst, 7) and result of band with (stride, 7) is 0
+            If result of band with (dst, 7) is not 0 and dst is below edge
+                Set pxa to result of mem read u32 with (src)
+                Set pxb to result of mem read u32 with (src plus stride)
+                Set blended to (result of band with (pxa, pxb)) plus result of bshr with ((result of band with ((result of bxor with (pxa, pxb)), mask)), 1)
+                Run mem write u32 with dst, blended
+                Increase src by 4
+                Increase dst by 4
+            End if
+            Set pairmask to result of bor with (mask, result of bshl with (mask, 32))
+            While dst plus 8 is at most edge
+                Set pxa to result of mem read u64 with (src)
+                Set pxb to result of mem read u64 with (src plus stride)
+                Set blended to (result of band with (pxa, pxb)) plus result of bshr with ((result of band with ((result of bxor with (pxa, pxb)), pairmask)), 1)
+                Run mem write u64 with dst, blended
+                Increase src by 8
+                Increase dst by 8
+            End while
+        End if
+        While dst is below edge
+            Set pxa to result of mem read u32 with (src)
+            Set pxb to result of mem read u32 with (src plus stride)
+            Set blended to (result of band with (pxa, pxb)) plus result of bshr with ((result of band with ((result of bxor with (pxa, pxb)), mask)), 1)
+            Run mem write u32 with dst, blended
+            Increase src by 4
+            Increase dst by 4
+        End while
+    End if
+End definition
+
+Define pi celestial floor half with v as whole number returning whole number
+    If v is below 0
+        Return 0 minus result of idiv with ((0 minus v plus 1), 2)
+    End if
+    Return result of idiv with (v, 2)
+End definition
+
+Define pi celestial scaled motion with v as whole number and num as whole number and den as whole number returning whole number
+    If v is below 0
+        Return 0 minus result of idiv with (((0 minus v) multiplied by num plus result of idiv with (den, 2)), den)
+    End if
+    Return result of idiv with ((v multiplied by num plus result of idiv with (den, 2)), den)
+End definition
+
+# Only runs with changed motion vectors are stored. Every run samples its
+# original immutable source (never warps a previous frame cumulatively).
+# Destination is whichever framebuffer page the caller passes.
+Define pi celestial motion image with ctx as whole number and ptr as whole number and phase as whole number and dst as whole number and pitch as whole number and cw as whole number and cl as whole number and mirrorbase as whole number and mirrorpitch as whole number returning whole number
+    Set w to result of mem read u64 with (ctx plus 16)
+    Set h to result of mem read u64 with (ctx plus 24)
+    If phase is below 0 or phase is greater than 7
+        Return 0
+    End if
+    Set start to result of mem read u32 with (ptr plus 44 plus phase multiplied by 4)
+    Set finish to result of mem read u32 with (ptr plus 44 plus (phase plus 1) multiplied by 4)
+    If finish is below start plus 4324 or finish is greater than result of mem read u32 with (ptr plus 8)
+        Return 0
+    End if
+    Set rows to ptr plus start
+    Set runs to rows plus 4324
+    Set total to result of idiv with (finish minus start minus 4324, 4)
+    If result of mem read u32 with (rows) is not 0 or result of mem read u32 with (rows plus 4320) is not total
+        Return 0
+    End if
+    Set ystep to result of idiv with (1080, h)
+    Set yrem to 1080 minus ystep multiplied by h
+    Set sy to 0
+    Set yacc to 0
+    Set y to 0
+    While y is below h
+        Set i to result of mem read u32 with (rows plus sy multiplied by 4)
+        Set after to result of mem read u32 with (rows plus (sy plus 1) multiplied by 4)
+        If i is greater than after or after is greater than total
+            Return 0
+        End if
+        Set dp to dst plus y multiplied by pitch
+        While i is below after
+            Set token to result of mem read u32 with (runs plus i multiplied by 4)
+            Increase i by 1
+            Set x0 to result of band with (token, 2047)
+            Set rw to result of band with ((result of bshr with (token, 11)), 2047)
+            Set dx to (result of band with ((result of bshr with (token, 22)), 31)) minus 16
+            Set dy to (result of band with ((result of bshr with (token, 27)), 31)) minus 16
+            If rw is below 1 or x0 plus rw is greater than 1920 or dx is below 0 minus 16 or dx is greater than 15 or dy is below 0 minus 16 or dy is greater than 15
+                Return 0
+            End if
+            Set x1 to x0 plus rw
+            If x0 is below cl
+                Set x0 to cl
+            End if
+            If x1 is greater than cl plus cw
+                Set x1 to cl plus cw
+            End if
+            If x1 is greater than x0
+                If w is not 1920 or cw is not 1920 or h is not 1080
+                    Set x0 to result of idiv with ((x0 minus cl) multiplied by w plus cw minus 1, cw)
+                    Set x1 to result of idiv with ((x1 minus cl) multiplied by w plus cw minus 1, cw)
+                    Set dx to result of pi celestial scaled motion with (dx, w, cw)
+                    Set dy to result of pi celestial scaled motion with (dy, h, 1080)
+                End if
+                If x1 is greater than x0
+                    If mirrorbase is not 0
+                        Set src to mirrorbase plus y multiplied by mirrorpitch plus x0 multiplied by 4
+                        Run pi celestial copy span with (dp plus x0 multiplied by 4), src, (x1 minus x0)
+                    Otherwise
+                        Set ix to result of pi celestial floor half with (dx)
+                        Set iy to result of pi celestial floor half with (dy)
+                        Set fx to dx minus ix multiplied by 2
+                        Set fy to dy minus iy multiplied by 2
+                        If x0 plus ix is below 0 or x1 plus ix plus fx is greater than w or y plus iy is below 0 or y plus iy plus fy is at least h
+                            Return 0
+                        End if
+                        Set src to 83886080 plus (y plus iy) multiplied by w multiplied by 4 plus (x0 plus ix) multiplied by 4
+                        Run pi celestial blend span with (dp plus x0 multiplied by 4), src, (x1 minus x0), (w multiplied by 4), fx, fy
+                    End if
+                End if
+            End if
+        End while
+        Increase y by 1
+        Increase sy by ystep
+        Increase yacc by yrem
+        If yacc is at least h
+            Decrease yacc by h
+            Increase sy by 1
+        End if
+    End while
+    Return 1
+End definition
+
+# Copy just the three immutable moving regions (plus displacement margins)
+# from the pristine native splash to the existing desktop canvas.
+Define pi celestial reference patch with ctx as whole number and cw as whole number and cl as whole number and sx0 as whole number and sy0 as whole number and sx1 as whole number and sy1 as whole number
+    Set w to result of mem read u64 with (ctx plus 16)
+    Set h to result of mem read u64 with (ctx plus 24)
+    If sx0 is below cl
+        Set sx0 to cl
+    End if
+    If sx1 is greater than cl plus cw
+        Set sx1 to cl plus cw
+    End if
+    If sx1 is at most sx0
+        Return
+    End if
+    Set x0 to (result of idiv with ((sx0 minus cl) multiplied by w, cw)) minus 4
+    Set x1 to (result of idiv with ((sx1 minus cl) multiplied by w plus cw minus 1, cw)) plus 4
+    Set y0 to (result of idiv with (sy0 multiplied by h, 1080)) minus 4
+    Set y1 to (result of idiv with (sy1 multiplied by h plus 1079, 1080)) plus 4
+    If x0 is below 0
+        Set x0 to 0
+    End if
+    If x1 is greater than w
+        Set x1 to w
+    End if
+    If y0 is below 0
+        Set y0 to 0
+    End if
+    If y1 is greater than h
+        Set y1 to h
+    End if
+    Run gfx copy region with (result of mem read u64 with (ctx)), 83886080, (result of mem read u64 with (ctx plus 32)), (w multiplied by 4), x0, y0, (x1 minus x0), (y1 minus y0)
+End definition
+
+Define pi celestial status group with msg as text returning whole number
+    # Native Flow text equality is not a content comparison on this target.
+    # Recognize the two actual desktop checkpoint strings by their ASCII prefix.
+    If length of msg is at least 8
+        If (byte 1 of msg is 76 and byte 2 of msg is 111 and byte 3 of msg is 97 and byte 4 of msg is 100) or (byte 1 of msg is 80 and byte 2 of msg is 114 and byte 3 of msg is 101 and byte 4 of msg is 112)
+            Return 3
+        End if
+    End if
+    If length of msg is at least 2 and byte 1 of msg is 49 and byte 2 of msg is at least 51 and byte 2 of msg is at most 54
+        Return 2
+    End if
+    Return 1
+End definition
+
+Define pi celestial status label with groupid as whole number returning text
+    If groupid is 2
+        Return "Connecting to Wi-Fi"
+    Otherwise if groupid is 3
+        Return "Starting your desktop"
+    End if
+    Return "Preparing hardware"
+End definition
+
+Define pi celestial label width with ctx as whole number and label as text and face as whole number returning whole number
+    Set fptr to result of mem read u64 with (ctx plus 48)
+    Set used to 0
+    Set i to 1
+    While i is at most length of label
+        Set ch to byte i of label
+        If ch is at least 32 and ch is at most 126
+            Increase used by result of mem read u16 with (fptr plus face multiplied by 1520 plus (ch minus 32) multiplied by 16 plus 12)
+        End if
+        Increase i by 1
+    End while
+    Return used
+End definition
+
+Define pi celestial splash with ctx as whole number returning whole number
+    Set bss to result of bss addr
+    If result of mem read u64 with (bss plus 25184) is below 134217728
+        Return 0
+    End if
+    Set w to result of mem read u64 with (ctx plus 16)
+    Set h to result of mem read u64 with (ctx plus 24)
+    If w is below 1024 or w is greater than 1920 or h is below 640 or h is greater than 1080
+        Return 0
+    End if
+    Set ptr to result of pi celestial locate
+    If ptr is 0
+        Return 0
+    End if
+    Set cw to result of pi celestial crop width with (w, h)
+    Set cl to result of idiv with (1920 minus cw, 2)
+    If result of pi celestial base image with (ctx, ptr, cw, cl) is 0
+        Return 0
+    End if
+    Run pi celestial reference patch with ctx, cw, cl, 736, 39, 1184, 221
+    Run pi celestial reference patch with ctx, cw, cl, 452, 406, 811, 802
+    Run pi celestial reference patch with ctx, cw, cl, 1109, 482, 1464, 834
+    # Preserve clean background below the artwork for concise checkpoint labels.
+    Run gfx copy region with (result of mem read u64 with (ctx)), 83886080, (result of mem read u64 with (ctx plus 32)), (w multiplied by 4), 0, (h minus 32), w, 32
+    Set flag to bss plus 29000
+    Run mem write u64 with flag, 1
+    Run mem write u64 with (flag plus 8), 1
+    Run mem write u64 with (flag plus 16), 0
+    Set label to result of pi celestial status label with (1)
+    Set face to 0
+    Set ly to h minus 22
+    If h is at least 900
+        Set face to 1
+        Set ly to h minus 27
+    End if
+    Set textw to result of pi celestial label width with (ctx, label, face)
+    Set labelx to result of idiv with ((w minus textw), 2)
+    Run mem write u64 with (flag plus 24), (labelx minus 2)
+    Run mem write u64 with (flag plus 32), (labelx plus textw plus 4)
+    Run mem write u64 with (flag plus 40), 1
+    Run mem write u64 with (flag plus 48), 0
+    Run mem write u64 with (flag plus 56), ptr
+    Run mem write u64 with (flag plus 64), cw
+    Run mem write u64 with (flag plus 72), cl
+    Set ignored to result of gfx draw styled with (ctx, labelx, ly, label, (result of gfx rgb with (ctx, 15660543)), face)
+    Run gfx flush with ctx
+    Run uart putln with "[FLOW-PI4] CELESTIAL_SPLASH_RENDERED"
+    Run uart putln with "[FLOW-PI4] ASTRAL_SPLASH_RENDERED"
+    Return 1
+End definition
+
+# At most one full eight-phase cycle for any boot length. Preserve the
+# original short-path cadence, then spread the last three motion frames
+# into later actual hardware/network checkpoints. Status updates remain live.
+Define pi celestial motion checkpoint with counter as whole number returning whole number
+    If counter is below 1 or counter is greater than 41
+        Return 0
+    End if
+    If counter is at most 17
+        If result of bmod with (counter minus 1, 4) is 0
+            Return 1
+        End if
+    Otherwise
+        If result of bmod with (counter minus 17, 8) is 0
+            Return 1
+        End if
+    End if
+    Return 0
+End definition
+
+Define pi celestial stage with ctx as whole number and msg as text and flag as whole number
+    Set w to result of mem read u64 with (ctx plus 16)
+    Set h to result of mem read u64 with (ctx plus 24)
+    Set drawbuf to result of mem read u64 with (ctx)
+    Set frontbuf to result of mem read u64 with (ctx plus 8)
+    Set dpitch to result of mem read u64 with (ctx plus 32)
+    Set fpitch to result of mem read u64 with (ctx plus 40)
+    Set ptr to result of mem read u64 with (flag plus 56)
+    Set cw to result of mem read u64 with (flag plus 64)
+    Set cl to result of mem read u64 with (flag plus 72)
+    Set counter to result of mem read u64 with (flag plus 48) plus 1
+    Run mem write u64 with (flag plus 48), counter
+    Set phase to result of mem read u64 with (flag plus 16)
+    Set moved to 0
+    # Bounded adaptive cadence is driven only by real checkpoints.
+    # No waiting for animations, additional interrupts or hardware delays.
+    If result of mem read u64 with (flag plus 40) is 1 and result of pi celestial motion checkpoint with (counter) is 1
+        Increase phase by 1
+        If phase is at least 8
+            Set phase to 0
+        End if
+        If result of pi celestial motion image with (ctx, ptr, phase, drawbuf, dpitch, cw, cl, 0, 0) is 1
+            Set moved to 1
+            Run mem write u64 with (flag plus 16), phase
+        Otherwise
+            Run mem write u64 with (flag plus 40), 2
+        End if
+    End if
+    Set groupid to result of pi celestial status group with (msg)
+    If groupid is not result of mem read u64 with (flag plus 8)
+        Set label to result of pi celestial status label with (groupid)
+        Set face to 0
+        Set ly to h minus 22
+        If h is at least 900
+            Set face to 1
+            Set ly to h minus 27
+        End if
+        Set textw to result of pi celestial label width with (ctx, label, face)
+        Set tx to result of idiv with ((w minus textw), 2)
+        Set left to tx minus 2
+        Set right to tx plus textw plus 4
+        Set oldleft to result of mem read u64 with (flag plus 24)
+        Set oldright to result of mem read u64 with (flag plus 32)
+        Set clearleft to left
+        Set clearright to right
+        If oldleft is at least 0 and oldleft is below clearleft
+            Set clearleft to oldleft
+        End if
+        If oldright is at most w and oldright is greater than clearright
+            Set clearright to oldright
+        End if
+        Run gfx copy region with 83886080, drawbuf, (w multiplied by 4), dpitch, clearleft, (h minus 28), (clearright minus clearleft), 28
+        Set ignored to result of gfx draw styled with (ctx, tx, ly, label, (result of gfx rgb with (ctx, 15660543)), face)
+        Run mem write u64 with (flag plus 8), groupid
+        Run mem write u64 with (flag plus 24), left
+        Run mem write u64 with (flag plus 32), right
+        Run gfx flush dirty with ctx, clearleft, (h minus 28), (clearright minus clearleft), 28
+    Otherwise if moved is 1
+        # No label change: flip the completed stage frame without a label copy.
+        Run gfx flush dirty with ctx, 0, (h minus 1), 1, 1
+    Otherwise
+        Return
+    End if
+    # The existing dirty text flip exposed a complete stage frame. Mirror the
+    # same motion to the other physical page after the flip (or its copy fallback).
+    If moved is 1 and drawbuf is not frontbuf
+        Set ignored to result of pi celestial motion image with (ctx, ptr, phase, frontbuf, fpitch, cw, cl, drawbuf, dpitch)
+        Run arm dsb
+    End if
+End definition

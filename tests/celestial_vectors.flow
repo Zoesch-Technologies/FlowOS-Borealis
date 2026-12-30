@@ -1,0 +1,175 @@
+# FlowForge standalone native Pi4 fixture. Raw Forge test exercises real
+# interpolation/geometry/status code. A separately packed real-art kernel
+# exercises exact protected regions, fallback and complete phase cycle.
+Define pi fb present offset with rawbuf as whole number and ypos as whole number returning whole number
+    Return 1
+End definition
+
+Define celestial verify with name as text and got as whole number and expected as whole number
+    If got is expected
+        Run uart puts with "PASS "
+    Otherwise
+        Run mem write u64 with 20970000, 1
+        Run uart puts with "FAIL "
+    End if
+    Run uart putln with name
+End definition
+
+Define celestial region sum with ptr as whole number and pitch as whole number and x as whole number and y as whole number and w as whole number and h as whole number returning whole number
+    Set sum to 0
+    Set yy to y
+    While yy is below y plus h
+        Set xx to x
+        While xx is below x plus w
+            Increase sum by result of mem read u32 with (ptr plus yy multiplied by pitch plus xx multiplied by 4)
+            Increase xx by 1
+        End while
+        Increase yy by 1
+    End while
+    Return sum
+End definition
+
+Define celestial compare region with lhs as whole number and rhs as whole number and pitch as whole number and x as whole number and y as whole number and w as whole number and h as whole number returning whole number
+    Set yy to y
+    While yy is below y plus h
+        Set xx to x
+        While xx is below x plus w
+            If result of mem read u32 with (lhs plus yy multiplied by pitch plus xx multiplied by 4) is not result of mem read u32 with (rhs plus yy multiplied by pitch plus xx multiplied by 4)
+                Return 0
+            End if
+            Increase xx by 1
+        End while
+        Increase yy by 1
+    End while
+    Return 1
+End definition
+
+Define celestial actual art
+    Set ctx to 27262976
+    Set drawbuf to 33554432
+    Set frontbuf to 50331648
+    Set fontbuf to 67108864
+    Set bss to result of bss addr
+    Set flag to bss plus 29000
+    Set meta to bss plus 25120
+    Run flow font init with fontbuf
+    Run mem write u64 with (bss plus 25184), 268435456
+    Run mem write u64 with ctx, drawbuf
+    Run mem write u64 with (ctx plus 8), frontbuf
+    Run mem write u64 with (ctx plus 16), 1920
+    Run mem write u64 with (ctx plus 24), 1080
+    Run mem write u64 with (ctx plus 32), 7680
+    Run mem write u64 with (ctx plus 40), 7680
+    Run mem write u64 with (ctx plus 48), fontbuf
+    Run mem write u64 with (ctx plus 56), 0
+    Run mem write u64 with meta, 1
+    Run mem write u64 with (meta plus 16), 0
+    Run mem write u64 with (drawbuf plus 8294400), 12345
+    Run mem write u64 with (frontbuf plus 8294400), 67890
+    Set getok to result of pi celestial splash with (ctx)
+    Run celestial verify with "actual packed fullscreen splash", getok, 1
+    Set frontbuf to result of mem read u64 with (ctx plus 8)
+    # Fixture-only pristine snapshot in the otherwise unused wallpaper buffer.
+    Run gfx copy region with frontbuf, 100663296, 7680, 7680, 442, 8, 1036, 1036
+    Set markhash to result of celestial region sum with (frontbuf, 7680, 730, 60, 460, 140)
+    Run pi celestial stage with ctx, "02: Radio power mailbox", flag
+    Run celestial verify with "first real stage advances animation", (result of mem read u64 with (flag plus 16)), 1
+    Set frontbuf to result of mem read u64 with (ctx plus 8)
+    Set drawbuf to result of mem read u64 with (ctx)
+    Set moved to result of celestial region sum with (frontbuf, 7680, 730, 60, 460, 140)
+    If moved is markhash
+        Run celestial verify with "source Flow mark visibly warps", 0, 1
+    Otherwise
+        Run celestial verify with "source Flow mark visibly warps", 1, 1
+    End if
+    Run celestial verify with "wordmark typography exact through motion", (result of celestial compare region with (frontbuf, 100663296, 7680, 610, 210, 710, 132)), 1
+    Run celestial verify with "version typography exact through motion", (result of celestial compare region with (frontbuf, 100663296, 7680, 805, 370, 270, 440)), 1
+    Run celestial verify with "Astral typography exact through motion", (result of celestial compare region with (frontbuf, 100663296, 7680, 680, 848, 600, 82)), 1
+    Run celestial verify with "other framebuffer receives same animated patch", (result of celestial compare region with (drawbuf, frontbuf, 7680, 730, 60, 460, 140)), 1
+    Run pi celestial stage with ctx, "04: SDIO radio enumeration", flag
+    Run celestial verify with "same status skips unnecessary flip", (result of mem read u64 with (ctx plus 8)), frontbuf
+    Run pi celestial stage with ctx, "13: WPA2 join command", flag
+    Run celestial verify with "actual connection status grouped", (result of mem read u64 with (flag plus 8)), 2
+    Run pi celestial stage with ctx, "Preparing FlowOS Astral desktop", flag
+    Run celestial verify with "actual desktop status grouped", (result of mem read u64 with (flag plus 8)), 3
+    Set ptr to result of pi celestial locate
+    Set current to result of mem read u64 with (ctx plus 8)
+    Set phase to 2
+    While phase is below 8
+        Set getok to result of pi celestial motion image with (ctx, ptr, phase, current, 7680, 1920, 0, 0, 0)
+        If getok is 0
+            Run celestial verify with "phase map structurally valid", 0, 1
+        End if
+        Increase phase by 1
+    End while
+    Set getok to result of pi celestial motion image with (ctx, ptr, 0, current, 7680, 1920, 0, 0, 0)
+    Run celestial verify with "all eight motion phases return exact original logo", (result of celestial compare region with (current, 100663296, 7680, 442, 8, 1036, 1036)), 1
+    Run celestial verify with "front buffer allocation boundary", (result of mem read u64 with (50331648 plus 8294400)), 67890
+    Run celestial verify with "draw buffer allocation boundary", (result of mem read u64 with (33554432 plus 8294400)), 12345
+    # Exercise actual center-cropped 4:3 scene and motion at fallback geometry.
+    Run mem write u64 with ctx, 33554432
+    Run mem write u64 with (ctx plus 8), 33554432
+    Run mem write u64 with (ctx plus 16), 1024
+    Run mem write u64 with (ctx plus 24), 768
+    Run mem write u64 with (ctx plus 32), 4096
+    Run mem write u64 with (ctx plus 40), 4096
+    Run mem write u64 with (33554432 plus 3145728), 56789
+    Set getok to result of pi celestial splash with (ctx)
+    Run celestial verify with "actual 1024x768 fullscreen fallback", getok, 1
+    Run celestial verify with "fallback crops sides and preserves square logo", (result of mem read u64 with (flag plus 64)), 1440
+    Set before to result of celestial region sum with (33554432, 4096, 350, 35, 350, 110)
+    Run pi celestial stage with ctx, "01: USB boot", flag
+    Set afterhash to result of celestial region sum with (33554432, 4096, 350, 35, 350, 110)
+    If before is afterhash
+        Run celestial verify with "fallback has actual ribbon motion", 0, 1
+    Otherwise
+        Run celestial verify with "fallback has actual ribbon motion", 1, 1
+    End if
+    Run celestial verify with "fallback framebuffer boundary", (result of mem read u64 with (33554432 plus 3145728)), 56789
+    Run uart putln with "CELESTIAL_ASSET_DONE"
+End definition
+
+Define kernel main
+    Run pi uart0 init
+    Run mem write u64 with 20970000, 0
+    Set src to 20971520
+    Set dst to 23068672
+    Run mem write u32 with src, 4278190080
+    Run mem write u32 with (src plus 4), 4278322182
+    Run mem write u32 with (src plus 8), 4278454284
+    Run mem write u32 with (src plus 12), 4278586386
+    Run pi celestial blend span with dst, src, 1, 8, 1, 0
+    Run celestial verify with "horizontal half-pixel channel blend", (result of mem read u32 with (dst)), 4278256131
+    Run pi celestial blend span with dst, src, 1, 8, 1, 1
+    Run celestial verify with "bilinear half-pixel channel blend", (result of mem read u32 with (dst)), 4278388233
+    Run celestial verify with "negative half-pixel floor", (result of pi celestial floor half with (0 minus 3)), (0 minus 2)
+    Run celestial verify with "4:3 source crop", (result of pi celestial crop width with (1024, 768)), 1440
+    Run celestial verify with "16:9 source crop", (result of pi celestial crop width with (1280, 720)), 1920
+    Run celestial verify with "hardware stage label", (result of pi celestial status group with ("06: Request radio clock")), 1
+    Run celestial verify with "WiFi stage label", (result of pi celestial status group with ("13f: Associate with network")), 2
+    Run celestial verify with "desktop stage label", (result of pi celestial status group with ("Preparing FlowOS Astral desktop")), 3
+    Set n to 0
+    Set bad to 0
+    Set counter to 1
+    While counter is at most 1000
+        Set advance to result of pi celestial motion checkpoint with (counter)
+        Set expected to 0
+        If counter is 1 or counter is 5 or counter is 9 or counter is 13 or counter is 17 or counter is 25 or counter is 33 or counter is 41
+            Set expected to 1
+        End if
+        If advance is not expected
+            Increase bad by 1
+        End if
+        Increase n by advance
+        Increase counter by 1
+    End while
+    Run celestial verify with "exact adaptive cadence limited to 8 even across 1000 stages", (n plus bad multiplied by 100), 8
+    If result of pi celestial locate is greater than 0
+        Run celestial actual art
+    End if
+    If result of mem read u64 with (20970000) is 0
+        Run uart putln with "CELESTIAL_COMPONENT_OK"
+    Otherwise
+        Run uart putln with "CELESTIAL_COMPONENT_FAIL"
+    End if
+End definition

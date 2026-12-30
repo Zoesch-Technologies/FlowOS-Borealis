@@ -1,0 +1,498 @@
+Define pi fb present offset with rawbuf as whole number and ypos as whole number returning whole number
+    Return 0
+End definition
+# Synthetic sparse-sector FAT32 fixture. No physical or user drive access.
+Define k clear mem with ptr as whole number and nbytes as whole number
+    Set i to 0
+    While i is below nbytes
+        Run mem write u64 with (ptr plus i), 0
+        Increase i by 8
+    End while
+End definition
+
+Define pi usb copy with dst as whole number and src as whole number and nbytes as whole number
+    Set i to 0
+    While i is below nbytes
+        Run mem write u8 with (dst plus i), (result of mem read u8 with (src plus i))
+        Increase i by 1
+    End while
+End definition
+
+Define pi usb disk open with xst as whole number returning whole number
+    Run mem write u64 with (xst plus 3072 plus 96), 200000
+    Run mem write u64 with (xst plus 3072 plus 104), 512
+    Run mem write u64 with (xst plus 3072 plus 72), (xst plus 40960)
+    Return 1
+End definition
+
+Define fixture name with dst as whole number and name as text and attr as whole number and clus as whole number and nbytes as whole number
+    Set i to 0
+    While i is below 11
+        Run mem write u8 with (dst plus i), byte (i plus 1) of name
+        Increase i by 1
+    End while
+    Run mem write u8 with (dst plus 11), attr
+    Run mem write u8 with (dst plus 26), clus
+    Run mem write u32 with (dst plus 28), nbytes
+End definition
+
+Define pi usb disk read sector with xst as whole number and lba as whole number and dst as whole number returning whole number
+    Set mode to result of mem read u64 with (xst plus 60000)
+    Run mem write u64 with (xst plus 60008), (result of mem read u64 with (xst plus 60008) plus 1)
+    Run k clear mem with dst, 512
+    If lba is 0
+        Run mem write u8 with (dst plus 510), 85
+        Run mem write u8 with (dst plus 511), 170
+        Run mem write u8 with (dst plus 450), 12
+        Run mem write u8 with (dst plus 455), 8
+        # MBR partition 1 at 2048, length 131072.
+        Run mem write u8 with (dst plus 460), 2
+        If mode is 1
+            Run mem write u8 with (dst plus 450), 7
+        End if
+        Return 1
+    End if
+    If lba is 2048
+        Run mem write u8 with (dst plus 12), 2
+        Run mem write u8 with (dst plus 13), 1
+        Run mem write u8 with (dst plus 14), 32
+        Run mem write u8 with (dst plus 16), 2
+        Run mem write u32 with (dst plus 32), 131072
+        Run mem write u32 with (dst plus 36), 1024
+        Run mem write u32 with (dst plus 44), 2
+        Run mem write u8 with (dst plus 510), 85
+        Run mem write u8 with (dst plus 511), 170
+        If mode is 2
+            Run mem write u8 with (dst plus 13), 3
+        End if
+        Return 1
+    End if
+    If lba is 2080
+        Run mem write u32 with (dst plus 8), 268435455
+        Run mem write u32 with (dst plus 12), 268435455
+        Run mem write u32 with (dst plus 16), 268435455
+        Run mem write u32 with (dst plus 20), 268435455
+        Run mem write u32 with (dst plus 24), 268435455
+        If mode is 3
+            Run mem write u32 with (dst plus 16), 3
+        End if
+        Return 1
+    End if
+    If lba is 4128
+        Run fixture name with dst, "TESTVOL    ", 8, 0, 0
+        Run fixture name with (dst plus 32), "IMAGE   BMP", 32, 3, 78
+        Run fixture name with (dst plus 64), "PICTURE QOI", 32, 4, 23
+        Run fixture name with (dst plus 128), "GALLERY JPG", 32, 6, 155
+        Run fixture name with (dst plus 96), "PHOTO   PNG", 32, 5, 70
+        Return 1
+    End if
+    If lba is 4129
+        Run mem write u8 with (dst plus 0), 66
+        Run mem write u8 with (dst plus 1), 77
+        Run mem write u8 with (dst plus 2), 78
+        Run mem write u8 with (dst plus 3), 0
+        Run mem write u8 with (dst plus 4), 0
+        Run mem write u8 with (dst plus 5), 0
+        Run mem write u8 with (dst plus 6), 0
+        Run mem write u8 with (dst plus 7), 0
+        Run mem write u8 with (dst plus 8), 0
+        Run mem write u8 with (dst plus 9), 0
+        Run mem write u8 with (dst plus 10), 54
+        Run mem write u8 with (dst plus 11), 0
+        Run mem write u8 with (dst plus 12), 0
+        Run mem write u8 with (dst plus 13), 0
+        Run mem write u8 with (dst plus 14), 40
+        Run mem write u8 with (dst plus 15), 0
+        Run mem write u8 with (dst plus 16), 0
+        Run mem write u8 with (dst plus 17), 0
+        Run mem write u8 with (dst plus 18), 3
+        Run mem write u8 with (dst plus 19), 0
+        Run mem write u8 with (dst plus 20), 0
+        Run mem write u8 with (dst plus 21), 0
+        Run mem write u8 with (dst plus 22), 2
+        Run mem write u8 with (dst plus 23), 0
+        Run mem write u8 with (dst plus 24), 0
+        Run mem write u8 with (dst plus 25), 0
+        Run mem write u8 with (dst plus 26), 1
+        Run mem write u8 with (dst plus 27), 0
+        Run mem write u8 with (dst plus 28), 24
+        Run mem write u8 with (dst plus 29), 0
+        Run mem write u8 with (dst plus 30), 0
+        Run mem write u8 with (dst plus 31), 0
+        Run mem write u8 with (dst plus 32), 0
+        Run mem write u8 with (dst plus 33), 0
+        Run mem write u8 with (dst plus 34), 24
+        Run mem write u8 with (dst plus 35), 0
+        Run mem write u8 with (dst plus 36), 0
+        Run mem write u8 with (dst plus 37), 0
+        Run mem write u8 with (dst plus 38), 196
+        Run mem write u8 with (dst plus 39), 14
+        Run mem write u8 with (dst plus 40), 0
+        Run mem write u8 with (dst plus 41), 0
+        Run mem write u8 with (dst plus 42), 196
+        Run mem write u8 with (dst plus 43), 14
+        Run mem write u8 with (dst plus 44), 0
+        Run mem write u8 with (dst plus 45), 0
+        Run mem write u8 with (dst plus 46), 0
+        Run mem write u8 with (dst plus 47), 0
+        Run mem write u8 with (dst plus 48), 0
+        Run mem write u8 with (dst plus 49), 0
+        Run mem write u8 with (dst plus 50), 0
+        Run mem write u8 with (dst plus 51), 0
+        Run mem write u8 with (dst plus 52), 0
+        Run mem write u8 with (dst plus 53), 0
+        Run mem write u8 with (dst plus 54), 255
+        Run mem write u8 with (dst plus 55), 255
+        Run mem write u8 with (dst plus 56), 255
+        Run mem write u8 with (dst plus 57), 0
+        Run mem write u8 with (dst plus 58), 0
+        Run mem write u8 with (dst plus 59), 255
+        Run mem write u8 with (dst plus 60), 255
+        Run mem write u8 with (dst plus 61), 0
+        Run mem write u8 with (dst plus 62), 0
+        Run mem write u8 with (dst plus 63), 0
+        Run mem write u8 with (dst plus 64), 0
+        Run mem write u8 with (dst plus 65), 0
+        Run mem write u8 with (dst plus 66), 0
+        Run mem write u8 with (dst plus 67), 0
+        Run mem write u8 with (dst plus 68), 255
+        Run mem write u8 with (dst plus 69), 0
+        Run mem write u8 with (dst plus 70), 255
+        Run mem write u8 with (dst plus 71), 0
+        Run mem write u8 with (dst plus 72), 255
+        Run mem write u8 with (dst plus 73), 0
+        Run mem write u8 with (dst plus 74), 0
+        Run mem write u8 with (dst plus 75), 0
+        Run mem write u8 with (dst plus 76), 0
+        Run mem write u8 with (dst plus 77), 0
+        Return 1
+    End if
+    If lba is 4130
+        Run mem write u8 with (dst plus 0), 113
+        Run mem write u8 with (dst plus 1), 111
+        Run mem write u8 with (dst plus 2), 105
+        Run mem write u8 with (dst plus 3), 102
+        Run mem write u8 with (dst plus 4), 0
+        Run mem write u8 with (dst plus 5), 0
+        Run mem write u8 with (dst plus 6), 0
+        Run mem write u8 with (dst plus 7), 1
+        Run mem write u8 with (dst plus 8), 0
+        Run mem write u8 with (dst plus 9), 0
+        Run mem write u8 with (dst plus 10), 0
+        Run mem write u8 with (dst plus 11), 1
+        Run mem write u8 with (dst plus 12), 4
+        Run mem write u8 with (dst plus 13), 0
+        Run mem write u8 with (dst plus 14), 192
+        Run mem write u8 with (dst plus 15), 0
+        Run mem write u8 with (dst plus 16), 0
+        Run mem write u8 with (dst plus 17), 0
+        Run mem write u8 with (dst plus 18), 0
+        Run mem write u8 with (dst plus 19), 0
+        Run mem write u8 with (dst plus 20), 0
+        Run mem write u8 with (dst plus 21), 0
+        Run mem write u8 with (dst plus 22), 1
+        Return 1
+    End if
+    If lba is 4131
+        Run mem write u8 with (dst plus 0), 137
+        Run mem write u8 with (dst plus 1), 80
+        Run mem write u8 with (dst plus 2), 78
+        Run mem write u8 with (dst plus 3), 71
+        Run mem write u8 with (dst plus 4), 13
+        Run mem write u8 with (dst plus 5), 10
+        Run mem write u8 with (dst plus 6), 26
+        Run mem write u8 with (dst plus 7), 10
+        Run mem write u8 with (dst plus 8), 0
+        Run mem write u8 with (dst plus 9), 0
+        Run mem write u8 with (dst plus 10), 0
+        Run mem write u8 with (dst plus 11), 13
+        Run mem write u8 with (dst plus 12), 73
+        Run mem write u8 with (dst plus 13), 72
+        Run mem write u8 with (dst plus 14), 68
+        Run mem write u8 with (dst plus 15), 82
+        Run mem write u8 with (dst plus 16), 0
+        Run mem write u8 with (dst plus 17), 0
+        Run mem write u8 with (dst plus 18), 0
+        Run mem write u8 with (dst plus 19), 1
+        Run mem write u8 with (dst plus 20), 0
+        Run mem write u8 with (dst plus 21), 0
+        Run mem write u8 with (dst plus 22), 0
+        Run mem write u8 with (dst plus 23), 1
+        Run mem write u8 with (dst plus 24), 8
+        Run mem write u8 with (dst plus 25), 6
+        Run mem write u8 with (dst plus 26), 0
+        Run mem write u8 with (dst plus 27), 0
+        Run mem write u8 with (dst plus 28), 0
+        Run mem write u8 with (dst plus 29), 31
+        Run mem write u8 with (dst plus 30), 21
+        Run mem write u8 with (dst plus 31), 196
+        Run mem write u8 with (dst plus 32), 137
+        Run mem write u8 with (dst plus 33), 0
+        Run mem write u8 with (dst plus 34), 0
+        Run mem write u8 with (dst plus 35), 0
+        Run mem write u8 with (dst plus 36), 13
+        Run mem write u8 with (dst plus 37), 73
+        Run mem write u8 with (dst plus 38), 68
+        Run mem write u8 with (dst plus 39), 65
+        Run mem write u8 with (dst plus 40), 84
+        Run mem write u8 with (dst plus 41), 120
+        Run mem write u8 with (dst plus 42), 156
+        Run mem write u8 with (dst plus 43), 99
+        Run mem write u8 with (dst plus 44), 96
+        Run mem write u8 with (dst plus 45), 151
+        Run mem write u8 with (dst plus 46), 183
+        Run mem write u8 with (dst plus 47), 111
+        Run mem write u8 with (dst plus 48), 0
+        Run mem write u8 with (dst plus 49), 0
+        Run mem write u8 with (dst plus 50), 1
+        Run mem write u8 with (dst plus 51), 124
+        Run mem write u8 with (dst plus 52), 0
+        Run mem write u8 with (dst plus 53), 230
+        Run mem write u8 with (dst plus 54), 112
+        Run mem write u8 with (dst plus 55), 3
+        Run mem write u8 with (dst plus 56), 167
+        Run mem write u8 with (dst plus 57), 158
+        Run mem write u8 with (dst plus 58), 0
+        Run mem write u8 with (dst plus 59), 0
+        Run mem write u8 with (dst plus 60), 0
+        Run mem write u8 with (dst plus 61), 0
+        Run mem write u8 with (dst plus 62), 73
+        Run mem write u8 with (dst plus 63), 69
+        Run mem write u8 with (dst plus 64), 78
+        Run mem write u8 with (dst plus 65), 68
+        Run mem write u8 with (dst plus 66), 174
+        Run mem write u8 with (dst plus 67), 66
+        Run mem write u8 with (dst plus 68), 96
+        Run mem write u8 with (dst plus 69), 130
+        Return 1
+    End if
+    If lba is 4132
+        Run mem write u8 with (dst plus 0), 255
+        Run mem write u8 with (dst plus 1), 216
+        Run mem write u8 with (dst plus 2), 255
+        Run mem write u8 with (dst plus 3), 224
+        Run mem write u8 with (dst plus 4), 0
+        Run mem write u8 with (dst plus 5), 16
+        Run mem write u8 with (dst plus 6), 74
+        Run mem write u8 with (dst plus 7), 70
+        Run mem write u8 with (dst plus 8), 73
+        Run mem write u8 with (dst plus 9), 70
+        Run mem write u8 with (dst plus 10), 0
+        Run mem write u8 with (dst plus 11), 1
+        Run mem write u8 with (dst plus 12), 1
+        Run mem write u8 with (dst plus 13), 0
+        Run mem write u8 with (dst plus 14), 0
+        Run mem write u8 with (dst plus 15), 1
+        Run mem write u8 with (dst plus 16), 0
+        Run mem write u8 with (dst plus 17), 1
+        Run mem write u8 with (dst plus 18), 0
+        Run mem write u8 with (dst plus 19), 0
+        Run mem write u8 with (dst plus 20), 255
+        Run mem write u8 with (dst plus 21), 219
+        Run mem write u8 with (dst plus 22), 0
+        Run mem write u8 with (dst plus 23), 67
+        Run mem write u8 with (dst plus 24), 0
+        Run mem write u8 with (dst plus 25), 1
+        Run mem write u8 with (dst plus 26), 1
+        Run mem write u8 with (dst plus 27), 1
+        Run mem write u8 with (dst plus 28), 1
+        Run mem write u8 with (dst plus 29), 1
+        Run mem write u8 with (dst plus 30), 1
+        Run mem write u8 with (dst plus 31), 1
+        Run mem write u8 with (dst plus 32), 1
+        Run mem write u8 with (dst plus 33), 1
+        Run mem write u8 with (dst plus 34), 1
+        Run mem write u8 with (dst plus 35), 1
+        Run mem write u8 with (dst plus 36), 1
+        Run mem write u8 with (dst plus 37), 1
+        Run mem write u8 with (dst plus 38), 1
+        Run mem write u8 with (dst plus 39), 1
+        Run mem write u8 with (dst plus 40), 1
+        Run mem write u8 with (dst plus 41), 1
+        Run mem write u8 with (dst plus 42), 1
+        Run mem write u8 with (dst plus 43), 1
+        Run mem write u8 with (dst plus 44), 1
+        Run mem write u8 with (dst plus 45), 1
+        Run mem write u8 with (dst plus 46), 1
+        Run mem write u8 with (dst plus 47), 1
+        Run mem write u8 with (dst plus 48), 1
+        Run mem write u8 with (dst plus 49), 1
+        Run mem write u8 with (dst plus 50), 1
+        Run mem write u8 with (dst plus 51), 1
+        Run mem write u8 with (dst plus 52), 1
+        Run mem write u8 with (dst plus 53), 1
+        Run mem write u8 with (dst plus 54), 1
+        Run mem write u8 with (dst plus 55), 1
+        Run mem write u8 with (dst plus 56), 1
+        Run mem write u8 with (dst plus 57), 1
+        Run mem write u8 with (dst plus 58), 1
+        Run mem write u8 with (dst plus 59), 1
+        Run mem write u8 with (dst plus 60), 1
+        Run mem write u8 with (dst plus 61), 1
+        Run mem write u8 with (dst plus 62), 1
+        Run mem write u8 with (dst plus 63), 1
+        Run mem write u8 with (dst plus 64), 1
+        Run mem write u8 with (dst plus 65), 1
+        Run mem write u8 with (dst plus 66), 1
+        Run mem write u8 with (dst plus 67), 1
+        Run mem write u8 with (dst plus 68), 1
+        Run mem write u8 with (dst plus 69), 1
+        Run mem write u8 with (dst plus 70), 1
+        Run mem write u8 with (dst plus 71), 1
+        Run mem write u8 with (dst plus 72), 1
+        Run mem write u8 with (dst plus 73), 1
+        Run mem write u8 with (dst plus 74), 1
+        Run mem write u8 with (dst plus 75), 1
+        Run mem write u8 with (dst plus 76), 1
+        Run mem write u8 with (dst plus 77), 1
+        Run mem write u8 with (dst plus 78), 1
+        Run mem write u8 with (dst plus 79), 1
+        Run mem write u8 with (dst plus 80), 1
+        Run mem write u8 with (dst plus 81), 1
+        Run mem write u8 with (dst plus 82), 1
+        Run mem write u8 with (dst plus 83), 1
+        Run mem write u8 with (dst plus 84), 1
+        Run mem write u8 with (dst plus 85), 1
+        Run mem write u8 with (dst plus 86), 1
+        Run mem write u8 with (dst plus 87), 1
+        Run mem write u8 with (dst plus 88), 1
+        Run mem write u8 with (dst plus 89), 255
+        Run mem write u8 with (dst plus 90), 192
+        Run mem write u8 with (dst plus 91), 0
+        Run mem write u8 with (dst plus 92), 11
+        Run mem write u8 with (dst plus 93), 8
+        Run mem write u8 with (dst plus 94), 0
+        Run mem write u8 with (dst plus 95), 1
+        Run mem write u8 with (dst plus 96), 0
+        Run mem write u8 with (dst plus 97), 1
+        Run mem write u8 with (dst plus 98), 1
+        Run mem write u8 with (dst plus 99), 1
+        Run mem write u8 with (dst plus 100), 17
+        Run mem write u8 with (dst plus 101), 0
+        Run mem write u8 with (dst plus 102), 255
+        Run mem write u8 with (dst plus 103), 196
+        Run mem write u8 with (dst plus 104), 0
+        Run mem write u8 with (dst plus 105), 38
+        Run mem write u8 with (dst plus 106), 0
+        Run mem write u8 with (dst plus 107), 1
+        Run mem write u8 with (dst plus 108), 0
+        Run mem write u8 with (dst plus 109), 0
+        Run mem write u8 with (dst plus 110), 0
+        Run mem write u8 with (dst plus 111), 0
+        Run mem write u8 with (dst plus 112), 0
+        Run mem write u8 with (dst plus 113), 0
+        Run mem write u8 with (dst plus 114), 0
+        Run mem write u8 with (dst plus 115), 0
+        Run mem write u8 with (dst plus 116), 0
+        Run mem write u8 with (dst plus 117), 0
+        Run mem write u8 with (dst plus 118), 0
+        Run mem write u8 with (dst plus 119), 0
+        Run mem write u8 with (dst plus 120), 0
+        Run mem write u8 with (dst plus 121), 0
+        Run mem write u8 with (dst plus 122), 0
+        Run mem write u8 with (dst plus 123), 0
+        Run mem write u8 with (dst plus 124), 16
+        Run mem write u8 with (dst plus 125), 1
+        Run mem write u8 with (dst plus 126), 0
+        Run mem write u8 with (dst plus 127), 0
+        Run mem write u8 with (dst plus 128), 0
+        Run mem write u8 with (dst plus 129), 0
+        Run mem write u8 with (dst plus 130), 0
+        Run mem write u8 with (dst plus 131), 0
+        Run mem write u8 with (dst plus 132), 0
+        Run mem write u8 with (dst plus 133), 0
+        Run mem write u8 with (dst plus 134), 0
+        Run mem write u8 with (dst plus 135), 0
+        Run mem write u8 with (dst plus 136), 0
+        Run mem write u8 with (dst plus 137), 0
+        Run mem write u8 with (dst plus 138), 0
+        Run mem write u8 with (dst plus 139), 0
+        Run mem write u8 with (dst plus 140), 0
+        Run mem write u8 with (dst plus 141), 0
+        Run mem write u8 with (dst plus 142), 255
+        Run mem write u8 with (dst plus 143), 218
+        Run mem write u8 with (dst plus 144), 0
+        Run mem write u8 with (dst plus 145), 8
+        Run mem write u8 with (dst plus 146), 1
+        Run mem write u8 with (dst plus 147), 1
+        Run mem write u8 with (dst plus 148), 0
+        Run mem write u8 with (dst plus 149), 0
+        Run mem write u8 with (dst plus 150), 63
+        Run mem write u8 with (dst plus 151), 0
+        Run mem write u8 with (dst plus 152), 63
+        Run mem write u8 with (dst plus 153), 255
+        Run mem write u8 with (dst plus 154), 217
+        Return 1
+    End if
+    Return 0
+End definition
+
+Define fixture check with name as text and got as whole number and want as whole number
+    If got is want
+        Run uart puts with "PASS "
+    Otherwise
+        Run uart puts with "FAIL "
+    End if
+    Run uart putln with name
+End definition
+
+
+Define kernel main
+    Run pi uart0 init
+    Set xs to 33554432
+    Run k clear mem with xs, 65536
+    Set fs to 117448704
+    Run k clear mem with fs, 8192
+    Set rec to fs plus 256
+    Run fixture check with "FAT_MEDIA_MOUNT", (result of pi usb files open with (xs)), 1
+    Run fixture check with "FAT_MEDIA_LIST", (result of pi usb files scan root with (xs,rec,64)), 4
+    Run fixture check with "FAT_MEDIA_BMP_LOAD", (result of media file load with (fs,xs,rec)), 1
+    Run fixture check with "FAT_MEDIA_BMP_WIDTH", (result of mem read u64 with (fs plus 128)), 3
+    Run fixture check with "FAT_MEDIA_BMP_FIRST_PIXEL", (result of mem read u32 with (result of media file output with (fs))), 4294901760
+    Run fixture check with "FAT_MEDIA_QOI_LOAD", (result of media file load with (fs,xs,(rec plus 32))), 1
+    Run fixture check with "FAT_MEDIA_QOI_LAST_PIXEL", (result of mem read u32 with (result of media file output with (fs))), 4278190080
+    Run fixture check with "FAT_MEDIA_PNG_LOAD", (result of media file load with (fs,xs,(rec plus 64))), 1
+    Run fixture check with "FAT_MEDIA_PNG_FORMAT", (result of mem read u64 with (fs plus 144)), 3
+    Run fixture check with "FAT_MEDIA_PNG_PIXEL", (result of mem read u32 with (result of media file output with (fs))), 2147950399
+    Set ctx to 35002000
+    Set screenbuf to 35003000
+    Run mem write u64 with ctx, screenbuf
+    Run mem write u64 with (ctx plus 16), 4
+    Run mem write u64 with (ctx plus 24), 4
+    Run mem write u64 with (ctx plus 32), 16
+    Run mem write u64 with (ctx plus 56), 0
+    Run media draw bitmap with ctx,(result of media file output with (fs)),(fs plus 128),1,1
+    Run fixture check with "FAT_MEDIA_PNG_RENDER_BGR_ALPHA", (result of mem read u32 with (screenbuf plus 20)), 4278983731
+    Run mem write u64 with (ctx plus 56), 1
+    Run media draw bitmap with ctx,(result of media file output with (fs)),(fs plus 128),1,1
+    Run fixture check with "FAT_MEDIA_PNG_RENDER_RGB_ALPHA", (result of mem read u32 with (screenbuf plus 20)), 4281539596
+    Run fixture check with "FAT_MEDIA_JPEG_LOAD", (result of media file load with (fs,xs,(rec plus 96))), 1
+    Run fixture check with "FAT_MEDIA_JPEG_FORMAT", (result of mem read u64 with (fs plus 144)), 4
+    Run fixture check with "FAT_MEDIA_JPEG_PIXEL", (result of mem read u32 with (result of media file output with (fs))), 4286611584
+    Run media draw bitmap with ctx,(result of media file output with (fs)),(fs plus 128),1,1
+    Run fixture check with "FAT_MEDIA_JPEG_RENDER", (result of mem read u32 with (screenbuf plus 20)), 4286611584
+    Run mem write u8 with (rec plus 96 plus 10),69
+    Run fixture check with "FAT_MEDIA_JPE_SHORT_EXTENSION", (result of media file load with (fs,xs,(rec plus 96))), 1
+    Run mem write u32 with (rec plus 96 plus 28), (154)
+    Run fixture check with "FAT_MEDIA_JPEG_TRUNCATED", (result of media file load with (fs,xs,(rec plus 96))), 3
+    Run fixture check with "FAT_MEDIA_JPEG_META_CLEARED", (result of mem read u64 with (fs plus 128)), 0
+    Run mem write u8 with (rec plus 11), 34
+    Set reads to result of mem read u64 with (xs plus 60008)
+    Run fixture check with "FAT_MEDIA_HIDDEN_BLOCKED", (result of media file load with (fs,xs,rec)), 6
+    Run fixture check with "FAT_MEDIA_HIDDEN_NO_IO", (result of mem read u64 with (xs plus 60008)), reads
+    Run fixture check with "FAT_MEDIA_STALE_META_CLEARED", (result of mem read u64 with (fs plus 128)), 0
+    Run mem write u8 with (rec plus 11), 32
+    Run mem write u32 with (rec plus 28), 65537
+    Run fixture check with "FAT_MEDIA_OVERSIZE_BLOCKED", (result of media file load with (fs,xs,rec)), 4
+    Run fixture check with "FAT_MEDIA_OVERSIZE_NO_IO", (result of mem read u64 with (xs plus 60008)), reads
+    Run mem write u32 with (rec plus 28), 600
+    Run fixture check with "FAT_MEDIA_SHORT_CHAIN_REJECTED", (result of media file load with (fs,xs,rec)), 5
+    Run fixture check with "FAT_MEDIA_SHORT_CHAIN_META_CLEARED", (result of mem read u64 with (fs plus 128)), 0
+    Run mem write u8 with (rec plus 8), 71
+    Run mem write u8 with (rec plus 9), 73
+    Run mem write u8 with (rec plus 10), 70
+    Set reads to result of mem read u64 with (xs plus 60008)
+    Run fixture check with "FAT_MEDIA_GIF_UNSUPPORTED", (result of media file load with (fs,xs,rec)), 0
+    Run fixture check with "FAT_MEDIA_UNSUPPORTED_NO_IO", (result of mem read u64 with (xs plus 60008)), reads
+    Run uart putln with "MEDIA_STORAGE_DONE"
+End definition

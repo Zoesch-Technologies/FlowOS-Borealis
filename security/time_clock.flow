@@ -1,0 +1,191 @@
+# Kernel-owned 128-byte state. No persistence. All time values milliseconds.
+# +0 provenance (0 unset,1 owner-supervised,2 unsigned display,3 verified)
+# +8 epoch at anchor,+16 anchor monotonic,+24 uncertainty,+32 max age
+# +40 last observed monotonic,+48 display UTC high water,+56 numeric error.
+# +64.. +87 sealed provider scratch,+88 authenticated UTC high water.
+# Display time cannot poison authenticated time high-water. Source disabled.
+# Monotonic range 1..9e12 ms. Epoch range 0..253402300799999 ms.
+Define utc clock init with st as whole number
+    Set i to 0
+    While i is below 128
+        Run mem write u64 with (st plus i), 0
+        Increase i by 8
+    End while
+End definition
+
+Define utc clock invalidate with st as whole number and err as whole number
+    Set i to 0
+    While i is below 40
+        Run mem write u64 with (st plus i), 0
+        Increase i by 8
+    End while
+    Run mem write u64 with (st plus 56), err
+    Run mem write u64 with (st plus 64), 0
+    Run mem write u64 with (st plus 72), 0
+    Run mem write u64 with (st plus 80), 0
+End definition
+
+Define utc clock observe with st as whole number and now as whole number returning whole number
+    If now is below 1 or now is greater than 9000000000000 or now is below (result of mem read u64 with (st plus 40))
+        Run utc clock invalidate with st, 1
+        Return 0
+    End if
+    Run mem write u64 with (st plus 40), now
+    Return 1
+End definition
+
+# Returns projected UTC center ms or -1. Monotonic expiry strict at age limit.
+Define utc clock center with st as whole number and now as whole number returning whole number
+    If result of utc clock observe with (st,now) is 0
+        Return 0 minus 1
+    End if
+    Set kind to result of mem read u64 with (st)
+    If kind is 0
+        Return 0 minus 1
+    End if
+    Set age to now minus (result of mem read u64 with (st plus 16))
+    If age is below 0 or age is at least (result of mem read u64 with (st plus 32))
+        Run utc clock invalidate with st, 2
+        Return 0 minus 1
+    End if
+    If kind is 3 and (result of utc authority active) is 0
+        Run utc clock invalidate with st, 3
+        Return 0 minus 1
+    End if
+    Set center to (result of mem read u64 with (st plus 8)) plus age
+    Set floorptr to st plus 48
+    If kind is 3
+        Set floorptr to st plus 88
+    End if
+    If center is below 0 or center is greater than 253402300799999 or center is below (result of mem read u64 with (floorptr))
+        Run utc clock invalidate with st, 4
+        Return 0 minus 1
+    End if
+    Run mem write u64 with floorptr, center
+    Return center
+End definition
+
+# Internal trusted-kernel anchor routine, never exposed to an application.
+# Must be called by owner/unsigned/verified source interface below.
+Define utc clock anchor with st as whole number and kind as whole number and ms as whole number and uncertainty as whole number and now as whole number and maxage as whole number returning whole number
+    If kind is 3 and (result of utc authority active) is not 1
+        Return 0
+    End if
+    Set oldkind to result of mem read u64 with (st)
+    Set old to result of utc clock center with (st,now)
+    If result of utc clock observe with (st,now) is 0
+        Return 0
+    End if
+    If oldkind is 3 and old is at least 0 and kind is not 3
+        Return 0
+    End if
+    Set floorptr to st plus 48
+    If kind is 3
+        Set floorptr to st plus 88
+    End if
+    If kind is below 1 or kind is greater than 3 or maxage is below 1 or maxage is greater than 43200000 or ms is below 0 or ms is greater than 253402300799999 or uncertainty is below 1 or uncertainty is greater than 300000 or ms is below (result of mem read u64 with (floorptr))
+        Run utc clock invalidate with st, 4
+        Return 0
+    End if
+    Run mem write u64 with st, kind
+    Run mem write u64 with (st plus 8), ms
+    Run mem write u64 with (st plus 16), now
+    Run mem write u64 with (st plus 24), uncertainty
+    Run mem write u64 with (st plus 32), maxage
+    Run mem write u64 with floorptr, ms
+    Run mem write u64 with (st plus 56), 0
+    Return 1
+End definition
+
+# User-confirmed UTC for supervised time display/diagnostics only.
+# 60s uncertainty floor, 12 hours max age; never authorizes TLS.
+Define utc clock owner establish with st as whole number and ms as whole number and now as whole number returning whole number
+    Return result of utc clock anchor with (st,1,ms,60000,now,43200000)
+End definition
+
+# Unsigned NTP optional display-only source; no network client provided here.
+# 5 min uncertainty, 1 hour max age, never authorizes TLS.
+Define utc clock unsigned establish with st as whole number and ms as whole number and now as whole number returning whole number
+    Return result of utc clock anchor with (st,2,ms,300000,now,3600000)
+End definition
+
+# Production source provider receives opaque kernel-owned proof handle.
+# Disabled adapter always rejects; no direct caller-provided trust flags.
+Define utc clock verified establish with st as whole number and proof as whole number and now as whole number returning whole number
+    If result of utc clock observe with (st,now) is 0
+        Return 0
+    End if
+    If proof is 0 or (result of utc authority active) is not 1
+        Return 0
+    End if
+    If result of utc authority read with (proof,(st plus 64),now) is not 1
+        Run utc clock invalidate with st, 3
+        Return 0
+    End if
+    Set ms to result of mem read u64 with (st plus 64)
+    Set uncertainty to result of mem read u64 with (st plus 72)
+    Set observed to result of mem read u64 with (st plus 80)
+    Run mem write u64 with (st plus 64), 0
+    Run mem write u64 with (st plus 72), 0
+    Run mem write u64 with (st plus 80), 0
+    If observed is not now or uncertainty is below 1 or uncertainty is greater than 30000
+        Run utc clock invalidate with st, 3
+        Return 0
+    End if
+    Return result of utc clock anchor with (st,3,ms,uncertainty,now,3600000)
+End definition
+
+# Time interval [low,high] milliseconds, includes source uncertainty plus
+# ceil(elapsed/2000), provisional 500ppm oscillator drift allowance.
+# Requires hardware qualification before use with a real verified source.
+# out must be kernel owned 16 bytes; fail always zeroes both words.
+Define utc clock interval with st as whole number and now as whole number and out as whole number returning whole number
+    Run mem write u64 with out, 0
+    Run mem write u64 with (out plus 8), 0
+    Set center to result of utc clock center with (st,now)
+    If center is below 0
+        Return 0
+    End if
+    Set age to now minus (result of mem read u64 with (st plus 16))
+    Set error to (result of mem read u64 with (st plus 24)) plus (result of idiv with ((age plus 1999),2000))
+    Set lo to center minus error
+    Set hi to center plus error
+    If lo is below 0 or hi is greater than 253402300799999
+        Run utc clock invalidate with st, 4
+        Return 0
+    End if
+    Run mem write u64 with out, lo
+    Run mem write u64 with (out plus 8), hi
+    Return 1
+End definition
+
+# Pure strict validity: entire uncertain interval must fit in cert range;
+# notBefore/notAfter Unix seconds, inclusive endpoints. No skew bypass.
+Define utc certificate interval valid with lo as whole number and hi as whole number and before as whole number and after as whole number returning whole number
+    If lo is below 0 or hi is below lo or hi is greater than 253402300799999 or before is below 0 or after is below before or after is greater than 253402300799
+        Return 0
+    End if
+    If lo is below before multiplied by 1000 or hi is greater than after multiplied by 1000
+        Return 0
+    End if
+    Return 1
+End definition
+
+# Diagnostic only: never a TLS authorization result. Useful with owner time.
+Define utc clock inspect certificate with st as whole number and now as whole number and before as whole number and after as whole number and out as whole number returning whole number
+    If result of utc clock interval with (st,now,out) is 0
+        Return 0
+    End if
+    Return result of utc certificate interval valid with ((result of mem read u64 with (out)),(result of mem read u64 with (out plus 8)),before,after)
+End definition
+
+# TLS date gate. Validity is one necessary condition, not server auth.
+# No production provider today; always fails closed even if source field altered.
+Define utc clock tls validity with st as whole number and now as whole number and before as whole number and after as whole number and out as whole number returning whole number
+    Run mem write u64 with out, 0
+    Run mem write u64 with (out plus 8), 0
+    If (result of mem read u64 with (st)) is not 3 or (result of utc authority active) is not 1
+        Return 0
+    End if
+    Return result of utc clock inspect certificate with (st,now,before,after,out)
+End definition

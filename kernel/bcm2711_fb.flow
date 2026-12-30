@@ -1,0 +1,271 @@
+# FlowOS-Pi VideoCore Property Mailbox (0xFE00B880) & HDMI Framebuffer Driver
+# Negotiates native 32-bit XRGB/ARGB framebuffer up to 1920x1080 with graceful fallback
+# to 1280x720 or 1024x768, handling pitch/stride and VideoCore bus address conversion.
+
+# Mailbox registers at 0xFE00B880 (4261460096)
+#   READ   = +0x00 (4261460096)
+#   STATUS = +0x18 (4261460120)  FULL = 0x80000000, EMPTY = 0x40000000
+#   WRITE  = +0x20 (4261460128)
+
+Define mbox call with buf addr as whole number and chan as whole number returning whole number
+    # Clean cache line / memory barrier before VC reads mailbox buffer
+    Run arm dsb
+    Set msg to result of bor with (result of band with (buf addr, 4294967280), result of band with (chan, 15))
+    # Wait until mailbox not full
+    Set tries to 0
+    While tries is below 2000000
+        Set st to result of mem read u32 with (4261460120)
+        If result of band with (st, 2147483648) is 0
+            Break
+        End if
+        Increase tries by 1
+    End while
+    Run mem write u32 with 4261460128, msg
+    # Wait for matching channel response
+    Set tries to 0
+    While tries is below 2000000
+        Set st to result of mem read u32 with (4261460120)
+        If result of band with (st, 1073741824) is 0
+            Set resp to result of mem read u32 with (4261460096)
+            If result of band with (resp, 15) is result of band with (chan, 15)
+                Run arm dsb
+                If result of mem read u32 with (buf addr plus 4) is 2147483648
+                    Return 1
+                End if
+                Return 0
+            End if
+        End if
+        Increase tries by 1
+    End while
+    Return 0
+End definition
+
+Define mbox get board rev with buf as whole number returning whole number
+    Set b to result of band with ((buf plus 15), result of bnot with (15))
+    Run mem write u32 with (b plus 0), 32
+    Run mem write u32 with (b plus 4), 0
+    # Tag 0x00010002 = Get board revision
+    Run mem write u32 with (b plus 8), 65538
+    Run mem write u32 with (b plus 12), 4
+    Run mem write u32 with (b plus 16), 0
+    Run mem write u32 with (b plus 20), 0
+    Run mem write u32 with (b plus 24), 0
+    Run mem write u32 with (b plus 28), 0
+    If result of mbox call with (b, 8) is 1
+        Return result of mem read u32 with (b plus 20)
+    End if
+    Return 0
+End definition
+
+Define mbox get arm mem with buf as whole number returning whole number
+    Set b to result of band with ((buf plus 15), result of bnot with (15))
+    Run mem write u32 with (b plus 0), 32
+    Run mem write u32 with (b plus 4), 0
+    # Tag 0x00010005 = Get ARM memory (base, size)
+    Run mem write u32 with (b plus 8), 65541
+    Run mem write u32 with (b plus 12), 8
+    Run mem write u32 with (b plus 16), 0
+    Run mem write u32 with (b plus 20), 0
+    Run mem write u32 with (b plus 24), 0
+    Run mem write u32 with (b plus 28), 0
+    If result of mbox call with (b, 8) is 1
+        Return result of mem read u32 with (b plus 24)
+    End if
+    Return 0
+End definition
+
+# BCM2711 Pi 4 expander line 1 is WL_ON (firmware GPIO 128+1).
+# Query first; if firmware supports the tag and the radio is off, enable it.
+# Unknown tags in QEMU must not be treated as a successful GPIO operation.
+Define mbox wifi gpio with buf as whole number and setflag as whole number returning whole number
+    Set b to result of band with ((buf plus 15), result of bnot with (15))
+    Set tag to 196673
+    Set reqsize to 4
+    If setflag is 1
+        Set tag to 229441
+        Set reqsize to 8
+    End if
+    Run mem write u32 with (b), 32
+    Run mem write u32 with (b plus 4), 0
+    Run mem write u32 with (b plus 8), tag
+    Run mem write u32 with (b plus 12), 8
+    Run mem write u32 with (b plus 16), reqsize
+    Run mem write u32 with (b plus 20), 129
+    Run mem write u32 with (b plus 24), setflag
+    Run mem write u32 with (b plus 28), 0
+    If result of mbox call with (b, 8) is 0
+        Return 0 minus 1
+    End if
+    If result of band with (result of mem read u32 with (b plus 16), 2147483648) is 0 or result of mem read u32 with (b plus 20) is not 129
+        Return 0 minus 1
+    End if
+    Return result of band with (result of mem read u32 with (b plus 24), 1)
+End definition
+
+Define pi wifi power on with buf as whole number returning whole number
+    Set current to result of mbox wifi gpio with (buf, 0)
+    If current is 1
+        Return 1
+    End if
+    If current is 0
+        Set ign to result of mbox wifi gpio with (buf, 1)
+        Run pi delay ms with 150
+        Return result of mbox wifi gpio with (buf, 0)
+    End if
+    Return 0 minus 1
+End definition
+
+Define pi fb try mode with mbox buf as whole number and req w as whole number and req h as whole number and pages as whole number and out ctx as whole number returning whole number
+    Set b to result of band with ((mbox buf plus 15), result of bnot with (15))
+    # Build Property Mailbox tag buffer (35 u32 words = 140 bytes)
+    Run mem write u32 with (b plus 0), 140
+    Run mem write u32 with (b plus 4), 0
+
+    # Tag 0x00048003: Set physical display width/height
+    Run mem write u32 with (b plus 8), 294915
+    Run mem write u32 with (b plus 12), 8
+    Run mem write u32 with (b plus 16), 8
+    Run mem write u32 with (b plus 20), req w
+    Run mem write u32 with (b plus 24), req h
+
+    # Tag 0x00048004: Set virtual buffer width/height
+    Run mem write u32 with (b plus 28), 294916
+    Run mem write u32 with (b plus 32), 8
+    Run mem write u32 with (b plus 36), 8
+    Run mem write u32 with (b plus 40), req w
+    Run mem write u32 with (b plus 44), (req h multiplied by pages)
+
+    # Tag 0x00048009: Set virtual offset (0, 0)
+    Run mem write u32 with (b plus 48), 294921
+    Run mem write u32 with (b plus 52), 8
+    Run mem write u32 with (b plus 56), 8
+    Run mem write u32 with (b plus 60), 0
+    Run mem write u32 with (b plus 64), 0
+
+    # Tag 0x00048005: Set depth = 32 bpp
+    Run mem write u32 with (b plus 68), 294917
+    Run mem write u32 with (b plus 72), 4
+    Run mem write u32 with (b plus 76), 4
+    Run mem write u32 with (b plus 80), 32
+
+    # Tag 0x00048006: Set pixel order = 1 (RGB)
+    Run mem write u32 with (b plus 84), 294918
+    Run mem write u32 with (b plus 88), 4
+    Run mem write u32 with (b plus 92), 4
+    Run mem write u32 with (b plus 96), 1
+
+    # Tag 0x00040001: Allocate framebuffer (align=4096) -> returns [base, size]
+    Run mem write u32 with (b plus 100), 262145
+    Run mem write u32 with (b plus 104), 8
+    Run mem write u32 with (b plus 108), 8
+    Run mem write u32 with (b plus 112), 4096
+    Run mem write u32 with (b plus 116), 0
+
+    # Tag 0x00040008: Get pitch (bytes per scanline)
+    Run mem write u32 with (b plus 120), 262152
+    Run mem write u32 with (b plus 124), 4
+    Run mem write u32 with (b plus 128), 4
+    Run mem write u32 with (b plus 132), 0
+
+    # End tag
+    Run mem write u32 with (b plus 136), 0
+
+    If result of mbox call with (b, 8) is 0
+        Return 0
+    End if
+
+    Set fb bus to result of mem read u32 with (b plus 112)
+    Set fb sz to result of mem read u32 with (b plus 116)
+    Set pitch to result of mem read u32 with (b plus 132)
+    Set act w to result of mem read u32 with (b plus 20)
+    Set act h to result of mem read u32 with (b plus 24)
+    Set pord to result of mem read u32 with (b plus 96)
+    Set virt h to result of mem read u32 with (b plus 44)
+
+    If fb bus is 0 or pitch is 0 or act w is below 320 or act w is greater than 1920 or act h is below 240 or act h is greater than 1080 or pitch is below act w multiplied by 4 or fb sz is below pitch multiplied by act h
+        Return 0
+    End if
+
+    # Convert VideoCore bus address (0xC0000000 / 0x40000000 alias) to ARM physical address
+    Set fb phys to result of band with (fb bus, 1073741823)
+
+    # Populate gfx_ctx (64 bytes):
+    #   +0  draw_buf (initialized to fb_phys; kernel may switch to RAM backbuffer)
+    #   +8  fb_base  (ARM physical MMIO framebuffer)
+    #   +16 width
+    #   +24 height
+    #   +32 pitch    (draw_buf pitch)
+    #   +40 fb_pitch (hardware framebuffer pitch)
+    #   +48 font_ptr
+    #   +56 pixel_order (1=RGB, 0=BGR)
+    Run mem write u64 with (out ctx plus 0), fb phys
+    Run mem write u64 with (out ctx plus 8), fb phys
+    Run mem write u64 with (out ctx plus 16), act w
+    Run mem write u64 with (out ctx plus 24), act h
+    Run mem write u64 with (out ctx plus 32), pitch
+    Run mem write u64 with (out ctx plus 40), pitch
+    Run mem write u64 with (out ctx plus 56), pord
+    # Page-flip metadata occupies spare BSS, not the ABI of gfx_ctx.
+    Set meta to result of bss addr plus 25120
+    Set pagebytes to pitch multiplied by act h
+    Run mem write u64 with meta, 0
+    Run mem write u64 with (meta plus 8), fb phys
+    Run mem write u64 with (meta plus 16), 0
+    Run mem write u64 with (meta plus 24), mbox buf
+    Run mem write u64 with (meta plus 32), pagebytes
+    If virt h is at least act h multiplied by 2 and fb sz is at least pagebytes multiplied by 2
+        Run mem write u64 with meta, 1
+        Run mem write u64 with out ctx, (fb phys plus pagebytes)
+        Run uart putln with "[FLOW-PI4] FB_DOUBLE_PAGE_READY"
+    Otherwise if result of mem read u64 with (meta plus 64) is at least 33554432 and pagebytes is at most 14680064
+        # Offscreen fallback: 18..32 MiB, separate from 32..48 MiB USB DMA.
+        Run mem write u64 with out ctx, 18874368
+        Run uart putln with "[FLOW-PI4] FB_OFFSCREEN_COPY"
+    End if
+    Return 1
+End definition
+
+Define pi fb init with mbox buf as whole number and out ctx as whole number returning whole number
+    # Prefer full HD on TVs/monitors, fall back to 720p and smaller displays.
+    If result of pi fb try mode with (mbox buf, 1920, 1080, 2, out ctx) is 1
+        Return 1
+    End if
+    If result of pi fb try mode with (mbox buf, 1280, 720, 2, out ctx) is 1
+        Return 1
+    End if
+    If result of pi fb try mode with (mbox buf, 1024, 768, 2, out ctx) is 1
+        Return 1
+    End if
+    If result of pi fb try mode with (mbox buf, 1920, 1080, 1, out ctx) is 1
+        Return 1
+    End if
+    If result of pi fb try mode with (mbox buf, 1280, 720, 1, out ctx) is 1
+        Return 1
+    End if
+    Return result of pi fb try mode with (mbox buf, 1024, 768, 1, out ctx)
+End definition
+
+
+# Set virtual scroll offset after the complete frame has been rendered.
+# Both the mailbox acknowledgement and the returned offsets must match.
+Define pi fb present offset with rawbuf as whole number and ypos as whole number returning whole number
+    Set b to result of band with ((rawbuf plus 15), result of bnot with (15))
+    Run mem write u32 with b, 32
+    Run mem write u32 with (b plus 4), 0
+    Run mem write u32 with (b plus 8), 294921
+    Run mem write u32 with (b plus 12), 8
+    Run mem write u32 with (b plus 16), 8
+    Run mem write u32 with (b plus 20), 0
+    Run mem write u32 with (b plus 24), ypos
+    Run mem write u32 with (b plus 28), 0
+    If result of mbox call with (b, 8) is 0
+        Return 0
+    End if
+    If result of band with (result of mem read u32 with (b plus 16), 2147483648) is 0
+        Return 0
+    End if
+    If result of mem read u32 with (b plus 20) is not 0 or result of mem read u32 with (b plus 24) is not ypos
+        Return 0
+    End if
+    Return 1
+End definition

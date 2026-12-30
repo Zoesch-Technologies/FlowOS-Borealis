@@ -1,0 +1,643 @@
+# Recovered static HTML descriptor subset. No renderer/credentials/POST.
+# Output 2048 bytes: +0 valid,+8 fields,+16 links,+24 button text off,
+# +32 len,+40 action off,+48 len,+56 POST,+64 HTTPS eligibility metadata,
+# +72 unsupported,+80 labels,+88 form count. Field 8x64 +128, links 4x32
+# +640, labels 8x32 +768, excerpts +1024 count,+1032 pairs,+1416 truncated.
+Define portal html ws with ptr as whole number and n as whole number and p as whole number returning whole number
+    While p is below n
+        Set c to result of mem read u8 with (ptr plus p)
+        If c is not 32 and c is not 9 and c is not 10 and c is not 13
+            Break
+        End if
+        Increase p by 1
+    End while
+    Return p
+End definition
+
+Define portal html name char with c as whole number returning whole number
+    If result of portal alpha num with (c) is 1 or c is 45 or c is 95 or c is 58 or c is 46
+        Return 1
+    End if
+    Return 0
+End definition
+
+Define portal html eqfold with lhs as whole number and ln as whole number and rhs as whole number and rn as whole number returning whole number
+    If ln is not rn
+        Return 0
+    End if
+    Set i to 0
+    While i is below ln
+        If result of portal lower with (result of mem read u8 with (lhs plus i)) is not result of portal lower with (result of mem read u8 with (rhs plus i))
+            Return 0
+        End if
+        Increase i by 1
+    End while
+    Return 1
+End definition
+
+# scratch 576 bytes: tag off,len,close,count,end,selfclose; attrs +64 16x32.
+Define portal html tag with ptr as whole number and n as whole number and p as whole number and scratch as whole number returning whole number
+    Run net clear bytes with scratch, 576
+    If p is at least n or result of mem read u8 with (ptr plus p) is not 60
+        Return 0 minus 1
+    End if
+    Increase p by 1
+    Set closing to 0
+    If p is below n and result of mem read u8 with (ptr plus p) is 47
+        Set closing to 1
+        Increase p by 1
+    End if
+    Set tagstart to p
+    While p is below n and result of portal html name char with (result of mem read u8 with (ptr plus p)) is 1
+        Increase p by 1
+    End while
+    Set taglen to p minus tagstart
+    If taglen is below 1 or taglen is greater than 32
+        Return 0 minus 1
+    End if
+    Run mem write u64 with scratch, tagstart
+    Run mem write u64 with (scratch plus 8), taglen
+    Run mem write u64 with (scratch plus 16), closing
+    Set count to 0
+    While p is below n
+        Set p to result of portal html ws with (ptr,n,p)
+        If p is at least n
+            Return 0 minus 1
+        End if
+        Set c to result of mem read u8 with (ptr plus p)
+        If c is 62
+            Run mem write u64 with (scratch plus 24), count
+            Run mem write u64 with (scratch plus 32), p plus 1
+            Return p plus 1
+        End if
+        If c is 47 and (p plus 1) is below n and result of mem read u8 with (ptr plus p plus 1) is 62
+            If closing is 1
+                Return 0 minus 1
+            End if
+            Run mem write u64 with (scratch plus 24), count
+            Run mem write u64 with (scratch plus 32), p plus 2
+            Run mem write u64 with (scratch plus 40), 1
+            Return p plus 2
+        End if
+        If closing is 1 or count is at least 16
+            Return 0 minus 1
+        End if
+        Set ns to p
+        While p is below n and result of portal html name char with (result of mem read u8 with (ptr plus p)) is 1
+            Increase p by 1
+        End while
+        Set nl to p minus ns
+        If nl is below 1 or nl is greater than 64
+            Return 0 minus 1
+        End if
+        If nl is greater than 2 and result of portal eqstr with (ptr plus ns,2,"on",1) is 1
+            Return 0 minus 1
+        End if
+        Set i to 0
+        While i is below count
+            Set rec to scratch plus 64 plus i multiplied by 32
+            If result of portal html eqfold with (ptr plus ns,nl,ptr plus result of mem read u64 with (rec),result of mem read u64 with (rec plus 8)) is 1
+                Return 0 minus 1
+            End if
+            Increase i by 1
+        End while
+        Set p to result of portal html ws with (ptr,n,p)
+        Set vs to 0
+        Set vl to 0 minus 1
+        If p is below n and result of mem read u8 with (ptr plus p) is 61
+            Set p to result of portal html ws with (ptr,n,p plus 1)
+            If p is at least n
+                Return 0 minus 1
+            End if
+            Set quote to result of mem read u8 with (ptr plus p)
+            If quote is 34 or quote is 39
+                Increase p by 1
+                Set vs to p
+                While p is below n and result of mem read u8 with (ptr plus p) is not quote
+                    Set c to result of mem read u8 with (ptr plus p)
+                    If c is below 32 or c is greater than 126 or c is 60
+                        Return 0 minus 1
+                    End if
+                    Increase p by 1
+                End while
+                If p is at least n
+                    Return 0 minus 1
+                End if
+                Set vl to p minus vs
+                Increase p by 1
+            Otherwise
+                Set vs to p
+                While p is below n
+                    Set c to result of mem read u8 with (ptr plus p)
+                    If c is 32 or c is 9 or c is 10 or c is 13 or c is 62
+                        Break
+                    End if
+                    If c is below 33 or c is greater than 126 or c is 34 or c is 39 or c is 60 or c is 61 or c is 96
+                        Return 0 minus 1
+                    End if
+                    Increase p by 1
+                End while
+                Set vl to p minus vs
+                If vl is 0
+                    Return 0 minus 1
+                End if
+            End if
+            If vl is greater than 512
+                Return 0 minus 1
+            End if
+        End if
+        Set rec to scratch plus 64 plus count multiplied by 32
+        Run mem write u64 with rec, ns
+        Run mem write u64 with (rec plus 8), nl
+        Run mem write u64 with (rec plus 16), vs
+        Run mem write u64 with (rec plus 24), vl
+        Increase count by 1
+    End while
+    Return 0 minus 1
+End definition
+
+Define portal html attr with ptr as whole number and scratch as whole number and keytxt as text returning whole number
+    Set i to 0
+    Set count to result of mem read u64 with (scratch plus 24)
+    While i is below count
+        Set rec to scratch plus 64 plus i multiplied by 32
+        If result of portal eqstr with (ptr plus result of mem read u64 with (rec),result of mem read u64 with (rec plus 8),keytxt,1) is 1
+            Return rec
+        End if
+        Increase i by 1
+    End while
+    Return 0
+End definition
+
+Define portal html attr match with ptr as whole number and rec as whole number and txt as text returning whole number
+    If rec is 0 or result of mem read u64 with (rec plus 24) is below 0
+        Return 0
+    End if
+    Return result of portal eqstr with (ptr plus result of mem read u64 with (rec plus 16),result of mem read u64 with (rec plus 24),txt,1)
+End definition
+
+Define portal html span with ptr as whole number and n as whole number and p as whole number and scratch as whole number returning whole number
+    Set startval to result of portal html ws with (ptr,n,p)
+    Set p to startval
+    While p is below n and result of mem read u8 with (ptr plus p) is not 60
+        Set c to result of mem read u8 with (ptr plus p)
+        If (c is below 32 and c is not 9 and c is not 10 and c is not 13) or c is greater than 126 or c is 38 or c is 62 or p minus startval is at least 128
+            Return 0 minus 1
+        End if
+        Increase p by 1
+    End while
+    Set endval to p
+    While endval is greater than startval
+        Set c to result of mem read u8 with (ptr plus endval minus 1)
+        If c is not 32 and c is not 9 and c is not 10 and c is not 13
+            Break
+        End if
+        Decrease endval by 1
+    End while
+    Run mem write u64 with scratch, startval
+    Run mem write u64 with (scratch plus 8), endval minus startval
+    Return p
+End definition
+
+Define portal html ident valid with ptr as whole number and n as whole number returning whole number
+    If n is below 1 or n is greater than 64
+        Return 0
+    End if
+    Set i to 0
+    While i is below n
+        Set c to result of mem read u8 with (ptr plus i)
+        If result of portal alpha num with (c) is 0 and c is not 45 and c is not 95 and c is not 46
+            Return 0
+        End if
+        Increase i by 1
+    End while
+    Return 1
+End definition
+
+Define portal html close with ptr as whole number and n as whole number and p as whole number and scratch as whole number and tagtxt as text returning whole number
+    Set q to result of portal html tag with (ptr,n,p,scratch)
+    If q is below 0 or result of mem read u64 with (scratch plus 16) is not 1 or result of portal eqstr with (ptr plus result of mem read u64 with (scratch),result of mem read u64 with (scratch plus 8),tagtxt,1) is 0
+        Return 0 minus 1
+    End if
+    Return q
+End definition
+
+Define portal form inspect core with ptr as whole number and n as whole number and origin as whole number and originlen as whole number and authflag as whole number and outptr as whole number returning whole number
+    If n is below 1 or n is greater than 8192
+        Return 0
+    End if
+    Set secure to 0
+    Set originmeta to outptr plus 1696
+    If authflag is 1 and result of portal uri inspect with (origin,originlen,1,originmeta) is 2
+        Set secure to 1
+    End if
+    Set scratch to outptr plus 1024
+    Set um to outptr plus 1664
+    Set p to 0
+    Set forms to 0
+    Set openform to 0
+    Set fields to 0
+    Set links to 0
+    Set labels to 0
+    Set submitted to 0
+    Set unsafe to 0
+    While p is below n
+        Set c to result of mem read u8 with (ptr plus p)
+        If c is not 60
+            If (c is below 32 and c is not 9 and c is not 10 and c is not 13) or c is greater than 126
+                Return 0
+            End if
+            Increase p by 1
+            Continue
+        End if
+        If (p plus 4) is at most n and result of portal eqstr with (ptr plus p,4,"<!--",0) is 1
+            Increase p by 4
+            Set ended to 0
+            While (p plus 3) is at most n
+                If result of portal eqstr with (ptr plus p,3,"-->",0) is 1
+                    Increase p by 3
+                    Set ended to 1
+                    Break
+                End if
+                Increase p by 1
+            End while
+            If ended is 0
+                Return 0
+            End if
+            Continue
+        End if
+        If (p plus 15) is at most n and result of portal eqstr with (ptr plus p,15,"<!doctype html>",1) is 1
+            Increase p by 15
+            Continue
+        End if
+        Set p to result of portal html tag with (ptr,n,p,scratch)
+        If p is below 0
+            Return 0
+        End if
+        Set tagptr to ptr plus result of mem read u64 with (scratch)
+        Set tl to result of mem read u64 with (scratch plus 8)
+        Set closing to result of mem read u64 with (scratch plus 16)
+        If result of portal html attr with (ptr,scratch,"hidden") is not 0 or result of portal html attr with (ptr,scratch,"aria-hidden") is not 0 or result of portal html attr with (ptr,scratch,"style") is not 0 or result of portal html attr with (ptr,scratch,"inert") is not 0
+            Return 0
+        End if
+        If result of portal eqstr with (tagptr,tl,"script",1) is 1 or result of portal eqstr with (tagptr,tl,"style",1) is 1 or result of portal eqstr with (tagptr,tl,"iframe",1) is 1 or result of portal eqstr with (tagptr,tl,"object",1) is 1 or result of portal eqstr with (tagptr,tl,"embed",1) is 1 or result of portal eqstr with (tagptr,tl,"base",1) is 1 or result of portal eqstr with (tagptr,tl,"template",1) is 1 or result of portal eqstr with (tagptr,tl,"svg",1) is 1 or result of portal eqstr with (tagptr,tl,"math",1) is 1 or result of portal eqstr with (tagptr,tl,"xmp",1) is 1 or result of portal eqstr with (tagptr,tl,"plaintext",1) is 1 or result of portal eqstr with (tagptr,tl,"textarea",1) is 1 or result of portal eqstr with (tagptr,tl,"noscript",1) is 1 or result of portal eqstr with (tagptr,tl,"frame",1) is 1 or result of portal eqstr with (tagptr,tl,"frameset",1) is 1
+            Return 0
+        End if
+        If result of portal eqstr with (tagptr,tl,"title",1) is 1
+            If closing is 1
+                Return 0
+            End if
+            Set p to result of portal html span with (ptr,n,p,um)
+            If p is below 0
+                Return 0
+            End if
+            Set p to result of portal html close with (ptr,n,p,scratch,"title")
+            If p is below 0
+                Return 0
+            End if
+            Continue
+        End if
+        If result of portal eqstr with (tagptr,tl,"form",1) is 1
+            If closing is 1
+                If openform is not 1
+                    Return 0
+                End if
+                Set openform to 0
+                Continue
+            End if
+            If forms is not 0 or result of mem read u64 with (scratch plus 40) is 1
+                Return 0
+            End if
+            Set forms to 1
+            Set openform to 1
+            If result of portal html attr with (ptr,scratch,"target") is not 0 or result of portal html attr with (ptr,scratch,"enctype") is not 0
+                Set unsafe to 1
+            End if
+            Set attr to result of portal html attr with (ptr,scratch,"method")
+            If result of portal html attr match with (ptr,attr,"post") is 1
+                Run mem write u64 with (outptr plus 56), 1
+            End if
+            Set attr to result of portal html attr with (ptr,scratch,"action")
+            If attr is not 0
+                Set actionoff to result of mem read u64 with (attr plus 16)
+                Set actionlen to result of mem read u64 with (attr plus 24)
+                If actionlen is below 0 or actionlen is greater than 255
+                    Return 0
+                End if
+                If actionlen is greater than 0
+                    Set i to 0
+                    While i is below actionlen
+                        If result of mem read u8 with (ptr plus actionoff plus i) is 38
+                            Return 0
+                        End if
+                        Increase i by 1
+                    End while
+                    Set scheme to result of portal uri inspect with (ptr plus actionoff,actionlen,0,um)
+                    If scheme is 0
+                        Return 0
+                    End if
+                    If scheme is 1
+                        Set secure to 0
+                    Otherwise if scheme is 2
+                        If result of portal html eqfold with (ptr plus actionoff plus result of mem read u64 with (um plus 8),result of mem read u64 with (um plus 16),origin plus result of mem read u64 with (originmeta plus 8),result of mem read u64 with (originmeta plus 16)) is 0
+                            Set secure to 0
+                        End if
+                    End if
+                    Run mem write u64 with (outptr plus 40), actionoff
+                    Run mem write u64 with (outptr plus 48), actionlen
+                End if
+            End if
+            Continue
+        End if
+        If closing is 1
+            Continue
+        End if
+        If result of portal eqstr with (tagptr,tl,"meta",1) is 1 and result of portal html attr with (ptr,scratch,"http-equiv") is not 0
+            Return 0
+        End if
+        If openform is 1 and (result of portal html attr with (ptr,scratch,"formaction") is not 0 or result of portal html attr with (ptr,scratch,"formmethod") is not 0 or result of portal html attr with (ptr,scratch,"formenctype") is not 0 or result of portal html attr with (ptr,scratch,"formtarget") is not 0 or result of portal html attr with (ptr,scratch,"formnovalidate") is not 0 or result of portal html attr with (ptr,scratch,"form") is not 0 or result of portal html attr with (ptr,scratch,"disabled") is not 0 or result of portal html attr with (ptr,scratch,"readonly") is not 0)
+            Set unsafe to 1
+        End if
+        If result of portal eqstr with (tagptr,tl,"input",1) is 1 and openform is 1
+            Set tr to result of portal html attr with (ptr,scratch,"type")
+            If result of portal html attr match with (ptr,tr,"submit") is 1
+                If submitted is 1
+                    Return 0
+                End if
+                Set submitted to 1
+                Set attr to result of portal html attr with (ptr,scratch,"value")
+                If attr is not 0 and result of mem read u64 with (attr plus 24) is at least 0 and result of mem read u64 with (attr plus 24) is at most 128
+                    Run mem write u64 with (outptr plus 24), result of mem read u64 with (attr plus 16)
+                    Run mem write u64 with (outptr plus 32), result of mem read u64 with (attr plus 24)
+                End if
+                Continue
+            End if
+            Set kind to 0
+            If tr is 0 or result of portal html attr match with (ptr,tr,"text") is 1
+                Set kind to 1
+            Otherwise if result of portal html attr match with (ptr,tr,"password") is 1
+                Set kind to 2
+            Otherwise if result of portal html attr match with (ptr,tr,"email") is 1
+                Set kind to 3
+            Otherwise if result of portal html attr match with (ptr,tr,"checkbox") is 1
+                Set kind to 4
+            End if
+            If kind is 0
+                Set unsafe to 1
+                Continue
+            End if
+            If fields is at least 8
+                Return 0
+            End if
+            Set attr to result of portal html attr with (ptr,scratch,"name")
+            If attr is 0
+                Return 0
+            End if
+            Set noff to result of mem read u64 with (attr plus 16)
+            Set nl to result of mem read u64 with (attr plus 24)
+            If result of portal html ident valid with (ptr plus noff,nl) is 0
+                Return 0
+            End if
+            Set idoff to 0
+            Set idlen to 0
+            Set attr to result of portal html attr with (ptr,scratch,"id")
+            If attr is not 0
+                Set idoff to result of mem read u64 with (attr plus 16)
+                Set idlen to result of mem read u64 with (attr plus 24)
+                If result of portal html ident valid with (ptr plus idoff,idlen) is 0
+                    Return 0
+                End if
+            End if
+            Set i to 0
+            While i is below fields
+                Set rec to outptr plus 128 plus i multiplied by 64
+                If nl is result of mem read u64 with (rec plus 16) and result of net compare bytes with (ptr plus noff,ptr plus result of mem read u64 with (rec plus 8),nl) is 1
+                    Return 0
+                End if
+                If idlen is greater than 0 and idlen is result of mem read u64 with (rec plus 32) and result of net compare bytes with (ptr plus idoff,ptr plus result of mem read u64 with (rec plus 24),idlen) is 1
+                    Return 0
+                End if
+                Increase i by 1
+            End while
+            Set rec to outptr plus 128 plus fields multiplied by 64
+            Run mem write u64 with rec, kind
+            Run mem write u64 with (rec plus 8), noff
+            Run mem write u64 with (rec plus 16), nl
+            Run mem write u64 with (rec plus 24), idoff
+            Run mem write u64 with (rec plus 32), idlen
+            If result of portal html attr with (ptr,scratch,"required") is not 0
+                Run mem write u64 with (rec plus 56), 1
+            End if
+            Increase fields by 1
+            Continue
+        End if
+        If result of portal eqstr with (tagptr,tl,"select",1) is 1
+            Set unsafe to 1
+        End if
+        If result of portal eqstr with (tagptr,tl,"button",1) is 1 and openform is 1
+            Set tr to result of portal html attr with (ptr,scratch,"type")
+            If tr is not 0 and result of portal html attr match with (ptr,tr,"submit") is 0
+                Set unsafe to 1
+            Otherwise
+                If submitted is 1
+                    Return 0
+                End if
+                Set submitted to 1
+                Set p to result of portal html span with (ptr,n,p,um)
+                If p is below 0
+                    Return 0
+                End if
+                Run mem write u64 with (outptr plus 24), result of mem read u64 with (um)
+                Run mem write u64 with (outptr plus 32), result of mem read u64 with (um plus 8)
+                Set p to result of portal html close with (ptr,n,p,scratch,"button")
+                If p is below 0
+                    Return 0
+                End if
+            End if
+            Continue
+        End if
+        If result of portal eqstr with (tagptr,tl,"label",1) is 1 and openform is 1
+            If labels is at least 8
+                Return 0
+            End if
+            Set attr to result of portal html attr with (ptr,scratch,"for")
+            If attr is 0
+                Return 0
+            End if
+            Set idoff to result of mem read u64 with (attr plus 16)
+            Set idlen to result of mem read u64 with (attr plus 24)
+            If result of portal html ident valid with (ptr plus idoff,idlen) is 0
+                Return 0
+            End if
+            Set p to result of portal html span with (ptr,n,p,um)
+            If p is below 0 or result of mem read u64 with (um plus 8) is 0
+                Return 0
+            End if
+            Set rec to outptr plus 768 plus labels multiplied by 32
+            Run mem write u64 with rec, idoff
+            Run mem write u64 with (rec plus 8), idlen
+            Run mem write u64 with (rec plus 16), result of mem read u64 with (um)
+            Run mem write u64 with (rec plus 24), result of mem read u64 with (um plus 8)
+            Increase labels by 1
+            Set p to result of portal html close with (ptr,n,p,scratch,"label")
+            If p is below 0
+                Return 0
+            End if
+            Continue
+        End if
+        If result of portal eqstr with (tagptr,tl,"a",1) is 1
+            If links is at least 4
+                Return 0
+            End if
+            Set attr to result of portal html attr with (ptr,scratch,"href")
+            If attr is 0
+                Continue
+            End if
+            Set href to result of mem read u64 with (attr plus 16)
+            Set hreflen to result of mem read u64 with (attr plus 24)
+            Set i to 0
+            While i is below hreflen
+                If result of mem read u8 with (ptr plus href plus i) is 38
+                    Return 0
+                End if
+                Increase i by 1
+            End while
+            If result of portal uri inspect with (ptr plus href,hreflen,0,um) is 0
+                Return 0
+            End if
+            Set p to result of portal html span with (ptr,n,p,um)
+            If p is below 0 or result of mem read u64 with (um plus 8) is 0
+                Return 0
+            End if
+            Set rec to outptr plus 640 plus links multiplied by 32
+            Run mem write u64 with rec, href
+            Run mem write u64 with (rec plus 8), hreflen
+            Run mem write u64 with (rec plus 16), result of mem read u64 with (um)
+            Run mem write u64 with (rec plus 24), result of mem read u64 with (um plus 8)
+            Increase links by 1
+            Set p to result of portal html close with (ptr,n,p,scratch,"a")
+            If p is below 0
+                Return 0
+            End if
+        End if
+    End while
+    If forms is not 1 or openform is not 0 or submitted is not 1
+        Return 0
+    End if
+    Set i to 0
+    While i is below fields
+        Set rec to outptr plus 128 plus i multiplied by 64
+        Set idoff to result of mem read u64 with (rec plus 24)
+        Set idlen to result of mem read u64 with (rec plus 32)
+        Set j to 0
+        Set found to 0
+        While j is below labels
+            Set lb to outptr plus 768 plus j multiplied by 32
+            If idlen is greater than 0 and idlen is result of mem read u64 with (lb plus 8) and result of net compare bytes with (ptr plus idoff,ptr plus result of mem read u64 with (lb),idlen) is 1
+                If found is 1
+                    Return 0
+                End if
+                Set found to 1
+                Run mem write u64 with (rec plus 40), result of mem read u64 with (lb plus 16)
+                Run mem write u64 with (rec plus 48), result of mem read u64 with (lb plus 24)
+            End if
+            Increase j by 1
+        End while
+        Increase i by 1
+    End while
+    Run mem write u64 with outptr, 1
+    Run mem write u64 with (outptr plus 8), fields
+    Run mem write u64 with (outptr plus 16), links
+    Run mem write u64 with (outptr plus 72), unsafe
+    Run mem write u64 with (outptr plus 80), labels
+    Run mem write u64 with (outptr plus 88), forms
+    If secure is 1 and unsafe is 0 and result of mem read u64 with (outptr plus 56) is 1
+        Run mem write u64 with (outptr plus 64), 1
+    End if
+    Return 1
+End definition
+
+Define portal form excerpts with ptr as whole number and n as whole number and outptr as whole number
+    Set tmp to outptr plus 1424
+    Set p to 0
+    Set count to 0
+    While p is below n
+        Set c to result of mem read u8 with (ptr plus p)
+        If c is 60
+            If (p plus 4) is at most n and result of portal eqstr with (ptr plus p,4,"<!--",0) is 1
+                Increase p by 4
+                While (p plus 3) is at most n and result of portal eqstr with (ptr plus p,3,"-->",0) is 0
+                    Increase p by 1
+                End while
+                Increase p by 3
+                Continue
+            End if
+            If (p plus 15) is at most n and result of portal eqstr with (ptr plus p,15,"<!doctype html>",1) is 1
+                Increase p by 15
+                Continue
+            End if
+            Set p to result of portal html tag with (ptr,n,p,tmp)
+            If p is below 0
+                Run net clear bytes with (outptr plus 1024), 1024
+                Return
+            End if
+            If result of portal eqstr with (ptr plus result of mem read u64 with (tmp),result of mem read u64 with (tmp plus 8),"title",1) is 1
+                Set p to result of portal html span with (ptr,n,p,tmp)
+                If p is below 0
+                    Run net clear bytes with (outptr plus 1024), 1024
+                    Return
+                End if
+                Set p to result of portal html close with (ptr,n,p,tmp,"title")
+                If p is below 0
+                    Run net clear bytes with (outptr plus 1024), 1024
+                    Return
+                End if
+            End if
+            Continue
+        End if
+        If c is below 32 or c is greater than 126 or c is 32
+            Increase p by 1
+            Continue
+        End if
+        Set startval to p
+        Set validrun to 1
+        While p is below n
+            Set c to result of mem read u8 with (ptr plus p)
+            If c is 60 or c is below 32 or c is greater than 126 or (p minus startval) is at least 128
+                Break
+            End if
+            If c is 38 or c is 62
+                Set validrun to 0
+            End if
+            Increase p by 1
+        End while
+        Set endval to p
+        While endval is greater than startval and result of mem read u8 with (ptr plus endval minus 1) is 32
+            Decrease endval by 1
+        End while
+        If validrun is 1 and endval is greater than startval
+            If count is at least 24
+                Run mem write u64 with (outptr plus 1416), 1
+                Break
+            End if
+            Set rec to outptr plus 1032 plus count multiplied by 16
+            Run mem write u64 with rec, startval
+            Run mem write u64 with (rec plus 8), endval minus startval
+            Increase count by 1
+        End if
+    End while
+    Run mem write u64 with (outptr plus 1024), count
+    Run net clear bytes with tmp, 624
+End definition
+
+Define portal form inspect with ptr as whole number and n as whole number and origin as whole number and originlen as whole number and authflag as whole number and outptr as whole number returning whole number
+    Run net clear bytes with outptr, 2048
+    Set rc to result of portal form inspect core with (ptr,n,origin,originlen,authflag,outptr)
+    If rc is 0
+        Run net clear bytes with outptr, 2048
+    Otherwise
+        Run net clear bytes with (outptr plus 1024), 1024
+        Run portal form excerpts with ptr,n,outptr
+    End if
+    Return rc
+End definition

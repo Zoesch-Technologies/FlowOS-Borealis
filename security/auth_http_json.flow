@@ -1,0 +1,291 @@
+# Recovered strict synthetic token endpoint parser; caller-owned buffers.
+# Diagnostic only, not universal OAuth. Revalidate after environment reset.
+Define auth ascii label with ptr as whole number and n as whole number and label as text returning whole number
+    If n is not length of label
+        Return 0
+    End if
+    Set i to 0
+    While i is below n
+        If result of mem read u8 with (ptr plus i) is not byte (i plus 1) of label
+            Return 0
+        End if
+        Increase i by 1
+    End while
+    Return 1
+End definition
+Define auth token safe with ptr as whole number and n as whole number returning whole number
+    If n is below 1 or n is greater than 512
+        Return 0
+    End if
+    Set i to 0
+    While i is below n
+        Set c to result of mem read u8 with (ptr plus i)
+        If (c is below 65 or c is greater than 90) and (c is below 97 or c is greater than 122) and (c is below 48 or c is greater than 57) and c is not 45 and c is not 46 and c is not 95 and c is not 126
+            Return 0
+        End if
+        Increase i by 1
+    End while
+    Return 1
+End definition
+Define auth json ws with msg as whole number and n as whole number and pos as whole number returning whole number
+    While pos is below n
+        Set c to result of mem read u8 with (msg plus pos)
+        If c is not 32 and c is not 9 and c is not 10 and c is not 13
+            Break
+        End if
+        Increase pos by 1
+    End while
+    Return pos
+End definition
+Define auth json str with msg as whole number and n as whole number and pos as whole number and meta as whole number returning whole number
+    If pos is at least n or result of mem read u8 with (msg plus pos) is not 34
+        Return 0 minus 1
+    End if
+    Increase pos by 1
+    Set begin to pos
+    While pos is below n
+        Set c to result of mem read u8 with (msg plus pos)
+        If c is 34
+            Run mem write u64 with meta, begin
+            Run mem write u64 with (meta plus 8), (pos minus begin)
+            Return pos plus 1
+        End if
+        If c is below 32 or c is greater than 126 or c is 92 or pos minus begin is at least 512
+            Return 0 minus 1
+        End if
+        Increase pos by 1
+    End while
+    Return 0 minus 1
+End definition
+Define auth json num with msg as whole number and n as whole number and pos as whole number and meta as whole number returning whole number
+    If pos is at least n
+        Return 0 minus 1
+    End if
+    Set begin to pos
+    Set val to 0
+    While pos is below n
+        Set c to result of mem read u8 with (msg plus pos)
+        If c is below 48 or c is greater than 57
+            Break
+        End if
+        If pos minus begin is at least 5
+            Return 0 minus 1
+        End if
+        Set val to val multiplied by 10 plus c minus 48
+        Increase pos by 1
+    End while
+    If pos is begin or val is below 1 or (pos minus begin is greater than 1 and result of mem read u8 with (msg plus begin) is 48)
+        Return 0 minus 1
+    End if
+    Run mem write u64 with meta, val
+    Return pos
+End definition
+Define auth field id with ptr as whole number and n as whole number returning whole number
+    If result of auth ascii label with (ptr, n, "access_token") is 1
+        Return 1
+    Otherwise if result of auth ascii label with (ptr, n, "refresh_token") is 1
+        Return 2
+    Otherwise if result of auth ascii label with (ptr, n, "token_type") is 1
+        Return 3
+    Otherwise if result of auth ascii label with (ptr, n, "expires_in") is 1
+        Return 4
+    Otherwise if result of auth ascii label with (ptr, n, "refresh_expires_in") is 1
+        Return 5
+    Otherwise if result of auth ascii label with (ptr, n, "issuer") is 1
+        Return 6
+    Otherwise if result of auth ascii label with (ptr, n, "audience") is 1
+        Return 7
+    Otherwise if result of auth ascii label with (ptr, n, "scope") is 1
+        Return 8
+    End if
+    Return 0
+End definition
+Define auth json tokens with msg as whole number and n as whole number and registry as whole number and access as whole number and refresh as whole number and meta as whole number and scr as whole number returning whole number
+    Run auth wipe with access, 512
+    Run auth wipe with refresh, 512
+    Run auth wipe with meta, 32
+    If n is below 2 or n is greater than 4096 or registry is 0
+        Return 0
+    End if
+    Set pos to result of auth json ws with (msg, n, 0)
+    If pos is at least n or result of mem read u8 with (msg plus pos) is not 123
+        Return 0
+    End if
+    Increase pos by 1
+    Set seen to 0
+    Set count to 0
+    Set ao to 0
+    Set an to 0
+    Set ro to 0
+    Set rn to 0
+    Set ams to 0
+    Set rms to 0
+    While count is below 8
+        Set pos to result of auth json ws with (msg, n, pos)
+        Set pos to result of auth json str with (msg, n, pos, scr)
+        If pos is below 0
+            Return 0
+        End if
+        Set id to result of auth field id with (msg plus result of mem read u64 with (scr), result of mem read u64 with (scr plus 8))
+        If id is 0
+            Return 0
+        End if
+        Set mask to result of bshl with (1, id minus 1)
+        If result of band with (seen, mask) is not 0
+            Return 0
+        End if
+        Set seen to result of bor with (seen, mask)
+        Set pos to result of auth json ws with (msg, n, pos)
+        If pos is at least n or result of mem read u8 with (msg plus pos) is not 58
+            Return 0
+        End if
+        Set pos to result of auth json ws with (msg, n, pos plus 1)
+        If id is 4 or id is 5
+            Set pos to result of auth json num with (msg, n, pos, scr)
+            If pos is below 0
+                Return 0
+            End if
+            Set val to result of mem read u64 with (scr)
+            If id is 4
+                If val is greater than 900
+                    Return 0
+                End if
+                Set ams to val multiplied by 1000
+            Otherwise
+                If val is greater than 86400
+                    Return 0
+                End if
+                Set rms to val multiplied by 1000
+            End if
+        Otherwise
+            Set pos to result of auth json str with (msg, n, pos, scr)
+            If pos is below 0
+                Return 0
+            End if
+            Set off to result of mem read u64 with (scr)
+            Set size to result of mem read u64 with (scr plus 8)
+            If id is 1 or id is 2
+                If result of auth token safe with (msg plus off, size) is 0
+                    Return 0
+                End if
+                If id is 1
+                    Set ao to off
+                    Set an to size
+                Otherwise
+                    Set ro to off
+                    Set rn to size
+                End if
+            Otherwise if id is 3
+                If result of auth ascii label with (msg plus off, size, "Bearer") is 0
+                    Return 0
+                End if
+            Otherwise
+                Set regoff to (id minus 6) multiplied by 16
+                Set expectptr to result of mem read u64 with (registry plus regoff)
+                Set expectlen to result of mem read u64 with (registry plus regoff plus 8)
+                If expectptr is 0 or expectlen is below 1 or expectlen is greater than 512 or size is not expectlen or result of pqc ct eq with (msg plus off, expectptr, size) is 0
+                    Return 0
+                End if
+            End if
+        End if
+        Increase count by 1
+        Set pos to result of auth json ws with (msg, n, pos)
+        If pos is at least n
+            Return 0
+        End if
+        If count is below 8
+            If result of mem read u8 with (msg plus pos) is not 44
+                Return 0
+            End if
+        Otherwise
+            If result of mem read u8 with (msg plus pos) is not 125
+                Return 0
+            End if
+        End if
+        Increase pos by 1
+    End while
+    If seen is not 255 or result of auth json ws with (msg, n, pos) is not n or an is 0 or rn is 0 or ams is below 1000 or rms is below ams
+        Return 0
+    End if
+    Run auth copy with access, msg plus ao, an
+    Run auth copy with refresh, msg plus ro, rn
+    Run mem write u64 with meta, an
+    Run mem write u64 with (meta plus 8), rn
+    Run mem write u64 with (meta plus 16), ams
+    Run mem write u64 with (meta plus 24), rms
+    Return 1
+End definition
+Define auth http body with msg as whole number and n as whole number and meta as whole number returning whole number
+    Run pqc memzero with meta, 16
+    If n is below 19 or n is greater than 8192 or result of auth ascii label with (msg, 12, "HTTP/1.1 200") is 0 or result of net http response with (msg, n, meta) is not 200
+        Return 0
+    End if
+    Set ending to result of mem read u64 with (meta)
+    Set bodylen to result of mem read u64 with (meta plus 8)
+    If bodylen is below 2 or bodylen is greater than 4096
+        Return 0
+    End if
+    Set seen to 0
+    Set pos to 0
+    Set linestart to 0
+    While pos plus 1 is below ending
+        If result of mem read u8 with (msg plus pos) is 13 and result of mem read u8 with (msg plus pos plus 1) is 10
+            Set len to pos minus linestart
+            If len is 0
+                Break
+            End if
+            If linestart is not 0
+                Set fp to msg plus linestart
+                Set id to 0
+                Set prefixlen to 0
+                If result of net http field prefix with (fp, len, "content-length:") is 1
+                    Set id to 1
+                    Set prefixlen to 15
+                Otherwise if result of net http field prefix with (fp, len, "content-type:") is 1
+                    Set id to 2
+                    Set prefixlen to 13
+                Otherwise if result of net http field prefix with (fp, len, "cache-control:") is 1
+                    Set id to 3
+                    Set prefixlen to 14
+                Otherwise if result of net http field prefix with (fp, len, "pragma:") is 1
+                    Set id to 4
+                    Set prefixlen to 7
+                Otherwise if result of net http field prefix with (fp, len, "location:") is 1 or result of net http field prefix with (fp, len, "content-encoding:") is 1 or result of net http field prefix with (fp, len, "transfer-encoding:") is 1
+                    Return 0
+                End if
+                If id is greater than 0
+                    Set mask to result of bshl with (1, id minus 1)
+                    If result of band with (seen, mask) is not 0
+                        Return 0
+                    End if
+                    Set seen to result of bor with (seen, mask)
+                    Set pv to linestart plus prefixlen
+                    Set pe to pos
+                    While pv is below pe and (result of mem read u8 with (msg plus pv) is 32 or result of mem read u8 with (msg plus pv) is 9)
+                        Increase pv by 1
+                    End while
+                    While pe is greater than pv and (result of mem read u8 with (msg plus pe minus 1) is 32 or result of mem read u8 with (msg plus pe minus 1) is 9)
+                        Decrease pe by 1
+                    End while
+                    If id is 2 and result of auth ascii label with (msg plus pv, pe minus pv, "application/json") is 0
+                        Return 0
+                    End if
+                    If id is 3 and result of auth ascii label with (msg plus pv, pe minus pv, "no-store") is 0
+                        Return 0
+                    End if
+                    If id is 4 and result of auth ascii label with (msg plus pv, pe minus pv, "no-cache") is 0
+                        Return 0
+                    End if
+                End if
+            End if
+            Increase pos by 2
+            Set linestart to pos
+        Otherwise
+            Increase pos by 1
+        End if
+    End while
+    If seen is not 15
+        Return 0
+    End if
+    Return ending
+End definition

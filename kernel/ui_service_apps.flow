@@ -1,0 +1,466 @@
+# Read-only Files app and explicit HTTP diagnostics. All I/O is user-initiated.
+# Caller has validated 128 MiB ARM memory; files state occupies appbase+8192..16383.
+# Media file load uses separate bounded arena; no storage writes.
+# Storage directory records are FAT 8.3 metadata, never treated as executable.
+Define ui draw ascii bytes with ctx as whole number and ptr as whole number and n as whole number and x as whole number and y as whole number and col as whole number returning whole number
+    Set i to 0
+    Set nx to x
+    While i is below n
+        Set ch to result of mem read u8 with (ptr plus i)
+        If ch is below 32 or ch is greater than 126
+            Set ch to 46
+        End if
+        Set adv to result of gfx draw char with (ctx, nx, y, ch, col)
+        Increase nx by adv
+        Increase i by 1
+    End while
+    Return nx
+End definition
+
+Define ui fat name with ctx as whole number and rec as whole number and x as whole number and y as whole number and col as whole number returning whole number
+    Set n to 8
+    While n is greater than 0 and result of mem read u8 with (rec plus n minus 1) is 32
+        Decrease n by 1
+    End while
+    Set nx to result of ui draw ascii bytes with (ctx, rec, n, x, y, col)
+    Set ext to 3
+    While ext is greater than 0 and result of mem read u8 with (rec plus 8 plus ext minus 1) is 32
+        Decrease ext by 1
+    End while
+    If ext is greater than 0
+        Set adv to result of gfx draw char with (ctx, nx, y, 46, col)
+        Increase nx by adv
+        Set nx to result of ui draw ascii bytes with (ctx, (rec plus 8), ext, nx, y, col)
+    End if
+    Return nx
+End definition
+
+Define ui fat cluster with rec as whole number returning whole number
+    Return (result of band with (result of mem read u16 with (rec plus 20), 4095)) multiplied by 65536 plus (result of mem read u16 with (rec plus 26))
+End definition
+
+# Files state header (u64 fields): status +0, count +8, page +16,
+# cluster +24, depth +32, selection +40, preview bytes +48,
+# path stack +64..127, entries +256..2303, preview bytes +4096..8191.
+Define ui files state init with fs as whole number
+    Run net clear bytes with fs, 8192
+    Run mem write u64 with (fs plus 40), (0 minus 1)
+End definition
+
+Define ui files reload with fs as whole number and xs as whole number returning whole number
+    Set c to result of mem read u64 with (fs plus 24)
+    If c is 0
+        Set n to result of pi usb files scan root with (xs, (fs plus 256), 64)
+    Otherwise
+        Set n to result of pi usb files scan dir with (xs, c, (fs plus 256), 64)
+    End if
+    If n is below 0 or n is greater than 64 or result of mem read u64 with (xs plus 3400) is not 2
+        Run mem write u64 with fs, 2
+        Run mem write u64 with (fs plus 8), 0
+        Return 0
+    End if
+    Run mem write u64 with fs, 1
+    Run mem write u64 with (fs plus 8), n
+    Run mem write u64 with (fs plus 16), 0
+    Run mem write u64 with (fs plus 40), (0 minus 1)
+    Run net clear bytes with (fs plus 4096), 4096
+    Run mem write u64 with (fs plus 48), 0
+    Run media file reset with fs
+    Return 1
+End definition
+
+Define ui files launch with fs as whole number and xs as whole number returning whole number
+    Run ui files state init with fs
+    If result of mem read u64 with (result of bss addr plus 24992) is not 1
+        Run mem write u64 with fs, 2
+        Return 0
+    End if
+    If result of pi usb files open with (xs) is 0
+        Run mem write u64 with fs, 2
+        Return 0
+    End if
+    Return result of ui files reload with (fs, xs)
+End definition
+
+Define ui files preview allowed with rec as whole number returning whole number
+    # No binaries and no credential file. Explicit bounded text preview only.
+    Set ext0 to result of mem read u8 with (rec plus 8)
+    Set ext1 to result of mem read u8 with (rec plus 9)
+    Set ext2 to result of mem read u8 with (rec plus 10)
+    If ext0 is 84 and ext1 is 88 and ext2 is 84
+        Return 1
+    Otherwise if ext0 is 67 and ext1 is 70 and ext2 is 71
+        Return 1
+    Otherwise if ext0 is 73 and ext1 is 78 and ext2 is 73
+        Return 1
+    Otherwise if ext0 is 76 and ext1 is 79 and ext2 is 71
+        Return 1
+    Otherwise if ext0 is 77 and ext1 is 68 and ext2 is 32
+        Return 1
+    End if
+    Return 0
+End definition
+
+Define ui files click with fs as whole number and xs as whole number and mx as whole number and my as whole number and w as whole number and h as whole number returning whole number
+    If result of ui point inside with (mx, my, 120, 58, 100, 34) is 1
+        If result of mem read u64 with (fs) is 1
+            Set ok to result of ui files reload with (fs, xs)
+            Return 1
+        End if
+        Set ok to result of ui files launch with (fs, xs)
+        Return 1
+    End if
+    If result of mem read u64 with (fs) is not 1
+        Return 0
+    End if
+    Set depth to result of mem read u64 with (fs plus 32)
+    If result of ui point inside with (mx, my, 232, 58, 100, 34) is 1 and depth is greater than 0
+        Decrease depth by 1
+        Run mem write u64 with (fs plus 32), depth
+        Run mem write u64 with (fs plus 24), (result of mem read u64 with (fs plus 64 plus depth multiplied by 8))
+        Set ok to result of ui files reload with (fs, xs)
+        Return 1
+    End if
+    Set page to result of mem read u64 with (fs plus 16)
+    Set n to result of mem read u64 with (fs plus 8)
+    If result of ui point inside with (mx, my, 344, 58, 100, 34) is 1 and page is greater than 0
+        Decrease page by 1
+        Run mem write u64 with (fs plus 16), page
+        Return 1
+    End if
+    If result of ui point inside with (mx, my, 456, 58, 100, 34) is 1 and (page plus 1) multiplied by 14 is below n
+        Increase page by 1
+        Run mem write u64 with (fs plus 16), page
+        Return 1
+    End if
+    If result of mem read u64 with (fs plus 152) is 1 and result of mem read u64 with (fs plus 144) is 6
+        Set rx to result of idiv with (w,2) plus 6
+        Set currentframe to result of mem read u64 with (fs plus 184)
+        If result of ui point inside with (mx,my,rx,522,118,32) is 1
+            Return result of media file seek with (fs,(currentframe minus 1))
+        Otherwise if result of ui point inside with (mx,my,(rx plus 130),522,118,32) is 1
+            Return result of media file seek with (fs,(currentframe plus 1))
+        End if
+    End if
+    If mx is below 24 or mx is greater than (result of idiv with (w, 2)) or my is below 152 or my is at least 152 plus 14 multiplied by 26
+        Return 0
+    End if
+    Set i to page multiplied by 14 plus result of idiv with ((my minus 152), 26)
+    If i is at least n
+        Return 0
+    End if
+    Set rec to fs plus 256 plus i multiplied by 32
+    Set attr to result of mem read u8 with (rec plus 11)
+    Set c to result of ui fat cluster with (rec)
+    If result of band with (attr, 16) is not 0
+        If depth is at least 8 or c is below 2
+            Return 0
+        End if
+        # Refuse dot/dot-dot, which are handled by Up.
+        If result of mem read u8 with (rec) is 46
+            Return 0
+        End if
+        Run mem write u64 with (fs plus 64 plus depth multiplied by 8), (result of mem read u64 with (fs plus 24))
+        Run mem write u64 with (fs plus 32), (depth plus 1)
+        Run mem write u64 with (fs plus 24), c
+        Set ok to result of ui files reload with (fs, xs)
+        Return 1
+    End if
+    Run mem write u64 with (fs plus 40), i
+    Run net clear bytes with (fs plus 4096), 4096
+    Run mem write u64 with (fs plus 48), 0
+    Run media file reset with fs
+    Set media rc to result of media file load with (fs,xs,rec)
+    If media rc is not 0
+        Return 1
+    End if
+    Set bytes to result of mem read u32 with (rec plus 28)
+    If bytes is greater than 0 and bytes is at most 4096 and c is at least 2 and result of ui files preview allowed with (rec) is 1
+        Set got to result of pi usb files read with (xs, c, bytes, (fs plus 4096), 4096)
+        If got is at most 4096 and got is greater than 0
+            Run mem write u64 with (fs plus 48), got
+        End if
+    End if
+    Return 1
+End definition
+
+Define ui draw files view with ctx as whole number and fs as whole number
+    Run ui draw files media with ctx,fs,0
+End definition
+Define ui draw media view with ctx as whole number and fs as whole number
+    Run ui draw files media with ctx,fs,1
+End definition
+Define ui draw files media with ctx as whole number and fs as whole number and media mode as whole number
+    If media mode is 1
+        Run ui app base with ctx, "FlowMedia - native media preview"
+    Otherwise
+        Run ui app base with ctx, "Files - USB boot partition"
+    End if
+    Set w to result of mem read u64 with (ctx plus 16)
+    Set white to result of gfx rgb with (ctx, 15660543)
+    Set muted to result of gfx rgb with (ctx, 10995919)
+    Set mint to result of gfx rgb with (ctx, 4911780)
+    Run ui draw pill with ctx, 120, 58, 100, 34, 2195140, 15660543, "Refresh"
+    Run ui draw pill with ctx, 232, 58, 100, 34, 1188918, 15660543, "Up"
+    Run ui draw pill with ctx, 344, 58, 100, 34, 1188918, 15660543, "Previous"
+    Run ui draw pill with ctx, 456, 58, 100, 34, 1188918, 15660543, "Next"
+    Set listw to result of idiv with (w, 2) minus 48
+    If result of mem read u64 with (fs) is not 1
+        Run gfx draw str2x with ctx, 32, 132, "USB storage not mounted", white
+        Run gfx draw str with ctx, 32, 174, "The native read-only driver could not mount FAT32. Refresh to retry.", muted
+        Run gfx draw str with ctx, 32, 208, "No sectors were written.", muted
+        Run gfx draw str with ctx, 32, 242, "Storage status:", muted
+        Set nx to result of gfx draw dec with (ctx, 152, 242, (result of mem read u64 with (33558528 plus 3184)), white)
+        Run gfx draw str with ctx, (nx plus 16), 242, "FAT status:", muted
+        Set nx to result of gfx draw dec with (ctx, (nx plus 115), 242, (result of mem read u64 with (33558528 plus 3400)), white)
+        Run gfx present view with ctx
+        Return
+    End if
+    Run gfx draw str with ctx, 28, 122, "Name  (read-only FAT32; click a folder to open)", mint
+    Set n to result of mem read u64 with (fs plus 8)
+    Set page to result of mem read u64 with (fs plus 16)
+    Set select to result of mem read u64 with (fs plus 40)
+    Set r to 0
+    While r is below 14 and page multiplied by 14 plus r is below n
+        Set i to page multiplied by 14 plus r
+        Set py to 152 plus r multiplied by 26
+        Set rec to fs plus 256 plus i multiplied by 32
+        Set shade to 1188918
+        If i is select
+            Set shade to 2195140
+        Otherwise if result of band with (r, 1) is 1
+            Set shade to 859454
+        End if
+        Run gfx fill rect with ctx, 24, py, listw, 25, (result of gfx rgb with (ctx, shade))
+        Set nx to result of ui fat name with (ctx, rec, 38, (py plus 6), white)
+        Set attr to result of mem read u8 with (rec plus 11)
+        If result of band with (attr, 16) is not 0
+            Run gfx draw str with ctx, (listw minus 60), (py plus 6), "Folder", mint
+        Otherwise
+            Set nx to result of gfx draw dec with (ctx, (listw minus 76), (py plus 6), (result of mem read u32 with (rec plus 28)), muted)
+        End if
+        Increase r by 1
+    End while
+    Set rx to result of idiv with (w, 2) plus 6
+    If media mode is 1
+        Run gfx draw str2x with ctx, rx, 122, "Media viewer", white
+        Run gfx draw str with ctx, rx, 570, "Images, PCM WAV and MJPEG AVI. 64 KiB max.", muted
+        Run gfx draw str with ctx, rx, 594, "AVI manual frame preview; playback not enabled.", muted
+        Run gfx draw str with ctx, rx, 618, "Images: 256x256 max. PCM WAV: 8-48 kHz.", muted
+    Otherwise
+        Run gfx draw str2x with ctx, rx, 122, "File details", white
+    End if
+    If select is at least 0 and select is below n
+        Set rec to fs plus 256 plus select multiplied by 32
+        Set nx to result of ui fat name with (ctx, rec, rx, 158, mint)
+        Run gfx draw str with ctx, rx, 188, "Bytes:", muted
+        Set nx to result of gfx draw dec with (ctx, (rx plus 75), 188, (result of mem read u32 with (rec plus 28)), white)
+        Set len to result of mem read u64 with (fs plus 48)
+        Set media status to result of mem read u64 with (fs plus 152)
+        If media status is 1 and result of mem read u64 with (fs plus 144) is 6
+            Set iw to result of mem read u64 with (fs plus 128)
+            Set ih to result of mem read u64 with (fs plus 136)
+            Run gfx draw str with ctx,rx,214,"MJPEG frame:",mint
+            Set nx to result of gfx draw dec with (ctx,(rx plus 125),214,(result of mem read u64 with (fs plus 184) plus 1),white)
+            Run gfx draw str with ctx,nx,214,"/",white
+            Set nx to result of gfx draw dec with (ctx,(nx plus 12),214,(result of mem read u64 with (fs plus 160)),white)
+            Run gfx draw str with ctx,(nx plus 24),214,"Time ms:",muted
+            Set nx to result of gfx draw dec with (ctx,(nx plus 110),214,(result of mem read u64 with (fs plus 192)),white)
+            Run gfx draw str with ctx,rx,236,"Rate/scale:",muted
+            Set nx to result of gfx draw dec with (ctx,(rx plus 125),236,(result of mem read u64 with (fs plus 176)),white)
+            Run gfx draw str with ctx,nx,236,"/",white
+            Set nx to result of gfx draw dec with (ctx,(nx plus 12),236,(result of mem read u64 with (fs plus 168)),white)
+            Run gfx draw str with ctx,(rx plus 260),236,"Length ms:",muted
+            Set nx to result of gfx draw dec with (ctx,(rx plus 365),236,(result of mem read u64 with (fs plus 200)),white)
+            Run gfx fill rect with ctx,rx,260,iw,ih,(result of gfx rgb with (ctx,1185830))
+            Run media draw bitmap with ctx,(result of media file output with (fs)),(fs plus 128),rx,260
+            Set prevcol to 2195140
+            Set nextcol to 2195140
+            If result of mem read u64 with (fs plus 184) is 0
+                Set prevcol to 1188918
+            End if
+            If result of mem read u64 with (fs plus 184) plus 1 is result of mem read u64 with (fs plus 160)
+                Set nextcol to 1188918
+            End if
+            Run ui draw pill with ctx,rx,522,118,32,prevcol,15660543,"Prev frame"
+            Run ui draw pill with ctx,(rx plus 130),522,118,32,nextcol,15660543,"Next frame"
+        Otherwise if media status is 1 and result of mem read u64 with (fs plus 144) is 5
+            Run gfx draw str with ctx,rx,220,"Native PCM WAV decoded (no playback).",mint
+            Run gfx draw str with ctx,rx,248,"Sample rate (Hz):",muted
+            Set nx to result of gfx draw dec with (ctx,(rx plus 180),248,(result of mem read u64 with (fs plus 128)),white)
+            Run gfx draw str with ctx,rx,276,"Channels:",muted
+            Set nx to result of gfx draw dec with (ctx,(rx plus 180),276,(result of mem read u64 with (fs plus 136)),white)
+            Run gfx draw str with ctx,rx,304,"Input bit depth:",muted
+            Set nx to result of gfx draw dec with (ctx,(rx plus 180),304,(result of mem read u64 with (fs plus 160)),white)
+            Run gfx draw str with ctx,rx,332,"Frames:",muted
+            Set nx to result of gfx draw dec with (ctx,(rx plus 180),332,(result of mem read u64 with (fs plus 168)),white)
+            Run gfx draw str with ctx,rx,360,"Duration (ms):",muted
+            Set nx to result of gfx draw dec with (ctx,(rx plus 180),360,(result of mem read u64 with (fs plus 176)),white)
+            Run gfx draw str with ctx,rx,388,"Decoded PCM16 bytes:",muted
+            Set nx to result of gfx draw dec with (ctx,(rx plus 220),388,(result of mem read u64 with (fs plus 184)),white)
+            Run gfx draw str with ctx,rx,416,"Peak PCM16 level:",muted
+            Set nx to result of gfx draw dec with (ctx,(rx plus 180),416,(result of mem read u64 with (fs plus 192)),white)
+        Otherwise if media status is 1
+            Set iw to result of mem read u64 with (fs plus 128)
+            Set ih to result of mem read u64 with (fs plus 136)
+            Run gfx draw str with ctx, rx, 220, "Native read-only image:", mint
+            Set nx to result of gfx draw dec with (ctx, (rx plus 220), 220, iw, white)
+            Run gfx draw str with ctx, nx, 220, "x", white
+            Set nx to result of gfx draw dec with (ctx, (nx plus 12), 220, ih, white)
+            Run gfx fill rect with ctx, rx, 246, iw, ih, (result of gfx rgb with (ctx, 1185830))
+            Run media draw bitmap with ctx, (result of media file output with (fs)), (fs plus 128), rx, 246
+        Otherwise if media status is 2
+            Run gfx draw str with ctx, rx, 220, "Unsupported image/WAV/MJPEG AVI encoding.", muted
+        Otherwise if media status is 3
+            Run gfx draw str with ctx, rx, 220, "Malformed media rejected.", muted
+        Otherwise if media status is 4
+            Run gfx draw str with ctx, rx, 220, "File/decode exceeds supported safety limits.", muted
+        Otherwise if media status is 5
+            Run gfx draw str with ctx, rx, 220, "Read failed; no partial media shown.", muted
+        Otherwise if media status is 6
+            Run gfx draw str with ctx, rx, 220, "Protected or hidden record; preview blocked.", muted
+        Otherwise if len is greater than 0
+            Run gfx draw str with ctx, rx, 220, "Read-only text preview:", muted
+            Set x to rx
+            Set y to 246
+            Set i to 0
+            While i is below len and y is below 500
+                Set ch to result of mem read u8 with (fs plus 4096 plus i)
+                If ch is 10
+                    Set x to rx
+                    Increase y by 20
+                Otherwise if ch is not 13
+                    If ch is below 32 or ch is greater than 126
+                        Set ch to 46
+                    End if
+                    Set adv to result of gfx draw char with (ctx, x, y, ch, white)
+                    Increase x by adv
+                    If x is greater than w minus 28
+                        Set x to rx
+                        Increase y by 20
+                    End if
+                End if
+                Increase i by 1
+            End while
+        Otherwise
+            Run gfx draw str with ctx, rx, 220, "No preview (unsupported, oversized or unavailable).", muted
+        End if
+    Otherwise
+        Run gfx draw str with ctx, rx, 158, "Select an image, WAV, MJPEG AVI or text file.", muted
+    End if
+    Run gfx present view with ctx
+End definition
+
+# FlowBrowser diagnostic interface: only explicit, non-sensitive HTTP test.
+# No URL entry, JavaScript, credentials, TLS claims or untrusted code execution.
+Define ui draw browser diagnostic with ctx as whole number and wifi st as whole number and work as whole number
+    Run ui app base with ctx, "FlowBrowser - network diagnostic"
+    Set w to result of mem read u64 with (ctx plus 16)
+    Set white to result of gfx rgb with (ctx, 15660543)
+    Set muted to result of gfx rgb with (ctx, 10995919)
+    Set mint to result of gfx rgb with (ctx, 4911780)
+    Run gfx draw str with ctx, 28, 64, "HTTP test / HTTPS readiness. Do not enter private information.", white
+    Run ui draw pill with ctx, 28, 100, 146, 34, 2195140, 15660543, "Test HTTP"
+    Run ui draw pill with ctx, 188, 100, 120, 34, 1188918, 15660543, "Cancel"
+    Run ui draw pill with ctx, 322, 100, 150, 34, 2195140, 15660543, "Test HTTPS"
+    Set phase to result of brcm services status with (work)
+    Run gfx draw str with ctx, 28, 156, "Status:", muted
+    If phase is 0
+        Run gfx draw str with ctx, 110, 156, "Ready. T: HTTP. H: HTTPS readiness.", white
+    Otherwise if phase is 1
+        Run gfx draw str with ctx, 110, 156, "Resolving DNS server address...", white
+    Otherwise if phase is 2
+        Run gfx draw str with ctx, 110, 156, "Resolving example.com...", white
+    Otherwise if phase is 3
+        Run gfx draw str with ctx, 110, 156, "Resolving destination route...", white
+    Otherwise if phase is 4
+        Run gfx draw str with ctx, 110, 156, "TCP / HTTP exchange underway...", white
+    Otherwise if phase is 5
+        Run gfx draw str with ctx, 110, 156, "HTTP response validated; status:", mint
+        Set nx to result of gfx draw dec with (ctx, 360, 156, (result of brcm services http code with (work)), mint)
+    Otherwise if phase is 6
+        If result of brcm services error with (work) is 10
+            Run gfx draw str with ctx, 110, 156, "HTTPS trust, time and entropy not ready.", muted
+            Run gfx draw str with ctx, 28, 210, "No HTTPS connection or credentials sent.", white
+        Otherwise
+            Run gfx draw str with ctx, 110, 156, "HTTP diagnostic failed. Code:", muted
+            Set nx to result of gfx draw dec with (ctx, 373, 156, (result of brcm services error with (work)), white)
+        End if
+    Otherwise
+        Run gfx draw str with ctx, 110, 156, "Cancelled.", muted
+    End if
+    If result of mem read u64 with (wifi st plus 56) is not 3
+        Run gfx draw str with ctx, 28, 184, "Wi-Fi is not authenticated. Check Settings.", muted
+    End if
+    If phase is 5 and result of brcm portal mode with (work) is 1
+        Run gfx draw str with ctx, 28, 202, "Portal check complete; see Wi-Fi Settings.", muted
+    Otherwise if phase is 5
+        Set len to result of brcm services http count with (work)
+        Run gfx draw str with ctx, 28, 202, "Received bytes:", muted
+        Set nx to result of gfx draw dec with (ctx, 160, 202, len, mint)
+        Run gfx draw str with ctx, 28, 230, "Raw printable response (not a rendered webpage):", white
+        If len is greater than 2048
+            Set len to 2048
+        End if
+        Set src to result of brcm services http data with (work)
+        Set i to 0
+        Set x to 28
+        Set y to 260
+        While i is below len and y is below 640
+            Set ch to result of mem read u8 with (src plus i)
+            If ch is 10
+                Set x to 28
+                Increase y by 20
+            Otherwise if ch is not 13
+                If ch is below 32 or ch is greater than 126
+                    Set ch to 46
+                End if
+                Set adv to result of gfx draw char with (ctx, x, y, ch, white)
+                Increase x by adv
+                If x is greater than w minus 28
+                    Set x to 28
+                    Increase y by 20
+                End if
+            End if
+            Increase i by 1
+        End while
+    End if
+    Run gfx present view with ctx
+End definition
+
+# Explicit Notes Save/Load. Only the reserved, verified VaultFS journal
+# is writable. Failed load preserves current text using a scratch buffer.
+Define ui note storage action with appbase as whole number and xs as whole number and action as whole number returning whole number
+    # Guard the dedicated app region before touching its status or scratch.
+    If appbase is not 117440512 or result of mem read u64 with (result of bss addr plus 25184) is below 134217728
+        Return 0
+    End if
+    If result of mem read u64 with (result of bss addr plus 24992) is not 1
+        Run mem write u64 with (appbase plus 216), 3
+        Return 0
+    End if
+    If action is 2
+        Set n to result of mem read u64 with (appbase plus 128)
+        If n is at least 0 and n is at most 1536
+            If result of pi usb notes commit with (xs, (appbase plus 256), n) is 1
+                Run mem write u64 with (appbase plus 216), 1
+                Return 1
+            End if
+        End if
+    Otherwise if action is 3
+        Set temp to appbase plus 4224
+        Run net clear bytes with temp, 1536
+        Set got to result of pi usb notes load with (xs, temp, 1536)
+        If got is at least 0 and got is at most 1536
+            Run net clear bytes with (appbase plus 256), 1536
+            Run net copy bytes with (appbase plus 256), temp, got
+            Run mem write u64 with (appbase plus 128), got
+            Run mem write u64 with (appbase plus 216), 2
+            Run net clear bytes with temp, 1536
+            Return 1
+        End if
+        Run net clear bytes with temp, 1536
+    End if
+    Run mem write u64 with (appbase plus 216), 3
+    Return 0
+End definition

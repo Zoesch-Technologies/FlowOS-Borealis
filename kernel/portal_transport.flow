@@ -1,0 +1,176 @@
+# Explicit single-client fixed example.com HTTP sign-in detection mode.
+# +232 portal state pointer,+240 epoch,+248 ticket,+256 mode,+264 captured.
+# TLS +176..231 untouched. No expected oracle, 2xx unverified.
+Define brcm portal mode with work as whole number returning whole number
+    Return result of mem read u64 with (result of brcm services base with (work) plus 256)
+End definition
+
+Define brcm portal binding clear with s as whole number
+    Run net clear bytes with (s plus 232), 40
+End definition
+
+Define brcm portal link reset with work as whole number and pst as whole number
+    Set s to result of brcm services base with (work)
+    If result of mem read u64 with (s plus 256) is 1 and result of mem read u64 with (s plus 232) is pst
+        Run brcm services cancel with work
+        Run brcm portal binding clear with s
+    End if
+    Set epoch to 1
+    If result of mem read u64 with (pst) is 1347375700
+        Set epoch to (result of mem read u64 with (pst plus 8)) plus 1
+    End if
+    Run portal init with pst
+    Run mem write u64 with (pst plus 8), epoch
+    Run net clear bytes with (pst plus 2048), 2048
+    Run ui portal reset with (pst plus 4096)
+End definition
+
+Define brcm portal sync with wifi st as whole number and work as whole number and pst as whole number and now as whole number
+    Set s to result of brcm services base with (work)
+    If result of mem read u64 with (pst) is not 1347375700
+        Run portal init with pst
+    End if
+    Set link to 0
+    Set ready to 0
+    Set addr to 0
+    Set recepoch to result of wifi recovery epoch with (work)
+    Set recnow to result of wifi recovery now
+    If result of mem read u64 with (wifi st plus 56) is 3 and result of mem read u64 with (wifi st plus 104) is 6
+        Set link to 1
+        Set addr to result of mem read u64 with (wifi st plus 96)
+        If addr is not 0 and recepoch is greater than 0 and recnow is at least 0 and result of wifi recovery usable with (wifi st,work,recnow) is 1
+            Set ready to 1
+        Otherwise
+            Set addr to 0
+        End if
+    End if
+    Set epoch to result of mem read u64 with (pst plus 8)
+    If epoch is below 1
+        Set epoch to 1
+    End if
+    If link is not result of mem read u64 with (pst plus 16) or ready is not result of mem read u64 with (pst plus 24) or addr is not result of mem read u64 with (pst plus 152) or recepoch is not result of mem read u64 with (pst plus 168)
+        Increase epoch by 1
+        Run portal link state with pst, epoch, link, ready
+        Run net clear bytes with (pst plus 2048), 2048
+        Run ui portal reset with (pst plus 4096)
+        Run mem write u64 with (pst plus 152), addr
+        Run mem write u64 with (pst plus 168), recepoch
+    Otherwise
+        Run portal link state with pst, epoch, link, ready
+    End if
+End definition
+
+Define brcm portal check idle with s as whole number returning whole number
+    Set phase to result of mem read u64 with (s)
+    If (phase is at least 1 and phase is at most 4) or result of mem read u64 with (s plus 144) is 1
+        Return 0
+    End if
+    Set ts to result of net tcp state with (s plus 512)
+    If ts is at least 1 and ts is at most 8
+        Return 0
+    End if
+    Return 1
+End definition
+
+Define brcm portal check start with wifi st as whole number and work as whole number and pst as whole number returning whole number
+    Set now to result of wifi recovery now
+    Run brcm portal sync with wifi st, work, pst, now
+    Set epoch to result of mem read u64 with (pst plus 8)
+    Set s to result of brcm services base with (work)
+    If result of portal usable with (pst,epoch) is 0 or result of brcm portal check idle with (s) is 0
+        Return 0
+    End if
+    Set ticket to result of mem read u64 with (pst plus 160) plus 1
+    Run mem write u64 with (pst plus 160), ticket
+    If result of portal probe begin with (pst,epoch,now,ticket) is 0
+        Return 0
+    End if
+    Run net clear bytes with (pst plus 2048), 2048
+    Run ui portal reset with (pst plus 4096)
+    If result of brcm services http start with (wifi st, work) is 0
+        Set ign to result of portal probe failed with (pst,epoch,(result of wifi recovery now),ticket)
+        Return 0
+    End if
+    Run mem write u64 with (s plus 232), pst
+    Run mem write u64 with (s plus 240), epoch
+    Run mem write u64 with (s plus 248), ticket
+    Run mem write u64 with (s plus 256), 1
+    Run mem write u64 with (s plus 264), 0
+    Run mem write u64 with (s plus 40), result of mem read u64 with (pst plus 80)
+    Return 1
+End definition
+
+# Called only when actual existing TCP stream has closed cleanly.
+# Stage only an actual accepted HTTP511 text/html form as a read-only preview.
+Define brcm portal capture with s as whole number and tcb as whole number and now as whole number returning whole number
+    If result of mem read u64 with (s plus 256) is not 1 or result of mem read u64 with (s plus 264) is not 0 or result of mem read u64 with (s plus 176) is not 0 or result of net tcp state with (tcb) is not 6 or result of mem read u64 with (tcb plus 64) is not 0
+        Return 0
+    End if
+    Set pst to result of mem read u64 with (s plus 232)
+    If pst is 0
+        Return 0
+    End if
+    Set epoch to result of mem read u64 with (s plus 240)
+    Set ticket to result of mem read u64 with (s plus 248)
+    Set n to result of mem read u64 with (tcb plus 104)
+    Run mem write u64 with (s plus 264), 1
+    Run mem write u64 with (s plus 120), 0
+    Run mem write u64 with (s plus 128), 0
+    Run mem write u64 with (s plus 136), 0
+    If n is below 1 or n is greater than 8192
+        Return result of portal probe failed with (pst,epoch,now,ticket)
+    End if
+    Set v to result of portal probe finish with (pst,epoch,now,ticket,tcb plus 1024,n,0,0,0)
+    Set mt to pst plus 1280
+    If v is not 0
+        Run mem write u64 with (s plus 120), result of mem read u64 with (mt)
+    End if
+    # ONLY actual completed 511 HTML. Redirects never fetched/followed,
+    # ordinary HTTP content never masquerades as a portal form.
+    If v is 8 and result of mem read u64 with (mt) is 511 and result of mem read u64 with (mt plus 72) is 1
+        Set off to result of mem read u64 with (mt plus 8)
+        Set len to result of mem read u64 with (mt plus 16)
+        If off is at most n and len is at least 1 and len is at most n minus off
+            Set originptr to pst plus 1792
+            Set origin to "http://example.com/"
+            Set i to 0
+            While i is below length of origin
+                Run mem write u8 with (originptr plus i), byte (i plus 1) of origin
+                Increase i by 1
+            End while
+            If result of portal form inspect with (tcb plus 1024 plus off,len,originptr,i,0,pst plus 2048) is 1
+                Set ign to result of ui portal load with (pst plus 4096,tcb plus 1024 plus off,len,pst plus 2048)
+            End if
+            Run net clear bytes with originptr, 256
+            Run net clear bytes with (pst plus 2048), 2048
+        End if
+    End if
+    Run net clear bytes with (tcb plus 1024), n
+    Return v
+End definition
+
+Define brcm portal check tick with wifi st as whole number and work as whole number and pst as whole number
+    Set s to result of brcm services base with (work)
+    Set now to result of wifi recovery now
+    Run brcm portal sync with wifi st, work, pst, now
+    Run portal probe tick with pst, now
+    If result of mem read u64 with (s plus 256) is not 1 or result of mem read u64 with (s plus 232) is not pst
+        Return
+    End if
+    Set epoch to result of mem read u64 with (s plus 240)
+    Set ticket to result of mem read u64 with (s plus 248)
+    If result of portal usable with (pst,epoch) is 0
+        Run brcm services cancel with work
+        Run brcm portal binding clear with s
+        Return
+    End if
+    Set phase to result of mem read u64 with (s)
+    If phase is 6
+        Set ign to result of portal probe failed with (pst,epoch,now,ticket)
+    Otherwise if phase is 7
+        Run portal probe cancel with pst
+    End if
+    If result of mem read u64 with (pst plus 32) is 6 and result of portal reason with (pst) is 4
+        Run brcm services cancel with work
+    End if
+End definition

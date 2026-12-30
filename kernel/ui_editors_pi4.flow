@@ -1,0 +1,1150 @@
+# Native FlowCode / FlowWord editors. Adapted from FlowOS original
+# ui_flowcode.flow syntax palette, workspace tabs and ui_word.flow's paper/
+# formatting toolbar. This port stores real editable session documents.
+# Caller supplies 32 KiB zeroed, 8-byte aligned state (appbase+32768).
+# +0 active code tab; +32..63 lengths; +64..95 carets; +128 bold;
+# +136 underline; +144 align (0 left,1 center,2 right); +152 large font;
+# +160 runner status (0 idle,1 success,2 error,3 limit); +168 output count;
+# +176 error line; +184 omitted output count.
+# +256..16639 four 4096-byte buffers (3 FlowCode files, 1 Word document).
+# +17408..18431 eight 128-byte output lines; +18432..19199 16 vars x48.
+# No disk persistence, Office format, compiler, or cryptographic-signing claim.
+
+Define ed doc with st as whole number and id as whole number returning whole number
+    If id is 11
+        Return 3
+    End if
+    Return result of mem read u64 with (st)
+End definition
+
+Define ed buf with st as whole number and doc as whole number returning whole number
+    Return st plus 256 plus doc multiplied by 4096
+End definition
+
+Define ed len with st as whole number and doc as whole number returning whole number
+    Return result of mem read u64 with (st plus 32 plus doc multiplied by 8)
+End definition
+
+Define ed caret with st as whole number and doc as whole number returning whole number
+    Return result of mem read u64 with (st plus 64 plus doc multiplied by 8)
+End definition
+
+Define ed caret move with st as whole number and doc as whole number and cp as whole number
+    Set n to result of ed len with (st, doc)
+    If cp is below 0
+        Set cp to 0
+    End if
+    If cp is greater than n
+        Set cp to n
+    End if
+    Run mem write u64 with (st plus 64 plus doc multiplied by 8), cp
+End definition
+
+Define ed seed line with st as whole number and doc as whole number and line as text
+    Set ptr to result of ed buf with (st, doc)
+    Set n to result of ed len with (st, doc)
+    If n is at least 4095
+        Return
+    End if
+    Set i to 1
+    While i is at most length of line and n is below 4094
+        Run mem write u8 with (ptr plus n), (byte i of line)
+        Increase n by 1
+        Increase i by 1
+    End while
+    Run mem write u8 with (ptr plus n), 10
+    Increase n by 1
+    Run mem write u64 with (st plus 32 plus doc multiplied by 8), n
+    Run mem write u8 with (ptr plus n), 0
+End definition
+
+Define ui editor init with st as whole number
+    Run pqc memzero with st, 32768
+    Run ed seed line with st, 0, "# FlowOS - Native Flow app"
+    Run ed seed line with st, 0, "Set total to 0"
+    Run ed seed line with st, 0, "Set step to 1"
+    Run ed seed line with st, 0, "Repeat 10 times"
+    Run ed seed line with st, 0, "    Increase total by step"
+    Run ed seed line with st, 0, "    Increase step by 1"
+    Run ed seed line with st, 0, "End repeat"
+    Run ed seed line with st, 0, "Increase total by 45"
+    Run ed seed line with st, 0, "Say \"Computed result: \" followed by total"
+    Run ed seed line with st, 1, "# FlowCode Math Benchmark (Powers & Series)"
+    Run ed seed line with st, 1, "Set acc to 1"
+    Run ed seed line with st, 1, "Repeat 8 times"
+    Run ed seed line with st, 1, "    Increase acc by acc"
+    Run ed seed line with st, 1, "End repeat"
+    Run ed seed line with st, 1, "Say \"2^8 = \" followed by acc"
+    Run ed seed line with st, 2, "# FlowOS standard library source (edit only in this subset runner)"
+    Run ed seed line with st, 2, "Export Define flow version returning text"
+    Run ed seed line with st, 2, "    Return \"FlowOS Native Runtime\""
+    Run ed seed line with st, 2, "End definition"
+End definition
+
+Define ed insert with st as whole number and doc as whole number and ch as whole number returning whole number
+    Set ptr to result of ed buf with (st, doc)
+    Set n to result of ed len with (st, doc)
+    Set cp to result of ed caret with (st, doc)
+    If n is at least 4095 or cp is greater than n
+        Return 0
+    End if
+    Set i to n
+    While i is greater than cp
+        Run mem write u8 with (ptr plus i), (result of mem read u8 with (ptr plus i minus 1))
+        Decrease i by 1
+    End while
+    Run mem write u8 with (ptr plus cp), ch
+    Run mem write u8 with (ptr plus n plus 1), 0
+    Run mem write u64 with (st plus 32 plus doc multiplied by 8), (n plus 1)
+    Run ed caret move with st, doc, (cp plus 1)
+    If doc is below 3
+        Run mem write u64 with (st plus 160), 0
+        Run mem write u64 with (st plus 168), 0
+        Run mem write u64 with (st plus 184), 0
+    End if
+    Return 1
+End definition
+
+Define ed erase with st as whole number and doc as whole number returning whole number
+    Set ptr to result of ed buf with (st, doc)
+    Set n to result of ed len with (st, doc)
+    Set cp to result of ed caret with (st, doc)
+    If cp is below 1 or cp is greater than n
+        Return 0
+    End if
+    Set i to cp minus 1
+    While i is below n
+        Run mem write u8 with (ptr plus i), (result of mem read u8 with (ptr plus i plus 1))
+        Increase i by 1
+    End while
+    Run mem write u8 with (ptr plus n minus 1), 0
+    Run mem write u64 with (st plus 32 plus doc multiplied by 8), (n minus 1)
+    Run ed caret move with st, doc, (cp minus 1)
+    If doc is below 3
+        Run mem write u64 with (st plus 160), 0
+        Run mem write u64 with (st plus 168), 0
+        Run mem write u64 with (st plus 184), 0
+    End if
+    Return 1
+End definition
+
+# Keyboard Up/Down follows logical line and preserves character column.
+Define ed vertical caret with st as whole number and doc as whole number and key as whole number returning whole number
+    Set ptr to result of ed buf with (st, doc)
+    Set cp to result of ed caret with (st, doc)
+    Set n to result of ed len with (st, doc)
+    Set start to cp
+    While start is greater than 0 and result of mem read u8 with (ptr plus start minus 1) is not 10
+        Decrease start by 1
+    End while
+    Set col to cp minus start
+    Set target to start
+    If key is 19
+        If start is 0
+            Return 0
+        End if
+        Set target to start minus 1
+        While target is greater than 0 and result of mem read u8 with (ptr plus target minus 1) is not 10
+            Decrease target by 1
+        End while
+    Otherwise
+        While target is below n and result of mem read u8 with (ptr plus target) is not 10
+            Increase target by 1
+        End while
+        If target is at least n
+            Return 0
+        End if
+        Increase target by 1
+    End if
+    Set idx to 0
+    While target is below n and idx is below col and result of mem read u8 with (ptr plus target) is not 10
+        Increase target by 1
+        Increase idx by 1
+    End while
+    Run ed caret move with st, doc, target
+    Return 1
+End definition
+
+Define ui editor key with st as whole number and id as whole number and ch as whole number returning whole number
+    Set doc to result of ed doc with (st, id)
+    Set cp to result of ed caret with (st, doc)
+    Set n to result of ed len with (st, doc)
+    If ch is 8 or ch is 127
+        Return result of ed erase with (st, doc)
+    Otherwise if ch is 17 and cp is greater than 0
+        Run ed caret move with st, doc, (cp minus 1)
+        Return 1
+    Otherwise if ch is 18 and cp is below n
+        Run ed caret move with st, doc, (cp plus 1)
+        Return 1
+    Otherwise if ch is 19 or ch is 20
+        Return result of ed vertical caret with (st, doc, ch)
+    Otherwise if ch is 9
+        If n is greater than 4091
+            Return 0
+        End if
+        Set i to 0
+        While i is below 4
+            Set ignored to result of ed insert with (st, doc, 32)
+            Increase i by 1
+        End while
+        Return 1
+    End if
+    If ch is 13
+        Set ch to 10
+    End if
+    If ch is 10 or (ch is at least 32 and ch is at most 126)
+        Return result of ed insert with (st, doc, ch)
+    End if
+    Return 0
+End definition
+
+# A deliberately restricted, bounded interpreter based on the original
+# FlowOS FlowVM examples. It is not the complete native Flow compiler.
+# All source/name/number scans are confined to the active 4095-byte file;
+# no pointers, external calls, signing, native code execution or I/O.
+
+Define ed prefix with ptr as whole number and n as whole number and s as text returning whole number
+    If n is below length of s
+        Return 0
+    End if
+    Set i to 1
+    While i is at most length of s
+        If result of mem read u8 with (ptr plus i minus 1) is not byte i of s
+            Return 0
+        End if
+        Increase i by 1
+    End while
+    Return 1
+End definition
+
+Define ed token finish with ptr as whole number and pos as whole number and limitpos as whole number returning whole number
+    While pos is below limitpos and result of mem read u8 with (ptr plus pos) is not 32
+        Increase pos by 1
+    End while
+    Return pos
+End definition
+
+Define ed parseint with ptr as whole number and n as whole number returning whole number
+    If n is below 1 or n is greater than 10
+        Return 0 minus 1
+    End if
+    Set i to 0
+    Set value to 0
+    While i is below n
+        Set ch to result of mem read u8 with (ptr plus i)
+        If ch is below 48 or ch is greater than 57
+            Return 0 minus 1
+        End if
+        Set value to value multiplied by 10 plus ch minus 48
+        If value is greater than 1000000000
+            Return 0 minus 1
+        End if
+        Increase i by 1
+    End while
+    Return value
+End definition
+
+Define ed variable with st as whole number and ptr as whole number and n as whole number and create as whole number returning whole number
+    If n is below 1 or n is greater than 24
+        Return 0 minus 1
+    End if
+    Set i to 0
+    While i is below n
+        Set ch to result of mem read u8 with (ptr plus i)
+        Set valid to 0
+        If (ch is at least 65 and ch is at most 90) or (ch is at least 97 and ch is at most 122) or ch is 95 or (i is greater than 0 and ch is at least 48 and ch is at most 57)
+            Set valid to 1
+        End if
+        If valid is 0
+            Return 0 minus 1
+        End if
+        Increase i by 1
+    End while
+    Set i to 0
+    While i is below 16
+        Set rec to st plus 18432 plus i multiplied by 48
+        Set count to result of mem read u64 with (rec)
+        If count is 0
+            If create is 0
+                Return 0 minus 1
+            End if
+            Run mem write u64 with rec, n
+            Set j to 0
+            While j is below n
+                Run mem write u8 with (rec plus 16 plus j), (result of mem read u8 with (ptr plus j))
+                Increase j by 1
+            End while
+            Return rec
+        End if
+        If count is n
+            Set j to 0
+            While j is below n and result of mem read u8 with (rec plus 16 plus j) is result of mem read u8 with (ptr plus j)
+                Increase j by 1
+            End while
+            If j is n
+                Return rec
+            End if
+        End if
+        Increase i by 1
+    End while
+    Return 0 minus 1
+End definition
+
+Define ed value with st as whole number and ptr as whole number and n as whole number returning whole number
+    Set num to result of ed parseint with (ptr, n)
+    If num is at least 0
+        Return num
+    End if
+    Set rec to result of ed variable with (st, ptr, n, 0)
+    If rec is below 0
+        Return 0 minus 1
+    End if
+    Return result of mem read u64 with (rec plus 8)
+End definition
+
+Define ed output with st as whole number and ptr as whole number and n as whole number and value as whole number
+    Set cnt to result of mem read u64 with (st plus 168)
+    If cnt is at least 8
+        Run mem write u64 with (st plus 184), ((result of mem read u64 with (st plus 184)) plus 1)
+        Return
+    End if
+    Set dst to st plus 17408 plus cnt multiplied by 128
+    Run pqc memzero with dst, 128
+    If n is greater than 104
+        Set n to 104
+    End if
+    Set i to 0
+    While i is below n
+        Run mem write u8 with (dst plus i), (result of mem read u8 with (ptr plus i))
+        Increase i by 1
+    End while
+    If value is at least 0
+        Set div to 1
+        While div multiplied by 10 is at most value
+            Set div to div multiplied by 10
+        End while
+        While div is at least 1
+            Set digit to result of idiv with (value, div)
+            Run mem write u8 with (dst plus i), (48 plus digit)
+            Set value to value minus digit multiplied by div
+            Set div to result of idiv with (div, 10)
+            Increase i by 1
+        End while
+    End if
+    Run mem write u64 with (st plus 168), (cnt plus 1)
+End definition
+
+Define ed source line with ptr as whole number and pos as whole number returning whole number
+    Set n to 1
+    Set i to 0
+    While i is below pos
+        If result of mem read u8 with (ptr plus i) is 10
+            Increase n by 1
+        End if
+        Increase i by 1
+    End while
+    Return n
+End definition
+
+Define ed vmerror with st as whole number and ptr as whole number and pos as whole number
+    Run mem write u64 with (st plus 160), 2
+    Run mem write u64 with (st plus 176), (result of ed source line with (ptr, pos))
+End definition
+
+Define ed vmexec with st as whole number
+    Set doc to result of mem read u64 with (st)
+    Set ptr to result of ed buf with (st, doc)
+    Set n to result of ed len with (st, doc)
+    Run pqc memzero with (st plus 17408), 1792
+    Run mem write u64 with (st plus 160), 0
+    Run mem write u64 with (st plus 168), 0
+    Run mem write u64 with (st plus 176), 0
+    Run mem write u64 with (st plus 184), 0
+    Set pos to 0
+    Set steps to 0
+    Set loopremain to 0
+    Set loopstart to 0
+    While pos is below n and steps is below 1000
+        Increase steps by 1
+        Set limitpos to pos
+        While limitpos is below n and result of mem read u8 with (ptr plus limitpos) is not 10
+            Increase limitpos by 1
+        End while
+        Set nextpos to limitpos plus 1
+        Set start to pos
+        While start is below limitpos and result of mem read u8 with (ptr plus start) is 32
+            Increase start by 1
+        End while
+        While limitpos is greater than start and result of mem read u8 with (ptr plus limitpos minus 1) is 32
+            Decrease limitpos by 1
+        End while
+        Set llen to limitpos minus start
+        If llen is greater than 0 and result of mem read u8 with (ptr plus start) is not 35
+            If result of ed prefix with ((ptr plus start), llen, "Set ") is 1
+                Set namestart to start plus 4
+                Set sep to result of ed token finish with (ptr, namestart, limitpos)
+                If result of ed prefix with ((ptr plus sep), (limitpos minus sep), " to ") is 0
+                    Run ed vmerror with st, ptr, pos
+                    Return
+                End if
+                Set value to result of ed parseint with ((ptr plus sep plus 4), (limitpos minus sep minus 4))
+                Set rec to result of ed variable with (st, (ptr plus namestart), (sep minus namestart), 1)
+                If value is below 0 or rec is below 0
+                    Run ed vmerror with st, ptr, pos
+                    Return
+                End if
+                Run mem write u64 with (rec plus 8), value
+            Otherwise if result of ed prefix with ((ptr plus start), llen, "Increase ") is 1
+                Set namestart to start plus 9
+                Set sep to result of ed token finish with (ptr, namestart, limitpos)
+                If result of ed prefix with ((ptr plus sep), (limitpos minus sep), " by ") is 0
+                    Run ed vmerror with st, ptr, pos
+                    Return
+                End if
+                Set rec to result of ed variable with (st, (ptr plus namestart), (sep minus namestart), 0)
+                Set value to result of ed value with (st, (ptr plus sep plus 4), (limitpos minus sep minus 4))
+                If rec is below 0 or value is below 0
+                    Run ed vmerror with st, ptr, pos
+                    Return
+                End if
+                Set value to value plus result of mem read u64 with (rec plus 8)
+                If value is greater than 1000000000
+                    Run ed vmerror with st, ptr, pos
+                    Return
+                End if
+                Run mem write u64 with (rec plus 8), value
+            Otherwise if result of ed prefix with ((ptr plus start), llen, "Repeat ") is 1
+                Set numstart to start plus 7
+                Set sep to result of ed token finish with (ptr, numstart, limitpos)
+                Set count to result of ed parseint with ((ptr plus numstart), (sep minus numstart))
+                If loopremain is not 0 or limitpos minus sep is not 6 or result of ed prefix with ((ptr plus sep), (limitpos minus sep), " times") is 0 or count is below 1 or count is greater than 100
+                    Run ed vmerror with st, ptr, pos
+                    Return
+                End if
+                Set loopremain to count
+                Set loopstart to nextpos
+            Otherwise if llen is 10 and result of ed prefix with ((ptr plus start), llen, "End repeat") is 1
+                If loopremain is below 1
+                    Run ed vmerror with st, ptr, pos
+                    Return
+                End if
+                Decrease loopremain by 1
+                If loopremain is greater than 0
+                    Set nextpos to loopstart
+                End if
+            Otherwise if result of ed prefix with ((ptr plus start), llen, "Say ") is 1
+                Set body to start plus 4
+                If body is below limitpos and result of mem read u8 with (ptr plus body) is 34
+                    Increase body by 1
+                    Set tail to body
+                    While tail is below limitpos and result of mem read u8 with (ptr plus tail) is not 34
+                        Increase tail by 1
+                    End while
+                    If tail is at least limitpos
+                        Run ed vmerror with st, ptr, pos
+                        Return
+                    End if
+                    Set value to 0 minus 1
+                    If tail plus 1 is below limitpos
+                        If result of ed prefix with ((ptr plus tail plus 1), (limitpos minus tail minus 1), " followed by ") is 0
+                            Run ed vmerror with st, ptr, pos
+                            Return
+                        End if
+                        Set value to result of ed value with (st, (ptr plus tail plus 14), (limitpos minus tail minus 14))
+                        If value is below 0
+                            Run ed vmerror with st, ptr, pos
+                            Return
+                        End if
+                    End if
+                    Run ed output with st, (ptr plus body), (tail minus body), value
+                Otherwise
+                    Set value to result of ed value with (st, (ptr plus body), (limitpos minus body))
+                    If value is below 0
+                        Run ed vmerror with st, ptr, pos
+                        Return
+                    End if
+                    Run ed output with st, ptr, 0, value
+                End if
+            Otherwise
+                Run ed vmerror with st, ptr, pos
+                Return
+            End if
+        End if
+        Set pos to nextpos
+    End while
+    If pos is below n
+        Run mem write u64 with (st plus 160), 3
+    Otherwise if loopremain is not 0
+        Run ed vmerror with st, ptr, n
+    Otherwise
+        Run mem write u64 with (st plus 160), 1
+    End if
+End definition
+
+# The original Pretendard atlas metrics are carried into the click/line layout,
+# so mouse caret placement and proportional Word text agree without fake widths.
+Define ed adv with ch as whole number and face as whole number and iscode as whole number returning whole number
+    If iscode is 1
+        Return 14
+    End if
+    If ch is below 32 or ch is greater than 126
+        Return 4
+    End if
+    Set tbl to "CDEHHLHCEEFHCFCDHFHHHHHGHHCCHHHFKIHIIGGIICGHGKIJHJHHHIILHHHEDEFFFGHGHGEHGCCGCKGGHHEGEGGJGGGEDEH"
+    If face is 1
+        Set tbl to "DEGKKQKDGGILEHEFLHKKLKKJKKEELLLIPLKMMJJMMEJLJPMMKKKMLQLLKGFGHHIJKJKJFKKDDJDPKJKKGIFJJNJJJGFGL"
+    End if
+    Return (byte (ch minus 31) of tbl) minus 64
+End definition
+
+Define ed panel w with id as whole number and w as whole number returning whole number
+    Set pw to 1000
+    If id is 11
+        Set pw to 900
+    End if
+    If w minus 32 is below pw
+        Set pw to w minus 32
+    End if
+    Return pw
+End definition
+
+Define ed panel h with h as whole number returning whole number
+    Set ph to 650
+    If h minus 64 is below ph
+        Set ph to h minus 64
+    End if
+    Return ph
+End definition
+
+Define ed body x with id as whole number and w as whole number returning whole number
+    Set pw to result of ed panel w with (id, w)
+    Set x to result of idiv with ((w minus pw), 2)
+    If id is 8
+        Return x plus 260
+    End if
+    Return x plus 40
+End definition
+
+Define ed body w with id as whole number and w as whole number returning whole number
+    Set pw to result of ed panel w with (id, w)
+    If id is 8
+        Return pw minus 278
+    End if
+    Return pw minus 80
+End definition
+
+Define ed body y with id as whole number returning whole number
+    If id is 8
+        Return 108
+    End if
+    Return 152
+End definition
+
+Define ed rows with id as whole number and h as whole number and face as whole number returning whole number
+    Set ph to result of ed panel h with (h)
+    If id is 8
+        Return result of idiv with ((ph minus 226), 20)
+    End if
+    Set lh to 20
+    If face is 1
+        Set lh to 26
+    End if
+    Return result of idiv with ((ph minus 146), lh)
+End definition
+
+Define ed line h with face as whole number returning whole number
+    If face is 1
+        Return 26
+    End if
+    Return 20
+End definition
+
+Define ed code mode with id as whole number returning whole number
+    If id is 8
+        Return 1
+    End if
+    Return 0
+End definition
+
+Define ed face with st as whole number and id as whole number returning whole number
+    If id is 11
+        Return result of mem read u64 with (st plus 152)
+    End if
+    Return 0
+End definition
+
+Define ed row finish with ptr as whole number and n as whole number and pos as whole number and width as whole number and face as whole number and iscode as whole number returning whole number
+    Set i to pos
+    Set used to 0
+    While i is below n
+        Set ch to result of mem read u8 with (ptr plus i)
+        If ch is 10
+            Return i
+        End if
+        Set adv to result of ed adv with (ch, face, iscode)
+        If i is greater than pos and used plus adv is greater than width minus 4
+            Return i
+        End if
+        Increase used by adv
+        Increase i by 1
+    End while
+    Return i
+End definition
+
+Define ed row advance with ptr as whole number and n as whole number and limitpos as whole number returning whole number
+    If limitpos is at least n
+        Return n plus 1
+    End if
+    If result of mem read u8 with (ptr plus limitpos) is 10
+        Return limitpos plus 1
+    End if
+    Return limitpos
+End definition
+
+Define ed row width with ptr as whole number and pos as whole number and limitpos as whole number and face as whole number and iscode as whole number returning whole number
+    Set used to 0
+    While pos is below limitpos
+        Increase used by result of ed adv with ((result of mem read u8 with (ptr plus pos)), face, iscode)
+        Increase pos by 1
+    End while
+    Return used
+End definition
+
+Define ed caret row with ptr as whole number and n as whole number and cp as whole number and width as whole number and face as whole number and iscode as whole number returning whole number
+    Set row to 0
+    Set pos to 0
+    While pos is at most n
+        Set limitpos to result of ed row finish with (ptr, n, pos, width, face, iscode)
+        If cp is below limitpos or (cp is limitpos and (limitpos is n or result of mem read u8 with (ptr plus limitpos) is 10))
+            Return row
+        End if
+        Set pos to result of ed row advance with (ptr, n, limitpos)
+        Increase row by 1
+    End while
+    Return row
+End definition
+
+Define ed scroll row with st as whole number and id as whole number and w as whole number and h as whole number returning whole number
+    Set doc to result of ed doc with (st, id)
+    Set ptr to result of ed buf with (st, doc)
+    Set n to result of ed len with (st, doc)
+    Set cp to result of ed caret with (st, doc)
+    Set width to result of ed body w with (id, w)
+    Set face to result of ed face with (st, id)
+    Set rows to result of ed rows with (id, h, face)
+    Set iscode to result of ed code mode with (id)
+    Set row to result of ed caret row with (ptr, n, cp, width, face, iscode)
+    If row is at least rows and rows is greater than 0
+        Return row minus rows plus 1
+    End if
+    Return 0
+End definition
+
+Define ed row position with ptr as whole number and n as whole number and target as whole number and width as whole number and face as whole number and iscode as whole number returning whole number
+    Set pos to 0
+    Set row to 0
+    While row is below target and pos is at most n
+        Set limitpos to result of ed row finish with (ptr, n, pos, width, face, iscode)
+        Set pos to result of ed row advance with (ptr, n, limitpos)
+        Increase row by 1
+    End while
+    If pos is greater than n
+        Return n
+    End if
+    Return pos
+End definition
+
+Define ed alignment offset with st as whole number and id as whole number and width as whole number and used as whole number returning whole number
+    If id is 11 and width is greater than used
+        Set align to result of mem read u64 with (st plus 144)
+        If align is 1
+            Return result of idiv with (width minus used, 2)
+        Otherwise if align is 2
+            Return width minus used
+        End if
+    End if
+    Return 0
+End definition
+
+Define ed word count with ptr as whole number and n as whole number returning whole number
+    Set i to 0
+    Set words to 0
+    Set inside to 0
+    While i is below n
+        Set ch to result of mem read u8 with (ptr plus i)
+        If ch is 32 or ch is 10
+            Set inside to 0
+        Otherwise if inside is 0
+            Increase words by 1
+            Set inside to 1
+        End if
+        Increase i by 1
+    End while
+    Return words
+End definition
+
+# Adapted from x86 FlowCode's real token categories and vocabulary.
+Define ed keyword with ptr as whole number and n as whole number returning whole number
+    If n is 2
+        If result of ed prefix with (ptr, n, "If") is 1 or result of ed prefix with (ptr, n, "to") is 1 or result of ed prefix with (ptr, n, "by") is 1 or result of ed prefix with (ptr, n, "is") is 1
+            Return 1
+        End if
+    Otherwise if n is 3
+        If result of ed prefix with (ptr, n, "Set") is 1 or result of ed prefix with (ptr, n, "Say") is 1 or result of ed prefix with (ptr, n, "Use") is 1 or result of ed prefix with (ptr, n, "End") is 1 or result of ed prefix with (ptr, n, "Run") is 1
+            Return 1
+        End if
+    Otherwise if n is 4
+        If result of ed prefix with (ptr, n, "Loop") is 1 or result of ed prefix with (ptr, n, "When") is 1
+            Return 1
+        End if
+    Otherwise if n is 5
+        If result of ed prefix with (ptr, n, "times") is 1 or result of ed prefix with (ptr, n, "While") is 1
+            Return 1
+        End if
+    Otherwise if n is 6
+        If result of ed prefix with (ptr, n, "Repeat") is 1 or result of ed prefix with (ptr, n, "Return") is 1 or result of ed prefix with (ptr, n, "Export") is 1 or result of ed prefix with (ptr, n, "Define") is 1 or result of ed prefix with (ptr, n, "repeat") is 1
+            Return 1
+        End if
+    Otherwise if n is 8
+        If result of ed prefix with (ptr, n, "Increase") is 1 or result of ed prefix with (ptr, n, "Decrease") is 1 or result of ed prefix with (ptr, n, "followed") is 1
+            Return 1
+        End if
+    End if
+    Return 0
+End definition
+
+Define ed identifier char with ch as whole number returning whole number
+    If (ch is at least 65 and ch is at most 90) or (ch is at least 97 and ch is at most 122) or (ch is at least 48 and ch is at most 57) or ch is 95
+        Return 1
+    End if
+    Return 0
+End definition
+
+Define ed paint code color with ctx as whole number and kind as whole number returning whole number
+    If kind is 1
+        Return result of gfx color with (ctx, 206, 134, 255)
+    Otherwise if kind is 2
+        Return result of gfx color with (ctx, 112, 238, 168)
+    Otherwise if kind is 3
+        Return result of gfx color with (ctx, 112, 128, 156)
+    Otherwise if kind is 4
+        Return result of gfx color with (ctx, 255, 198, 108)
+    Otherwise if kind is 5
+        Return result of gfx color with (ctx, 76, 218, 255)
+    End if
+    Return result of gfx color with (ctx, 228, 238, 252)
+End definition
+
+Define ed draw content with ctx as whole number and st as whole number and id as whole number
+    Set w to result of mem read u64 with (ctx plus 16)
+    Set h to result of mem read u64 with (ctx plus 24)
+    Set doc to result of ed doc with (st, id)
+    Set ptr to result of ed buf with (st, doc)
+    Set n to result of ed len with (st, doc)
+    Set cp to result of ed caret with (st, doc)
+    Set face to result of ed face with (st, id)
+    Set iscode to result of ed code mode with (id)
+    Set lx to result of ed body x with (id, w)
+    Set ly to result of ed body y with (id)
+    Set width to result of ed body w with (id, w)
+    Set rows to result of ed rows with (id, h, face)
+    Set lh to result of ed line h with (face)
+    If width is below 20 or rows is below 1
+        Return
+    End if
+    Set first to result of ed scroll row with (st, id, w, h)
+    Set pos to result of ed row position with (ptr, n, first, width, face, iscode)
+    Set bg to result of gfx rgb with (ctx, 986910)
+    Set ink to result of gfx rgb with (ctx, 15263976)
+    Set rim to result of gfx rgb with (ctx, 2002354)
+    Set paintstate to st plus 192
+    Set clearx to lx minus 50
+    Set clearw to width plus 54
+    If id is 11
+        Set bg to result of gfx rgb with (ctx, 16777215)
+        Set ink to result of gfx rgb with (ctx, 1842208)
+        Set rim to result of gfx rgb with (ctx, 13500624)
+        Set paintstate to st plus 200
+        Set clearx to lx
+        Set clearw to width plus 4
+    End if
+    # Only clear the rows previously/currently occupied, not a full frame.
+    Set visible to 0
+    Set tmp to pos
+    While tmp is at most n and visible is below rows
+        Set limitpos to result of ed row finish with (ptr, n, tmp, width, face, iscode)
+        Set tmp to result of ed row advance with (ptr, n, limitpos)
+        Increase visible by 1
+    End while
+    Set clearh to visible multiplied by lh
+    Set oldh to result of mem read u64 with (paintstate)
+    If oldh is greater than clearh
+        Set clearh to oldh
+    End if
+    Run gfx fill rect with ctx, clearx, ly, clearw, clearh, bg
+    Run mem write u64 with paintstate, (visible multiplied by lh)
+    Set row to 0
+    While pos is at most n and row is below rows
+        Set limitpos to result of ed row finish with (ptr, n, pos, width, face, iscode)
+        Set used to result of ed row width with (ptr, pos, limitpos, face, iscode)
+        Set cx to lx plus result of ed alignment offset with (st, id, width, used)
+        Set py to ly plus row multiplied by lh
+        If id is 8
+            Set linenum to result of ed source line with (ptr, pos)
+            Set nn to result of gfx draw dec with (ctx, (lx minus 44), py, linenum, rim)
+        End if
+        Set i to pos
+        Set instr to 0
+        Set commenton to 0
+        Set tokenstop to pos
+        Set tokenkind to 0
+        Set logicalstart to pos
+        If iscode is 1
+            While logicalstart is greater than 0 and result of mem read u8 with (ptr plus logicalstart minus 1) is not 10
+                Decrease logicalstart by 1
+            End while
+            Set scanpos to logicalstart
+            While scanpos is below pos and commenton is 0
+                Set scanchar to result of mem read u8 with (ptr plus scanpos)
+                If scanchar is 35 and instr is 0
+                    Set commenton to 1
+                Otherwise if scanchar is 34
+                    Set instr to 1 minus instr
+                End if
+                Increase scanpos by 1
+            End while
+        End if
+        While i is below limitpos
+            Set ch to result of mem read u8 with (ptr plus i)
+            If i is cp
+                Run gfx fill rect with ctx, cx, (py plus 2), 2, (lh minus 4), (result of gfx rgb with (ctx, 1175295))
+            End if
+            Set col to ink
+            If iscode is 1
+                Set kind to 0
+                If commenton is 1
+                    Set kind to 3
+                Otherwise if ch is 35 and instr is 0
+                    Set commenton to 1
+                    Set kind to 3
+                Otherwise if ch is 34
+                    Set kind to 2
+                    Set instr to 1 minus instr
+                Otherwise if instr is 1
+                    Set kind to 2
+                Otherwise if result of ed identifier char with (ch) is 1
+                    If i is at least tokenstop
+                        Set tokenstart to i
+                        While tokenstart is greater than logicalstart and result of ed identifier char with ((result of mem read u8 with (ptr plus tokenstart minus 1))) is 1
+                            Decrease tokenstart by 1
+                        End while
+                        Set tokenstop to i plus 1
+                        While tokenstop is below n and result of ed identifier char with ((result of mem read u8 with (ptr plus tokenstop))) is 1
+                            Increase tokenstop by 1
+                        End while
+                        Set firstch to result of mem read u8 with (ptr plus tokenstart)
+                        Set tokenkind to 0
+                        If firstch is at least 48 and firstch is at most 57
+                            Set tokenkind to 4
+                        Otherwise if result of ed keyword with ((ptr plus tokenstart), (tokenstop minus tokenstart)) is 1
+                            Set tokenkind to 1
+                        End if
+                    End if
+                    Set kind to tokenkind
+                Otherwise if ch is 47 or ch is 61 or ch is 43 or ch is 45
+                    Set kind to 5
+                End if
+                Set col to result of ed paint code color with (ctx, kind)
+            End if
+            If ch is not 32
+                Set ignored to result of gfx draw glyph with (ctx, cx, py, ch, col, face)
+                If id is 11 and result of mem read u64 with (st plus 128) is 1
+                    Set ignored to result of gfx draw glyph with (ctx, (cx plus 1), py, ch, col, face)
+                End if
+            End if
+            Set adv to result of ed adv with (ch, face, iscode)
+            If id is 11 and result of mem read u64 with (st plus 136) is 1
+                Run gfx fill rect with ctx, cx, (py plus lh minus 3), adv, 1, ink
+            End if
+            Increase cx by adv
+            Increase i by 1
+        End while
+        If cp is limitpos and (limitpos is n or result of mem read u8 with (ptr plus limitpos) is 10)
+            Run gfx fill rect with ctx, cx, (py plus 2), 2, (lh minus 4), (result of gfx rgb with (ctx, 1175295))
+        End if
+        Set pos to result of ed row advance with (ptr, n, limitpos)
+        Increase row by 1
+    End while
+End definition
+
+Define ed tab label with tabid as whole number returning text
+    If tabid is 0
+        Return "hello.flow"
+    Otherwise if tabid is 1
+        Return "math_demo.flow"
+    End if
+    Return "stdlib/core.flow"
+End definition
+
+Define ed draw code chrome with ctx as whole number and st as whole number
+    Set w to result of mem read u64 with (ctx plus 16)
+    Set h to result of mem read u64 with (ctx plus 24)
+    Set pw to result of ed panel w with (8, w)
+    Set ph to result of ed panel h with (h)
+    Set x to result of idiv with ((w minus pw), 2)
+    Set white to result of gfx rgb with (ctx, 15791871)
+    Set muted to result of gfx rgb with (ctx, 8697008)
+    Set cyan to result of gfx rgb with (ctx, 3078911)
+    Set green to result of gfx rgb with (ctx, 3065994)
+    Set amber to result of gfx rgb with (ctx, 16761964)
+    Set bar to result of gfx rgb with (ctx, 1449004)
+    Set side to result of gfx rgb with (ctx, 1251366)
+    Run gfx fill rect with ctx, x, 52, pw, 44, bar
+    Run gfx draw str with ctx, (x plus 16), 66, "FlowCode / RAM workspace", white
+    Run ui app button with ctx, (x plus pw minus 180), 60, 160, 28, "Run subset", 1
+    Run gfx fill rect with ctx, x, 96, 208, (ph minus 44), side
+    Run gfx draw str with ctx, (x plus 16), 102, "EXPLORER", cyan
+    Set tabid to 0
+    While tabid is below 3
+        Set active to 0
+        If result of mem read u64 with (st) is tabid
+            Set active to 1
+        End if
+        Set lbl to result of ed tab label with (tabid)
+        Run ui app button with ctx, (x plus 12), (128 plus tabid multiplied by 40), 184, 32, lbl, active
+        Increase tabid by 1
+    End while
+    Run gfx draw str with ctx, (x plus 16), 266, "Session files only", muted
+    Run gfx draw str with ctx, (x plus 16), 288, "Mouse caret / arrows", muted
+    Run gfx draw str with ctx, (x plus 16), 310, "Tab inserts 4 spaces", muted
+    Run gfx draw str with ctx, (x plus 16), 332, "No native compiler", muted
+    Run gfx draw str with ctx, (x plus 16), 354, "No disk save or signing", muted
+    Set oy to ph minus 106
+    Run gfx fill rect with ctx, (x plus 208), oy, (pw minus 208), 128, (result of gfx rgb with (ctx, 658966))
+    Run gfx draw str with ctx, (x plus 224), (oy plus 4), "OUTPUT | Set, Increase, Repeat, Say only", cyan
+    Set status to result of mem read u64 with (st plus 160)
+    If status is 1
+        Run gfx draw str with ctx, (x plus pw minus 198), (oy plus 4), "Completed", green
+    Otherwise if status is 2
+        Run gfx draw str with ctx, (x plus pw minus 198), (oy plus 4), "Error at line", amber
+        Set ignored to result of gfx draw dec with (ctx, (x plus pw minus 82), (oy plus 4), (result of mem read u64 with (st plus 176)), amber)
+    Otherwise if status is 3
+        Run gfx draw str with ctx, (x plus pw minus 198), (oy plus 4), "Step limit reached", amber
+    Otherwise
+        Run gfx draw str with ctx, (x plus pw minus 198), (oy plus 4), "Click Run subset", muted
+    End if
+    Set cnt to result of mem read u64 with (st plus 168)
+    Set i to 0
+    While i is below cnt and i is below 7
+        Set ptr to st plus 17408 plus i multiplied by 128
+        Set n to 0
+        While n is below 127 and result of mem read u8 with (ptr plus n) is not 0
+            Increase n by 1
+        End while
+        Run ui app draw bytes with ctx, (x plus 224), (oy plus 22 plus i multiplied by 14), ptr, n, (x plus pw minus 12), white
+        Increase i by 1
+    End while
+    Run mem write u64 with (st plus 208), (result of mem read u64 with (st))
+    Run mem write u64 with (st plus 216), status
+    Run mem write u64 with (st plus 224), cnt
+    Run mem write u64 with (st plus 232), (result of mem read u64 with (st plus 184))
+    Run ed draw code footer with ctx, st
+End definition
+
+Define ed draw code footer with ctx as whole number and st as whole number
+    Set w to result of mem read u64 with (ctx plus 16)
+    Set h to result of mem read u64 with (ctx plus 24)
+    Set pw to result of ed panel w with (8, w)
+    Set ph to result of ed panel h with (h)
+    Set x to result of idiv with ((w minus pw), 2)
+    Set white to result of gfx rgb with (ctx, 15791871)
+    Set muted to result of gfx rgb with (ctx, 8697008)
+    Set cyan to result of gfx rgb with (ctx, 3078911)
+    Set amber to result of gfx rgb with (ctx, 16761964)
+    Set bar to result of gfx rgb with (ctx, 1449004)
+    Set cnt to result of mem read u64 with (st plus 168)
+    Set fy to ph plus 22
+    Run gfx fill rect with ctx, x, fy, pw, 30, bar
+    Set doc to result of mem read u64 with (st)
+    Set tabname to result of ed tab label with (doc)
+    Run gfx draw str with ctx, (x plus 16), (fy plus 7), tabname, white
+    Run gfx draw str with ctx, (x plus 220), (fy plus 7), "Bytes:", muted
+    Set ignored to result of gfx draw dec with (ctx, (x plus 282), (fy plus 7), (result of ed len with (st, doc)), cyan)
+    Run gfx draw str with ctx, (x plus 372), (fy plus 7), "Session only | ASCII", muted
+    If result of mem read u64 with (st plus 184) is greater than 0 or cnt is greater than 7
+        Run gfx draw str with ctx, (x plus pw minus 204), (fy plus 7), "More output omitted", amber
+    End if
+End definition
+
+Define ed word style with st as whole number returning whole number
+    Return result of mem read u64 with (st plus 128) plus (result of mem read u64 with (st plus 136)) multiplied by 2 plus (result of mem read u64 with (st plus 144)) multiplied by 4 plus (result of mem read u64 with (st plus 152)) multiplied by 16
+End definition
+
+Define ed draw word chrome with ctx as whole number and st as whole number
+    Set w to result of mem read u64 with (ctx plus 16)
+    Set h to result of mem read u64 with (ctx plus 24)
+    Set pw to result of ed panel w with (11, w)
+    Set ph to result of ed panel h with (h)
+    Set x to result of idiv with ((w minus pw), 2)
+    Set white to result of gfx rgb with (ctx, 15791871)
+    Set muted to result of gfx rgb with (ctx, 10995919)
+    Set bar to result of gfx rgb with (ctx, 1784140)
+    Run gfx fill rect with ctx, x, 52, pw, 80, bar
+    Run gfx draw str with ctx, (x plus 16), 62, "Untitled document | FlowWord", white
+    Run gfx draw str with ctx, (x plus pw minus 268), 62, "Document style (entire page)", muted
+    Run ui app button with ctx, (x plus 16), 90, 74, 30, "Bold", (result of mem read u64 with (st plus 128))
+    Run ui app button with ctx, (x plus 100), 90, 110, 30, "Underline", (result of mem read u64 with (st plus 136))
+    Set lbl to "Align left"
+    If result of mem read u64 with (st plus 144) is 1
+        Set lbl to "Align center"
+    Otherwise if result of mem read u64 with (st plus 144) is 2
+        Set lbl to "Align right"
+    End if
+    Run ui app button with ctx, (x plus 220), 90, 128, 30, lbl, 0
+    Set lbl to "Normal size"
+    If result of mem read u64 with (st plus 152) is 1
+        Set lbl to "Large size"
+    End if
+    Run ui app button with ctx, (x plus 358), 90, 128, 30, lbl, (result of mem read u64 with (st plus 152))
+    Run gfx draw str with ctx, (x plus 504), 97, "Type directly on the page", muted
+    Run mem write u64 with (st plus 240), (result of ed word style with (st))
+    Run ed draw word footer with ctx, st
+End definition
+
+Define ed draw word footer with ctx as whole number and st as whole number
+    Set w to result of mem read u64 with (ctx plus 16)
+    Set h to result of mem read u64 with (ctx plus 24)
+    Set pw to result of ed panel w with (11, w)
+    Set ph to result of ed panel h with (h)
+    Set x to result of idiv with ((w minus pw), 2)
+    Set white to result of gfx rgb with (ctx, 15791871)
+    Set muted to result of gfx rgb with (ctx, 10995919)
+    Set bar to result of gfx rgb with (ctx, 1784140)
+    Set fy to ph plus 22
+    Run gfx fill rect with ctx, x, fy, pw, 30, bar
+    Set ptr to result of ed buf with (st, 3)
+    Set n to result of ed len with (st, 3)
+    Run gfx draw str with ctx, (x plus 16), (fy plus 7), "Words:", white
+    Set ignored to result of gfx draw dec with (ctx, (x plus 76), (fy plus 7), (result of ed word count with (ptr, n)), white)
+    Run gfx draw str with ctx, (x plus 158), (fy plus 7), "Chars:", white
+    Set ignored to result of gfx draw dec with (ctx, (x plus 222), (fy plus 7), n, white)
+    Run gfx draw str with ctx, (x plus 318), (fy plus 7), "Session-only document | no disk save or DOCX yet", muted
+End definition
+
+Define ui editor draw with ctx as whole number and st as whole number and id as whole number
+    Set w to result of mem read u64 with (ctx plus 16)
+    Set h to result of mem read u64 with (ctx plus 24)
+    Set pw to result of ed panel w with (id, w)
+    Set ph to result of ed panel h with (h)
+    Set x to result of idiv with ((w minus pw), 2)
+    If id is 8
+        Run ui app base with ctx, "FlowCode"
+        Run gfx fill rect with ctx, x, 52, pw, ph, (result of gfx rgb with (ctx, 986910))
+        Run mem write u64 with (st plus 192), 0
+        Run ed draw code chrome with ctx, st
+    Otherwise
+        Run ui app base with ctx, "FlowWord"
+        Run gfx fill rect with ctx, x, 52, pw, ph, (result of gfx rgb with (ctx, 4343880))
+        Run gfx fill rect with ctx, (x plus 20), 132, (pw minus 40), (ph minus 110), (result of gfx rgb with (ctx, 16777215))
+        Run mem write u64 with (st plus 200), 0
+        Run ed draw word chrome with ctx, st
+    End if
+    Run ed draw content with ctx, st, id
+    Run gfx present view with ctx
+End definition
+
+Define ui editor update with ctx as whole number and st as whole number and id as whole number
+    Set oldbase to result of mem read u64 with (ctx)
+    Set oldpitch to result of mem read u64 with (ctx plus 32)
+    Run mem write u64 with ctx, (result of mem read u64 with (ctx plus 8))
+    Run mem write u64 with (ctx plus 32), (result of mem read u64 with (ctx plus 40))
+    If id is 8
+        If result of mem read u64 with (st plus 208) is not result of mem read u64 with (st) or result of mem read u64 with (st plus 216) is not result of mem read u64 with (st plus 160) or result of mem read u64 with (st plus 224) is not result of mem read u64 with (st plus 168) or result of mem read u64 with (st plus 232) is not result of mem read u64 with (st plus 184)
+            Run ed draw code chrome with ctx, st
+        Otherwise
+            Run ed draw code footer with ctx, st
+        End if
+    Otherwise
+        If result of mem read u64 with (st plus 240) is not result of ed word style with (st)
+            Run ed draw word chrome with ctx, st
+        Otherwise
+            Run ed draw word footer with ctx, st
+        End if
+    End if
+    Run ed draw content with ctx, st, id
+    Run arm dsb
+    Run mem write u64 with ctx, oldbase
+    Run mem write u64 with (ctx plus 32), oldpitch
+End definition
+
+Define ui editor click with st as whole number and id as whole number and mx as whole number and my as whole number and w as whole number and h as whole number returning whole number
+    Set pw to result of ed panel w with (id, w)
+    Set x to result of idiv with ((w minus pw), 2)
+    If id is 8
+        If result of ui point inside with (mx, my, (x plus pw minus 180), 60, 160, 28) is 1
+            Run ed vmexec with st
+            Run mem write u64 with (st plus 216), (0 minus 1)
+            Return 1
+        End if
+        Set i to 0
+        While i is below 3
+            If result of ui point inside with (mx, my, (x plus 12), (128 plus i multiplied by 40), 184, 32) is 1
+                Run mem write u64 with st, i
+                Run mem write u64 with (st plus 160), 0
+                Run mem write u64 with (st plus 168), 0
+                Run mem write u64 with (st plus 184), 0
+                Return 1
+            End if
+            Increase i by 1
+        End while
+    Otherwise
+        If result of ui point inside with (mx, my, (x plus 16), 90, 74, 30) is 1
+            Run mem write u64 with (st plus 128), (1 minus result of mem read u64 with (st plus 128))
+            Return 1
+        Otherwise if result of ui point inside with (mx, my, (x plus 100), 90, 110, 30) is 1
+            Run mem write u64 with (st plus 136), (1 minus result of mem read u64 with (st plus 136))
+            Return 1
+        Otherwise if result of ui point inside with (mx, my, (x plus 220), 90, 128, 30) is 1
+            Set align to result of mem read u64 with (st plus 144) plus 1
+            If align is greater than 2
+                Set align to 0
+            End if
+            Run mem write u64 with (st plus 144), align
+            Return 1
+        Otherwise if result of ui point inside with (mx, my, (x plus 358), 90, 128, 30) is 1
+            Run mem write u64 with (st plus 152), (1 minus result of mem read u64 with (st plus 152))
+            Return 1
+        End if
+    End if
+    Set face to result of ed face with (st, id)
+    Set iscode to result of ed code mode with (id)
+    Set lx to result of ed body x with (id, w)
+    Set ly to result of ed body y with (id)
+    Set width to result of ed body w with (id, w)
+    Set lh to result of ed line h with (face)
+    Set rows to result of ed rows with (id, h, face)
+    If result of ui point inside with (mx, my, lx, ly, width, (rows multiplied by lh)) is 0
+        Return 0
+    End if
+    Set doc to result of ed doc with (st, id)
+    Set ptr to result of ed buf with (st, doc)
+    Set n to result of ed len with (st, doc)
+    Set first to result of ed scroll row with (st, id, w, h)
+    Set row to first plus result of idiv with ((my minus ly), lh)
+    Set pos to result of ed row position with (ptr, n, row, width, face, iscode)
+    Set limitpos to result of ed row finish with (ptr, n, pos, width, face, iscode)
+    Set used to result of ed row width with (ptr, pos, limitpos, face, iscode)
+    Set cx to lx plus result of ed alignment offset with (st, id, width, used)
+    While pos is below limitpos
+        Set adv to result of ed adv with ((result of mem read u8 with (ptr plus pos)), face, iscode)
+        If mx is below cx plus result of idiv with (adv, 2)
+            Run ed caret move with st, doc, pos
+            Return 1
+        End if
+        Increase cx by adv
+        Increase pos by 1
+    End while
+    Run ed caret move with st, doc, pos
+    Return 1
+End definition

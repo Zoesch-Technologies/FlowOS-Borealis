@@ -1,0 +1,12 @@
+# UI readiness diagnostic. No actual network/credentials, no allocation.
+# Existing service phase and error status. Never interrupt active service.
+Define brcm services https diagnostic with wifi st as whole number and work as whole number returning whole number
+    Set s to result of brcm services base with (work)
+    Set phase to result of mem read u64 with (s)
+    If phase is at least 1 and phase is at most 4
+        Return 0
+    End if
+    Run mem write u64 with s, 6
+    Run mem write u64 with (s plus 8), 10
+    Return 0
+End definition

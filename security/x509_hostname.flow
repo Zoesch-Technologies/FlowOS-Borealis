@@ -1,0 +1,122 @@
+# Strict ASCII DNS reference ID and SAN DNS-ID only (no CN/IP-ID fallback).
+# Restrict to multi-label DNS, reject numeric-only host, trailing-dot,
+# non-ASCII and any wildcard except full left-most label on >=3-label SAN.
+Define dns lower octet with c as whole number returning whole number
+    If c is at least 65 and c is at most 90
+        Return c plus 32
+    End if
+    Return c
+End definition
+Define x509 dns valid with p as whole number and n as whole number and wild as whole number returning whole number
+    If p is below 1 or p is greater than 8999999999747 or n is below 3 or n is greater than 253
+        Return 0
+    End if
+    Set i to 0
+    Set labels to 1
+    Set lab to 0
+    Set alpha to 0
+    Set star to 0
+    Set prev to 0
+    If wild is 1 and n is at least 5 and (result of mem read u8 with (p)) is 42 and (result of mem read u8 with (p plus 1)) is 46
+        Set star to 1
+        Set i to 2
+        Set labels to 2
+    End if
+    While i is below n
+        Set c to result of dns lower octet with (result of mem read u8 with (p plus i))
+        If c is 46
+            If lab is 0 or prev is 45
+                Return 0
+            End if
+            Set lab to 0
+            Increase labels by 1
+        Otherwise
+            Set letter to 0
+            If c is at least 97 and c is at most 122
+                Set letter to 1
+                Set alpha to 1
+            End if
+            If letter is 0 and (c is below 48 or c is greater than 57) and c is not 45
+                Return 0
+            End if
+            If (lab is 0 and c is 45) or lab is at least 63
+                Return 0
+            End if
+            # IDNA mapping out of scope. Reject A-labels rather than miscompare.
+            If lab is 0 and n minus i is at least 4 and c is 120 and (result of dns lower octet with (result of mem read u8 with (p plus i plus 1))) is 110 and (result of mem read u8 with (p plus i plus 2)) is 45 and (result of mem read u8 with (p plus i plus 3)) is 45
+                Return 0
+            End if
+            Increase lab by 1
+        End if
+        Set prev to c
+        Increase i by 1
+    End while
+    If lab is 0 or prev is 45 or alpha is 0 or labels is below 2 or (star is 1 and labels is below 3)
+        Return 0
+    End if
+    Return 1
+End definition
+
+Define x509 dns compare with host as whole number and hn as whole number and pattern as whole number and pn as whole number returning whole number
+    If (result of x509 dns valid with (host,hn,0)) is 0 or (result of x509 dns valid with (pattern,pn,1)) is 0
+        Return 0
+    End if
+    If result of mem read u8 with (pattern) is 42
+        Set i to 0
+        While i is below hn and (result of mem read u8 with (host plus i)) is not 46
+            Increase i by 1
+        End while
+        If i is at least hn
+            Return 0
+        End if
+        Set host to host plus i
+        Decrease hn by i
+        Increase pattern by 1
+        Decrease pn by 1
+    End if
+    If hn is not pn
+        Return 0
+    End if
+    Set i to 0
+    While i is below hn
+        If (result of dns lower octet with (result of mem read u8 with (host plus i))) is not (result of dns lower octet with (result of mem read u8 with (pattern plus i)))
+            Return 0
+        End if
+        Increase i by 1
+    End while
+    Return 1
+End definition
+# SAN extension sequence of DNS-only GeneralName values, 1..16 entries.
+# Any unsupported name type or malformed name rejects entire supported profile.
+Define x509 san scan with p as whole number and n as whole number and host as whole number and hn as whole number and meta as whole number returning whole number
+    If n is below 1 or n is greater than 4096 or (result of der tagged with (p,(p plus n),48,meta)) is 0
+        Return 0
+    End if
+    Set finish to p plus n
+    If result of mem read u64 with (meta plus 24) is not finish
+        Return 0
+    End if
+    Set pos to result of mem read u64 with (meta plus 8)
+    Set count to 0
+    Set found to 0
+    While pos is below finish
+        If count is at least 16 or (result of der tagged with (pos,finish,130,meta)) is 0
+            Return 0
+        End if
+        Set name to result of mem read u64 with (meta plus 8)
+        Set size to result of mem read u64 with (meta plus 16)
+        If result of x509 dns valid with (name,size,1) is 0
+            Return 0
+        End if
+        If hn is 0
+            Set found to 1
+        Otherwise
+            If result of x509 dns compare with (host,hn,name,size) is 1
+                Set found to 1
+            End if
+        End if
+        Increase count by 1
+        Set pos to result of mem read u64 with (meta plus 24)
+    End while
+    Return found
+End definition

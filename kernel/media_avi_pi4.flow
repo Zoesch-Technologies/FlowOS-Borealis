@@ -1,0 +1,376 @@
+# Bounded RIFF AVI MJPG single-video-stream frame parser/decoder.
+# 64 KiB exact input, 1..64 frames, 1..256 dimensions, rate 1..120fps.
+# Flat LIST movi, complete standalone baseline JPEG frames, no audio,
+# OpenDML/rec lists, other codecs, external indexes or timing playback.
+# Build independent index (never dereference idx1 offsets). Exclusive media
+# scratch shared with JPEG: state +16384..16511, index +16512..17535,
+# temporary JPEG metadata +17600..17623. JPEG itself uses <13000.
+# meta +0 width,+8 height,+16 format6,+24 status (caller),
+# +32 frame count,+40 scale,+48 rate,+56 current frame ZERO-based,
+# +64 timestamp ms floor,+72 duration ms floor,+80 exact file bytes.
+Define media avi reset with meta as whole number
+    Run media wav reset with meta
+    Run mem write u64 with (meta plus 72),0
+    Run mem write u64 with (meta plus 80),0
+End definition
+
+# Common bounded RIFF chunk span incl odd pad; end is exclusive relative to
+# same input. Return next offset or 0; all values are trusted small offsets.
+Define avi span with src as whole number and pos as whole number and last as whole number returning whole number
+    If pos is below 0 or pos is greater than last or last minus pos is below 8
+        Return 0
+    End if
+    Set cnt to result of media le32 with (src plus pos plus 4)
+    If cnt is greater than last minus pos minus 8
+        Return 0
+    End if
+    Set padded to cnt plus result of band with (cnt,1)
+    If padded is greater than last minus pos minus 8
+        Return 0
+    End if
+    If padded is not cnt and result of mem read u8 with (src plus pos plus cnt plus 8) is not 0
+        Return 0
+    End if
+    Return pos plus 8 plus padded
+End definition
+
+Define avi strl with src as whole number and pos as whole number and last as whole number and st as whole number returning whole number
+    Set havehead to 0
+    Set havefmt to 0
+    Set chunks to 0
+    While pos is below last
+        If chunks is at least 128
+            Return 4
+        End if
+        Increase chunks by 1
+        Set nxt to result of avi span with (src,pos,last)
+        If nxt is 0
+            Return 3
+        End if
+        Set tag to result of media be32 with (src plus pos)
+        Set cnt to result of media le32 with (src plus pos plus 4)
+        Set p to src plus pos plus 8
+        If tag is 1937011304
+            If havehead is 1 or cnt is not 56
+                Return 3
+            End if
+            If result of media be32 with (p) is not 1986618483 or result of media be32 with (p plus 4) is not 1296715847
+                Return 2
+            End if
+            If result of media le32 with (p plus 8) is not 0 or result of media le32 with (p plus 16) is not 0 or result of media le32 with (p plus 28) is not 0 or result of media le32 with (p plus 44) is not 0
+                Return 2
+            End if
+            Set scaleval to result of media le32 with (p plus 20)
+            Set rateval to result of media le32 with (p plus 24)
+            Set frames to result of media le32 with (p plus 32)
+            If scaleval is below 1 or scaleval is greater than 1000000 or rateval is below scaleval or rateval is greater than 1000000 or rateval is greater than scaleval multiplied by 120 or frames is below 1 or frames is greater than 64
+                Return 4
+            End if
+            Run mem write u64 with (st plus 40),frames
+            Run mem write u64 with (st plus 48),scaleval
+            Run mem write u64 with (st plus 56),rateval
+            Set havehead to 1
+        Otherwise if tag is 1937011302
+            If havefmt is 1 or cnt is not 40 or result of media le32 with (p) is not 40
+                Return 2
+            End if
+            If result of media le16 with (p plus 12) is not 1 or result of media le16 with (p plus 14) is not 24 or result of media be32 with (p plus 16) is not 1296715847
+                Return 2
+            End if
+            Set w to result of media le32 with (p plus 4)
+            Set h to result of media le32 with (p plus 8)
+            If w is below 1 or w is greater than 256 or h is below 1 or h is greater than 256
+                Return 4
+            End if
+            Run mem write u64 with (st plus 64),w
+            Run mem write u64 with (st plus 72),h
+            Set havefmt to 1
+        Otherwise if tag is 1279873876 or tag is 1937011300
+            # Nested list or codec private strd: unsupported profile.
+            Return 2
+        End if
+        Set pos to nxt
+    End while
+    If havehead is not 1 or havefmt is not 1 or pos is not last
+        Return 3
+    End if
+    Return 1
+End definition
+
+Define avi hdrl with src as whole number and pos as whole number and last as whole number and st as whole number returning whole number
+    Set havehead to 0
+    Set havestream to 0
+    Set chunks to 0
+    While pos is below last
+        If chunks is at least 128
+            Return 4
+        End if
+        Increase chunks by 1
+        Set nxt to result of avi span with (src,pos,last)
+        If nxt is 0
+            Return 3
+        End if
+        Set tag to result of media be32 with (src plus pos)
+        Set cnt to result of media le32 with (src plus pos plus 4)
+        Set p to src plus pos plus 8
+        If tag is 1635150184
+            If havehead is 1 or cnt is not 56
+                Return 3
+            End if
+            Set usec to result of media le32 with (p)
+            Set flags to result of media le32 with (p plus 12)
+            Set frames to result of media le32 with (p plus 16)
+            Set streams to result of media le32 with (p plus 24)
+            If streams is not 1 or result of media le32 with (p plus 20) is not 0 or result of band with (flags,32) is not 0
+                Return 2
+            End if
+            Set w to result of media le32 with (p plus 32)
+            Set h to result of media le32 with (p plus 36)
+            If w is below 1 or w is greater than 256 or h is below 1 or h is greater than 256 or frames is below 1 or frames is greater than 64 or usec is below 1
+                Return 4
+            End if
+            Run mem write u64 with st,w
+            Run mem write u64 with (st plus 8),h
+            Run mem write u64 with (st plus 16),frames
+            Run mem write u64 with (st plus 24),usec
+            Run mem write u64 with (st plus 32),flags
+            Set havehead to 1
+        Otherwise if tag is 1279873876
+            If cnt is below 4
+                Return 3
+            End if
+            Set kind to result of media be32 with (p)
+            If kind is 1937011308
+                If havestream is 1
+                    Return 2
+                End if
+                Set rc to result of avi strl with (src,(pos plus 12),(pos plus 8 plus cnt),st)
+                If rc is not 1
+                    Return rc
+                End if
+                Set havestream to 1
+            Otherwise if kind is 1868852588
+                # OpenDML extended headers not supported.
+                Return 2
+            End if
+        End if
+        Set pos to nxt
+    End while
+    If havehead is not 1 or havestream is not 1 or pos is not last
+        Return 3
+    End if
+    If result of mem read u64 with (st) is not result of mem read u64 with (st plus 64) or result of mem read u64 with (st plus 8) is not result of mem read u64 with (st plus 72) or result of mem read u64 with (st plus 16) is not result of mem read u64 with (st plus 40)
+        Return 3
+    End if
+    Set scaleval to result of mem read u64 with (st plus 48)
+    Set rateval to result of mem read u64 with (st plus 56)
+    Set expected to result of idiv with ((scaleval multiplied by 1000000),rateval)
+    Set actual to result of mem read u64 with (st plus 24)
+    If actual is below expected minus 1 or actual is greater than expected plus 1
+        Return 3
+    End if
+    Return 1
+End definition
+
+Define avi movi with src as whole number and pos as whole number and last as whole number and st as whole number returning whole number
+    Set frames to 0
+    Set chunks to 0
+    While pos is below last
+        If chunks is at least 128
+            Return 4
+        End if
+        Increase chunks by 1
+        Set nxt to result of avi span with (src,pos,last)
+        If nxt is 0
+            Return 3
+        End if
+        Set tag to result of media be32 with (src plus pos)
+        Set cnt to result of media le32 with (src plus pos plus 4)
+        Set p to src plus pos plus 8
+        If tag is 808477795
+            If frames is at least 64 or frames is at least result of mem read u64 with (st plus 16)
+                Return 4
+            End if
+            If cnt is below 4 or result of jpeg be16 with (p) is not 65496 or result of jpeg be16 with (p plus cnt minus 2) is not 65497
+                Return 3
+            End if
+            Set rec to st plus 128 plus frames multiplied by 16
+            Run mem write u64 with rec,(pos plus 8)
+            Run mem write u64 with (rec plus 8),cnt
+            Increase frames by 1
+        Otherwise if tag is not 1247104587 and tag is not 1346454560
+            # Only opaque JUNK/PAD in flat movi besides 00dc frames.
+            Return 2
+        End if
+        Set pos to nxt
+    End while
+    If frames is not result of mem read u64 with (st plus 16) or pos is not last
+        Return 3
+    End if
+    Run mem write u64 with (st plus 88),frames
+    Return 1
+End definition
+
+# Decode a checked index entry using the existing genuine JPEG decoder.
+# Image metadata written only by the caller, never from untrusted offsets.
+Define avi frame decode with src as whole number and n as whole number and dst as whole number and cap as whole number and work as whole number and frame as whole number and w as whole number and h as whole number returning whole number
+    Set st to work plus 16384
+    Set countval to result of mem read u64 with (st plus 88)
+    If frame is below 0 or frame is at least countval or countval is below 1 or countval is greater than 64
+        Return 4
+    End if
+    Set rec to st plus 128 plus frame multiplied by 16
+    Set pos to result of mem read u64 with (rec)
+    Set cnt to result of mem read u64 with (rec plus 8)
+    If pos is below 8 or pos is greater than n or cnt is below 4 or cnt is greater than n minus pos
+        Return 3
+    End if
+    # Confirm the indexed chunk header still matches the derived index.
+    If result of media be32 with (src plus pos minus 8) is not 808477795 or result of media le32 with (src plus pos minus 4) is not cnt
+        Return 3
+    End if
+    Set tmp to work plus 17600
+    Run mem write u64 with tmp,0
+    Run mem write u64 with (tmp plus 8),0
+    Run mem write u64 with (tmp plus 16),0
+    If w is below 1 or w is greater than 256 or h is below 1 or h is greater than 256 or w multiplied by h multiplied by 4 is greater than cap
+        Return 4
+    End if
+    Set rc to result of media jpeg decode with ((src plus pos),cnt,dst,(w multiplied by h multiplied by 4),work,tmp)
+    If rc is not 1
+        Return rc
+    End if
+    If result of mem read u64 with (tmp) is not w or result of mem read u64 with (tmp plus 8) is not h or result of mem read u64 with (tmp plus 16) is not 4
+        Return 3
+    End if
+    Return 1
+End definition
+
+Define media avi decode with src as whole number and n as whole number and dst as whole number and cap as whole number and work as whole number and meta as whole number returning whole number
+    Run media avi reset with meta
+    If n is below 12 or n is greater than 65536 or cap is below 4 or cap is greater than 262144
+        Return 4
+    End if
+    If result of media be32 with (src) is not 1380533830 or result of media be32 with (src plus 8) is not 1096173856
+        Return 2
+    End if
+    If result of media le32 with (src plus 4) is not n minus 8
+        Return 3
+    End if
+    Set st to work plus 16384
+    Set i to 0
+    While i is below 16
+        Run mem write u64 with (st plus i multiplied by 8),0
+        Increase i by 1
+    End while
+    Set pos to 12
+    Set chunks to 0
+    Set havehead to 0
+    Set havemovi to 0
+    Set haveidx to 0
+    While pos is below n
+        If chunks is at least 128
+            Return 4
+        End if
+        Increase chunks by 1
+        Set nxt to result of avi span with (src,pos,n)
+        If nxt is 0
+            Return 3
+        End if
+        Set tag to result of media be32 with (src plus pos)
+        Set cnt to result of media le32 with (src plus pos plus 4)
+        Set p to src plus pos plus 8
+        If tag is 1279873876
+            If cnt is below 4
+                Return 3
+            End if
+            Set kind to result of media be32 with (p)
+            If kind is 1751413356
+                If havehead is 1 or havemovi is 1
+                    Return 3
+                End if
+                Set rc to result of avi hdrl with (src,(pos plus 12),(pos plus 8 plus cnt),st)
+                If rc is not 1
+                    Return rc
+                End if
+                Set havehead to 1
+            Otherwise if kind is 1836021353
+                If havehead is not 1 or havemovi is 1
+                    Return 3
+                End if
+                Set rc to result of avi movi with (src,(pos plus 12),(pos plus 8 plus cnt),st)
+                If rc is not 1
+                    Return rc
+                End if
+                Set havemovi to 1
+            Otherwise if kind is not 1229866575
+                Return 2
+            End if
+        Otherwise if tag is 1768192049
+            # idx1 is never used to address input; accept only shape and
+            # matching number of entries for this single-stream profile.
+            If haveidx is 1 or havemovi is not 1 or cnt is not (result of mem read u64 with (st plus 88)) multiplied by 16
+                Return 3
+            End if
+            Set haveidx to 1
+        Otherwise if tag is not 1247104587 and tag is not 1346454560
+            Return 2
+        End if
+        Set pos to nxt
+    End while
+    If havehead is not 1 or havemovi is not 1 or pos is not n
+        Return 3
+    End if
+    If result of band with ((result of mem read u64 with (st plus 32)),16) is not 0 and haveidx is not 1
+        Return 3
+    End if
+    Set w to result of mem read u64 with (st)
+    Set h to result of mem read u64 with (st plus 8)
+    Set frames to result of mem read u64 with (st plus 88)
+    Set scaleval to result of mem read u64 with (st plus 48)
+    Set rateval to result of mem read u64 with (st plus 56)
+    If w multiplied by h multiplied by 4 is greater than cap
+        Return 4
+    End if
+    Set rc to result of avi frame decode with (src,n,dst,cap,work,0,w,h)
+    If rc is not 1
+        Return rc
+    End if
+    Run mem write u64 with meta,w
+    Run mem write u64 with (meta plus 8),h
+    Run mem write u64 with (meta plus 16),6
+    Run mem write u64 with (meta plus 32),frames
+    Run mem write u64 with (meta plus 40),scaleval
+    Run mem write u64 with (meta plus 48),rateval
+    Run mem write u64 with (meta plus 56),0
+    Run mem write u64 with (meta plus 64),0
+    Run mem write u64 with (meta plus 72),(result of idiv with ((frames multiplied by scaleval multiplied by 1000),rateval))
+    Run mem write u64 with (meta plus 80),n
+    Return 1
+End definition
+
+Define media avi seek with src as whole number and n as whole number and dst as whole number and cap as whole number and work as whole number and meta as whole number and frame as whole number returning whole number
+    If result of mem read u64 with (meta plus 16) is not 6 or n is below 12 or n is greater than 65536 or n is not result of mem read u64 with (meta plus 80) or cap is below 4 or cap is greater than 262144
+        Return 4
+    End if
+    Set frames to result of mem read u64 with (meta plus 32)
+    Set scaleval to result of mem read u64 with (meta plus 40)
+    Set rateval to result of mem read u64 with (meta plus 48)
+    Set w to result of mem read u64 with (meta)
+    Set h to result of mem read u64 with (meta plus 8)
+    If frames is below 1 or frames is greater than 64 or frame is below 0 or frame is at least frames or scaleval is below 1 or scaleval is greater than 1000000 or rateval is below scaleval or rateval is greater than 1000000 or w is below 1 or w is greater than 256 or h is below 1 or h is greater than 256 or w multiplied by h multiplied by 4 is greater than cap
+        Return 4
+    End if
+    If result of mem read u64 with (work plus 16472) is not frames
+        Run media avi reset with meta
+        Return 3
+    End if
+    Set rc to result of avi frame decode with (src,n,dst,cap,work,frame,w,h)
+    If rc is not 1
+        Run media avi reset with meta
+        Return rc
+    End if
+    Run mem write u64 with (meta plus 56),frame
+    Run mem write u64 with (meta plus 64),(result of idiv with ((frame multiplied by scaleval multiplied by 1000),rateval))
+    Return 1
+End definition

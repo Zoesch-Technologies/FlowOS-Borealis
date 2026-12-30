@@ -1,0 +1,457 @@
+# Isolated RAM-backed journal fixture. Never touches real disk sectors.
+Define k clear mem with ptr as whole number and nbytes as whole number
+    Set i to 0
+    While i is below nbytes
+        Run mem write u64 with (ptr plus i), 0
+        Increase i by 8
+    End while
+End definition
+Define pi usb copy with dst as whole number and src as whole number and nbytes as whole number
+    Set i to 0
+    While i is below nbytes
+        Run mem write u8 with (dst plus i), (result of mem read u8 with (src plus i))
+        Increase i by 1
+    End while
+End definition
+Define pi usb alloc pages with arena as whole number and npages as whole number returning whole number
+    Return result of mem read u64 with (arena)
+End definition
+Define pi usb notes media exclusive with xst as whole number returning whole number
+    If result of mem read u64 with (xst plus 3264) is not 1 or result of mem read u64 with (xst plus 3288) is not 0
+        Return 0
+    End if
+    Return 1
+End definition
+Define pi usb disk open with xst as whole number returning whole number
+    Run mem write u64 with (xst plus 3168), 2000000
+    Run mem write u64 with (xst plus 3176), 512
+    If result of mem read u64 with (xst plus 50000) is 7
+        Run mem write u64 with (xst plus 3168), 262142
+    Otherwise if result of mem read u64 with (xst plus 50000) is 8
+        Run mem write u64 with (xst plus 3176), 4096
+    End if
+    Return 1
+End definition
+Define pi usb disk read sector with xst as whole number and lba as whole number and dst as whole number returning whole number
+    Set mode to result of mem read u64 with (xst plus 50000)
+    Run mem write u64 with (xst plus 50080), (1 plus result of mem read u64 with (xst plus 50080))
+    Run k clear mem with dst, 512
+    If lba is 0
+        Run mem write u8 with (dst plus 446), 128
+        Run mem write u8 with (dst plus 450), 12
+        Run mem write u8 with (dst plus 455), 8
+        Run mem write u8 with (dst plus 460), 2
+        Run mem write u8 with (dst plus 466), 131
+        Run mem write u8 with (dst plus 470), 0
+        Run mem write u8 with (dst plus 471), 8
+        Run mem write u8 with (dst plus 472), 2
+        Run mem write u8 with (dst plus 474), 0
+        Run mem write u8 with (dst plus 475), 248
+        Run mem write u8 with (dst plus 476), 1
+        Run mem write u8 with (dst plus 510), 85
+        Run mem write u8 with (dst plus 511), 170
+        If mode is 1
+            Run mem write u8 with (dst plus 466), 7
+        End if
+        Return 1
+    End if
+    If lba is 133120
+        Run mem write u64 with dst, 5500374358990736454
+        Run mem write u64 with (dst plus 8), 3555133634028527444
+        Run mem write u64 with (dst plus 16), 1
+        Run mem write u64 with (dst plus 24), 129024
+        Run mem write u64 with (dst plus 32), 512
+        If mode is not 2
+            Run mem write u64 with (dst plus 40), 4995705084551580742
+            Run mem write u64 with (dst plus 48), 3555133634028527443
+            Run mem write u64 with (dst plus 56), 1
+            Run mem write u64 with (dst plus 64), 1
+            Run mem write u64 with (dst plus 72), 5
+            Run mem write u64 with (dst plus 80), 4
+            Run mem write u64 with (dst plus 88), 1536
+        End if
+        If mode is 6
+            Run mem write u8 with (dst plus 96), 1
+        End if
+        Return 1
+    End if
+    If lba is at least 133121 and lba is at most 133128
+        Run pi usb copy with dst, (xst plus 65536 plus (lba minus 133121) multiplied by 512), 512
+        Return 1
+    End if
+    Return 0
+End definition
+Define fixture operation with xst as whole number returning whole number
+    Set op to 1 plus result of mem read u64 with (xst plus 50040)
+    Run mem write u64 with (xst plus 50040), op
+    If op is result of mem read u64 with (xst plus 50048)
+        Return result of mem read u64 with (xst plus 50056)
+    End if
+    Return 0
+End definition
+
+Define fixture persist with xst as whole number
+    Run pi usb copy with (xst plus 73728), (xst plus 65536), 4096
+End definition
+
+Define pi usb bot note write with xst as whole number and lba as whole number and src as whole number returning whole number
+    Set ns to xst plus 2816
+    Set target to result of mem read u64 with (ns plus 40)
+    If result of mem read u64 with (ns) is not 1 or result of mem read u64 with (ns plus 32) is not 1 or lba is below target or lba is greater than target plus 3 or lba is below 133121 or lba is greater than 133128
+        Run mem write u64 with (xst plus 50024), 1
+        Return 0
+    End if
+    If result of mem read u64 with (xst plus 50064) is not 0
+        Set fault to result of fixture operation with (xst)
+        Set dest to xst plus 65536 plus (lba minus 133121) multiplied by 512
+        If fault is 1
+            Return 0
+        End if
+        If fault is 2
+            Run pi usb copy with dest, src, 17
+        Otherwise
+            Run pi usb copy with dest, src, 512
+        End if
+        Run mem write u64 with (xst plus 50008), (1 plus result of mem read u64 with (xst plus 50008))
+        If result of mem read u64 with (xst plus 50064) is 2
+            Run fixture persist with xst
+        End if
+        If fault is not 0
+            Return 0
+        End if
+        Return 1
+    End if
+    Set mode to result of mem read u64 with (xst plus 50000)
+    If mode is 4 and lba is target and result of mem read u8 with (src) is not 0
+        # Simulated torn header write: corrupt magic and fail.
+        Run mem write u8 with (xst plus 65536 plus (lba minus 133121) multiplied by 512), 255
+        Return 0
+    End if
+    Run pi usb copy with (xst plus 65536 plus (lba minus 133121) multiplied by 512), src, 512
+    Run mem write u64 with (xst plus 50008), ((result of mem read u64 with (xst plus 50008)) plus 1)
+    Run mem write u64 with (xst plus 50032), lba
+    If mode is 5 and lba is not target
+        Run mem write u8 with (xst plus 65536 plus (lba minus 133121) multiplied by 512), 255
+    End if
+    Return 1
+End definition
+Define pi usb bot note sync with xst as whole number and base lba as whole number returning whole number
+    If result of mem read u64 with (xst plus 50064) is not 0
+        Set fault to result of fixture operation with (xst)
+        If fault is 1 or fault is 2
+            Return 0
+        End if
+        Run fixture persist with xst
+        If fault is 3
+            Return 0
+        End if
+        Return 1
+    End if
+    Run mem write u64 with (xst plus 50016), ((result of mem read u64 with (xst plus 50016)) plus 1)
+    If result of mem read u64 with (xst plus 50000) is 3
+        Return 0
+    End if
+    Return 1
+End definition
+
+Define fixture expect with title as text and got as whole number and expected as whole number
+    If got is expected
+        Run uart puts with "PASS "
+    Otherwise
+        Run uart puts with "FAIL "
+    End if
+    Run uart putln with title
+End definition
+Define fixture init with st as whole number
+    Run mem write u64 with (result of bss addr plus 25184), 134217728
+    Run k clear mem with st, 81920
+    Run mem write u64 with (st plus 3264), 1
+    Run mem write u64 with (st plus 400), (st plus 4096)
+    Run mem write u64 with (st plus 4096), (st plus 8192)
+End definition
+
+Define fixture fill note with ptr as whole number and ch as whole number
+    Set i to 0
+    While i is below 1536
+        Run mem write u8 with (ptr plus i), ch
+        Increase i by 1
+    End while
+End definition
+
+Define fixture uniform with ptr as whole number and ch as whole number returning whole number
+    Set i to 0
+    While i is below 1536
+        If result of mem read u8 with (ptr plus i) is not ch
+            Return 0
+        End if
+        Increase i by 1
+    End while
+    Return 1
+End definition
+
+# Crash cuts for first save and rollover of an already occupied inactive slot.
+# Both volatile-until-SYNC and eager-media persistence models. A failure before
+# an operation, after a torn 17-byte write, and after a full but unacknowledged
+# operation are independently tested. Each case reboots by discarding volatile
+# state and staging memory, then reruns actual journal verification/load.
+Define fixture crash case with st as whole number and seeded as whole number and persist mode as whole number and fail op as whole number and fault kind as whole number
+    Run fixture init with st
+    Set src to 117440768
+    Set dst to 117444736
+    Run mem write u64 with (st plus 50064), persist mode
+    Set seeded ok to 1
+    If seeded is 2
+        Run fixture fill note with src, 65
+        If result of pi usb notes commit with (st, src, 1536) is 0
+            Set seeded ok to 0
+        End if
+        Run fixture fill note with src, 66
+        If result of pi usb notes commit with (st, src, 1536) is 0
+            Set seeded ok to 0
+        End if
+    End if
+    Run fixture fill note with src, 67
+    Run mem write u64 with (st plus 50040), 0
+    Run mem write u64 with (st plus 50048), fail op
+    Run mem write u64 with (st plus 50056), fault kind
+    Set commit rc to result of pi usb notes commit with (st, src, 1536)
+    Run uart puts with "CASE crash seed="
+    Run uart put dec with seeded
+    Run uart puts with " persistence="
+    Run uart put dec with persist mode
+    Run uart puts with " op="
+    Run uart put dec with fail op
+    Run uart puts with " fault="
+    Run uart put dec with fault kind
+    Run uart putln with ""
+    Set failed safely to 0
+    If seeded ok is 1 and commit rc is 0 and result of mem read u64 with (st plus 50040) is fail op and result of mem read u64 with (st plus 2848) is 0 and result of mem read u64 with (st plus 50024) is 0
+        Set failed safely to 1
+    End if
+    Run fixture expect with "CRASH_REJECTED_INTENT_CLEARED_NO_OUTSIDE_WRITE", failed safely, 1
+    # Physically faithful limits: copy only what our persistence model actually
+    # made durable; remove all staged/cached state including history metadata.
+    Run pi usb copy with (st plus 65536), (st plus 73728), 4096
+    Run k clear mem with (st plus 2816), 256
+    Run k clear mem with (st plus 8192), 4096
+    Run mem write u64 with (st plus 50064), 0
+    Run fixture fill note with dst, 99
+    Set expected to 0
+    If seeded is 2
+        Set expected to 66
+    End if
+    Set final op to 6
+    If seeded is 2
+        Set final op to 8
+    End if
+    If (fail op is final op and (persist mode is 2 or fault kind is 3)) or (fail op is final op minus 1 and persist mode is 2 and fault kind is 3)
+        Set expected to 67
+    End if
+    Set got to result of pi usb notes load with (st, dst, 1536)
+    Set restored to 0
+    If expected is 0 and got is 0 minus 1 and result of fixture uniform with (dst, 99) is 1
+        Set restored to 1
+    Otherwise if expected is not 0 and got is 1536 and result of fixture uniform with (dst, expected) is 1
+        Set restored to 1
+    End if
+    Run fixture expect with "CRASH_REBOOT_EXACT_VALUE_OR_UNCHANGED_DEST", restored, 1
+    If seeded is 2 and expected is 67
+        Set got to result of pi usb notes load prior with (st, dst, 1536)
+        Set previous ok to 0
+        If got is 1536 and result of fixture uniform with (dst, 66) is 1
+            Set previous ok to 1
+        End if
+        Run fixture expect with "CRASH_DURABLE_NEW_PRESERVES_PRIOR", previous ok, 1
+    End if
+End definition
+
+Define kernel main
+    Run pi uart0 init
+    Set st to 33554432
+    Run fixture init with st
+    Set src to 117440768
+    Set dst to 117444736
+    Set crc to 4294967295
+    Set msg to "123456789"
+    Set i to 1
+    While i is at most 9
+        Set crc to result of pi usb notes crc octet with (crc, byte i of msg)
+        Increase i by 1
+    End while
+    Run fixture expect with "CRC32_KNOWN_VECTOR", (result of bxor with (crc, 4294967295)), 3421780262
+    Run fixture expect with "EMPTY_LOAD_ABSENT", (result of pi usb notes load with (st, dst, 1536)), (0 minus 1)
+    Run fixture expect with "LOAD_NOT_A_WRITE", (result of mem read u64 with (st plus 50008)), 0
+    Set i to 0
+    While i is below 1536
+        Run mem write u8 with (src plus i), (result of band with (i, 255))
+        Increase i by 1
+    End while
+    Run fixture expect with "SAVE_FULL_1536", (result of pi usb notes commit with (st, src, 1536)), 1
+    Run fixture expect with "SAVE_FOUR_SECTORS", (result of mem read u64 with (st plus 50008)), 4
+    Run fixture expect with "SAVE_TWO_SYNCS", (result of mem read u64 with (st plus 50016)), 2
+    Run fixture expect with "HEADER_COMMITTED_LAST", (result of mem read u64 with (st plus 50032)), 133121
+    Run fixture expect with "LOAD_FULL_1536", (result of pi usb notes load with (st, dst, 1536)), 1536
+    Run fixture expect with "LOAD_FULL_MATCH", (result of pi usb notes compare with (src, dst, 1536)), 1
+    Run fixture expect with "LOAD_SMALL_REFUSED", (result of pi usb notes load with (st, dst, 100)), (0 minus 1)
+    Run fixture expect with "SAVE_OVERSIZE_REFUSED", (result of pi usb notes commit with (st, src, 1537)), 0
+    Run fixture expect with "OVERSIZE_NO_WRITE", (result of mem read u64 with (st plus 50008)), 4
+    Run mem write u8 with src, 77
+    Run fixture expect with "SAVE_SECOND_SLOT", (result of pi usb notes commit with (st, src, 6)), 1
+    Run fixture expect with "SECOND_HEADER_LAST", (result of mem read u64 with (st plus 50032)), 133125
+    Run fixture expect with "LOAD_NEWEST_SLOT", (result of pi usb notes load with (st, dst, 1536)), 6
+    Run fixture expect with "LOAD_NEW_CONTENT", (result of mem read u8 with (dst)), 77
+    Set write count to result of mem read u64 with (st plus 50008)
+    Run fixture expect with "HISTORY_TWO_VALID", (result of pi usb notes history with (st)), 2
+    Run fixture expect with "HISTORY_NEWEST_GENERATION", (result of mem read u64 with (st plus 2832)), 2
+    Run fixture expect with "HISTORY_PRIOR_GENERATION", (result of mem read u64 with (st plus 2880)), 1
+    Run fixture expect with "HISTORY_PRIOR_LENGTH", (result of mem read u64 with (st plus 2904)), 1536
+    Run fixture expect with "PRIOR_READ_FULL", (result of pi usb notes load prior with (st, dst, 1536)), 1536
+    Run fixture expect with "PRIOR_READ_STATUS", (result of mem read u64 with (st plus 2824)), 5
+    Run fixture expect with "PRIOR_ORIGINAL_CONTENT", (result of mem read u8 with (dst)), 0
+    Run fixture expect with "PRIOR_DOES_NOT_PROMOTE", (result of pi usb notes load with (st, dst, 1536)), 6
+    Run fixture expect with "PRIOR_NO_WRITE", (result of mem read u64 with (st plus 50008)), write count
+    Set read count to result of mem read u64 with (st plus 50080)
+    Run fixture expect with "DESKTOP_SCRATCH_REJECTED", (result of pi usb notes load with (st, 117444608, 1536)), (0 minus 1)
+    Run fixture expect with "NON_NOTE_SOURCE_REJECTED", (result of pi usb notes commit with (st, 117444608, 10)), 0
+    Run fixture expect with "INVALID_POINTER_NO_DISK_IO", (result of mem read u64 with (st plus 50080)), read count
+    # Rig valid CRCs on impossible V1 generation sequences to demonstrate that
+    # valid-looking sectors do not authorize a new write when generations gap.
+    Set rec to st plus 65536
+    Run mem write u32 with (rec plus 16), 99
+    Run mem write u32 with (rec plus 24), (result of pi usb notes crc with (rec, rec plus 512))
+    Run fixture expect with "GAPPED_GENERATIONS_REFUSED", (result of pi usb notes history with (st)), (0 minus 1)
+    Run fixture expect with "GAPPED_SAVE_REFUSED", (result of pi usb notes commit with (st, src, 6)), 0
+    Run mem write u32 with (rec plus 16), 2
+    Run mem write u32 with (rec plus 24), (result of pi usb notes crc with (rec, rec plus 512))
+    Run fixture expect with "EQUAL_GENERATIONS_REFUSED", (result of pi usb notes history with (st)), (0 minus 1)
+    Run mem write u32 with (rec plus 16), 1
+    Run mem write u32 with (rec plus 24), (result of pi usb notes crc with (rec, rec plus 512))
+    Run fixture expect with "RESTORED_ADJACENT_VALID", (result of pi usb notes history with (st)), 2
+    Set other rec to st plus 65536 plus 2048
+    Run mem write u32 with (rec plus 16), 4294967294
+    Run mem write u32 with (rec plus 24), (result of pi usb notes crc with (rec, rec plus 512))
+    Run mem write u32 with (other rec plus 16), 4294967295
+    Run mem write u32 with (other rec plus 24), (result of pi usb notes crc with (other rec, other rec plus 512))
+    Run fixture expect with "MAX_GENERATION_STILL_READABLE", (result of pi usb notes history with (st)), 2
+    Run fixture expect with "GENERATION_WRAP_REFUSED", (result of pi usb notes commit with (st, src, 6)), 0
+    Run fixture expect with "WRAP_ERROR_STATUS", (result of mem read u64 with (st plus 2824)), 13
+    Run mem write u32 with (rec plus 16), 1
+    Run mem write u32 with (rec plus 24), (result of pi usb notes crc with (rec, rec plus 512))
+    Run mem write u32 with (other rec plus 16), 2
+    Run mem write u32 with (other rec plus 24), (result of pi usb notes crc with (other rec, other rec plus 512))
+    Run fixture expect with "AMBIGUITY_NO_WRITE", (result of mem read u64 with (st plus 50008)), write count
+    # Corrupt newest slot payload: older 1536-byte note remains readable.
+    Run mem write u8 with (st plus 65536 plus 5 multiplied by 512), 255
+    Run fixture expect with "CORRUPTION_FALLBACK", (result of pi usb notes load with (st, dst, 1536)), 1536
+    Run fixture expect with "FALLBACK_OLD_CONTENT", (result of mem read u8 with (dst)), 0
+    Run fixture expect with "HISTORY_CORRUPT_NEWEST_FALLBACK_ONLY", (result of pi usb notes history with (st)), 1
+    Run mem write u8 with dst, 99
+    Run fixture expect with "PRIOR_ABSENT", (result of pi usb notes load prior with (st, dst, 1536)), (0 minus 1)
+    Run fixture expect with "PRIOR_ABSENT_STATUS", (result of mem read u64 with (st plus 2824)), 18
+    Run fixture expect with "ABSENT_PRIOR_PRESERVES_DEST", (result of mem read u8 with (dst)), 99
+    # Flush failure must not commit target header or damage active note.
+    Run mem write u64 with (st plus 50000), 3
+    Run fixture expect with "FLUSH_FAILURE_REJECTED", (result of pi usb notes commit with (st, src, 6)), 0
+    Run mem write u64 with (st plus 50000), 0
+    Run fixture expect with "FLUSH_FAILURE_OLD_NOTE", (result of pi usb notes load with (st, dst, 1536)), 1536
+    # Verify failure on corrupted payload refuses header commit.
+    Run mem write u64 with (st plus 50000), 5
+    Run fixture expect with "PAYLOAD_VERIFY_REJECTED", (result of pi usb notes commit with (st, src, 6)), 0
+    Run mem write u64 with (st plus 50000), 0
+    Run fixture expect with "VERIFY_FAILURE_OLD_NOTE", (result of pi usb notes load with (st, dst, 1536)), 1536
+    # Simulated torn final header keeps old slot valid.
+    Run mem write u64 with (st plus 50000), 4
+    Run fixture expect with "TORN_HEADER_REJECTED", (result of pi usb notes commit with (st, src, 6)), 0
+    Run mem write u64 with (st plus 50000), 0
+    Run fixture expect with "TORN_HEADER_OLD_NOTE", (result of pi usb notes load with (st, dst, 1536)), 1536
+    Run fixture expect with "SAVE_VALID_EMPTY", (result of pi usb notes commit with (st, src, 0)), 1
+    Run fixture expect with "LOAD_VALID_EMPTY", (result of pi usb notes load with (st, dst, 1536)), 0
+    Set written to result of mem read u64 with (st plus 50008)
+    Run mem write u64 with (st plus 50000), 1
+    Run fixture expect with "WRONG_MBR_REJECTED", (result of pi usb notes commit with (st, src, 10)), 0
+    Run mem write u64 with (st plus 50000), 2
+    Run fixture expect with "OLD_HEADER_REJECTED", (result of pi usb notes commit with (st, src, 10)), 0
+    Run mem write u64 with (st plus 50000), 6
+    Run fixture expect with "UNKNOWN_V1_RESERVED_MARKER_REJECTED", (result of pi usb notes commit with (st, src, 10)), 0
+    Run mem write u64 with (st plus 50000), 7
+    Run fixture expect with "CAPACITY_TOO_SMALL_REFUSED", (result of pi usb notes commit with (st, src, 10)), 0
+    Run mem write u64 with (st plus 50000), 8
+    Run fixture expect with "NON_512_SECTOR_REFUSED", (result of pi usb notes commit with (st, src, 10)), 0
+    Run fixture expect with "WRONG_VOLUME_NO_WRITE", (result of mem read u64 with (st plus 50008)), written
+    Run fixture expect with "NO_OUTSIDE_SLOT_WRITES", (result of mem read u64 with (st plus 50024)), 0
+    Run fixture expect with "WRITE_INTENT_CLEARED", (result of mem read u64 with (st plus 2848)), 0
+    Run mem write u64 with (st plus 50000), 0
+    Run mem write u64 with (st plus 3264), 2
+    Run fixture expect with "MULTIPLE_BOT_REFUSED", (result of pi usb notes commit with (st, src, 10)), 0
+    Run fixture expect with "AMBIGUITY_STATUS", (result of mem read u64 with (st plus 2824)), 17
+    Run mem write u64 with (st plus 3264), 1
+    Run mem write u64 with (st plus 3288), 1
+    Run fixture expect with "STALE_SLOT_REFUSED", (result of pi usb notes commit with (st, src, 10)), 0
+    Run fixture expect with "MULTI_STALE_NO_WRITES", (result of mem read u64 with (st plus 50008)), written
+    # Run the real UI Save/Load wrapper from ui_service_apps.flow, with the
+    # actual byte-copy helpers extracted from net_dhcp_pi4.flow. Guard the
+    # desktop state and both ends of the newly dedicated Load scratch.
+    Run fixture init with st
+    Set base to 117440512
+    Run k clear mem with base, 8200
+    Run mem write u64 with (base plus 4096), 123456
+    Run mem write u64 with (base plus 4152), 654321
+    Run mem write u8 with (base plus 4223), 19
+    Run mem write u8 with (base plus 5760), 28
+    Run mem write u64 with (base plus 8192), 987654
+    Run mem write u64 with (result of bss addr plus 24992), 1
+    Run fixture fill note with src, 88
+    Run mem write u64 with (base plus 128), 1536
+    Run fixture expect with "UI_EXPLICIT_SAVE", (result of ui note storage action with (base, st, 2)), 1
+    Run fixture expect with "UI_SAVE_VERIFIED_STATUS", (result of mem read u64 with (base plus 216)), 1
+    Run fixture fill note with src, 77
+    Run fixture expect with "UI_EXPLICIT_LOAD", (result of ui note storage action with (base, st, 3)), 1
+    Run fixture expect with "UI_LOAD_VERIFIED_STATUS", (result of mem read u64 with (base plus 216)), 2
+    Run fixture expect with "UI_LOADED_EXACT_1536", (result of mem read u64 with (base plus 128)), 1536
+    Run fixture expect with "UI_LOADED_ALL_CONTENT", (result of fixture uniform with (src, 88)), 1
+    Run fixture expect with "UI_SCRATCH_WIPED", (result of fixture uniform with (dst, 0)), 1
+    Run fixture expect with "UI_DESKTOP_FIRST_CANARY", (result of mem read u64 with (base plus 4096)), 123456
+    Run fixture expect with "UI_DESKTOP_LAST_CANARY", (result of mem read u64 with (base plus 4152)), 654321
+    Run fixture expect with "UI_SCRATCH_LEFT_CANARY", (result of mem read u8 with (base plus 4223)), 19
+    Run fixture expect with "UI_SCRATCH_RIGHT_CANARY", (result of mem read u8 with (base plus 5760)), 28
+    Run fixture expect with "UI_FILES_CANARY", (result of mem read u64 with (base plus 8192)), 987654
+    Run fixture fill note with src, 44
+    Run mem write u64 with (st plus 50000), 6
+    Run fixture expect with "UI_BAD_VOLUME_LOAD_FAILS", (result of ui note storage action with (base, st, 3)), 0
+    Run fixture expect with "UI_BAD_VOLUME_PRESERVES_TEXT", (result of fixture uniform with (src, 44)), 1
+    Run fixture expect with "UI_BAD_VOLUME_PRESERVES_LENGTH", (result of mem read u64 with (base plus 128)), 1536
+    Run fixture expect with "UI_BAD_VOLUME_SCRATCH_WIPED", (result of fixture uniform with (dst, 0)), 1
+    Run fixture expect with "UI_BAD_VOLUME_DESKTOP_INTACT", (result of mem read u64 with (base plus 4096)), 123456
+    Run fixture expect with "UI_BAD_VOLUME_LOAD_ERROR_STATUS", (result of mem read u64 with (base plus 216)), 3
+    Run mem write u64 with (result of bss addr plus 25184), 67108864
+    Set read count to result of mem read u64 with (st plus 50080)
+    Run fixture expect with "LOW_ARM_MEMORY_LOAD_REFUSED", (result of pi usb notes load with (st, dst, 1536)), (0 minus 1)
+    Run fixture expect with "LOW_ARM_MEMORY_SAVE_REFUSED", (result of pi usb notes commit with (st, src, 1536)), 0
+    Run fixture expect with "LOW_ARM_MEMORY_UI_REFUSED", (result of ui note storage action with (base, st, 3)), 0
+    Run fixture expect with "LOW_ARM_MEMORY_NO_IO", (result of mem read u64 with (st plus 50080)), read count
+    Run mem write u64 with (result of bss addr plus 25184), 134217728
+    Run fixture expect with "WRONG_APP_BASE_UI_REFUSED", (result of ui note storage action with (base plus 4096, st, 3)), 0
+    Run fixture expect with "WRONG_APP_BASE_DESKTOP_INTACT", (result of mem read u64 with (base plus 4096)), 123456
+    Set seeded to 0
+    While seeded is at most 2
+        Set final op to 6
+        If seeded is 2
+            Set final op to 8
+        End if
+        Set persist mode to 1
+        While persist mode is at most 2
+            Set fail op to 1
+            While fail op is at most final op
+                Set fault kind to 1
+                While fault kind is at most 3
+                    Run fixture crash case with st, seeded, persist mode, fail op, fault kind
+                    Increase fault kind by 1
+                End while
+                Increase fail op by 1
+            End while
+            Increase persist mode by 1
+        End while
+        Increase seeded by 2
+    End while
+    Run uart putln with "NOTES_VECTOR_DONE"
+End definition

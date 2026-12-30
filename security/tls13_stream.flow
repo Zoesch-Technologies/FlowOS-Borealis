@@ -1,0 +1,299 @@
+# Recovered cooperative native TCP/TLS adapter; no production I/O until trusted.
+# Context 65536; separate TLS session (132096), scratch 32768 and X509 scratch.
+# 1 connect/hello,2 plaintext ServerHello,3 encrypted handshake,4 Finished send,
+# 5 HTTP request,6 HTTP response,7 complete,8 failure,9 cancelled,10 close_notify.
+Define tls13 stream fail with st as whole number and why as whole number returning whole number
+    Set session to result of mem read u64 with (st plus 56)
+    If session is not 0
+        Set ign to result of tls13 session fail with (session)
+    End if
+    Run pqc memzero with (st plus 128), 16512
+    Run pqc memzero with (st plus 33792), 16385
+    Run pqc memzero with (st plus 51200), 8192
+    Run pqc memzero with (st plus 64000), 128
+    Run mem write u64 with (st plus 96), 0
+    Run mem write u64 with (st plus 104), 0
+    Run mem write u64 with st, 8
+    Run mem write u64 with (st plus 8), why
+    Return 0
+End definition
+Define tls13 stream cancel with st as whole number
+    Set phase to result of mem read u64 with (st)
+    If (phase is at least 1 and phase is at most 6) or phase is 10
+        Set ign to result of tls13 stream fail with (st, 7)
+        Run mem write u64 with st, 9
+    End if
+End definition
+Define tls13 stream setup with st as whole number and session as whole number and tcb as whole number and hello as whole number and n as whole number and now as whole number returning whole number
+    Run pqc memzero with st, 128
+    Run pqc memzero with (st plus 51200), 8192
+    Run mem write u64 with (st plus 56), session
+    Run mem write u64 with (st plus 64), tcb
+    If n is below 4 or n is greater than 512 or result of mem read u64 with (session) is not 1 or result of mem read u64 with (tcb plus 56) is not 443 or result of mem read u8 with (hello) is not 1 or result of tls13 get24 with (hello plus 1) is not n minus 4
+        Return result of tls13 stream fail with (st, 3)
+    End if
+    Set tx to st plus 128
+    Run mem write u8 with tx, 22
+    Run tls13 put16 with (tx plus 1), 769
+    Run tls13 put16 with (tx plus 3), n
+    Run pqc memcpy with (tx plus 5), hello, n
+    Run mem write u64 with (st plus 24), (n plus 5)
+    Run mem write u64 with (st plus 16), (now plus 45000000)
+    Run mem write u64 with st, 1
+    Return 1
+End definition
+Define tls13 stream push with st as whole number returning whole number
+    Set tcb to result of mem read u64 with (st plus 64)
+    Set n to result of mem read u64 with (st plus 24)
+    Set done to result of mem read u64 with (st plus 32)
+    If done is at least n
+        Return 1
+    End if
+    Set avail to result of net tcp can send with (tcb)
+    Set take to n minus done
+    If avail is below take
+        Set take to avail
+    End if
+    If take is below 1
+        Return 0
+    End if
+    If result of net tcp queue data with (tcb, st plus 128 plus done, take) is 0
+        Return 0
+    End if
+    Run mem write u64 with (st plus 32), (done plus take)
+    Return 0
+End definition
+Define tls13 stream pull with st as whole number returning whole number
+    Set have to result of mem read u64 with (st plus 40)
+    Set target to result of mem read u64 with (st plus 48)
+    Set tcb to result of mem read u64 with (st plus 64)
+    Set rx to st plus 16896
+    If have is below 5
+        Set take to result of net tcp take with (tcb, rx plus have, 5 minus have)
+        Increase have by take
+        Run mem write u64 with (st plus 40), have
+        If have is below 5
+            Return 0
+        End if
+        Set payload to result of tls13 get16 with (rx plus 3)
+        Set typ to result of mem read u8 with (rx)
+        If payload is below 1 or payload is greater than 16401 or result of tls13 get16 with (rx plus 1) is not 771 or (typ is not 20 and typ is not 22 and typ is not 23)
+            Return 0 minus 1
+        End if
+        Set target to payload plus 5
+        Run mem write u64 with (st plus 48), target
+        Return 0
+    End if
+    If target is below 6 or target is greater than 16406 or have is greater than target
+        Return 0 minus 1
+    End if
+    Set take to target minus have
+    If take is greater than 440
+        Set take to 440
+    End if
+    If take is greater than 0
+        Set got to result of net tcp take with (tcb, rx plus have, take)
+        Increase have by got
+        Run mem write u64 with (st plus 40), have
+    End if
+    If have is target
+        Return target
+    End if
+    Return 0
+End definition
+Define tls13 stream handle sh with st as whole number and n as whole number and scr as whole number returning whole number
+    Set rx to st plus 16896
+    If result of mem read u8 with (rx) is not 22
+        Return result of tls13 stream fail with (st, 3)
+    End if
+    Set have to result of mem read u64 with (st plus 72)
+    Set addn to n minus 5
+    If have plus addn is greater than 256
+        Return result of tls13 stream fail with (st, 8)
+    End if
+    Set msg to st plus 60000
+    Run pqc memcpy with (msg plus have), rx plus 5, addn
+    Increase have by addn
+    Run mem write u64 with (st plus 72), have
+    If have is below 4
+        Return 1
+    End if
+    Set total to result of tls13 get24 with (msg plus 1) plus 4
+    If result of mem read u8 with (msg) is not 2 or total is greater than 256 or have is greater than total
+        Return result of tls13 stream fail with (st, 3)
+    End if
+    If have is total
+        If result of tls13 session sh with (result of mem read u64 with (st plus 56), msg, have, scr) is 0
+            Return result of tls13 stream fail with (st, 3)
+        End if
+        Run mem write u64 with st, 3
+    End if
+    Return 1
+End definition
+Define tls13 stream http start with st as whole number and scr as whole number returning whole number
+    Set session to result of mem read u64 with (st plus 56)
+    If result of tls13 session authenticated with (session) is not 1
+        Return result of tls13 stream fail with (st, 4)
+    End if
+    Run tls13 traffic init with st plus 64000, session plus 416, scr
+    Run tls13 traffic init with st plus 64064, session plus 384, scr
+    Set plain to st plus 33792
+    Set p to result of net request line with (plain, "GET / HTTP/1.1")
+    Set hostprefix to "Host: "
+    Set i to 0
+    While i is below 6
+        Run mem write u8 with (plain plus p plus i), byte (i plus 1) of hostprefix
+        Increase i by 1
+    End while
+    Increase p by 6
+    Set hn to result of mem read u64 with (session plus 704)
+    If hn is below 1 or hn is greater than 253
+        Return result of tls13 stream fail with (st, 3)
+    End if
+    Run pqc memcpy with (plain plus p), session plus 448, hn
+    Increase p by hn
+    Run mem write u8 with (plain plus p), 13
+    Run mem write u8 with (plain plus p plus 1), 10
+    Increase p by 2
+    Increase p by result of net request line with (plain plus p, "Connection: close")
+    Increase p by result of net request line with (plain plus p, "Accept-Encoding: identity")
+    Increase p by result of net request line with (plain plus p, "")
+    Run mem write u8 with (plain plus p), 23
+    Set n to result of tls13 record seal with (st plus 64064, plain, p plus 1, st plus 128, 16512, scr)
+    If n is 0
+        Return result of tls13 stream fail with (st, 3)
+    End if
+    Run mem write u64 with (st plus 24), n
+    Run mem write u64 with (st plus 32), 0
+    Run mem write u64 with st, 5
+    Return 1
+End definition
+Define tls13 stream http record with st as whole number and n as whole number and scr as whole number returning whole number
+    Set session to result of mem read u64 with (st plus 56)
+    If result of tls13 session authenticated with (session) is not 1
+        Return result of tls13 stream fail with (st, 4)
+    End if
+    Set plain to st plus 33792
+    Set size to result of tls13 record open with (st plus 64000, st plus 16896, n, plain, 16385, scr)
+    If size is below 1
+        Return result of tls13 stream fail with (st, 3)
+    End if
+    Set typ to result of mem read u8 with (plain plus size minus 1)
+    If typ is 23
+        Set have to result of mem read u64 with (st plus 96)
+        If have plus size minus 1 is greater than 8192
+            Return result of tls13 stream fail with (st, 8)
+        End if
+        Run pqc memcpy with (st plus 51200 plus have), plain, size minus 1
+        Run mem write u64 with (st plus 96), (have plus size minus 1)
+        Return 1
+    End if
+    If typ is 21 and size is 3 and result of mem read u8 with (plain plus 1) is 0
+        Set code to result of net http response with (st plus 51200, result of mem read u64 with (st plus 96), scr plus 14720)
+        If code is 0
+            Return result of tls13 stream fail with (st, 5)
+        End if
+        Run mem write u64 with (st plus 104), code
+        Run mem write u64 with (st plus 112), (result of mem read u64 with (scr plus 14720))
+        Run mem write u64 with (st plus 120), (result of mem read u64 with (scr plus 14728))
+        Run mem write u8 with plain, 1
+        Run mem write u8 with (plain plus 1), 0
+        Run mem write u8 with (plain plus 2), 21
+        Set alertn to result of tls13 record seal with (st plus 64064, plain, 3, st plus 128, 16512, scr)
+        If alertn is 0
+            Return result of tls13 stream fail with (st, 3)
+        End if
+        Run mem write u64 with (st plus 24), alertn
+        Run mem write u64 with (st plus 32), 0
+        Run mem write u64 with st, 10
+        Return 1
+    End if
+    Return result of tls13 stream fail with (st, 3)
+End definition
+Define tls13 stream poll with st as whole number and now as whole number and link as whole number and scr as whole number returning whole number
+    Set phase to result of mem read u64 with (st)
+    If (phase is below 1 or phase is greater than 6) and phase is not 10
+        Return 0
+    End if
+    If link is 0
+        Return result of tls13 stream fail with (st, 6)
+    End if
+    If now is at least result of mem read u64 with (st plus 16)
+        Return result of tls13 stream fail with (st, 2)
+    End if
+    Set tcb to result of mem read u64 with (st plus 64)
+    Set tcpstate to result of net tcp state with (tcb)
+    If tcpstate is 1 and phase is 1
+        Return 1
+    End if
+    If tcpstate is not 2 and tcpstate is not 6
+        Return result of tls13 stream fail with (st, 1)
+    End if
+    If phase is 1 or phase is 4 or phase is 5 or phase is 10
+        If tcpstate is not 2
+            Return result of tls13 stream fail with (st, 1)
+        End if
+        If result of tls13 stream push with (st) is 0
+            Return 1
+        End if
+        If result of mem read u64 with (tcb plus 64) is not 0
+            Return 1
+        End if
+        If phase is 1
+            Run mem write u64 with st, 2
+            Return 1
+        Otherwise if phase is 4
+            Return result of tls13 stream http start with (st, scr)
+        Otherwise if phase is 10
+            Run pqc memzero with (st plus 64000), 128
+            Set session to result of mem read u64 with (st plus 56)
+            Set ign to result of tls13 session fail with (session)
+            Run mem write u64 with st, 7
+            Return 1
+        Otherwise
+            Run mem write u64 with st, 6
+            Return 1
+        End if
+    End if
+    Set n to result of tls13 stream pull with (st)
+    If n is below 0
+        Return result of tls13 stream fail with (st, 3)
+    End if
+    If n is 0
+        If tcpstate is 6 and result of mem read u64 with (tcb plus 104) is 0
+            Return result of tls13 stream fail with (st, 1)
+        End if
+        Return 1
+    End if
+    Run mem write u64 with (st plus 40), 0
+    Run mem write u64 with (st plus 48), 0
+    If phase is 2
+        Return result of tls13 stream handle sh with (st, n, scr)
+    End if
+    If phase is 3
+        Set rx to st plus 16896
+        If result of mem read u8 with (rx) is 20
+            If n is not 6 or result of mem read u8 with (rx plus 5) is not 1 or result of mem read u64 with (st plus 80) is not 0 or result of mem read u64 with (st plus 88) is not 0
+                Return result of tls13 stream fail with (st, 3)
+            End if
+            Run mem write u64 with (st plus 80), 1
+            Return 1
+        End if
+        Run mem write u64 with (st plus 88), 1
+        Set session to result of mem read u64 with (st plus 56)
+        If result of tls13 session hs record with (session, rx, n, st plus 33792, 16385, scr) is 0
+            Return result of tls13 stream fail with (st, 3)
+        End if
+        If result of mem read u64 with (session) is 6
+            Set m to result of tls13 session client finished with (session, st plus 128, 16512, scr)
+            If m is 0
+                Return result of tls13 stream fail with (st, 3)
+            End if
+            Run mem write u64 with (st plus 24), m
+            Run mem write u64 with (st plus 32), 0
+            Run mem write u64 with st, 4
+        End if
+        Return 1
+    End if
+    Return result of tls13 stream http record with (st, n, scr)
+End definition

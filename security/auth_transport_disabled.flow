@@ -1,0 +1,14 @@
+# Production C13 transport gate. No authenticated TLS implementation exists.
+# Never replace with HTTP diagnostic service or caller supplied trust flags.
+Define auth transport trusted with channel as whole number and service as whole number returning whole number
+    Return 0
+End definition
+Define auth transport send with channel as whole number and service as whole number and op as whole number and tx as whole number and data as whole number and n as whole number returning whole number
+    Return 0
+End definition
+Define auth transport response trusted with channel as whole number and service as whole number and tx as whole number returning whole number
+    Return 0
+End definition
+Define auth transport abort with channel as whole number and service as whole number and tx as whole number
+    Return
+End definition

@@ -1,0 +1,133 @@
+# Gregorian UTC, POSIX epoch seconds. Supported years 1970..9999.
+# Invalid input => -1; 0 is a valid epoch. Leap seconds unsupported/rejected.
+Define utc leap year with yr as whole number returning whole number
+    If yr is below 1970 or yr is greater than 9999
+        Return 0
+    End if
+    If yr is (result of idiv with (yr, 400)) multiplied by 400
+        Return 1
+    End if
+    If yr is (result of idiv with (yr, 100)) multiplied by 100
+        Return 0
+    End if
+    If yr is (result of idiv with (yr, 4)) multiplied by 4
+        Return 1
+    End if
+    Return 0
+End definition
+
+Define utc month days with yr as whole number and mo as whole number returning whole number
+    If yr is below 1970 or yr is greater than 9999 or mo is below 1 or mo is greater than 12
+        Return 0
+    End if
+    If mo is 2
+        Return 28 plus (result of utc leap year with (yr))
+    End if
+    If mo is 4 or mo is 6 or mo is 9 or mo is 11
+        Return 30
+    End if
+    Return 31
+End definition
+
+Define utc epoch with yr as whole number and mo as whole number and day as whole number and hr as whole number and minute as whole number and sec as whole number returning whole number
+    Set md to result of utc month days with (yr,mo)
+    If md is 0 or day is below 1 or day is greater than md or hr is below 0 or hr is greater than 23 or minute is below 0 or minute is greater than 59 or sec is below 0 or sec is greater than 59
+        Return 0 minus 1
+    End if
+    Set prev to yr minus 1
+    Set leaps to (result of idiv with (prev,4)) minus (result of idiv with (prev,100)) plus (result of idiv with (prev,400))
+    # 1969/4 - 1969/100 + 1969/400 = 477
+    Set days to (yr minus 1970) multiplied by 365 plus leaps minus 477
+    Set i to 1
+    While i is below mo
+        Increase days by (result of utc month days with (yr,i))
+        Increase i by 1
+    End while
+    Increase days by (day minus 1)
+    Return days multiplied by 86400 plus hr multiplied by 3600 plus minute multiplied by 60 plus sec
+End definition
+
+# Decode checked epoch into 48-byte output (yr,mo,day,hr,min,sec u64).
+# Binary search year instead of potentially 8k repeated year steps.
+Define utc decode with epoch as whole number and out as whole number returning whole number
+    If epoch is below 0 or epoch is greater than 253402300799
+        Return 0
+    End if
+    Set low to 1970
+    Set high to 9999
+    While low is below high
+        Set mid to result of idiv with ((low plus high plus 1),2)
+        If (result of utc epoch with (mid,1,1,0,0,0)) is at most epoch
+            Set low to mid
+        Otherwise
+            Set high to mid minus 1
+        End if
+    End while
+    Set remain to epoch minus (result of utc epoch with (low,1,1,0,0,0))
+    Set days to result of idiv with (remain,86400)
+    Set mo to 1
+    While mo is below 12 and days is at least (result of utc month days with (low,mo))
+        Decrease days by (result of utc month days with (low,mo))
+        Increase mo by 1
+    End while
+    Set rem to remain minus (result of idiv with (remain,86400)) multiplied by 86400
+    Set hr to result of idiv with (rem,3600)
+    Decrease rem by (hr multiplied by 3600)
+    Set mi to result of idiv with (rem,60)
+    Decrease rem by (mi multiplied by 60)
+    Run mem write u64 with out, low
+    Run mem write u64 with (out plus 8), mo
+    Run mem write u64 with (out plus 16), (days plus 1)
+    Run mem write u64 with (out plus 24), hr
+    Run mem write u64 with (out plus 32), mi
+    Run mem write u64 with (out plus 40), rem
+    Return 1
+End definition
+
+# Strict ASN.1 certificate date text (DER decoder must validate tag and length).
+# tag 23 / UTCTime 13 bytes YYMMDDHHMMSSZ (1970..2049 within local range);
+# tag 24 / GeneralizedTime 15 bytes YYYYMMDDHHMMSSZ (2050..9999).
+# Reject offsets, fractions, lowercase z, missing sec, embedded NUL.
+Define utc digit field with p as whole number and n as whole number returning whole number
+    Set val to 0
+    Set i to 0
+    While i is below n
+        Set c to result of mem read u8 with (p plus i)
+        If c is below 48 or c is greater than 57
+            Return 0 minus 1
+        End if
+        Set val to val multiplied by 10 plus c minus 48
+        Increase i by 1
+    End while
+    Return val
+End definition
+
+Define utc certificate date with p as whole number and n as whole number and tag as whole number returning whole number
+    Set ylen to 0
+    If tag is 23 and n is 13
+        Set ylen to 2
+    Otherwise if tag is 24 and n is 15
+        Set ylen to 4
+    Otherwise
+        Return 0 minus 1
+    End if
+    If result of mem read u8 with (p plus n minus 1) is not 90
+        Return 0 minus 1
+    End if
+    Set yr to result of utc digit field with (p,ylen)
+    If yr is below 0
+        Return 0 minus 1
+    End if
+    If ylen is 2
+        If yr is at least 50
+            Increase yr by 1900
+        Otherwise
+            Increase yr by 2000
+        End if
+    Otherwise
+        If yr is below 2050
+            Return 0 minus 1
+        End if
+    End if
+    Return result of utc epoch with (yr,(result of utc digit field with ((p plus ylen),2)),(result of utc digit field with ((p plus ylen plus 2),2)),(result of utc digit field with ((p plus ylen plus 4),2)),(result of utc digit field with ((p plus ylen plus 6),2)),(result of utc digit field with ((p plus ylen plus 8),2)))
+End definition

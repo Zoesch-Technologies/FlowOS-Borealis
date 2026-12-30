@@ -1,0 +1,25 @@
+# Convert architected generic timer counter to monotonic ms without integer-MHz
+# truncation. Quotient/remainder avoids counter * 1000 overflow. No fabricated
+# frequency fallback; invalid frequency/counter returns -1.
+Define utc counter millis with count as whole number and freq as whole number returning whole number
+    If count is below 0 or freq is below 1000000 or freq is greater than 1000000000
+        Return 0 minus 1
+    End if
+    Set sec to result of idiv with (count,freq)
+    If sec is greater than 9000000000
+        Return 0 minus 1
+    End if
+    Set remain to count minus sec multiplied by freq
+    Set ms to sec multiplied by 1000 plus (result of idiv with ((remain multiplied by 1000),freq))
+    If ms is greater than 9000000000000
+        Return 0 minus 1
+    End if
+    Return ms
+End definition
+
+# Actual architected counter, not wall time. Caller must not infer UTC from this.
+Define utc pi monotonic millis returning whole number
+    Set freq to result of arm cntfrq
+    Set count to result of arm cntpct
+    Return result of utc counter millis with (count,freq)
+End definition

@@ -1,0 +1,31 @@
+PASS Settings QEMU 0.108s
+PASS Home QEMU 0.828s
+PASS Settings repeat QEMU 0.005s
+PASS Home repeat QEMU 0.001s
+PASS Session detail toggle QEMU 0.001s
+PASS Session detail restore QEMU 0.678s
+PASS Refresh snapshot QEMU 0.002s
+PASS Keyboard All apps QEMU 0.737s
+PASS Keyboard Bench via All apps QEMU 0.068s
+PASS Bench exits QEMU 0.811s
+PASS Calculator QEMU 0.048s
+PASS Calculator exits QEMU 0.795s
+PASS Notes QEMU 0.104s
+PASS Notes exits QEMU 1.202s
+PASS Terminal QEMU 0.097s
+PASS Terminal exits QEMU 0.587s
+PASS Files no-device handling QEMU 0.055s
+PASS Files exits QEMU 1.212s
+PASS Network diagnostic QEMU 0.085s
+PASS Network diagnostic exits QEMU 1.328s
+PASS Marketplace catalog QEMU 0.300s
+PASS Marketplace exits QEMU 2.629s
+PASS FlowCode editor QEMU 0.105s
+PASS FlowCode returns Home QEMU 1.224s
+PASS FlowWord editor QEMU 0.156s
+PASS FlowWord returns Home QEMU 1.484s
+PASS Shutdown confirmation QEMU 0.104s
+PASS Shutdown cancel QEMU 0.010s
+PASS Shutdown confirmation again QEMU 0.093s
+PASS Explicit safe halt QEMU 0.080s
+PASS native full-kernel launcher, caching, no-device app navigation and halt

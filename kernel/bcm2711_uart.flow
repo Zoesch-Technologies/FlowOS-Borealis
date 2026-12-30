@@ -1,0 +1,335 @@
+# FlowOS-Pi BCM2711 Low-Level Platform Driver
+# Hardware: Raspberry Pi 4 Model B (Broadcom BCM2711, Cortex-A72 ARM64)
+# Subsystems:
+#   - PL011 UART0 (0xFE201000) & Mini UART1 (0xFE215040)
+#   - GPIO Controller (0xFE200000) with BCM2711 pull-up/down registers (+0xE4..+0xF0)
+#   - ARM Generic Timer (CNTPCT_EL0 / CNTFRQ_EL0) microsecond/millisecond delays
+#   - GIC-400 Interrupt Controller (GICD 0xFF841000, GICC 0xFF842000)
+#   - Exception Vector Table (VBAR_EL1) & MMU identity/device page table builder
+
+Define pi uart0 init
+    # PL011 UART0 base = 0xFE201000 (4263514112)
+    # Disable UART0 during config
+    Run mem write u32 with 4263514160, 0
+    Run arm dsb
+    # Clear pending interrupts (ICR = +0x44)
+    Run mem write u32 with 4263514180, 2047
+    # 115200 baud assuming 48 MHz UART clock: IBRD = 26, FBRD = 3
+    Run mem write u32 with 4263514148, 26
+    Run mem write u32 with 4263514152, 3
+    # 8N1 + FIFO enable (LCRH = 0x70 at +0x2C)
+    Run mem write u32 with 4263514156, 112
+    # Enable UART0, TXE, RXE (CR = 0x301 at +0x30)
+    Run mem write u32 with 4263514160, 769
+    Run arm dsb
+End definition
+
+Define pi mini uart init
+    # AUX_ENABLES at 0xFE215004 (4263596036)
+    Set en to result of mem read u32 with (4263596036)
+    Run mem write u32 with 4263596036, (result of bor with (en, 1))
+    # AUX_MU_CNTL_REG (0xFE215060) = 0
+    Run mem write u32 with 4263596128, 0
+    # AUX_MU_LCR_REG (0xFE21504C) = 3 (8-bit mode)
+    Run mem write u32 with 4263596108, 3
+    # AUX_MU_MCR_REG (0xFE215050) = 0
+    Run mem write u32 with 4263596112, 0
+    # AUX_MU_IER_REG (0xFE215044) = 0
+    Run mem write u32 with 4263596100, 0
+    # AUX_MU_IIR_REG (0xFE215048) = 0xC6 (clear FIFOs)
+    Run mem write u32 with 4263596104, 198
+    # AUX_MU_BAUD_REG (0xFE215068) = 541 (115200 @ 500MHz VPU clock)
+    Run mem write u32 with 4263596136, 541
+    # AUX_MU_CNTL_REG = 3 (TX+RX enable)
+    Run mem write u32 with 4263596128, 3
+End definition
+
+Define uart putc with ch as whole number
+    Set tries to 0
+    While tries is below 20000
+        Set fr to result of mem read u32 with (4263514136)
+        If result of band with (fr, 32) is 0
+            Break
+        End if
+        Increase tries by 1
+    End while
+    Run mem write u32 with 4263514112, ch
+End definition
+
+Define uart try getc returning whole number
+    Set fr to result of mem read u32 with (4263514136)
+    If result of band with (fr, 16) is not 0
+        Return 0
+    End if
+    Return result of band with (result of mem read u32 with (4263514112), 255)
+End definition
+
+Define uart puts with s as text
+    Set n to length of s
+    Set i to 1
+    While i is at most n
+        Run uart putc with byte i of s
+        Increase i by 1
+    End while
+End definition
+
+Define uart putln with s as text
+    Run uart puts with s
+    Run uart putc with 13
+    Run uart putc with 10
+End definition
+
+Define uart put hex64 with v as whole number
+    Set hx to "0123456789ABCDEF"
+    Set sh to 60
+    While sh is at least 0
+        Set nib to result of band with (result of bshr with (v, sh), 15)
+        Run uart putc with byte (nib plus 1) of hx
+        Decrease sh by 4
+    End while
+End definition
+
+Define uart put hex32 with v as whole number
+    Set hx to "0123456789ABCDEF"
+    Set sh to 28
+    While sh is at least 0
+        Set nib to result of band with (result of bshr with (v, sh), 15)
+        Run uart putc with byte (nib plus 1) of hx
+        Decrease sh by 4
+    End while
+End definition
+
+Define uart put dec with v as whole number
+    If v is 0
+        Run uart putc with 48
+        Return
+    End if
+    Set cur to v
+    If cur is below 0
+        Run uart putc with 45
+        Set cur to 0 minus cur
+    End if
+    Set div to 1
+    While div multiplied by 10 is at most cur and div is at most 100000000000000000
+        Set div to div multiplied by 10
+    End while
+    While div is at least 1
+        Set dig to 0
+        While cur is at least div
+            Decrease cur by div
+            Increase dig by 1
+        End while
+        Run uart putc with (48 plus dig)
+        Set div to result of idiv with (div, 10)
+    End while
+End definition
+
+# --- ARM Generic Timer Delays ---
+Define pi timer us returning whole number
+    Set frq to result of arm cntfrq
+    If frq is 0
+        Set frq to 54000000
+    End if
+    Set cnt to result of arm cntpct
+    Set mhz to result of idiv with (frq, 1000000)
+    If mhz is at most 0
+        Set mhz to 54
+    End if
+    Return result of idiv with (cnt, mhz)
+End definition
+
+Define pi delay us with us as whole number
+    Set frq to result of arm cntfrq
+    If frq is 0
+        Set frq to 54000000
+    End if
+    Set ticks per us to result of idiv with (frq, 1000000)
+    If ticks per us is at most 0
+        Set ticks per us to 54
+    End if
+    Set start to result of arm cntpct
+    Set target to start plus us multiplied by ticks per us
+    Set guard to 0
+    While result of arm cntpct is below target and guard is below 20000000
+        Run cpu pause
+        Increase guard by 1
+    End while
+End definition
+
+Define pi delay ms with ms as whole number
+    Set i to 0
+    While i is below ms
+        Run pi delay us with 1000
+        Increase i by 1
+    End while
+End definition
+
+# --- BCM2711 GPIO (0xFE200000 = 4263510016) ---
+Define gpio cfg func with pin as whole number and func as whole number
+    # GPFSELn = 0xFE200000 + (pin / 10) * 4, 3 bits per pin
+    Set reg idx to result of idiv with (pin, 10)
+    Set bit off to (pin minus reg idx multiplied by 10) multiplied by 3
+    Set addr to 4263510016 plus reg idx multiplied by 4
+    Set val to result of mem read u32 with (addr)
+    Set mask to result of bshl with (7, bit off)
+    Set val to result of band with (val, result of bnot with (mask))
+    Set val to result of bor with (val, result of bshl with (result of band with (func, 7), bit off))
+    Run mem write u32 with addr, val
+End definition
+
+Define gpio cfg pull2711 with pin as whole number and pull as whole number
+    # BCM2711 GPIO_PUP_PDN_CNTRL_REG0..3 at 0xFE2000E4 (4263510244)
+    # pull: 0=none, 1=pull-up, 2=pull-down (2 bits per pin, 16 pins per reg)
+    Set reg idx to result of idiv with (pin, 16)
+    Set bit off to (pin minus reg idx multiplied by 16) multiplied by 2
+    Set addr to 4263510244 plus reg idx multiplied by 4
+    Set val to result of mem read u32 with (addr)
+    Set mask to result of bshl with (3, bit off)
+    Set val to result of band with (val, result of bnot with (mask))
+    Set val to result of bor with (val, result of bshl with (result of band with (pull, 3), bit off))
+    Run mem write u32 with addr, val
+End definition
+
+# --- GIC-400 Initialization (GICD 0xFF841000, GICC 0xFF842000) ---
+Define pi gic400 init returning whole number
+    # GICD_CTLR = 0xFF841000 (4286844928), GICD_TYPER = +0x04
+    Set typer to result of mem read u32 with (4286844932)
+    # Disable distributor
+    Run mem write u32 with 4286844928, 0
+    # Clear pending / disable all SPIs (IRQs 32..223)
+    Set i to 1
+    While i is below 7
+        Run mem write u32 with (4286845312 plus i multiplied by 4), 4294967295
+        Run mem write u32 with (4286845568 plus i multiplied by 4), 4294967295
+        Increase i by 1
+    End while
+    # Enable Group 0/1 forwarding in GICD_CTLR
+    Run mem write u32 with 4286844928, 1
+    # GICC_PMR (0xFF842004 = 4286849028) = 0xFF (allow all priorities)
+    Run mem write u32 with 4286849028, 255
+    # GICC_CTLR (0xFF842000 = 4286849024) = 1 (enable CPU interface)
+    Run mem write u32 with 4286849024, 1
+    Run arm dsb
+    Return typer
+End definition
+
+# --- Exception Vector Table (2 KiB aligned) & MMU Setup ---
+Define pi install vectors with vbar buf as whole number
+    # Align vbar_buf up to 2048 bytes and populate 16 exception vector entries (each 128 bytes).
+    # Default entry: WFI (0xD503207F); B -4 (0x17FFFFFF) so unexpected faults halt cleanly.
+    # Synchronous exceptions (slots 0, 4, 8, 12) branch to a data-abort recovery handler
+    # placed at vbar + 0x800 (inside the 4 KiB vector page):
+    #   - Only Data Aborts from the current EL (ESR_EL1.EC == 0x25) are recovered.
+    #   - Only faults whose FAR_EL1 lies in 0xFD500000..0xFD5FFFFF (PCIe RC + GENET v5,
+    #     left unmapped by QEMU raspi4b) or 0x6_00000000..0x6_FFFFFFFF (PCIe outbound
+    #     window) are recovered; anything else halts.
+    #   - The faulting instruction is decoded: unsigned-offset LDR/LDRB/LDRH returns 0 in
+    #     X0 (the destination of every Flow mem read), stores are skipped, ELR_EL1 += 4.
+    #   - On real Raspberry Pi 4 hardware these blocks are mapped, so the handler is never
+    #     entered and the full PCIe / VL805 / GENET probes run unchanged.
+    Set aligned to result of band with ((vbar buf plus 2047), result of bnot with (2047))
+    Set i to 0
+    While i is below 16
+        Set eaddr to aligned plus i multiplied by 128
+        Run mem write u32 with eaddr, 3573751935
+        Run mem write u32 with (eaddr plus 4), 402653183
+        Increase i by 1
+    End while
+    # B from each synchronous slot to vbar + 0x800
+    Run mem write u32 with (aligned plus 0), 335544832
+    Run mem write u32 with (aligned plus 512), 335544704
+    Run mem write u32 with (aligned plus 1024), 335544576
+    Run mem write u32 with (aligned plus 1536), 335544448
+
+    Set h to aligned plus 2048
+    Run mem write u32 with (h plus 0), 3506701311
+    Run mem write u32 with (h plus 4), 2835351520
+    Run mem write u32 with (h plus 8), 2835419106
+    Run mem write u32 with (h plus 12), 2835486692
+    Run mem write u32 with (h plus 16), 2835554278
+    Run mem write u32 with (h plus 20), 2835621864
+    Run mem write u32 with (h plus 24), 2835689450
+    Run mem write u32 with (h plus 28), 2835774461
+    Run mem write u32 with (h plus 32), 3577238018
+    Run mem write u32 with (h plus 36), 3545955395
+    Run mem write u32 with (h plus 40), 4043347071
+    Run mem write u32 with (h plus 44), 1409287105
+    Run mem write u32 with (h plus 48), 3577241604
+    Run mem write u32 with (h plus 52), 3545562245
+    Run mem write u32 with (h plus 56), 3531733670
+    Run mem write u32 with (h plus 60), 3943039167
+    Run mem write u32 with (h plus 64), 1409286304
+    Run mem write u32 with (h plus 68), 3546086533
+    Run mem write u32 with (h plus 72), 4043315391
+    Run mem write u32 with (h plus 76), 1409286208
+    Run mem write u32 with (h plus 80), 335544341
+    Run mem write u32 with (h plus 84), 3577233445
+    Run mem write u32 with (h plus 88), 3107979430
+    Run mem write u32 with (h plus 92), 2432700581
+    Run mem write u32 with (h plus 96), 3575136293
+    Run mem write u32 with (h plus 100), 1386700809
+    Run mem write u32 with (h plus 104), 168362183
+    Run mem write u32 with (h plus 108), 1386684424
+    Run mem write u32 with (h plus 112), 1795686655
+    Run mem write u32 with (h plus 116), 1409286529
+    Run mem write u32 with (h plus 120), 917504070
+    Run mem write u32 with (h plus 124), 4177527807
+    Run mem write u32 with (h plus 128), 2839968765
+    Run mem write u32 with (h plus 132), 2839883754
+    Run mem write u32 with (h plus 136), 2839816168
+    Run mem write u32 with (h plus 140), 2839748582
+    Run mem write u32 with (h plus 144), 2839680996
+    Run mem write u32 with (h plus 148), 2839613410
+    Run mem write u32 with (h plus 152), 2839545824
+    Run mem write u32 with (h plus 156), 2432959487
+    Run mem write u32 with (h plus 160), 3600745440
+    Run mem write u32 with (h plus 164), 3573751935
+    Run mem write u32 with (h plus 168), 402653183
+
+    Run arm dsb
+    Run arm vbar write with aligned
+    Run arm isb
+End definition
+
+Define pi build mmu tables with l1 base as whole number returning whole number
+    # Builds ARMv8 4KB-granule L1 (1 GiB) + L2 (2 MiB) identity mapping:
+    #   0x00000000..0xFBFFFFFF -> Normal Cacheable Write-Back (AttrIndx=0, Inner Shareable)
+    #   0xFC000000..0xFFFFFFFF -> Device-nGnRnE MMIO (AttrIndx=1, Non-Shareable)
+    # l1_base (4KB aligned) = L1 table; l1_base + 4096 = L2 table for 3..4 GiB block
+    Set l1 to result of band with ((l1 base plus 4095), result of bnot with (4095))
+    Set l2 to l1 plus 4096
+    # Clear L1 & L2 (8192 bytes)
+    Set i to 0
+    While i is below 8192
+        Run mem write u64 with (l1 plus i), 0
+        Increase i by 8
+    End while
+    # L1[0..2] = 1 GiB Normal Cacheable blocks (0x00000000..0xBFFFFFFF)
+    # Descriptor: AF(bit10)=1, SH=3(bits9:8=Inner), AttrIdx=0(bits4:2), Block(bits1:0=01) -> 0x701
+    Run mem write u64 with (l1 plus 0), 1793
+    Run mem write u64 with (l1 plus 8), (1073741824 plus 1793)
+    Run mem write u64 with (l1 plus 16), (2147483648 plus 1793)
+    # L1[3] -> Table descriptor pointing to L2 (bits1:0 = 11)
+    Run mem write u64 with (l1 plus 24), (l2 plus 3)
+    # L2[0..479] = 0xC0000000..0xFBFFFFFF Normal RAM (2 MiB blocks, 0x701)
+    # L2[480..511] = 0xFC000000..0xFFFFFFFF Device-nGnRnE MMIO (AF=1, AttrIdx=1 -> 0x405)
+    Set j to 0
+    While j is below 512
+        Set pa to 3221225472 plus j multiplied by 2097152
+        If j is below 480
+            Run mem write u64 with (l2 plus j multiplied by 8), (pa plus 1793)
+        Otherwise
+            Run mem write u64 with (l2 plus j multiplied by 8), (pa plus 1029)
+        End if
+        Increase j by 1
+    End while
+    # Program MAIR_EL1: Attr0 = 0xFF (Normal WB), Attr1 = 0x00 (Device-nGnRnE)
+    Run arm mair write with 255
+    # Program TCR_EL1: T0SZ=25 (39-bit VA), 4KB granule, Inner Shareable WB
+    Run arm tcr write with 2149606681
+    Run arm ttbr0 write with l1
+    Run arm tlbi all
+    Run arm dsb
+    Run arm isb
+    Return l1
+End definition

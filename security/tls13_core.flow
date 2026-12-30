@@ -1,0 +1,459 @@
+# TLS1.3 native core, recovered from prior tested implementation.
+# This source requires fresh compile/test; public trust remains permanently false.
+Define tls13 put16 with dst as whole number and n as whole number
+    Run mem write u8 with dst, (result of band with (result of bshr with (n, 8), 255))
+    Run mem write u8 with (dst plus 1), (result of band with (n, 255))
+End definition
+Define tls13 get16 with ptr as whole number returning whole number
+    Return result of bshl with (result of mem read u8 with (ptr), 8) plus result of mem read u8 with (ptr plus 1)
+End definition
+Define tls13 put24 with dst as whole number and n as whole number
+    Run mem write u8 with dst, (result of band with (result of bshr with (n, 16), 255))
+    Run tls13 put16 with (dst plus 1), n
+End definition
+Define tls13 get24 with ptr as whole number returning whole number
+    Return result of bshl with (result of mem read u8 with (ptr), 16) plus result of tls13 get16 with (ptr plus 1)
+End definition
+Define tls13 expand label with secret as whole number and lid as whole number and ctx as whole number and ctx len as whole number and out as whole number and olen as whole number and scr as whole number returning whole number
+    If ctx len is below 0 or ctx len is greater than 32 or olen is below 1 or olen is greater than 32
+        Return 0
+    End if
+    Set tmp to scr plus 12288
+    Run tls13 put16 with tmp, olen
+    Run mem write u8 with (tmp plus 3), 116
+    Run mem write u8 with (tmp plus 4), 108
+    Run mem write u8 with (tmp plus 5), 115
+    Run mem write u8 with (tmp plus 6), 49
+    Run mem write u8 with (tmp plus 7), 51
+    Run mem write u8 with (tmp plus 8), 32
+    If lid is 1
+        Set n to 7
+        Run mem write u8 with (tmp plus 9), 100
+        Run mem write u8 with (tmp plus 10), 101
+        Run mem write u8 with (tmp plus 11), 114
+        Run mem write u8 with (tmp plus 12), 105
+        Run mem write u8 with (tmp plus 13), 118
+        Run mem write u8 with (tmp plus 14), 101
+        Run mem write u8 with (tmp plus 15), 100
+    Otherwise if lid is 2
+        Set n to 12
+        Run mem write u8 with (tmp plus 9), 99
+        Run mem write u8 with (tmp plus 10), 32
+        Run mem write u8 with (tmp plus 11), 104
+        Run mem write u8 with (tmp plus 12), 115
+        Run mem write u8 with (tmp plus 13), 32
+        Run mem write u8 with (tmp plus 14), 116
+        Run mem write u8 with (tmp plus 15), 114
+        Run mem write u8 with (tmp plus 16), 97
+        Run mem write u8 with (tmp plus 17), 102
+        Run mem write u8 with (tmp plus 18), 102
+        Run mem write u8 with (tmp plus 19), 105
+        Run mem write u8 with (tmp plus 20), 99
+    Otherwise if lid is 3
+        Set n to 12
+        Run mem write u8 with (tmp plus 9), 115
+        Run mem write u8 with (tmp plus 10), 32
+        Run mem write u8 with (tmp plus 11), 104
+        Run mem write u8 with (tmp plus 12), 115
+        Run mem write u8 with (tmp plus 13), 32
+        Run mem write u8 with (tmp plus 14), 116
+        Run mem write u8 with (tmp plus 15), 114
+        Run mem write u8 with (tmp plus 16), 97
+        Run mem write u8 with (tmp plus 17), 102
+        Run mem write u8 with (tmp plus 18), 102
+        Run mem write u8 with (tmp plus 19), 105
+        Run mem write u8 with (tmp plus 20), 99
+    Otherwise if lid is 4
+        Set n to 8
+        Run mem write u8 with (tmp plus 9), 102
+        Run mem write u8 with (tmp plus 10), 105
+        Run mem write u8 with (tmp plus 11), 110
+        Run mem write u8 with (tmp plus 12), 105
+        Run mem write u8 with (tmp plus 13), 115
+        Run mem write u8 with (tmp plus 14), 104
+        Run mem write u8 with (tmp plus 15), 101
+        Run mem write u8 with (tmp plus 16), 100
+    Otherwise if lid is 5
+        Set n to 3
+        Run mem write u8 with (tmp plus 9), 107
+        Run mem write u8 with (tmp plus 10), 101
+        Run mem write u8 with (tmp plus 11), 121
+    Otherwise if lid is 6
+        Set n to 2
+        Run mem write u8 with (tmp plus 9), 105
+        Run mem write u8 with (tmp plus 10), 118
+    Otherwise if lid is 7
+        Set n to 12
+        Run mem write u8 with (tmp plus 9), 99
+        Run mem write u8 with (tmp plus 10), 32
+        Run mem write u8 with (tmp plus 11), 97
+        Run mem write u8 with (tmp plus 12), 112
+        Run mem write u8 with (tmp plus 13), 32
+        Run mem write u8 with (tmp plus 14), 116
+        Run mem write u8 with (tmp plus 15), 114
+        Run mem write u8 with (tmp plus 16), 97
+        Run mem write u8 with (tmp plus 17), 102
+        Run mem write u8 with (tmp plus 18), 102
+        Run mem write u8 with (tmp plus 19), 105
+        Run mem write u8 with (tmp plus 20), 99
+    Otherwise if lid is 8
+        Set n to 12
+        Run mem write u8 with (tmp plus 9), 115
+        Run mem write u8 with (tmp plus 10), 32
+        Run mem write u8 with (tmp plus 11), 97
+        Run mem write u8 with (tmp plus 12), 112
+        Run mem write u8 with (tmp plus 13), 32
+        Run mem write u8 with (tmp plus 14), 116
+        Run mem write u8 with (tmp plus 15), 114
+        Run mem write u8 with (tmp plus 16), 97
+        Run mem write u8 with (tmp plus 17), 102
+        Run mem write u8 with (tmp plus 18), 102
+        Run mem write u8 with (tmp plus 19), 105
+        Run mem write u8 with (tmp plus 20), 99
+    Otherwise
+        Return 0
+    End if
+    Run mem write u8 with (tmp plus 2), (n plus 6)
+    Run mem write u8 with (tmp plus n plus 9), ctx len
+    If ctx len is greater than 0
+        Run pqc memcpy with (tmp plus n plus 10), ctx, ctx len
+    End if
+    Run hkdf sha256 expand with secret, tmp, (n plus 10 plus ctx len), out, olen, scr
+    Return 1
+End definition
+Define tls13 handshake keys with shared as whole number and transcript hash as whole number and keys as whole number and scr as whole number returning whole number
+    Set z to scr plus 13056
+    Set emptyhash to scr plus 13088
+    Set early to scr plus 13120
+    Set derived to scr plus 13152
+    Run pqc memzero with z, 32
+    If result of pqc ct eq with (z, shared, 32) is 1
+        Run pqc memzero with keys, 128
+        Return 0
+    End if
+    Run sha256 hash with z, 0, emptyhash, scr
+    Run hkdf sha256 extract with z, 32, z, 32, early, scr
+    Set ok to result of tls13 expand label with (early, 1, emptyhash, 32, derived, 32, scr)
+    Run hkdf sha256 extract with derived, 32, shared, 32, keys, scr
+    Set ok to result of tls13 expand label with (keys, 2, transcript hash, 32, keys plus 32, 32, scr)
+    Set ok to result of tls13 expand label with (keys, 3, transcript hash, 32, keys plus 64, 32, scr)
+    Set ok to result of tls13 expand label with (keys, 1, emptyhash, 32, derived, 32, scr)
+    Run hkdf sha256 extract with derived, 32, z, 32, keys plus 96, scr
+    Run pqc memzero with (scr plus 13056), 128
+    Return 1
+End definition
+Define tls13 finished data with traffic secret as whole number and hash as whole number and out as whole number and scr as whole number
+    Set finished key to scr plus 13184
+    Set ok to result of tls13 expand label with (traffic secret, 4, 0, 0, finished key, 32, scr)
+    Run hmac sha256 with finished key, 32, hash, 32, out, scr
+    Run pqc memzero with finished key, 32
+End definition
+Define tls13 verify finished with traffic secret as whole number and hash as whole number and msg as whole number and n as whole number and scr as whole number returning whole number
+    If n is not 36 or result of mem read u8 with (msg) is not 20 or result of tls13 get24 with (msg plus 1) is not 32
+        Return 0
+    End if
+    Set expected to scr plus 13216
+    Run tls13 finished data with traffic secret, hash, expected, scr
+    Set valid to result of pqc ct eq with (expected, msg plus 4, 32)
+    Run pqc memzero with expected, 32
+    Return valid
+End definition
+Define tls13 peer trust ready returning whole number
+    Return 0
+End definition
+Define tls13 traffic init with state as whole number and traffic secret as whole number and scr as whole number
+    Run pqc memzero with state, 64
+    Set ok to result of tls13 expand label with (traffic secret, 5, 0, 0, state, 32, scr)
+    Set ok to result of tls13 expand label with (traffic secret, 6, 0, 0, state plus 32, 12, scr)
+End definition
+Define tls13 nonce with st as whole number and out as whole number
+    Run pqc memcpy with out, st plus 32, 12
+    Set seq to result of mem read u64 with (st plus 48)
+    Set i to 0
+    While i is below 8
+        Set offset to 11 minus i
+        Set b to result of band with (result of bshr with (seq, i multiplied by 8), 255)
+        Run mem write u8 with (out plus offset), (result of bxor with (result of mem read u8 with (out plus offset), b))
+        Increase i by 1
+    End while
+End definition
+Define tls13 record open with st as whole number and record as whole number and n as whole number and out as whole number and cap as whole number and scr as whole number returning whole number
+    If result of mem read u64 with (st plus 56) is not 0
+        Return 0
+    End if
+    Run mem write u64 with (st plus 56), 1
+    If n is below 22 or n is greater than 16406 or result of mem read u8 with (record) is not 23 or result of tls13 get16 with (record plus 1) is not 771 or result of tls13 get16 with (record plus 3) is not n minus 5
+        Return 0
+    End if
+    Set ctlen to n minus 21
+    If cap is below ctlen or result of mem read u64 with (st plus 48) is at least 9223372036854775807
+        Return 0
+    End if
+    Set nonce to scr plus 13312
+    Run tls13 nonce with st, nonce
+    If result of aead chacha20 poly1305 open with (st, nonce, record, 5, record plus 5, ctlen, record plus 5 plus ctlen, out, scr) is 0
+        Run pqc memzero with out, ctlen
+        Return 0
+    End if
+    Set pos to ctlen minus 1
+    While pos is at least 0
+        Set typ to result of mem read u8 with (out plus pos)
+        If typ is not 0
+            If typ is 21 or typ is 22 or typ is 23
+                Run mem write u64 with (st plus 48), (result of mem read u64 with (st plus 48) plus 1)
+                Run mem write u64 with (st plus 56), 0
+                Return pos plus 1
+            End if
+            Break
+        End if
+        Decrease pos by 1
+    End while
+    Run pqc memzero with out, ctlen
+    Return 0
+End definition
+Define tls13 client hello with dst as whole number and cap as whole number and host as whole number and hostlen as whole number and random as whole number and pubkey as whole number returning whole number
+    If hostlen is below 1 or hostlen is greater than 253 or cap is below hostlen plus 160
+        Return 0
+    End if
+    Set i to 0
+    Set lab to 0
+    Set prev to 0
+    While i is below hostlen
+        Set ch to result of mem read u8 with (host plus i)
+        If ch is 46
+            If lab is 0 or prev is 45
+                Return 0
+            End if
+            Set lab to 0
+        Otherwise
+            If ((ch is below 65 or ch is greater than 90) and (ch is below 97 or ch is greater than 122) and (ch is below 48 or ch is greater than 57) and ch is not 45) or (lab is 0 and ch is 45) or lab is at least 63
+                Return 0
+            End if
+            Increase lab by 1
+        End if
+        Set prev to ch
+        Increase i by 1
+    End while
+    If lab is 0 or prev is 45
+        Return 0
+    End if
+    Run mem write u8 with dst, 1
+    Run tls13 put16 with (dst plus 4), 771
+    Run pqc memcpy with (dst plus 6), random, 32
+    Run mem write u8 with (dst plus 38), 0
+    Run tls13 put16 with (dst plus 39), 2
+    Run tls13 put16 with (dst plus 41), 4867
+    Run mem write u8 with (dst plus 43), 1
+    Run mem write u8 with (dst plus 44), 0
+    Set p to dst plus 47
+    Run tls13 put16 with p, 0
+    Run tls13 put16 with (p plus 2), (hostlen plus 5)
+    Run tls13 put16 with (p plus 4), (hostlen plus 3)
+    Run mem write u8 with (p plus 6), 0
+    Run tls13 put16 with (p plus 7), hostlen
+    Run pqc memcpy with (p plus 9), host, hostlen
+    Increase p by (9 plus hostlen)
+    Run tls13 put16 with p, 43
+    Run tls13 put16 with (p plus 2), 3
+    Run mem write u8 with (p plus 4), 2
+    Run tls13 put16 with (p plus 5), 772
+    Increase p by 7
+    Run tls13 put16 with p, 10
+    Run tls13 put16 with (p plus 2), 4
+    Run tls13 put16 with (p plus 4), 2
+    Run tls13 put16 with (p plus 6), 29
+    Increase p by 8
+    Run tls13 put16 with p, 13
+    Run tls13 put16 with (p plus 2), 4
+    Run tls13 put16 with (p plus 4), 2
+    Run tls13 put16 with (p plus 6), 2052
+    Increase p by 8
+    Run tls13 put16 with p, 51
+    Run tls13 put16 with (p plus 2), 38
+    Run tls13 put16 with (p plus 4), 36
+    Run tls13 put16 with (p plus 6), 29
+    Run tls13 put16 with (p plus 8), 32
+    Run pqc memcpy with (p plus 10), pubkey, 32
+    Increase p by 42
+    Run tls13 put16 with p, 16
+    Run tls13 put16 with (p plus 2), 11
+    Run tls13 put16 with (p plus 4), 9
+    Run mem write u8 with (p plus 6), 8
+    Run mem write u8 with (p plus 7), 104
+    Run mem write u8 with (p plus 8), 116
+    Run mem write u8 with (p plus 9), 116
+    Run mem write u8 with (p plus 10), 112
+    Run mem write u8 with (p plus 11), 47
+    Run mem write u8 with (p plus 12), 49
+    Run mem write u8 with (p plus 13), 46
+    Run mem write u8 with (p plus 14), 49
+    Increase p by 15
+    Run tls13 put16 with (dst plus 45), (p minus dst minus 47)
+    Run tls13 put24 with (dst plus 1), (p minus dst minus 4)
+    Return p minus dst
+End definition
+Define tls13 server hello with msg as whole number and n as whole number and share as whole number returning whole number
+    Run pqc memzero with share, 32
+    If n is below 48 or n is greater than 256 or result of mem read u8 with (msg) is not 2 or result of tls13 get24 with (msg plus 1) is not n minus 4
+        Return 0
+    End if
+    If result of tls13 get16 with (msg plus 4) is not 771 or result of mem read u8 with (msg plus 38) is not 0 or result of tls13 get16 with (msg plus 39) is not 4867 or result of mem read u8 with (msg plus 41) is not 0
+        Return 0
+    End if
+    If result of tls13 get16 with (msg plus 42) is not n minus 44
+        Return 0
+    End if
+    Set p to 44
+    Set version to 0
+    Set key pos to 0
+    While p is below n
+        If p plus 4 is greater than n
+            Return 0
+        End if
+        Set typ to result of tls13 get16 with (msg plus p)
+        Set extlen to result of tls13 get16 with (msg plus p plus 2)
+        Increase p by 4
+        If p plus extlen is greater than n
+            Return 0
+        End if
+        If typ is 43
+            If version is not 0 or extlen is not 2 or result of tls13 get16 with (msg plus p) is not 772
+                Return 0
+            End if
+            Set version to 1
+        Otherwise if typ is 51
+            If key pos is not 0 or extlen is not 36 or result of tls13 get16 with (msg plus p) is not 29 or result of tls13 get16 with (msg plus p plus 2) is not 32
+                Return 0
+            End if
+            Set key pos to p plus 4
+        Otherwise
+            Return 0
+        End if
+        Increase p by extlen
+    End while
+    If version is 0 or key pos is 0
+        Return 0
+    End if
+    If result of sha256 rd be32 with (msg plus 6) is 3475090804 and result of sha256 rd be32 with (msg plus 10) is 3852099857
+        Return 0
+    End if
+    Run pqc memcpy with share, msg plus key pos, 32
+    Return 1
+End definition
+Define tls13 cert vector with msg as whole number and n as whole number and meta as whole number returning whole number
+    Run pqc memzero with meta, 24
+    If n is below 11 or n is greater than 65536 or result of mem read u8 with (msg) is not 11 or result of tls13 get24 with (msg plus 1) is not n minus 4 or result of mem read u8 with (msg plus 4) is not 0 or result of tls13 get24 with (msg plus 5) is not n minus 8
+        Return 0
+    End if
+    Set p to 8
+    Set count to 0
+    Set leaflen to 0
+    While p is below n
+        If p plus 3 is greater than n or count is at least 8
+            Return 0
+        End if
+        Set clen to result of tls13 get24 with (msg plus p)
+        Increase p by 3
+        If clen is below 1 or clen is greater than 16384 or p plus clen plus 2 is greater than n or result of mem read u8 with (msg plus p) is not 48
+            Return 0
+        End if
+        If count is 0
+            Set leaflen to clen
+        End if
+        Increase p by clen
+        Set extlen to result of tls13 get16 with (msg plus p)
+        Increase p by 2
+        If p plus extlen is greater than n
+            Return 0
+        End if
+        Set ending to p plus extlen
+        While p is below ending
+            If p plus 4 is greater than ending
+                Return 0
+            End if
+            Set el to result of tls13 get16 with (msg plus p plus 2)
+            Increase p by 4
+            If p plus el is greater than ending
+                Return 0
+            End if
+            Increase p by el
+        End while
+        Increase count by 1
+    End while
+    If count is 0
+        Return 0
+    End if
+    Run mem write u64 with meta, 11
+    Run mem write u64 with (meta plus 8), leaflen
+    Run mem write u64 with (meta plus 16), count
+    Return leaflen
+End definition
+Define tls13 certificate verify input with hash as whole number and out as whole number
+    Set i to 0
+    While i is below 64
+        Run mem write u8 with (out plus i), 32
+        Increase i by 1
+    End while
+    Run mem write u8 with (out plus 64), 84
+    Run mem write u8 with (out plus 65), 76
+    Run mem write u8 with (out plus 66), 83
+    Run mem write u8 with (out plus 67), 32
+    Run mem write u8 with (out plus 68), 49
+    Run mem write u8 with (out plus 69), 46
+    Run mem write u8 with (out plus 70), 51
+    Run mem write u8 with (out plus 71), 44
+    Run mem write u8 with (out plus 72), 32
+    Run mem write u8 with (out plus 73), 115
+    Run mem write u8 with (out plus 74), 101
+    Run mem write u8 with (out plus 75), 114
+    Run mem write u8 with (out plus 76), 118
+    Run mem write u8 with (out plus 77), 101
+    Run mem write u8 with (out plus 78), 114
+    Run mem write u8 with (out plus 79), 32
+    Run mem write u8 with (out plus 80), 67
+    Run mem write u8 with (out plus 81), 101
+    Run mem write u8 with (out plus 82), 114
+    Run mem write u8 with (out plus 83), 116
+    Run mem write u8 with (out plus 84), 105
+    Run mem write u8 with (out plus 85), 102
+    Run mem write u8 with (out plus 86), 105
+    Run mem write u8 with (out plus 87), 99
+    Run mem write u8 with (out plus 88), 97
+    Run mem write u8 with (out plus 89), 116
+    Run mem write u8 with (out plus 90), 101
+    Run mem write u8 with (out plus 91), 86
+    Run mem write u8 with (out plus 92), 101
+    Run mem write u8 with (out plus 93), 114
+    Run mem write u8 with (out plus 94), 105
+    Run mem write u8 with (out plus 95), 102
+    Run mem write u8 with (out plus 96), 121
+    Run mem write u8 with (out plus 97), 0
+    Run pqc memcpy with (out plus 98), hash, 32
+End definition
+Define tls13 application keys with master as whole number and hash as whole number and out as whole number and scr as whole number
+    Set ok to result of tls13 expand label with (master, 7, hash, 32, out, 32, scr)
+    Set ok to result of tls13 expand label with (master, 8, hash, 32, out plus 32, 32, scr)
+End definition
+Define tls13 record seal with st as whole number and plain as whole number and n as whole number and out as whole number and cap as whole number and scr as whole number returning whole number
+    If result of mem read u64 with (st plus 56) is not 0
+        Return 0
+    End if
+    If n is below 1 or n is greater than 16385 or cap is below n plus 21 or result of mem read u64 with (st plus 48) is at least 9223372036854775807
+        Return 0
+    End if
+    Set typ to result of mem read u8 with (plain plus n minus 1)
+    If typ is not 21 and typ is not 22 and typ is not 23
+        Return 0
+    End if
+    Run mem write u8 with out, 23
+    Run tls13 put16 with (out plus 1), 771
+    Run tls13 put16 with (out plus 3), (n plus 16)
+    Set nonce to scr plus 13312
+    Set tag to scr plus 13344
+    Run tls13 nonce with st, nonce
+    Run aead chacha20 poly1305 seal with st, nonce, out, 5, plain, n, out plus 5, tag, scr
+    Run pqc memcpy with (out plus 5 plus n), tag, 16
+    Run mem write u64 with (st plus 48), (result of mem read u64 with (st plus 48) plus 1)
+    Run pqc memzero with tag, 16
+    Return n plus 21
+End definition

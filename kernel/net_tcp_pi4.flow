@@ -1,0 +1,433 @@
+# Bounded active-open TCP service. Pure packet I/O/clock API, no MMIO.
+# One connection, one outstanding segment. Caller owns 9216 bytes at st.
+# +0 state: 0=CLOSED,1=SYN_SENT,2=ESTABLISHED,3=FIN_WAIT_1,4=FIN_WAIT_2,
+# 5=CLOSING,6=CLOSE_WAIT,7=LAST_ACK,8=TIME_WAIT,9=DONE,10=FAILED.
+# +8 snd_nxt, +16 snd_una, +24 rcv_nxt, +32 local ip, +40 remote ip
+# +48 local port, +56 remote port, +64 unacked flags, +72 unacked length
+# +80 send deadline us, +88 attempts, +96 pending standalone ACK
+# +104 RX length, +112 peer window, +120 peer MSS, +128 timewait due
+# +136 error (1 retry limit;2 reset;3 protocol resource), +144 initial RCV seq
+# +152 RTO us, +160 last progress, +168 tx packet id.
+# +256 TX payload (up to 440), +1024 RX stream (8192, contiguous only).
+# MSS 440 fits the current 496-byte Ethernet/SDPCM transmit cap. No timestamps,
+# window scaling, SACK, simultaneous open, server sockets, or IP fragments.
+Define net seq delta with first as whole number and second as whole number returning whole number
+    Return result of band with (second minus first, 4294967295)
+End definition
+
+Define net serial advance with seq as whole number and n as whole number returning whole number
+    Return result of band with (seq plus n, 4294967295)
+End definition
+
+Define net tcp state with st as whole number returning whole number
+    Return result of mem read u64 with (st)
+End definition
+
+Define net tcp init with st as whole number and localip as whole number and remoteip as whole number and localport as whole number and remoteport as whole number and iss as whole number and now as whole number returning whole number
+    If localip is 0 or remoteip is 0 or localport is below 1 or localport is greater than 65535 or remoteport is below 1 or remoteport is greater than 65535
+        Return 0
+    End if
+    Run net clear bytes with st, 9216
+    Run mem write u64 with st, 1
+    Run mem write u64 with (st plus 8), (result of net serial advance with (iss, 1))
+    Run mem write u64 with (st plus 16), (result of band with (iss, 4294967295))
+    Run mem write u64 with (st plus 32), localip
+    Run mem write u64 with (st plus 40), remoteip
+    Run mem write u64 with (st plus 48), localport
+    Run mem write u64 with (st plus 56), remoteport
+    Run mem write u64 with (st plus 64), 2
+    Run mem write u64 with (st plus 120), 440
+    Run mem write u64 with (st plus 152), 1000000
+    Run mem write u64 with (st plus 160), now
+    Run mem write u64 with (st plus 168), (result of band with (iss, 65535))
+    Return 1
+End definition
+
+Define net tcp wire build with dst as whole number and cap as whole number and mac as whole number and hopmac as whole number and srcip as whole number and dstip as whole number and sport as whole number and dport as whole number and seq as whole number and ack as whole number and flags as whole number and window as whole number and ident as whole number and payload as whole number and n as whole number returning whole number
+    If n is below 0 or n is greater than 440 or sport is below 1 or sport is greater than 65535 or dport is below 1 or dport is greater than 65535 or window is below 0 or window is greater than 65535
+        Return 0
+    End if
+    Set hlen to 20
+    If result of band with (flags, 2) is not 0
+        If n is not 0
+            Return 0
+        End if
+        Set hlen to 24
+    End if
+    Set seglen to hlen plus n
+    Set off to result of net ipv4 build with (dst, cap, mac, hopmac, srcip, dstip, 6, ident, seglen)
+    If off is 0
+        Return 0
+    End if
+    Set tcp to dst plus off
+    Run net write be16 with tcp, sport
+    Run net write be16 with (tcp plus 2), dport
+    Run sha256 wr be32 with (tcp plus 4), seq
+    Run sha256 wr be32 with (tcp plus 8), ack
+    Run mem write u8 with (tcp plus 12), (hlen multiplied by 4)
+    Run mem write u8 with (tcp plus 13), flags
+    Run net write be16 with (tcp plus 14), window
+    If hlen is 24
+        Run mem write u8 with (tcp plus 20), 2
+        Run mem write u8 with (tcp plus 21), 4
+        Run net write be16 with (tcp plus 22), 440
+    End if
+    If n is greater than 0
+        Run net copy bytes with (tcp plus hlen), payload, n
+    End if
+    Run net write be16 with (tcp plus 16), (result of net checksum seed with (tcp, seglen, result of net ipv4 pseudo sum with ((dst plus 14), 6, seglen)))
+    Return off plus seglen
+End definition
+
+# Parse validated TCP segment. Return segment header pointer or 0. Output
+# meta: seq, ack, flags, window, payload ptr, payload len, hlen, peer MSS.
+Define net tcp wire read with frame as whole number and received as whole number and srcip as whole number and dstip as whole number and sport as whole number and dport as whole number and meta as whole number returning whole number
+    Set off to result of net ipv4 validate with (frame, received, srcip, dstip, 6)
+    If off is 0
+        Return 0
+    End if
+    Set seglen to (result of net read be16 with (frame plus 16)) plus 14 minus off
+    If seglen is below 20 or off plus seglen is greater than received
+        Return 0
+    End if
+    Set tcp to frame plus off
+    Set hlen to (result of bshr with ((result of mem read u8 with (tcp plus 12)), 4)) multiplied by 4
+    If hlen is below 20 or hlen is greater than seglen
+        Return 0
+    End if
+    If result of net read be16 with (tcp) is not sport or result of net read be16 with (tcp plus 2) is not dport
+        Return 0
+    End if
+    If result of net checksum seed with (tcp, seglen, result of net ipv4 pseudo sum with ((frame plus 14), 6, seglen)) is not 0
+        Return 0
+    End if
+    Set flags to result of mem read u8 with (tcp plus 13)
+    # Reject urgent data and malformed combinations.
+    If result of band with (flags, 32) is not 0 or result of band with (flags, 3) is 3
+        Return 0
+    End if
+    Set mss to 440
+    Set pos to 20
+    While pos is below hlen
+        Set kind to result of mem read u8 with (tcp plus pos)
+        If kind is 0
+            Break
+        End if
+        If kind is 1
+            Increase pos by 1
+            Continue
+        End if
+        If pos plus 2 is greater than hlen
+            Return 0
+        End if
+        Set olen to result of mem read u8 with (tcp plus pos plus 1)
+        If olen is below 2 or pos plus olen is greater than hlen
+            Return 0
+        End if
+        If kind is 2 and result of band with (flags, 2) is not 0
+            If olen is not 4
+                Return 0
+            End if
+            Set offered to result of net read be16 with (tcp plus pos plus 2)
+            If offered is 0
+                Return 0
+            End if
+            If offered is below mss
+                Set mss to offered
+            End if
+        End if
+        Increase pos by olen
+    End while
+    Run mem write u64 with meta, (result of sha256 rd be32 with (tcp plus 4))
+    Run mem write u64 with (meta plus 8), (result of sha256 rd be32 with (tcp plus 8))
+    Run mem write u64 with (meta plus 16), flags
+    Run mem write u64 with (meta plus 24), (result of net read be16 with (tcp plus 14))
+    Run mem write u64 with (meta plus 32), (tcp plus hlen)
+    Run mem write u64 with (meta plus 40), (seglen minus hlen)
+    Run mem write u64 with (meta plus 48), hlen
+    Run mem write u64 with (meta plus 56), mss
+    Return tcp
+End definition
+
+Define net tcp receive with st as whole number and frame as whole number and n as whole number and meta as whole number and now as whole number returning whole number
+    Set state to result of net tcp state with (st)
+    If state is 0 or state is at least 9
+        Return 0
+    End if
+    Set rc to result of net tcp wire read with (frame, n, (result of mem read u64 with (st plus 40)), (result of mem read u64 with (st plus 32)), (result of mem read u64 with (st plus 56)), (result of mem read u64 with (st plus 48)), meta)
+    If rc is 0
+        Return 0
+    End if
+    Set seq to result of mem read u64 with (meta)
+    Set ack to result of mem read u64 with (meta plus 8)
+    Set flags to result of mem read u64 with (meta plus 16)
+    Set peerwin to result of mem read u64 with (meta plus 24)
+    Set pay to result of mem read u64 with (meta plus 32)
+    Set size to result of mem read u64 with (meta plus 40)
+    Set una to result of mem read u64 with (st plus 16)
+    Set nxt to result of mem read u64 with (st plus 8)
+    Set recvseq to result of mem read u64 with (st plus 24)
+    Set fin to result of band with (flags, 1)
+    If state is 1
+        If result of band with (flags, 20) is 20 and ack is nxt
+            Run mem write u64 with st, 10
+            Run mem write u64 with (st plus 136), 2
+            Return 1
+        End if
+        If result of band with (flags, 23) is not 18 or ack is not nxt or size is not 0
+            Return 0
+        End if
+        Run mem write u64 with st, 2
+        Run mem write u64 with (st plus 16), ack
+        Run mem write u64 with (st plus 24), (result of net serial advance with (seq, 1))
+        Run mem write u64 with (st plus 144), seq
+        Run mem write u64 with (st plus 112), peerwin
+        Run mem write u64 with (st plus 120), (result of mem read u64 with (meta plus 56))
+        Run mem write u64 with (st plus 64), 0
+        Run mem write u64 with (st plus 72), 0
+        Run mem write u64 with (st plus 80), 0
+        Run mem write u64 with (st plus 88), 0
+        Run mem write u64 with (st plus 96), 1
+        Run mem write u64 with (st plus 152), 1000000
+        Run mem write u64 with (st plus 160), now
+        Return 1
+    End if
+    # TIME_WAIT only ACKs duplicate FIN at the last accepted sequence.
+    If state is 8
+        If fin is 1 and result of net serial advance with (seq, size plus 1) is recvseq
+            Run mem write u64 with (st plus 96), 1
+            Run mem write u64 with (st plus 128), (now plus 120000000)
+            Return 1
+        End if
+        Return 0
+    End if
+    If result of band with (flags, 4) is not 0
+        # Exact RCV.NXT is required for a reset of established connections.
+        If seq is recvseq
+            Run mem write u64 with st, 10
+            Run mem write u64 with (st plus 136), 2
+            Return 1
+        End if
+        Return 0
+    End if
+    If result of band with (flags, 2) is not 0
+        # Repeat SYN+ACK after a lost third handshake packet.
+        If result of band with (flags, 18) is 18 and seq is result of mem read u64 with (st plus 144) and ack is una
+            Run mem write u64 with (st plus 96), 1
+            Return 1
+        End if
+        Return 0
+    End if
+    If result of band with (flags, 16) is 0
+        Return 0
+    End if
+    # Drop duplicate or out-of-order data; cumulative ACK asks peer to retry.
+    # Do not ACK sequence-consuming bytes that have not been copied.
+    If seq is not recvseq
+        Run mem write u64 with (st plus 96), 1
+        Return 1
+    End if
+    Set advance to result of net seq delta with (una, ack)
+    Set outstanding to result of net seq delta with (una, nxt)
+    If advance is greater than outstanding
+        Run mem write u64 with (st plus 96), 1
+        Return 1
+    End if
+    Run mem write u64 with (st plus 112), peerwin
+    If advance is greater than 0
+        Set sendflags to result of mem read u64 with (st plus 64)
+        Set txlen to result of mem read u64 with (st plus 72)
+        If advance is outstanding
+            Run mem write u64 with (st plus 16), ack
+            Run mem write u64 with (st plus 64), 0
+            Run mem write u64 with (st plus 72), 0
+            Run mem write u64 with (st plus 80), 0
+            Run mem write u64 with (st plus 88), 0
+            Run mem write u64 with (st plus 152), 1000000
+            Run mem write u64 with (st plus 160), now
+            If result of band with (sendflags, 1) is 1
+                If state is 3
+                    Set state to 4
+                Otherwise if state is 5
+                    Set state to 8
+                    Run mem write u64 with (st plus 128), (now plus 120000000)
+                Otherwise if state is 7
+                    Set state to 9
+                End if
+                Run mem write u64 with st, state
+            End if
+        Otherwise if txlen is at least advance and result of band with (sendflags, 3) is 0
+            # A partial ACK trims the front of the single unacked segment.
+            Run net copy bytes with (st plus 256), (st plus 256 plus advance), (txlen minus advance)
+            Run mem write u64 with (st plus 16), ack
+            Run mem write u64 with (st plus 72), (txlen minus advance)
+            Run mem write u64 with (st plus 80), (now plus 1000000)
+            Run mem write u64 with (st plus 88), 0
+            Run mem write u64 with (st plus 152), 1000000
+            Run mem write u64 with (st plus 160), now
+        End if
+    End if
+    If state is 8 or state is 9
+        Return 1
+    End if
+    If state is 6 or state is 7 or state is 5
+        # Peer has already sent its FIN. Duplicate FIN/data is acknowledged,
+        # but do not accept new bytes after received EOF.
+        If size is greater than 0 or fin is 1
+            Run mem write u64 with (st plus 96), 1
+        End if
+        Return 1
+    End if
+    Set rxlen to result of mem read u64 with (st plus 104)
+    If size is greater than 8192 minus rxlen
+        Run mem write u64 with (st plus 96), 1
+        Return 1
+    End if
+    If size is greater than 0
+        Run net copy bytes with (st plus 1024 plus rxlen), pay, size
+        Increase rxlen by size
+        Run mem write u64 with (st plus 104), rxlen
+        Set recvseq to result of net serial advance with (recvseq, size)
+        Run mem write u64 with (st plus 24), recvseq
+        Run mem write u64 with (st plus 96), 1
+        Run mem write u64 with (st plus 160), now
+    End if
+    If fin is 1
+        Run mem write u64 with (st plus 24), (result of net serial advance with (recvseq, 1))
+        Run mem write u64 with (st plus 96), 1
+        Run mem write u64 with (st plus 160), now
+        If state is 2
+            Set state to 6
+        Otherwise if state is 3
+            Set state to 5
+        Otherwise if state is 4
+            Set state to 8
+            Run mem write u64 with (st plus 128), (now plus 120000000)
+        End if
+        Run mem write u64 with st, state
+    End if
+    Return 1
+End definition
+
+Define net tcp can send with st as whole number returning whole number
+    If result of net tcp state with (st) is not 2 or result of mem read u64 with (st plus 64) is not 0
+        Return 0
+    End if
+    Set n to result of mem read u64 with (st plus 112)
+    Set mss to result of mem read u64 with (st plus 120)
+    If mss is below n
+        Set n to mss
+    End if
+    If n is greater than 440
+        Set n to 440
+    End if
+    Return n
+End definition
+
+Define net tcp queue data with st as whole number and data as whole number and n as whole number returning whole number
+    If n is below 1 or n is greater than result of net tcp can send with (st)
+        Return 0
+    End if
+    Run net copy bytes with (st plus 256), data, n
+    Run mem write u64 with (st plus 64), 24
+    Run mem write u64 with (st plus 72), n
+    Run mem write u64 with (st plus 80), 0
+    Run mem write u64 with (st plus 88), 0
+    Run mem write u64 with (st plus 152), 1000000
+    Run mem write u64 with (st plus 8), (result of net serial advance with ((result of mem read u64 with (st plus 8)), n))
+    Return 1
+End definition
+
+Define net tcp queue fin with st as whole number returning whole number
+    Set state to result of net tcp state with (st)
+    If (state is not 2 and state is not 6) or result of mem read u64 with (st plus 64) is not 0
+        Return 0
+    End if
+    If state is 2
+        Run mem write u64 with st, 3
+    Otherwise
+        Run mem write u64 with st, 7
+    End if
+    Run mem write u64 with (st plus 64), 17
+    Run mem write u64 with (st plus 72), 0
+    Run mem write u64 with (st plus 80), 0
+    Run mem write u64 with (st plus 88), 0
+    Run mem write u64 with (st plus 152), 1000000
+    Run mem write u64 with (st plus 8), (result of net serial advance with ((result of mem read u64 with (st plus 8)), 1))
+    Return 1
+End definition
+
+# Consume bytes from the stream; schedule window update ACK. Caller owns dst.
+Define net tcp take with st as whole number and dst as whole number and cap as whole number returning whole number
+    Set n to result of mem read u64 with (st plus 104)
+    If cap is below 1 or n is 0
+        Return 0
+    End if
+    Set take to n
+    If cap is below take
+        Set take to cap
+    End if
+    Run net copy bytes with dst, (st plus 1024), take
+    Run net copy bytes with (st plus 1024), (st plus 1024 plus take), (n minus take)
+    Run mem write u64 with (st plus 104), (n minus take)
+    Run mem write u64 with (st plus 96), 1
+    Return take
+End definition
+
+# Return one ready Ethernet frame, or zero. Output consumes scheduling work;
+# caller must either send it immediately or mark service failed on bus error.
+Define net tcp output frame with st as whole number and now as whole number and dst as whole number and cap as whole number and mac as whole number and hopmac as whole number returning whole number
+    Set state to result of net tcp state with (st)
+    If state is 0 or state is at least 9
+        Return 0
+    End if
+    If state is 8 and now is at least result of mem read u64 with (st plus 128)
+        Run mem write u64 with st, 9
+        Return 0
+    End if
+    Set pending to result of mem read u64 with (st plus 64)
+    Set flags to 0
+    Set n to 0
+    Set seq to result of mem read u64 with (st plus 8)
+    Set ack to result of mem read u64 with (st plus 24)
+    Set isretry to 0
+    If pending is not 0 and (result of mem read u64 with (st plus 80) is 0 or now is at least result of mem read u64 with (st plus 80))
+        Set tries to result of mem read u64 with (st plus 88)
+        If tries is at least 5
+            Run mem write u64 with st, 10
+            Run mem write u64 with (st plus 136), 1
+            Return 0
+        End if
+        Set flags to pending
+        Set n to result of mem read u64 with (st plus 72)
+        Set seq to result of mem read u64 with (st plus 16)
+        If flags is 2
+            Set ack to 0
+        End if
+        Set isretry to 1
+    Otherwise if result of mem read u64 with (st plus 96) is 1
+        Set flags to 16
+    End if
+    If flags is 0
+        Return 0
+    End if
+    Set ident to result of mem read u64 with (st plus 168)
+    Set window to 8192 minus (result of mem read u64 with (st plus 104))
+    Set size to result of net tcp wire build with (dst, cap, mac, hopmac, (result of mem read u64 with (st plus 32)), (result of mem read u64 with (st plus 40)), (result of mem read u64 with (st plus 48)), (result of mem read u64 with (st plus 56)), seq, ack, flags, window, ident, (st plus 256), n)
+    If size is 0
+        Return 0
+    End if
+    Run mem write u64 with (st plus 168), (result of band with (ident plus 1, 65535))
+    If result of band with (flags, 16) is not 0
+        Run mem write u64 with (st plus 96), 0
+    End if
+    If isretry is 1
+        Set rto to result of mem read u64 with (st plus 152)
+        Run mem write u64 with (st plus 80), (now plus rto)
+        Run mem write u64 with (st plus 88), ((result of mem read u64 with (st plus 88)) plus 1)
+        If rto is below 8000000
+            Run mem write u64 with (st plus 152), (rto multiplied by 2)
+        End if
+    End if
+    Return size
+End definition

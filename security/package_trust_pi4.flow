@@ -1,0 +1,444 @@
+# Native package preflight for a deliberately narrow, strict ASCII/JCS subset.
+# NOT an installer, trust store or archive extractor. Production acceptance
+# remains categorically disabled until owner-approved trust, durable rollback
+# state, authenticated catalog, ZIP extraction, verified loader and ABI exist.
+# No app or file write, no external trust key registration. All pointers are
+# supplied by trusted internal staging code, not parsed from package bytes.
+# Test anchor/cat are isolated fixture records, never shipped provisioned.
+
+Define pkg range valid with ptr as whole number and nbytes as whole number returning whole number
+    # Conservative native address window (not substitute for allocation proof).
+    If ptr is below 1048576 or ptr is greater than 2147483647 or nbytes is below 1 or nbytes is greater than 67108864 or ptr is greater than 2147483648 minus nbytes
+        Return 0
+    End if
+    Return 1
+End definition
+
+Define pkg disjoint with xptr as whole number and xn as whole number and yptr as whole number and yn as whole number returning whole number
+    If xptr plus xn is at most yptr or yptr plus yn is at most xptr
+        Return 1
+    End if
+    Return 0
+End definition
+
+# Parser state: +0 immutable input start, +8 size, +16 bounded cursor,
+# +24 last quoted span start, +32 span size. No dynamic allocation.
+Define pkg parser start with ps as whole number and ptr as whole number and nbytes as whole number
+    Run mem write u64 with ps, ptr
+    Run mem write u64 with (ps plus 8), nbytes
+    Run mem write u64 with (ps plus 16), 0
+    Run mem write u64 with (ps plus 24), 0
+    Run mem write u64 with (ps plus 32), 0
+End definition
+
+Define pkg take with ps as whole number and tok as text returning whole number
+    Set pos to result of mem read u64 with (ps plus 16)
+    Set nbytes to length of tok
+    If pos is greater than result of mem read u64 with (ps plus 8) minus nbytes
+        Return 0
+    End if
+    Set src to result of mem read u64 with (ps)
+    Set i to 0
+    While i is below nbytes
+        If result of mem read u8 with (src plus pos plus i) is not byte (i plus 1) of tok
+            Return 0
+        End if
+        Increase i by 1
+    End while
+    Run mem write u64 with (ps plus 16), (pos plus nbytes)
+    Return 1
+End definition
+
+Define pkg ascii lower with c as whole number returning whole number
+    If c is at least 97 and c is at most 122
+        Return 1
+    End if
+    Return 0
+End definition
+
+Define pkg ascii digit with c as whole number returning whole number
+    If c is at least 48 and c is at most 57
+        Return 1
+    End if
+    Return 0
+End definition
+
+# Strings deliberately restricted to simple printable ASCII; canonical JCS
+# escape sequences, arbitrary unicode, unknown/duplicate fields are refused.
+Define pkg quoted with ps as whole number and maxbytes as whole number returning whole number
+    If result of pkg take with (ps, "\"") is 0
+        Return 0
+    End if
+    Set pos to result of mem read u64 with (ps plus 16)
+    Set src to result of mem read u64 with (ps)
+    Set total to result of mem read u64 with (ps plus 8)
+    Set i to 0
+    While pos plus i is below total and i is at most maxbytes
+        Set c to result of mem read u8 with (src plus pos plus i)
+        If c is 34
+            If i is 0
+                Return 0
+            End if
+            Run mem write u64 with (ps plus 24), (src plus pos)
+            Run mem write u64 with (ps plus 32), i
+            Run mem write u64 with (ps plus 16), (pos plus i plus 1)
+            Return 1
+        End if
+        If result of pkg ascii lower with (c) is 0 and result of pkg ascii digit with (c) is 0 and (c is below 65 or c is greater than 90) and c is not 32 and c is not 45 and c is not 46 and c is not 95
+            Return 0
+        End if
+        Increase i by 1
+    End while
+    Return 0
+End definition
+
+Define pkg hex digit with c as whole number returning whole number
+    If c is at least 48 and c is at most 57
+        Return c minus 48
+    End if
+    If c is at least 97 and c is at most 102
+        Return c minus 87
+    End if
+    Return 0 minus 1
+End definition
+
+Define pkg hex span with ptr as whole number and size as whole number returning whole number
+    Set i to 0
+    While i is below size
+        If result of pkg hex digit with (result of mem read u8 with (ptr plus i)) is below 0
+            Return 0
+        End if
+        Increase i by 1
+    End while
+    Return 1
+End definition
+
+Define pkg match digest with hexptr as whole number and rawptr as whole number returning whole number
+    Set i to 0
+    Set diff to 0
+    While i is below 32
+        Set hi to result of pkg hex digit with (result of mem read u8 with (hexptr plus i multiplied by 2))
+        Set lo to result of pkg hex digit with (result of mem read u8 with (hexptr plus i multiplied by 2 plus 1))
+        If hi is below 0 or lo is below 0
+            Return 0
+        End if
+        Set diff to result of bor with (diff, result of bxor with (hi multiplied by 16 plus lo, result of mem read u8 with (rawptr plus i)))
+        Increase i by 1
+    End while
+    If diff is 0
+        Return 1
+    End if
+    Return 0
+End definition
+
+# Reverse-DNS package identifier; segment starts lowercase alpha, no trailing
+# hyphen, no empty segments, require at least one separating dot.
+Define pkg id valid with ptr as whole number and nbytes as whole number returning whole number
+    If nbytes is below 3 or nbytes is greater than 96
+        Return 0
+    End if
+    Set dots to 0
+    Set seglen to 0
+    Set prev to 0
+    Set i to 0
+    While i is below nbytes
+        Set c to result of mem read u8 with (ptr plus i)
+        If c is 46
+            If seglen is 0 or prev is 45
+                Return 0
+            End if
+            Increase dots by 1
+            Set seglen to 0
+        Otherwise
+            If seglen is 0 and result of pkg ascii lower with (c) is 0
+                Return 0
+            End if
+            If result of pkg ascii lower with (c) is 0 and result of pkg ascii digit with (c) is 0 and c is not 45
+                Return 0
+            End if
+            Increase seglen by 1
+        End if
+        Set prev to c
+        Increase i by 1
+    End while
+    If seglen is 0 or prev is 45 or dots is 0
+        Return 0
+    End if
+    Return 1
+End definition
+
+# Strict bounded canonical unsigned decimal, no leading zero, no decimals.
+Define pkg positive int with ps as whole number and maxval as whole number returning whole number
+    Set src to result of mem read u64 with (ps)
+    Set pos to result of mem read u64 with (ps plus 16)
+    Set total to result of mem read u64 with (ps plus 8)
+    Set nbytes to 0
+    Set value to 0
+    While pos plus nbytes is below total
+        Set c to result of mem read u8 with (src plus pos plus nbytes)
+        If result of pkg ascii digit with (c) is 0
+            Break
+        End if
+        If nbytes is greater than 0 and value is 0
+            Return 0 minus 1
+        End if
+        Set value to value multiplied by 10 plus c minus 48
+        If value is greater than maxval
+            Return 0 minus 1
+        End if
+        Increase nbytes by 1
+    End while
+    If nbytes is 0
+        Return 0 minus 1
+    End if
+    Run mem write u64 with (ps plus 16), (pos plus nbytes)
+    Return value
+End definition
+
+# Versions restricted to 0..999 per component, exact major.minor.patch.
+# Encodes numeric ordering, no prerelease/build fields or leading zeros.
+Define pkg version with ps as whole number returning whole number
+    If result of pkg take with (ps, "\"") is 0
+        Return 0 minus 1
+    End if
+    Set majorv to result of pkg positive int with (ps, 999)
+    If majorv is below 0 or result of pkg take with (ps, ".") is 0
+        Return 0 minus 1
+    End if
+    Set minorv to result of pkg positive int with (ps, 999)
+    If minorv is below 0 or result of pkg take with (ps, ".") is 0
+        Return 0 minus 1
+    End if
+    Set patchv to result of pkg positive int with (ps, 999)
+    If patchv is below 0 or result of pkg take with (ps, "\"") is 0
+        Return 0 minus 1
+    End if
+    Return majorv multiplied by 1000000 plus minorv multiplied by 1000 plus patchv
+End definition
+
+# Strict *subset* of existing flowos-app/1 canonical JSON.
+# Exactly one entry main.flowb, Flow bytecode, no permissions/dependencies,
+# data compatibility 1 and no rollback. Other schemas fail closed.
+# Layout of parsed fields at out: +0 id ptr/+8 len, +16 publisher ptr/+24 len,
+# +32 key fingerprint hex ptr, +40 payload hash hex ptr, +48 size,
+# +56 app version, +64 min OS, +72 max exclusive (0 means absent).
+Define pkg parse manifest with ptr as whole number and nbytes as whole number and ps as whole number and outptr as whole number returning whole number
+    If nbytes is below 1 or nbytes is greater than 4096
+        Return 0
+    End if
+    Run pkg parser start with ps, ptr, nbytes
+    Run pqc memzero with outptr, 128
+    If result of pkg take with (ps, "{\"dependencies\":[],\"entrypoint\":\"main.flowb\",\"files\":[{\"path\":\"main.flowb\",\"sha256\":") is 0
+        Return 0
+    End if
+    If result of pkg quoted with (ps, 64) is 0 or result of mem read u64 with (ps plus 32) is not 64 or result of pkg hex span with (result of mem read u64 with (ps plus 24), 64) is 0
+        Return 0
+    End if
+    Run mem write u64 with (outptr plus 40), (result of mem read u64 with (ps plus 24))
+    If result of pkg take with (ps, ",\"size\":") is 0
+        Return 0
+    End if
+    Set sizeval to result of pkg positive int with (ps, 1048576)
+    If sizeval is below 1
+        Return 0
+    End if
+    Run mem write u64 with (outptr plus 48), sizeval
+    If result of pkg take with (ps, "}],\"format\":\"flowos-app/1\",\"name\":") is 0 or result of pkg quoted with (ps, 64) is 0 or result of pkg take with (ps, ",\"package_id\":") is 0 or result of pkg quoted with (ps, 96) is 0
+        Return 0
+    End if
+    If result of pkg id valid with (result of mem read u64 with (ps plus 24), result of mem read u64 with (ps plus 32)) is 0
+        Return 0
+    End if
+    Run mem write u64 with outptr, (result of mem read u64 with (ps plus 24))
+    Run mem write u64 with (outptr plus 8), (result of mem read u64 with (ps plus 32))
+    If result of pkg take with (ps, ",\"permissions\":[],\"publisher\":") is 0 or result of pkg quoted with (ps, 64) is 0
+        Return 0
+    End if
+    Run mem write u64 with (outptr plus 16), (result of mem read u64 with (ps plus 24))
+    Run mem write u64 with (outptr plus 24), (result of mem read u64 with (ps plus 32))
+    If result of pkg take with (ps, ",\"publisher_key_id\":") is 0 or result of pkg quoted with (ps, 64) is 0 or result of mem read u64 with (ps plus 32) is not 64 or result of pkg hex span with (result of mem read u64 with (ps plus 24), 64) is 0
+        Return 0
+    End if
+    Run mem write u64 with (outptr plus 32), (result of mem read u64 with (ps plus 24))
+    If result of pkg take with (ps, ",\"rollback\":{\"allow_prior_verified_version\":false,\"data_compatibility_version\":1},\"runtime\":\"flow-bytecode\",\"source_commit\":") is 0
+        Return 0
+    End if
+    If result of pkg quoted with (ps, 40) is 0 or result of mem read u64 with (ps plus 32) is not 40 or result of pkg hex span with (result of mem read u64 with (ps plus 24), 40) is 0
+        Return 0
+    End if
+    If result of pkg take with (ps, ",\"target\":{\"abi\":\"flowos-pi-app-v1\",\"arch\":\"aarch64\",\"board\":\"bcm2711\",") is 0
+        Return 0
+    End if
+    If result of pkg take with (ps, "\"max_os_exclusive\":") is 1
+        Set maxver to result of pkg version with (ps)
+        If maxver is below 1 or result of pkg take with (ps, ",") is 0
+            Return 0
+        End if
+        Run mem write u64 with (outptr plus 72), maxver
+    End if
+    If result of pkg take with (ps, "\"min_os\":") is 0
+        Return 0
+    End if
+    Set minver to result of pkg version with (ps)
+    If minver is below 1 or result of pkg take with (ps, ",\"os\":\"flowos\"},\"version\":") is 0
+        Return 0
+    End if
+    Run mem write u64 with (outptr plus 64), minver
+    Set appver to result of pkg version with (ps)
+    If appver is below 1 or result of pkg take with (ps, "}") is 0 or result of mem read u64 with (ps plus 16) is not nbytes
+        Return 0
+    End if
+    Run mem write u64 with (outptr plus 56), appver
+    Return 1
+End definition
+
+# Match padded fixed-width identity field in owner-pinned test anchor.
+Define pkg padded match with stored as whole number and fieldbytes as whole number and ptr as whole number and nbytes as whole number returning whole number
+    If nbytes is below 1 or nbytes is greater than fieldbytes
+        Return 0
+    End if
+    If result of pqc ct eq with (stored, ptr, nbytes) is 0
+        Return 0
+    End if
+    Set i to nbytes
+    While i is below fieldbytes
+        If result of mem read u8 with (stored plus i) is not 0
+            Return 0
+        End if
+        Increase i by 1
+    End while
+    Return 1
+End definition
+
+# Test-preflight request: pairs of pointer/size at +0..95:
+# manifest, signature, payload, archive, anchor(256), catalog record(72).
+# +96 trusted now; +104 running OS numeric version; +112 workspace ptr;
+# +120 workspace len >= 94208. Entire caller range 128 bytes. All disjoint.
+# Production stage requires validated allocation / authenticated catalog;
+# this fixture interface cannot itself supply trust or physical RAM mapping.
+Define pkg request valid with req as whole number returning whole number
+    If result of pkg range valid with (req, 128) is 0 or result of band with (req, 7) is not 0
+        Return 0
+    End if
+    Set i to 0
+    While i is below 7
+        Set off to i multiplied by 16
+        If i is 6
+            Set off to 112
+        End if
+        Set pp to result of mem read u64 with (req plus off)
+        Set nn to result of mem read u64 with (req plus off plus 8)
+        If result of pkg range valid with (pp, nn) is 0 or result of pkg disjoint with (pp, nn, req, 128) is 0 or result of band with (pp, 7) is not 0
+            Return 0
+        End if
+        Set j to 0
+        While j is below i
+            Set jo to j multiplied by 16
+            If result of pkg disjoint with (pp, nn, result of mem read u64 with (req plus jo), result of mem read u64 with (req plus jo plus 8)) is 0
+                Return 0
+            End if
+            Increase j by 1
+        End while
+        Increase i by 1
+    End while
+    If result of mem read u64 with (req plus 8) is greater than 4096 or result of mem read u64 with (req plus 24) is not 17088 or result of mem read u64 with (req plus 40) is greater than 1048576 or result of mem read u64 with (req plus 72) is not 256 or result of mem read u64 with (req plus 88) is not 72 or result of mem read u64 with (req plus 120) is below 94208
+        Return 0
+    End if
+    Return 1
+End definition
+
+# Diagnostic preflight only, test anchor and catalog supplied by fixture.
+# Anchor: "FLTRUST1" ASCII, u64 fmt=1, revoked=0, enabled=1, 32-byte
+# pinned public key +32, ID[96] +64, publisher[64] +160, min version +224,
+# installed version +232, committed catalog generation floor +240, reserved +248=0.
+# Catalog: generation +0, archive bytes +8, archive SHA256[32] +16,
+# candidate version +48, trusted valid-from +56, expiry exclusive +64.
+# Result 1 = tested prereqs only; NEVER install authority.
+# 10 malformed lengths/overlap; 11 schema; 12 untrusted anchor; 13 catalog;
+# 14 target/OS; 15 sizes/hash; 16 signature; 17 replay/downgrade.
+Define pkg diagnostic preflight with req as whole number returning whole number
+    If result of pkg request valid with (req) is 0
+        Return 10
+    End if
+    Set manifest to result of mem read u64 with (req)
+    Set manifest len to result of mem read u64 with (req plus 8)
+    Set sig to result of mem read u64 with (req plus 16)
+    Set payload to result of mem read u64 with (req plus 32)
+    Set payload len to result of mem read u64 with (req plus 40)
+    Set archive to result of mem read u64 with (req plus 48)
+    Set archive len to result of mem read u64 with (req plus 56)
+    Set anchor to result of mem read u64 with (req plus 64)
+    Set catalog to result of mem read u64 with (req plus 80)
+    Set now to result of mem read u64 with (req plus 96)
+    Set osver to result of mem read u64 with (req plus 104)
+    Set work to result of mem read u64 with (req plus 112)
+    Set ps to work plus 81984
+    Set parsed to work plus 82048
+    Set sha work to work plus 82240
+    Set dig to work plus 83008
+    Set framed msg to work plus 84000
+    If result of pkg parse manifest with (manifest, manifest len, ps, parsed) is 0
+        Return 11
+    End if
+    # "FLTRUST1" little-endian; explicit fixture trust only.
+    If result of mem read u64 with (anchor) is not 3554557631820745798 or result of mem read u64 with (anchor plus 8) is not 1 or result of mem read u64 with (anchor plus 16) is not 0 or result of mem read u64 with (anchor plus 24) is not 1 or result of mem read u64 with (anchor plus 248) is not 0
+        Return 12
+    End if
+    If result of pkg padded match with (anchor plus 64, 96, result of mem read u64 with (parsed), result of mem read u64 with (parsed plus 8)) is 0 or result of pkg padded match with (anchor plus 160, 64, result of mem read u64 with (parsed plus 16), result of mem read u64 with (parsed plus 24)) is 0
+        Return 12
+    End if
+    Run sha256 hash with (anchor plus 32), 32, dig, sha work
+    If result of pkg match digest with (result of mem read u64 with (parsed plus 32), dig) is 0
+        Return 12
+    End if
+    Set appver to result of mem read u64 with (parsed plus 56)
+    Set minver to result of mem read u64 with (parsed plus 64)
+    Set maxver to result of mem read u64 with (parsed plus 72)
+    If osver is below minver or (maxver is not 0 and (maxver is at most minver or osver is at least maxver))
+        Return 14
+    End if
+    If appver is below result of mem read u64 with (anchor plus 224) or appver is at most result of mem read u64 with (anchor plus 232)
+        Return 17
+    End if
+    If result of mem read u64 with (catalog) is at most result of mem read u64 with (anchor plus 240) or now is below 1 or now is below result of mem read u64 with (catalog plus 56) or now is at least result of mem read u64 with (catalog plus 64) or appver is not result of mem read u64 with (catalog plus 48)
+        Return 13
+    End if
+    If archive len is not result of mem read u64 with (catalog plus 8) or payload len is not result of mem read u64 with (parsed plus 48)
+        Return 15
+    End if
+    Run sha256 hash with archive, archive len, dig, sha work
+    If result of pqc ct eq with (dig, catalog plus 16, 32) is 0
+        Return 15
+    End if
+    # Check only the existing FlowB magic, not executable semantics.
+    If payload len is below 5 or result of mem read u8 with (payload) is not 70 or result of mem read u8 with (payload plus 1) is not 76 or result of mem read u8 with (payload plus 2) is not 79 or result of mem read u8 with (payload plus 3) is not 87 or result of mem read u8 with (payload plus 4) is not 66
+        Return 15
+    End if
+    Run sha256 hash with payload, payload len, dig, sha work
+    If result of pkg match digest with (result of mem read u64 with (parsed plus 40), dig) is 0
+        Return 15
+    End if
+    # Exact specified domain prefix, then original canonical manifest bytes.
+    Set prefix to "FlowOS-App-v1"
+    Set i to 0
+    While i is below 13
+        Run mem write u8 with (framed msg plus i), (byte (i plus 1) of prefix)
+        Increase i by 1
+    End while
+    Run mem write u8 with (framed msg plus 13), 0
+    Set i to 0
+    While i is below manifest len
+        Run mem write u8 with (framed msg plus 14 plus i), (result of mem read u8 with (manifest plus i))
+        Increase i by 1
+    End while
+    If result of slh verify pure with (framed msg, manifest len plus 14, sig, 17088, anchor plus 32, 32, work, 81984) is 0
+        Return 16
+    End if
+    Return 1
+End definition
+
+# Absolutely no production trust anchors are provisioned by this code.
+# No caller-provided flag or passed preflight can enable installation.
+Define pkg production gate returning whole number
+    Return 0
+End definition

@@ -1,0 +1,12 @@
+/build/
+/compiler/flowc_pi4.flow
+/__pycache__/
+**/__pycache__/
+*.pyc
+*.img
+*.zip
+*.ppm
+*.serial
+flowwifi.bin
+.env
+.env.*

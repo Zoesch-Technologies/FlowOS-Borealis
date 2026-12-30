@@ -1,0 +1,104 @@
+Define focus assert with label as text and got as whole number and expected as whole number
+    If got is expected
+        Run uart puts with "PASS "
+    Otherwise
+        Run uart puts with "FAIL "
+    End if
+    Run uart putln with label
+End definition
+
+Define kernel main
+    Run pi uart0 init
+    Set fs to 33554432
+    Set ctx to 33554688
+    Set front to 35651584
+    Set hiddenbuf to 44040192
+    Set w to 1280
+    Set h to 720
+    Set pitch to w multiplied by 4 plus 4
+    Run mem write u64 with (fs minus 8), 111
+    Run mem write u64 with (fs plus 64), 222
+    Run mem write u64 with ctx, hiddenbuf
+    Run mem write u64 with (ctx plus 8), front
+    Run mem write u64 with (ctx plus 16), w
+    Run mem write u64 with (ctx plus 24), h
+    Run mem write u64 with (ctx plus 40), pitch
+    Run mem write u64 with (fs), 0
+    Run mem write u64 with (fs plus 8), 0
+    Run focus assert with "Home Tab", (result of ui focus key with (fs,0,9,w,h)), 0 minus 2
+    Run focus assert with "first menu selected", (result of mem read u64 with (fs)), 1
+    Run focus assert with "Enter target launcher", (result of ui focus key with (fs,0,13,w,h)), 17
+    Run focus assert with "down to first app", (result of ui focus key with (fs,0,20,w,h)), 0 minus 2
+    Run focus assert with "keyboard same Files route", (result of ui focus key with (fs,0,13,w,h)), 6
+    Run focus assert with "right to Browser", (result of ui focus key with (fs,0,18,w,h)), 0 minus 2
+    Run focus assert with "keyboard Browser target", (result of ui focus key with (fs,0,13,w,h)), 7
+    Run focus assert with "left returns Files", (result of ui focus key with (fs,0,17,w,h)), 0 minus 2
+    Run focus assert with "Files route", (result of ui focus key with (fs,0,13,w,h)), 6
+    Run focus assert with "up to launcher", (result of ui focus key with (fs,0,19,w,h)), 0 minus 2
+    Run focus assert with "menu route", (result of ui focus key with (fs,0,13,w,h)), 17
+    Set i to 1
+    Set matched to 0
+    While i is at most 28
+        Set t to result of ui focus box with (fs,0,i,w,h)
+        Set x to result of mem read u64 with (fs plus 32)
+        Set y to result of mem read u64 with (fs plus 40)
+        Set rw to result of mem read u64 with (fs plus 48)
+        Set rh to result of mem read u64 with (fs plus 56)
+        If t is at least 0 and t is result of ui home click target with (x plus result of idiv with (rw,2),y plus result of idiv with (rh,2),w,h)
+            Increase matched by 1
+        End if
+        Increase i by 1
+    End while
+    Run focus assert with "all 28 Home targets match clicks at 720p", matched, 28
+    Set i to 1
+    Set matched to 0
+    While i is at most 28
+        Set t to result of ui focus box with (fs,0,i,1920,1080)
+        Set x to result of mem read u64 with (fs plus 32)
+        Set y to result of mem read u64 with (fs plus 40)
+        Set rw to result of mem read u64 with (fs plus 48)
+        Set rh to result of mem read u64 with (fs plus 56)
+        If t is at least 0 and t is result of ui home click target with (x plus result of idiv with (rw,2),y plus result of idiv with (rh,2),1920,1080)
+            Increase matched by 1
+        End if
+        Increase i by 1
+    End while
+    Run focus assert with "all 28 Home targets match clicks at 1080p", matched, 28
+    Run mem write u64 with fs, 28
+    Run focus assert with "Tab wraps", (result of ui focus key with (fs,0,9,w,h)), 0 minus 2
+    Run focus assert with "wrapped index", (result of mem read u64 with (fs)), 1
+    Run focus assert with "Esc clears", (result of ui focus key with (fs,0,27,w,h)), 0 minus 2
+    Run focus assert with "no focus Enter is inert", (result of ui focus key with (fs,0,13,w,h)), 0 minus 1
+    Run focus assert with "launcher Guard security page available", (result of ui focus box with (fs,17,10,w,h)), 9
+    Run focus assert with "launcher disabled Trash skipped", (result of ui focus box with (fs,17,13,w,h)), 0 minus 1
+    Run mem write u64 with fs, 9
+    Run focus assert with "Tab selects Guard", (result of ui focus key with (fs,17,9,w,h)), 0 minus 2
+    Run focus assert with "launcher real Guard route", (result of ui focus key with (fs,17,13,w,h)), 9
+    Run mem write u64 with fs, 12
+    Run focus assert with "Tab skips disabled Trash", (result of ui focus key with (fs,17,9,w,h)), 0 minus 2
+    Run focus assert with "launcher marketplace", (result of ui focus key with (fs,17,13,w,h)), 18
+    Run focus assert with "invalid resolution rejected", (result of ui focus box with (fs,0,1,800,600)), 0 minus 1
+    Run mem write u64 with fs, 1
+    Set inner to front plus 7 multiplied by pitch plus 16 multiplied by 4
+    Set outer to front plus 6 multiplied by pitch plus 15 multiplied by 4
+    Run mem write u32 with inner, 4286611584
+    Run mem write u32 with outer, 4279312947
+    Run mem write u32 with (hiddenbuf plus 7 multiplied by pitch plus 16 multiplied by 4), 987
+    Run ui focus paint with ctx,fs,0
+    Run focus assert with "inner high contrast exact", (result of mem read u32 with (inner)), (result of bxor with (4286611584,8421504))
+    Run focus assert with "outer complement exact", (result of mem read u32 with (outer)), (result of bxor with (4279312947,16777215))
+    Run focus assert with "hidden page untouched", (result of mem read u32 with (hiddenbuf plus 7 multiplied by pitch plus 16 multiplied by 4)), 987
+    Run ui focus paint with ctx,fs,0
+    Run focus assert with "show idempotent", (result of mem read u32 with (inner)), (result of bxor with (4286611584,8421504))
+    Run ui focus hide with ctx,fs
+    Run focus assert with "inner exact restoration", (result of mem read u32 with (inner)), 4286611584
+    Run focus assert with "outer exact restoration", (result of mem read u32 with (outer)), 4279312947
+    Run ui focus hide with ctx,fs
+    Run focus assert with "hide idempotent", (result of mem read u32 with (inner)), 4286611584
+    Run focus assert with "lower canary", (result of mem read u64 with (fs minus 8)), 111
+    Run focus assert with "upper canary", (result of mem read u64 with (fs plus 64)), 222
+    Run uart putln with "FOCUS_VECTORS_DONE"
+    While 1 is 1
+        Run arm wfe
+    End while
+End definition

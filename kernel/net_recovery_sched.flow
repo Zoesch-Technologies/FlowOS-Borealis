@@ -1,0 +1,413 @@
+# Caller-owned 512-byte 8-aligned state; separate from radio/USB.
+# +0 magic, +8 phase, +16 reason, +24 last monotonic us, +32 link generation,
+# +40 T1, +48 T2, +56 expiry, +64 next retry, +72 xid, +80 previous xid,
+# +88 first successful send us, +96 sent flag, +104 attempts,
+# +112 pending action, +120 reconnect attempts, +128..191 lease,
+# +192..197 MAC, +200 current transaction start, +208 bound request time,
+# +216 pending deadline, +224..287 candidate scratch, +288 ticket, +296 built flag.
+# phases 0 off,1 bound,2 renewing,3 rebinding,4 unbound,5 link down,
+# 6 cancelled,7 retry exhausted. Actions 0 none,1 unicast renew,
+# 2 broadcast rebind,3 invalidate address,4 acquire new DHCP,5 reassociate.
+# Reasons 1 expired,2 link down,3 new generation,4 NAK,5 timer rollback,
+# 6 cancelled,7 retry exhausted,8 invalid initial lease.
+# All APIs pure; driver must honor actions and cancel/remove address on invalid.
+Define recovery reset state with st as whole number
+    Run net clear bytes with st, 512
+    Run mem write u64 with st, 1380270934
+End definition
+
+Define recovery phase with st as whole number returning whole number
+    If result of mem read u64 with (st) is not 1380270934
+        Return 0
+    End if
+    Return result of mem read u64 with (st plus 8)
+End definition
+
+Define recovery reason with st as whole number returning whole number
+    Return result of mem read u64 with (st plus 16)
+End definition
+
+# Time bound avoids signed arithmetic overflow in microsecond calculations.
+Define recovery time valid with now as whole number returning whole number
+    If now is below 0 or now is greater than 8000000000000000
+        Return 0
+    End if
+    Return 1
+End definition
+
+Define recovery clear transaction with st as whole number
+    Set xid to result of mem read u64 with (st plus 72)
+    If xid is not 0
+        Run mem write u64 with (st plus 80), xid
+    End if
+    Run net clear bytes with (st plus 72), 8
+    Run net clear bytes with (st plus 88), 32
+    Run mem write u64 with (st plus 200), 0
+    Run mem write u64 with (st plus 216), 0
+    Run net clear bytes with (st plus 224), 80
+End definition
+
+Define recovery invalidate with st as whole number and why as whole number and now as whole number and phase as whole number
+    Run recovery clear transaction with st
+    Run net clear bytes with (st plus 40), 32
+    Run net clear bytes with (st plus 128), 64
+    Run mem write u64 with (st plus 8), phase
+    Run mem write u64 with (st plus 16), why
+    Run mem write u64 with (st plus 120), 0
+    Run mem write u64 with (st plus 64), (now plus 1000000)
+End definition
+
+Define recovery install lease with st as whole number and lease as whole number and sentat as whole number and now as whole number returning whole number
+    If result of recovery lease fields valid with (lease) is 0 or result of recovery time valid with (sentat) is 0 or result of recovery time valid with (now) is 0 or sentat is greater than now
+        Return 0
+    End if
+    Set durus to (result of mem read u64 with (lease plus 40)) multiplied by 1000000
+    Set t1us to (result of mem read u64 with (lease plus 48)) multiplied by 1000000
+    Set t2us to (result of mem read u64 with (lease plus 56)) multiplied by 1000000
+    If t1us is 0
+        Set t1us to result of idiv with (durus, 2)
+    End if
+    If t2us is 0
+        Set t2us to result of idiv with ((durus multiplied by 7), 8)
+    End if
+    If (sentat plus durus) is at most now
+        Return 0
+    End if
+    Run net copy bytes with (st plus 128), lease, 64
+    Run recovery clear transaction with st
+    Run mem write u64 with (st plus 8), 1
+    Run mem write u64 with (st plus 16), 0
+    Run mem write u64 with (st plus 24), now
+    Run mem write u64 with (st plus 40), (sentat plus t1us)
+    Run mem write u64 with (st plus 48), (sentat plus t2us)
+    Run mem write u64 with (st plus 56), (sentat plus durus)
+    Run mem write u64 with (st plus 64), 0
+    Run mem write u64 with (st plus 120), 0
+    Run mem write u64 with (st plus 208), sentat
+    Return 1
+End definition
+
+# Must be called from validated fresh DHCPACK at actual first request time,
+# not when an unrelated browser/ARP probe later completes. Generation supplied
+# by owner driver and changes at explicit reassociation/link epoch boundaries.
+Define recovery adopt with st as whole number and lease as whole number and mac as whole number and sentat as whole number and now as whole number and generation as whole number returning whole number
+    Set oldxid to 0
+    If result of mem read u64 with (st) is 1380270934
+        Set oldxid to result of mem read u64 with (st plus 72)
+        If oldxid is 0
+            Set oldxid to result of mem read u64 with (st plus 80)
+        End if
+    End if
+    Run recovery reset state with st
+    Run mem write u64 with (st plus 80), oldxid
+    If generation is below 1 or result of recovery mac valid with (mac) is 0 or result of recovery install lease with (st, lease, sentat, now) is 0
+        Run mem write u64 with (st plus 8), 4
+        Run mem write u64 with (st plus 16), 8
+        Return 0
+    End if
+    Run mem write u64 with (st plus 32), generation
+    Run net copy bytes with (st plus 192), mac, 6
+    Return 1
+End definition
+
+# Explicit new attempt when no valid lease exists (e.g. first acquisition
+# failed or user chose Retry). Never reinitialize a currently bound address.
+Define recovery bootstrap with st as whole number and now as whole number and link as whole number and generation as whole number returning whole number
+    If result of recovery time valid with (now) is 0 or generation is below 1
+        Return 0
+    End if
+    Set phase to result of recovery phase with (st)
+    If phase is at least 1 and phase is at most 3
+        Return 0
+    End if
+    If phase is 4 or phase is 5
+        If result of mem read u64 with (st plus 112) is not 0
+            Return 0
+        End if
+    End if
+    Set oldxid to result of mem read u64 with (st plus 80)
+    Run recovery reset state with st
+    Run mem write u64 with (st plus 80), oldxid
+    Run mem write u64 with (st plus 24), now
+    Run mem write u64 with (st plus 32), generation
+    Run mem write u64 with (st plus 64), now
+    Set phase to 4
+    If link is not 1
+        Set phase to 5
+    End if
+    Run mem write u64 with (st plus 8), phase
+    Return 1
+End definition
+
+Define recovery address usable with st as whole number and now as whole number and link as whole number and generation as whole number returning whole number
+    Set phase to result of recovery phase with (st)
+    If phase is below 1 or phase is greater than 3 or link is not 1 or generation is not result of mem read u64 with (st plus 32) or result of recovery time valid with (now) is 0
+        Return 0
+    End if
+    If now is below result of mem read u64 with (st plus 24) or now is at least result of mem read u64 with (st plus 56)
+        Return 0
+    End if
+    Return 1
+End definition
+
+Define recovery cancel with st as whole number and now as whole number
+    If result of mem read u64 with (st) is 1380270934
+        Run recovery invalidate with st, 6, now, 6
+        Run mem write u64 with (st plus 64), 0
+    End if
+End definition
+
+# Retry schedule: bounded exponential 60,120,240,300s; no earlier than
+# RFC2131 recommended 60s except state transition. Half remaining time upper
+# bound where possible; clamp to T2/expiry. Never send after deadline.
+Define recovery renew retry with now as whole number and deadline as whole number and attempts as whole number returning whole number
+    Set waitus to 60000000
+    If attempts is at least 2
+        Set waitus to 120000000
+    End if
+    If attempts is at least 3
+        Set waitus to 240000000
+    End if
+    If attempts is at least 4
+        Set waitus to 300000000
+    End if
+    Set halfleft to result of idiv with ((deadline minus now), 2)
+    If halfleft is at least 60000000 and waitus is greater than halfleft
+        Set waitus to halfleft
+    End if
+    If (now plus waitus) is greater than deadline
+        Return deadline
+    End if
+    Return now plus waitus
+End definition
+
+Define recovery backoff with attempts as whole number returning whole number
+    Set delay to 1000000
+    Set i to 1
+    While i is below attempts and delay is below 60000000
+        Set delay to delay multiplied by 2
+        Increase i by 1
+    End while
+    If delay is greater than 60000000
+        Set delay to 60000000
+    End if
+    Return delay
+End definition
+
+# Caller may supply a fresh distinct nonzero XID (not a CSPRNG claim).
+# Same XID is retained for retries; a new phase requires a new XID, never
+# accepts stale replies from prior association/transaction.
+Define recovery advance phase with st as whole number and phase as whole number and now as whole number
+    Run recovery clear transaction with st
+    Run mem write u64 with (st plus 8), phase
+    Run mem write u64 with (st plus 64), now
+    Run mem write u64 with (st plus 200), now
+End definition
+
+Define recovery tick with st as whole number and now as whole number and link as whole number and generation as whole number and candidate xid as whole number returning whole number
+    If result of mem read u64 with (st) is not 1380270934
+        Return 0
+    End if
+    Set phase to result of recovery phase with (st)
+    If phase is 0 or phase is 6 or phase is 7
+        Return 0
+    End if
+    If result of recovery time valid with (now) is 0 or now is below result of mem read u64 with (st plus 24)
+        Run recovery invalidate with st, 5, 0, 7
+        Return 3
+    End if
+    Run mem write u64 with (st plus 24), now
+    If generation is below 1
+        Run recovery invalidate with st, 3, now, 7
+        Return 3
+    End if
+    If link is not 1
+        If phase is not 5
+            Run recovery invalidate with st, 2, now, 5
+            Return 3
+        End if
+    Otherwise if phase is 5 or generation is not result of mem read u64 with (st plus 32)
+        Run recovery invalidate with st, 3, now, 4
+        Run mem write u64 with (st plus 32), generation
+        Return 3
+    End if
+    Set phase to result of recovery phase with (st)
+    If phase is 4 or phase is 5
+        If result of mem read u64 with (st plus 112) is not 0
+            If now is below result of mem read u64 with (st plus 216)
+                Return 0
+            End if
+            Run mem write u64 with (st plus 112), 0
+            Run mem write u64 with (st plus 64), (now plus result of recovery backoff with (result of mem read u64 with (st plus 120)))
+            Return 0
+        End if
+        If now is below result of mem read u64 with (st plus 64)
+            Return 0
+        End if
+        Set attempts to result of mem read u64 with (st plus 120)
+        If attempts is at least 7
+            Run mem write u64 with (st plus 8), 7
+            Run mem write u64 with (st plus 16), 7
+            Return 0
+        End if
+        Increase attempts by 1
+        Run mem write u64 with (st plus 120), attempts
+        Run mem write u64 with (st plus 216), (now plus 15000000)
+        Set action to 5
+        If phase is 4
+            Set action to 4
+        End if
+        Run mem write u64 with (st plus 112), action
+        Run mem write u64 with (st plus 288), now
+        Return action
+    End if
+    Set expiry to result of mem read u64 with (st plus 56)
+    Set t2 to result of mem read u64 with (st plus 48)
+    If expiry is at most now
+        Run recovery invalidate with st, 1, now, 4
+        Return 3
+    End if
+    If now is at least t2 and phase is not 3
+        Run recovery advance phase with st, 3, now
+        Set phase to 3
+    Otherwise if phase is 1 and now is at least result of mem read u64 with (st plus 40)
+        Run recovery advance phase with st, 2, now
+        Set phase to 2
+    End if
+    If phase is 1
+        Return 0
+    End if
+    Set pending to result of mem read u64 with (st plus 112)
+    If pending is not 0
+        If now is below result of mem read u64 with (st plus 216)
+            Return 0
+        End if
+        # Lost integration callback: discard pending, not a successful TX.
+        Run mem write u64 with (st plus 112), 0
+    End if
+    If now is below result of mem read u64 with (st plus 64)
+        Return 0
+    End if
+    Set xid to result of mem read u64 with (st plus 72)
+    If xid is 0
+        If candidate xid is below 1 or candidate xid is greater than 4294967295 or candidate xid is result of mem read u64 with (st plus 80)
+            Return 0
+        End if
+        Run mem write u64 with (st plus 72), candidate xid
+    End if
+    Set action to phase minus 1
+    Set attempts to (result of mem read u64 with (st plus 104)) plus 1
+    Set deadline to expiry
+    If phase is 2
+        Set deadline to t2
+    End if
+    Run mem write u64 with (st plus 104), attempts
+    Run mem write u64 with (st plus 64), result of recovery renew retry with (now, deadline, attempts)
+    Run mem write u64 with (st plus 112), action
+    # Receiver/ARP adapter gets one finite pending action, no repeated send flood.
+    Run mem write u64 with (st plus 216), (now plus 5000000)
+    Run mem write u64 with (st plus 288), now
+    Run mem write u64 with (st plus 296), 0
+    Return action
+End definition
+
+# Reconnection completion after a failure. A successful fresh DHCP ACK
+# must call adopt; a new link epoch instead triggers explicit invalidation.
+# No credentials, radio resets or joining occur here.
+Define recovery reconnect done with st as whole number and now as whole number and generation as whole number and action as whole number and ticket as whole number returning whole number
+    Set phase to result of recovery phase with (st)
+    If (phase is not 4 and phase is not 5) or (action is not 4 and action is not 5) or action is not result of mem read u64 with (st plus 112) or ticket is not result of mem read u64 with (st plus 288) or generation is not result of mem read u64 with (st plus 32) or result of recovery time valid with (now) is 0 or now is below result of mem read u64 with (st plus 24) or now is at least result of mem read u64 with (st plus 216)
+        Return 0
+    End if
+    Run mem write u64 with (st plus 112), 0
+    Run mem write u64 with (st plus 24), now
+    Run mem write u64 with (st plus 64), (now plus result of recovery backoff with (result of mem read u64 with (st plus 120)))
+    Return 1
+End definition
+
+# Next-hop IPv4 for the caller's existing bounded ARP service.
+Define recovery renew hop with st as whole number returning whole number
+    Set addr to result of mem read u64 with (st plus 128)
+    Set serverip to result of mem read u64 with (st plus 136)
+    Set mask to result of mem read u64 with (st plus 144)
+    If result of recovery subnet match with (addr, serverip, mask) is 1
+        Return serverip
+    End if
+    Return result of mem read u64 with (st plus 152)
+End definition
+
+Define recovery request frame with st as whole number and dst as whole number and cap as whole number and hopmac as whole number and now as whole number and link as whole number and generation as whole number and ticket as whole number returning whole number
+    If result of recovery address usable with (st, now, link, generation) is 0 or ticket is not result of mem read u64 with (st plus 288) or result of mem read u64 with (st plus 296) is not 0
+        Return 0
+    End if
+    Set mode to result of mem read u64 with (st plus 112)
+    Set phase to result of recovery phase with (st)
+    If (mode is not 1 and mode is not 2) or phase is not (mode plus 1) or now is at least result of mem read u64 with (st plus 216)
+        Return 0
+    End if
+    If mode is 1 and now is at least result of mem read u64 with (st plus 48)
+        Return 0
+    End if
+    Set secs to result of idiv with ((now minus result of mem read u64 with (st plus 200)), 1000000)
+    Set n to result of recovery dhcp request with (dst, cap, (st plus 192), hopmac, (result of mem read u64 with (st plus 72)), (result of mem read u64 with (st plus 128)), (result of mem read u64 with (st plus 136)), mode, secs)
+    If n is greater than 0
+        Run mem write u64 with (st plus 296), 1
+    End if
+    Return n
+End definition
+
+# Explicit completion of one pending send. A packet assembled in RAM does
+# not imply TX occurred. Safe adapter passes actual monotonic TX time and
+# epoch. Timestamp anchors renewed lease, never extend from late ACK receipt.
+Define recovery sent with st as whole number and now as whole number and link as whole number and generation as whole number and action as whole number and xid as whole number and ticket as whole number and okflag as whole number returning whole number
+    If result of recovery address usable with (st, now, link, generation) is 0 or ticket is not result of mem read u64 with (st plus 288) or (action is not 1 and action is not 2) or action is not result of mem read u64 with (st plus 112) or xid is not result of mem read u64 with (st plus 72) or now is at least result of mem read u64 with (st plus 216)
+        Return 0
+    End if
+    If action is 1 and now is at least result of mem read u64 with (st plus 48)
+        Return 0
+    End if
+    If okflag is 1 and result of mem read u64 with (st plus 296) is not 1
+        Return 0
+    End if
+    Run mem write u64 with (st plus 112), 0
+    Run mem write u64 with (st plus 24), now
+    If okflag is 1
+        If result of mem read u64 with (st plus 96) is 0
+            Run mem write u64 with (st plus 88), now
+            Run mem write u64 with (st plus 96), 1
+        End if
+        Return 1
+    End if
+    Return 0
+End definition
+
+# Accept only after successful transmission of current XID in current epoch,
+# before T2/expiry; return 5 ACK committed or 6 NAK invalidated.
+Define recovery receive with st as whole number and frame as whole number and n as whole number and now as whole number and link as whole number and generation as whole number returning whole number
+    If result of recovery address usable with (st, now, link, generation) is 0 or result of mem read u64 with (st plus 96) is not 1
+        Return 0
+    End if
+    Set phase to result of recovery phase with (st)
+    If phase is not 2 and phase is not 3
+        Return 0
+    End if
+    If phase is 2 and now is at least result of mem read u64 with (st plus 48)
+        Return 0
+    End if
+    Set sentat to result of mem read u64 with (st plus 88)
+    If now is below sentat
+        Return 0
+    End if
+    Run mem write u64 with (st plus 24), now
+    Set rc to result of recovery dhcp reply with (frame, n, (st plus 192), (result of mem read u64 with (st plus 72)), (st plus 128), (phase minus 1), (st plus 224))
+    If rc is 6
+        Run recovery invalidate with st, 4, now, 4
+        Return 6
+    End if
+    If rc is 5
+        If result of recovery install lease with (st, (st plus 224), sentat, now) is 1
+            Return 5
+        End if
+    End if
+    Return 0
+End definition

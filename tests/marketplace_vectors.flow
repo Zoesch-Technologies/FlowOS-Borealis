@@ -1,0 +1,48 @@
+Define pi fb present offset with rawbuf as whole number and ypos as whole number returning whole number
+    Return 0
+End definition
+Define market assert with label as text and got as whole number and expected as whole number
+    If got is expected
+        Run uart puts with "PASS "
+    Otherwise
+        Run uart puts with "FAIL "
+    End if
+    Run uart putln with label
+End definition
+Define kernel main
+    Run pi uart0 init
+    Set st to 33554432
+    Run mem write u64 with (st minus 8), 321
+    Run mem write u64 with st, 0
+    Run mem write u64 with (st plus 8), 432
+    Run market assert with "built-in default", (result of ui marketplace tab with (st)), 0
+    Run market assert with "built-in count", (result of ui marketplace row count with (0)), 10
+    Run market assert with "open Settings", (result of ui marketplace click with (st, 1010, 200, 1280, 720)), 1
+    Run market assert with "open Calculator", (result of ui marketplace click with (st, 1010, 244, 1280, 720)), 2
+    Run market assert with "open Notes", (result of ui marketplace click with (st, 1010, 288, 1280, 720)), 3
+    Run market assert with "open Terminal", (result of ui marketplace click with (st, 1010, 332, 1280, 720)), 4
+    Run market assert with "open FlowBench", (result of ui marketplace click with (st, 1010, 376, 1280, 720)), 5
+    Run market assert with "open Files", (result of ui marketplace click with (st, 1010, 420, 1280, 720)), 6
+    Run market assert with "open Browser diagnostics", (result of ui marketplace click with (st, 1010, 464, 1280, 720)), 7
+    Run market assert with "open FlowCode", (result of ui marketplace click with (st, 1010, 508, 1280, 720)), 8
+    Run market assert with "open FlowWord", (result of ui marketplace click with (st, 1010, 552, 1280, 720)), 11
+    Run market assert with "open FlowMedia", (result of ui marketplace click with (st, 1010, 596, 1280, 720)), 10
+    Run market assert with "row label not a button", (result of ui marketplace click with (st, 210, 200, 1280, 720)), 0
+    Run market assert with "button gap ignored", (result of ui marketplace click with (st, 1010, 222, 1280, 720)), 0
+    Run market assert with "switch Projects", (result of ui marketplace click with (st, 600, 120, 1280, 720)), 99
+    Run market assert with "Projects state", (result of ui marketplace tab with (st)), 1
+    Run market assert with "Project not a download", (result of ui marketplace click with (st, 1010, 200, 1280, 720)), 0
+    Run market assert with "Project tab unchanged", (result of ui marketplace click with (st, 600, 120, 1280, 720)), 0
+    Run market assert with "switch Pending", (result of ui marketplace click with (st, 900, 120, 1280, 720)), 99
+    Run market assert with "Pending state", (result of ui marketplace tab with (st)), 2
+    Run market assert with "Pending count", (result of ui marketplace row count with (2)), 2
+    Run market assert with "Pending not a download", (result of ui marketplace click with (st, 1010, 200, 1280, 720)), 0
+    Run market assert with "Home handled by root", (result of ui marketplace click with (st, 30, 20, 1280, 720)), 0
+    Run market assert with "switch Built-in", (result of ui marketplace click with (st, 300, 120, 1280, 720)), 99
+    Run market assert with "Built-in reopened", (result of ui marketplace tab with (st)), 0
+    Run mem write u64 with st, 4294967295
+    Run market assert with "invalid tab falls back", (result of ui marketplace tab with (st)), 0
+    Run market assert with "lower state canary", (result of mem read u64 with (st minus 8)), 321
+    Run market assert with "upper state canary", (result of mem read u64 with (st plus 8)), 432
+    Run uart putln with "MARKET_VECTOR_DONE"
+End definition

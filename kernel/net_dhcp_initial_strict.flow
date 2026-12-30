@@ -1,0 +1,224 @@
+# Strict initial direct-link DHCP OFFER/ACK/NAK, from shared bounded
+# recovery parser; exact selected server/address, finite lease, T1/T2.
+Define recovery initial dhcp with frame as whole number and n as whole number and mac as whole number and xid as whole number and want as whole number and selected as whole number and selectedserver as whole number and leaseout as whole number returning whole number
+    If n is below 282 or n is greater than 1514 or xid is below 1 or xid is greater than 4294967295 or (want is not 2 and want is not 5)
+        Return 0
+    End if
+    If result of recovery mac valid with (mac) is 0
+        Return 0
+    End if
+    If result of net read be16 with (frame plus 12) is not 2048 or result of recovery mac valid with (frame plus 6) is 0 or result of net compare bytes with (frame plus 6, mac, 6) is 1
+        Return 0
+    End if
+    Set bcast to result of recovery bcast mac with (frame)
+    If bcast is 0 and result of net compare bytes with (frame, mac, 6) is 0
+        Return 0
+    End if
+    Set ip to frame plus 14
+    Set ver to result of mem read u8 with (ip)
+    Set ihl to result of band with (ver, 15) multiplied by 4
+    Set iplen to result of net read be16 with (ip plus 2)
+    If result of bshr with (ver, 4) is not 4 or ihl is below 20 or iplen is below (ihl plus 248) or (iplen plus 14) is greater than n
+        Return 0
+    End if
+    If result of net ones checksum with (ip, ihl) is not 0 or result of mem read u8 with (ip plus 8) is 0 or result of mem read u8 with (ip plus 9) is not 17 or result of band with (result of net read be16 with (ip plus 6), 49151) is not 0
+        Return 0
+    End if
+    Set sourceip to result of sha256 rd be32 with (ip plus 12)
+    Set targetip to result of sha256 rd be32 with (ip plus 16)
+    If result of recovery ip valid with (sourceip) is 0
+        Return 0
+    End if
+    If targetip is 4294967295 and bcast is 0
+        Return 0
+    End if
+    Set udp to ip plus ihl
+    Set udplen to result of net read be16 with (udp plus 4)
+    If result of net read be16 with (udp) is not 67 or result of net read be16 with (udp plus 2) is not 68 or udplen is not (iplen minus ihl) or udplen is below 248
+        Return 0
+    End if
+    If result of net read be16 with (udp plus 6) is not 0 and result of net checksum seed with (udp, udplen, result of net ipv4 pseudo sum with (ip, 17, udplen)) is not 0
+        Return 0
+    End if
+    Set body to udp plus 8
+    If result of mem read u8 with (body) is not 2 or result of mem read u8 with (body plus 1) is not 1 or result of mem read u8 with (body plus 2) is not 6 or result of sha256 rd be32 with (body plus 4) is not xid or result of net compare bytes with (body plus 28, mac, 6) is 0
+        Return 0
+    End if
+    If result of sha256 rd be32 with (body plus 24) is not 0 or result of sha256 rd be32 with (body plus 236) is not 1669485411
+        Return 0
+    End if
+    Set ciaddr to result of sha256 rd be32 with (body plus 12)
+    If ciaddr is not 0
+        Return 0
+    End if
+    Set ownip to result of sha256 rd be32 with (body plus 16)
+    If targetip is not 4294967295 and targetip is not ownip
+        Return 0
+    End if
+    Set opt to body plus 240
+    Set lim to udp plus udplen
+    Set seen to 0
+    Set mt to 0
+    Set sid to 0
+    Set mask to 0
+    Set router to 0
+    Set dnsip to 0
+    Set duration to 0
+    Set t1 to 0
+    Set t2 to 0
+    Set ended to 0
+    While opt is below lim
+        Set code to result of mem read u8 with (opt)
+        Increase opt by 1
+        If code is 255
+            Set ended to 1
+            Break
+        End if
+        If code is 0
+            Continue
+        End if
+        If opt is at least lim
+            Return 0
+        End if
+        Set olen to result of mem read u8 with (opt)
+        Increase opt by 1
+        If olen is 0 or (opt plus olen) is greater than lim
+            Return 0
+        End if
+        Set bitmask to 0
+        If code is 53
+            Set bitmask to 1
+            If olen is not 1
+                Return 0
+            End if
+            Set mt to result of mem read u8 with (opt)
+        Otherwise if code is 54
+            Set bitmask to 2
+            If olen is not 4
+                Return 0
+            End if
+            Set sid to result of sha256 rd be32 with (opt)
+        Otherwise if code is 1
+            Set bitmask to 4
+            If olen is not 4
+                Return 0
+            End if
+            Set mask to result of sha256 rd be32 with (opt)
+        Otherwise if code is 3
+            Set bitmask to 8
+            If olen is below 4 or result of band with (olen, 3) is not 0
+                Return 0
+            End if
+            Set router to result of sha256 rd be32 with (opt)
+            If router is 0
+                Return 0
+            End if
+        Otherwise if code is 6
+            Set bitmask to 16
+            If olen is below 4 or result of band with (olen, 3) is not 0
+                Return 0
+            End if
+            Set dnsip to result of sha256 rd be32 with (opt)
+            If dnsip is 0
+                Return 0
+            End if
+        Otherwise if code is 51
+            Set bitmask to 32
+            If olen is not 4
+                Return 0
+            End if
+            Set duration to result of sha256 rd be32 with (opt)
+        Otherwise if code is 58
+            Set bitmask to 64
+            If olen is not 4
+                Return 0
+            End if
+            Set t1 to result of sha256 rd be32 with (opt)
+            If t1 is 0
+                Return 0
+            End if
+        Otherwise if code is 59
+            Set bitmask to 128
+            If olen is not 4
+                Return 0
+            End if
+            Set t2 to result of sha256 rd be32 with (opt)
+            If t2 is 0
+                Return 0
+            End if
+        Otherwise if code is 61
+            Set bitmask to 256
+            If olen is not 7 or result of mem read u8 with (opt) is not 1 or result of net compare bytes with (opt plus 1, mac, 6) is 0
+                Return 0
+            End if
+        Otherwise if code is 52
+            Return 0
+        End if
+        If bitmask is not 0
+            If result of band with (seen, bitmask) is not 0
+                Return 0
+            End if
+            Set seen to result of bor with (seen, bitmask)
+        End if
+        Increase opt by olen
+    End while
+    If ended is 0 or result of band with (seen, 3) is not 3 or sid is not sourceip or result of recovery ip valid with (sid) is 0 or sid is ownip
+        Return 0
+    End if
+    If want is 5 and sid is not selectedserver
+        Return 0
+    End if
+    If mt is 6
+        If want is not 5 or ownip is not 0 or targetip is not 4294967295 or bcast is 0 or result of band with (seen,252) is not 0
+            Return 0
+        End if
+        Return 6
+    End if
+    If mt is not want or (want is 5 and ownip is not selected) or (result of band with (seen,39)) is not 39
+        Return 0
+    End if
+    If result of recovery host valid with (ownip,mask) is 0
+        Return 0
+    End if
+    If result of recovery subnet match with (ownip,sid,mask) is 1
+        If result of recovery host valid with (sid,mask) is 0
+            Return 0
+        End if
+    Otherwise if router is 0
+        Return 0
+    End if
+    # Validate everything before committing candidate; no partial mutation.
+    If duration is below 1 or duration is greater than 31536000
+        Return 0
+    End if
+    Set durus to duration multiplied by 1000000
+    Set t1us to t1 multiplied by 1000000
+    Set t2us to t2 multiplied by 1000000
+    If t1 is 0
+        Set t1us to result of idiv with (durus, 2)
+    End if
+    If t2 is 0
+        Set t2us to result of idiv with ((durus multiplied by 7), 8)
+    End if
+    If t1us is below 1 or t2us is at most t1us or durus is at most t2us
+        Return 0
+    End if
+    If router is not 0 and (router is ownip or result of recovery host valid with (router, mask) is 0 or result of recovery subnet match with (ownip, router, mask) is 0)
+        Return 0
+    End if
+    If dnsip is not 0 and (result of recovery ip valid with (dnsip) is 0 or (router is 0 and result of recovery subnet match with (ownip, dnsip, mask) is 0))
+        Return 0
+    End if
+    If dnsip is not 0 and result of recovery subnet match with (ownip, dnsip, mask) is 1 and result of recovery host valid with (dnsip, mask) is 0
+        Return 0
+    End if
+    Run mem write u64 with leaseout, ownip
+    Run mem write u64 with (leaseout plus 8), sid
+    Run mem write u64 with (leaseout plus 16), mask
+    Run mem write u64 with (leaseout plus 24), router
+    Run mem write u64 with (leaseout plus 32), dnsip
+    Run mem write u64 with (leaseout plus 40), duration
+    Run mem write u64 with (leaseout plus 48), t1
+    Run mem write u64 with (leaseout plus 56), t2
+    Return mt
+End definition

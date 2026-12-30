@@ -1,0 +1,134 @@
+# Borealis 2 cooperative scheduler core. Single trusted executor, no interrupts
+# or EL0 execution yet. Caller provides 544 bytes, 8-aligned, zeroed by init.
+# Header: magic, cursor, last monotonic tick, running handle. 8 x 64-byte slots.
+# Slot: generation, state (0 free, 1 ready, 2 running, 3 sleeping), service id,
+# wake deadline, dispatch count, reserved. Handles cannot be reused within epoch.
+Define borealis scheduler init with st as whole number
+    Set i to 0
+    While i is below 544
+        Run mem write u64 with (st plus i), 0
+        Set i to i plus 8
+    End while
+    Run mem write u64 with st, 1112494661
+End definition
+
+Define borealis scheduler slot with st as whole number and ix as whole number returning whole number
+    Return st plus 32 plus (ix multiplied by 64)
+End definition
+
+Define borealis scheduler handle slot with st as whole number and handle as whole number returning whole number
+    If result of mem read u64 with (st) is not 1112494661 or handle is below 9 or handle is greater than 8000000008
+        Return 0
+    End if
+    Set h to handle minus 1
+    Set gen to result of idiv with (h, 8)
+    Set ix to h minus (gen multiplied by 8)
+    Set slot to result of borealis scheduler slot with (st, ix)
+    If result of mem read u64 with (slot) is not gen or result of mem read u64 with (slot plus 8) is 0
+        Return 0
+    End if
+    Return slot
+End definition
+
+Define borealis scheduler register with st as whole number and service as whole number returning whole number
+    If result of mem read u64 with (st) is not 1112494661 or service is below 1 or service is greater than 65535
+        Return 0
+    End if
+    Set ix to 0
+    While ix is below 8
+        Set slot to result of borealis scheduler slot with (st, ix)
+        If result of mem read u64 with (slot plus 8) is not 0 and result of mem read u64 with (slot plus 16) is service
+            Return 0
+        End if
+        Set ix to ix plus 1
+    End while
+    Set ix to 0
+    While ix is below 8
+        Set slot to result of borealis scheduler slot with (st, ix)
+        Set oldgen to result of mem read u64 with (slot)
+        If result of mem read u64 with (slot plus 8) is 0 and oldgen is below 1000000000
+            Set gen to oldgen plus 1
+            Run mem write u64 with slot, gen
+            Run mem write u64 with (slot plus 8), 1
+            Run mem write u64 with (slot plus 16), service
+            Run mem write u64 with (slot plus 24), 0
+            Run mem write u64 with (slot plus 32), 0
+            Return (gen multiplied by 8) plus ix plus 1
+        End if
+        Set ix to ix plus 1
+    End while
+    Return 0
+End definition
+
+Define borealis scheduler service with st as whole number and handle as whole number returning whole number
+    Set slot to result of borealis scheduler handle slot with (st, handle)
+    If slot is 0
+        Return 0
+    End if
+    Return result of mem read u64 with (slot plus 16)
+End definition
+
+# Poll with nondecreasing caller-supplied monotonic microseconds. One step only.
+Define borealis scheduler pick with st as whole number and now as whole number returning whole number
+    If result of mem read u64 with (st) is not 1112494661 or now is below 0 or now is greater than 8000000000000000 or now is below (result of mem read u64 with (st plus 16)) or result of mem read u64 with (st plus 24) is not 0
+        Return 0
+    End if
+    Run mem write u64 with (st plus 16), now
+    Set ix to result of mem read u64 with (st plus 8)
+    Set n to 0
+    While n is below 8
+        Set slot to result of borealis scheduler slot with (st, ix)
+        Set phase to result of mem read u64 with (slot plus 8)
+        If phase is 1 or (phase is 3 and (result of mem read u64 with (slot plus 24)) is at most now)
+            Set gen to result of mem read u64 with (slot)
+            Set handle to (gen multiplied by 8) plus ix plus 1
+            Run mem write u64 with (slot plus 8), 2
+            Run mem write u64 with (slot plus 24), 0
+            Set count to result of mem read u64 with (slot plus 32)
+            If count is below 8000000000000000
+                Run mem write u64 with (slot plus 32), (count plus 1)
+            End if
+            Run mem write u64 with (st plus 24), handle
+            Set ix to ix plus 1
+            If ix is 8
+                Set ix to 0
+            End if
+            Run mem write u64 with (st plus 8), ix
+            Return handle
+        End if
+        Set ix to ix plus 1
+        If ix is 8
+            Set ix to 0
+        End if
+        Set n to n plus 1
+    End while
+    Return 0
+End definition
+
+# Outcome 1: yield, 2: sleep until future deadline, 3: exit. No arbitrary callbacks.
+Define borealis scheduler finish with st as whole number and handle as whole number and outcome as whole number and deadline as whole number returning whole number
+    Set slot to result of borealis scheduler handle slot with (st, handle)
+    If slot is 0 or result of mem read u64 with (st plus 24) is not handle
+        Return 0
+    End if
+    If result of mem read u64 with (slot plus 8) is not 2 or outcome is below 1 or outcome is greater than 3
+        Return 0
+    End if
+    If outcome is 2
+        If deadline is at most (result of mem read u64 with (st plus 16)) or deadline is greater than 8000000000000000
+            Return 0
+        End if
+        Run mem write u64 with (slot plus 24), deadline
+        Run mem write u64 with (slot plus 8), 3
+    Otherwise
+        If outcome is 1
+            Run mem write u64 with (slot plus 8), 1
+        Otherwise
+            Run mem write u64 with (slot plus 8), 0
+            Run mem write u64 with (slot plus 16), 0
+            Run mem write u64 with (slot plus 32), 0
+        End if
+    End if
+    Run mem write u64 with (st plus 24), 0
+    Return 1
+End definition

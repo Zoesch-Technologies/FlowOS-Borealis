@@ -1,0 +1,535 @@
+# FlowOS-Pi asynchronous, single-client Ethernet/ARP/DNS/TCP diagnostic service.
+# This is intentionally separate from the physically verified boot Wi-Fi path.
+# Own exactly [wifi work + 0x100000, +0x108000) (32 KiB of existing 1.5 MiB).
+# No additional physical-memory allocations or credential retention.
+# st+0 phase (0 idle,1 DNS ARP,2 DNS,3 destination ARP,4 TCP/HTTP,
+# 5 complete,6 failed,7 cancelled), +8 error, +16 next poll us,
+# +24 lease expiry us, +32 associated IPv4 snapshot, +40 operation deadline,
+# +48 retry deadline, +56 attempts, +64 current ARP hop, +72 remote address,
+# +80 DNS address, +88 query ID, +96 ephemeral source port, +104 DNS length,
+# +112 HTTP request bytes queued, +120 HTTP code, +128 body offset, +136 body length,
+# +144 reset pending, +152 consecutive SDIO read failures, +160 poll counter,
+# +168 last-used port. TCP state at +512 (9216 bytes), packet scratch at
+# +12288 (512 bytes), DNS query +12800, hop MAC +13312, DNS scratch +13824,
+# parsed TCP meta +15104, request buffer +15360. No overlap with existing
+# work+851968 TX, +860160 RX, +873472 MAC, +874112 DHCP lease.
+Define brcm services base with work as whole number returning whole number
+    Return work plus 1048576
+End definition
+
+Define brcm services status with work as whole number returning whole number
+    Return result of mem read u64 with (result of brcm services base with (work))
+End definition
+
+Define brcm services error with work as whole number returning whole number
+    Return result of mem read u64 with ((result of brcm services base with (work)) plus 8)
+End definition
+
+Define brcm services http count with work as whole number returning whole number
+    If result of brcm portal mode with (work) is 1
+        Return 0
+    End if
+    Return result of mem read u64 with ((result of brcm services base with (work)) plus 616)
+End definition
+
+Define brcm services http data with work as whole number returning whole number
+    Return (result of brcm services base with (work)) plus 1536
+End definition
+
+Define brcm services http code with work as whole number returning whole number
+    Return result of mem read u64 with ((result of brcm services base with (work)) plus 120)
+End definition
+
+Define brcm services lease seconds with work as whole number and now as whole number returning whole number
+    Set s to result of brcm services base with (work)
+    Set expiry to result of mem read u64 with (s plus 24)
+    If expiry is at most now
+        Return 0
+    End if
+    Return result of idiv with ((expiry minus now), 1000000)
+End definition
+
+# Pure helper used by fixtures; lease seconds 0 is unknown, so fail closed
+# for subsequent services without invalidating the boot probe on init.
+Define brcm services lease expiry with addr as whole number and leaseaddr as whole number and duration as whole number and now as whole number returning whole number
+    If addr is 0 or addr is not leaseaddr or duration is below 1 or duration is greater than 4294967295
+        Return 0
+    End if
+    Return now plus duration multiplied by 1000000
+End definition
+
+Define brcm services init with wifi st as whole number and work as whole number
+    Set s to result of brcm services base with (work)
+    Run net clear bytes with s, 16384
+    Run wifi traffic init with work
+    If result of mem read u64 with (wifi st plus 56) is not 3
+        Return
+    End if
+    Set recover to result of wifi recovery context with (work)
+    If recover is 0 or (result of wifi recovery usable with (wifi st,work,(result of wifi recovery now))) is 0
+        Return
+    End if
+    Run mem write u64 with (s plus 24),(result of mem read u64 with (recover plus 56))
+    Run mem write u64 with (s plus 32),(result of mem read u64 with (wifi st plus 96))
+End definition
+
+Define brcm services fail with s as whole number and reason as whole number
+    Set tcb to s plus 512
+    Set state to result of net tcp state with (tcb)
+    If state is at least 2 and state is below 8
+        Run mem write u64 with (s plus 144), 1
+    End if
+    Run mem write u64 with s, 6
+    Run mem write u64 with (s plus 8), reason
+End definition
+
+Define brcm services cancel with work as whole number
+    Set s to result of brcm services base with (work)
+    Set phase to result of mem read u64 with (s)
+    If phase is below 1 or phase is greater than 4
+        Return
+    End if
+    Set state to result of net tcp state with (s plus 512)
+    If state is at least 2 and state is below 8
+        Run mem write u64 with (s plus 144), 1
+    End if
+    Run mem write u64 with s, 7
+    Run mem write u64 with (s plus 8), 0
+End definition
+
+Define brcm services fresh phase with s as whole number and phase as whole number
+    Run mem write u64 with s, phase
+    Run mem write u64 with (s plus 48), 0
+    Run mem write u64 with (s plus 56), 0
+End definition
+
+Define net request line with dst as whole number and msg as text returning whole number
+    Set i to 0
+    Set n to length of msg
+    While i is below n
+        Run mem write u8 with (dst plus i), (byte (i plus 1) of msg)
+        Increase i by 1
+    End while
+    Run mem write u8 with (dst plus i), 13
+    Run mem write u8 with (dst plus i plus 1), 10
+    Return n plus 2
+End definition
+
+# Fixed public diagnostic endpoint. Neither caller input nor Wi-Fi credentials
+# are read, sent, logged, or interpreted. No redirects or HTTPS downgrade.
+Define net public http request with dst as whole number returning whole number
+    Set n to result of net request line with (dst, "GET / HTTP/1.0")
+    Increase n by result of net request line with ((dst plus n), "Host: example.com")
+    Increase n by result of net request line with ((dst plus n), "Connection: close")
+    Increase n by result of net request line with ((dst plus n), "User-Agent: FlowOS-Astral/1.0")
+    Increase n by result of net request line with ((dst plus n), "")
+    Return n
+End definition
+
+Define brcm services http start with wifi st as whole number and work as whole number returning whole number
+    Set s to result of brcm services base with (work)
+    Set phase to result of mem read u64 with (s)
+    If phase is at least 1 and phase is at most 4
+        Return 0
+    End if
+    If result of mem read u64 with (s plus 144) is 1
+        Return 0
+    End if
+    Set addr to result of mem read u64 with (wifi st plus 96)
+    If result of mem read u64 with (wifi st plus 56) is not 3 or addr is 0 or addr is not result of mem read u64 with (s plus 32)
+        Run brcm services fail with s, 1
+        Return 0
+    End if
+    Set now to result of wifi recovery now
+    If result of mem read u64 with (s plus 24) is at most now
+        Run brcm services fail with s, 2
+        Return 0
+    End if
+    # Reserve a new ephemeral source port (no reuse for consecutive sessions).
+    # Timer-based IDs are not cryptographic randomness; no sensitive transport.
+    Set oldport to result of mem read u64 with (s plus 168)
+    Set randomish to result of arm cntpct
+    Set p to 49152 plus result of band with (result of bshr with (randomish, 16), 16383)
+    If p is oldport
+        Set p to 49152 plus result of band with (p plus 1, 16383)
+    End if
+    Set xid to result of band with (randomish, 65535)
+    Run brcm portal binding clear with s
+    Run net clear bytes with (s plus 40), 144
+    Run net clear bytes with (s plus 512), 9216
+    Run mem write u64 with (s plus 168), p
+    Run mem write u64 with (s plus 96), p
+    Run mem write u64 with (s plus 88), xid
+    Run mem write u64 with (s plus 40), (now plus 45000000)
+    Run mem write u64 with (s plus 16), 0
+    Run mem write u64 with (s plus 8), 0
+    Set lease to work plus 874112
+    Set dnsip to result of mem read u64 with (lease plus 32)
+    Set hop to result of brcm route hop with (addr, (result of mem read u64 with (lease plus 16)), (result of mem read u64 with (lease plus 24)), dnsip)
+    If hop is 0 or dnsip is 0
+        Run brcm services fail with s, 3
+        Return 0
+    End if
+    Run mem write u64 with (s plus 80), dnsip
+    Run mem write u64 with (s plus 64), hop
+    Set host to s plus 15360
+    Set name to "example.com"
+    Set i to 0
+    While i is below length of name
+        Run mem write u8 with (host plus i), (byte (i plus 1) of name)
+        Increase i by 1
+    End while
+    Set qlen to result of net dns host query with ((s plus 12800), 256, host, i, xid)
+    If qlen is 0
+        Run brcm services fail with s, 8
+        Return 0
+    End if
+    Run mem write u64 with (s plus 104), qlen
+    Run brcm services fresh phase with s, 1
+    Return 1
+End definition
+
+Define brcm services tcp begin with work as whole number and s as whole number and now as whole number
+    Set iss to result of band with (result of arm cntpct, 4294967295)
+    Set good to result of net tcp init with ((s plus 512), (result of mem read u64 with (s plus 32)), (result of mem read u64 with (s plus 72)), (result of mem read u64 with (s plus 96)), 80, iss, now)
+    If good is 0
+        Run brcm services fail with s, 6
+        Return
+    End if
+    Run brcm services fresh phase with s, 4
+End definition
+
+# Poll only when the chip advertises a pending F2 frame. One frame maximum.
+# This duplicates C12's proven F1 interrupt/mailbox route without using
+# its speculative pending-drain flag. SDIO commands themselves have existing
+# finite hardware wait bounds; no retry loops or sleeps in this function.
+Define brcm services receive frame with wifi st as whole number and work as whole number returning whole number
+    Set diag to result of bss addr plus 29120
+    Set sdcore to result of mem read u64 with (diag plus 72)
+    If sdcore is below 402653184 or sdcore is greater than 404746240
+        Return 0
+    End if
+    Set tmp4 to work plus 843936
+    Set stat to result of brcm bp read32 with ((sdcore plus 32), tmp4)
+    If stat is below 0
+        Return 0 minus 1
+    End if
+    Set bits to result of band with (stat, 536871152)
+    If bits is not 0
+        If result of brcm bp write32 with ((sdcore plus 32), bits, tmp4) is 0
+            Return 0 minus 1
+        End if
+    End if
+    If result of band with (stat, 128) is not 0
+        Set mailbox to result of brcm bp read32 with ((sdcore plus 76), tmp4)
+        If mailbox is below 0
+            Return 0 minus 1
+        End if
+        If result of brcm bp write32 with ((sdcore plus 64), 2, tmp4) is 0
+            Return 0 minus 1
+        End if
+        If result of band with (mailbox, 16) is not 0
+            Return 0
+        End if
+        If result of band with (mailbox, 1) is not 0
+            Set stat to result of bor with (stat, 64)
+        End if
+    End if
+    # No unconditional read of empty F2. Existing RFRAMEBC count serves
+    # as fallback if interrupt was coalesced with a prior frame.
+    Set lo to result of sdio cmd52 read with (1, 65563)
+    Set hi to result of sdio cmd52 read with (1, 65564)
+    If lo is below 0 or hi is below 0
+        Return 0 minus 1
+    End if
+    Set bytes to lo plus hi multiplied by 256
+    If result of band with (stat, 64) is 0 and bytes is 0
+        Return 0
+    End if
+    Return result of brcm read control frame with (work plus 860160)
+End definition
+
+# Let C12's event validator inspect the frame; extend only post-boot
+# invalidation to explicit primary-interface deauth/disassoc notifications.
+Define brcm services link event with wifi st as whole number and rx as whole number and got as whole number
+    Set diag to result of bss addr plus 29120
+    Set oldcount to result of mem read u64 with (diag plus 24)
+    Set ign to result of brcm event handle with (wifi st, rx, got)
+    If result of mem read u64 with (diag plus 24) is oldcount
+        Return
+    End if
+    Set evt to result of mem read u64 with (wifi st plus 112)
+    If evt is 5 or evt is 6 or evt is 11 or evt is 12
+        Run mem write u64 with (diag plus 56), 0
+        Run mem write u64 with (wifi st plus 56), 1
+        Run mem write u64 with (wifi st plus 96), 0
+        Run mem write u64 with (wifi st plus 128), 0
+    End if
+End definition
+
+# Return the length of a generated ARP reply in TX scratch, or zero.
+# No transmit occurs inside ingress dispatch.
+Define brcm services dispatch with wifi st as whole number and work as whole number and s as whole number and got as whole number and now as whole number returning whole number
+    Set rx to work plus 860160
+    Set chan to result of band with (result of mem read u8 with (rx plus 5), 15)
+    If chan is 1
+        Run brcm services link event with wifi st, rx, got
+        Return 0
+    End if
+    If chan is not 2
+        Return 0
+    End if
+    Set off to result of brcm ethernet start with (rx, got)
+    If off is below 0
+        Return 0
+    End if
+    Set eth to rx plus off
+    Set n to got minus off
+    If result of net read be16 with (eth plus 12) is 34924
+        Run brcm services link event with wifi st, rx, got
+        Return 0
+    End if
+    If result of mem read u64 with (wifi st plus 56) is not 3 or result of mem read u64 with (wifi st plus 96) is 0
+        Return 0
+    End if
+    Run wifi traffic account with work, 0, n
+    If result of wifi recovery inbound with (wifi st,work,eth,n,now) is 1
+        Return 0
+    End if
+    If result of wifi recovery usable with (wifi st,work,now) is 0
+        Return 0
+    End if
+    Set ownip to result of mem read u64 with (s plus 32)
+    Set mac to work plus 873472
+    Set tx to s plus 12288
+    Set typ to result of net read be16 with (eth plus 12)
+    Set phase to result of mem read u64 with (s)
+    If typ is 2054
+        If (phase is 1 or phase is 3) and result of net compare bytes with (eth, mac, 6) is 1
+            If result of net arp reply with (eth, n, mac, ownip, (result of mem read u64 with (s plus 64)), (s plus 13312)) is 1
+                If phase is 1
+                    Run brcm services fresh phase with s, 2
+                Otherwise
+                    Run brcm services tcp begin with work, s, now
+                End if
+                Return 0
+            End if
+        End if
+        Set nout to result of net arp response frame with (tx, 512, eth, n, mac, ownip)
+        Return nout
+    End if
+    If typ is not 2048 or result of net compare bytes with (eth, mac, 6) is 0
+        Return 0
+    End if
+    If phase is 2
+        Set ip to result of net dns validated udp with (eth, n, (result of mem read u64 with (s plus 80)), ownip, (result of mem read u64 with (s plus 96)), (s plus 12800), (result of mem read u64 with (s plus 104)), (s plus 13824))
+        If ip is 0
+            Return 0
+        End if
+        Run mem write u64 with (s plus 72), ip
+        Set lease to work plus 874112
+        Set hop to result of brcm route hop with (ownip, (result of mem read u64 with (lease plus 16)), (result of mem read u64 with (lease plus 24)), ip)
+        If hop is 0
+            Run brcm services fail with s, 3
+            Return 0
+        End if
+        If hop is result of mem read u64 with (s plus 64)
+            Run brcm services tcp begin with work, s, now
+        Otherwise
+            Run mem write u64 with (s plus 64), hop
+            Run brcm services fresh phase with s, 3
+        End if
+        Return 0
+    End if
+    If phase is 4
+        Set ign to result of net tcp receive with ((s plus 512), eth, n, (s plus 15104), now)
+    End if
+    Return 0
+End definition
+
+Define brcm services abort packet with wifi st as whole number and work as whole number and s as whole number
+    Run mem write u64 with (s plus 144), 0
+    If result of mem read u64 with (wifi st plus 56) is not 3 or result of mem read u64 with (wifi st plus 96) is 0
+        Return
+    End if
+    Set tcb to s plus 512
+    Set n to result of net tcp wire build with ((s plus 12288), 512, (work plus 873472), (s plus 13312), (result of mem read u64 with (tcb plus 32)), (result of mem read u64 with (tcb plus 40)), (result of mem read u64 with (tcb plus 48)), (result of mem read u64 with (tcb plus 56)), (result of mem read u64 with (tcb plus 8)), (result of mem read u64 with (tcb plus 24)), 20, 0, (result of mem read u64 with (tcb plus 168)), (s plus 15360), 0)
+    If n is greater than 0
+        Set ign to result of brcm ethernet send with (wifi st, work, (s plus 12288), n)
+    End if
+    Run mem write u64 with tcb, 10
+End definition
+
+Define brcm services output frame with wifi st as whole number and work as whole number and s as whole number and now as whole number returning whole number
+    Set phase to result of mem read u64 with (s)
+    Set ownip to result of mem read u64 with (s plus 32)
+    Set mac to work plus 873472
+    Set tx to s plus 12288
+    If phase is at least 1 and phase is at most 3
+        If now is below result of mem read u64 with (s plus 48)
+            Return 0
+        End if
+        Set attempts to result of mem read u64 with (s plus 56)
+        If attempts is at least 4
+            Run brcm services fail with s, 5
+            Return 0
+        End if
+        Set n to 0
+        If phase is 1 or phase is 3
+            Set n to result of net arp build with (tx, 512, mac, ownip, (result of mem read u64 with (s plus 64)))
+        Otherwise
+            Set n to result of net udp build with (tx, 512, mac, (s plus 13312), ownip, (result of mem read u64 with (s plus 80)), (result of mem read u64 with (s plus 96)), 53, (result of mem read u64 with (s plus 88)), (s plus 12800), (result of mem read u64 with (s plus 104)))
+        End if
+        If n is 0
+            Run brcm services fail with s, 4
+            Return 0
+        End if
+        Run mem write u64 with (s plus 56), (attempts plus 1)
+        Run mem write u64 with (s plus 48), (now plus 1500000)
+        Return n
+    End if
+    If phase is not 4
+        Return 0
+    End if
+    Set tcb to s plus 512
+    Set state to result of net tcp state with (tcb)
+    If state is 10
+        Run brcm services fail with s, 6
+        Return 0
+    End if
+    If state is 9
+        If result of mem read u64 with (s plus 120) is not 0
+            Run mem write u64 with s, 5
+        Otherwise
+            Run brcm services fail with s, 8
+        End if
+        Return 0
+    End if
+    If state is 2
+        # Segment request according to negotiated MSS and receiver window.
+        Set req to s plus 15360
+        Set allbytes to result of net public http request with (req)
+        Set queued to result of mem read u64 with (s plus 112)
+        Set avail to result of net tcp can send with (tcb)
+        If queued is below allbytes and avail is greater than 0
+            Set n to allbytes minus queued
+            If n is greater than avail
+                Set n to avail
+            End if
+            If result of net tcp queue data with (tcb, (req plus queued), n) is 1
+                Run mem write u64 with (s plus 112), (queued plus n)
+            End if
+        End if
+    End if
+    If state is 6 and result of mem read u64 with (tcb plus 64) is 0
+        # Server closed its stream. Verify complete HTTP message before
+        # closing our write half with FIN; never report partial data complete.
+        If result of mem read u64 with (s plus 256) is 1
+            Set checked to result of brcm portal capture with (s,tcb,now)
+            If checked is 0 or result of mem read u64 with (s plus 120) is 0
+                Run brcm services fail with s, 8
+                Return 0
+            End if
+        Otherwise
+            Set n to result of mem read u64 with (tcb plus 104)
+            Set meta to s plus 15104
+            Set code to result of net http response with ((tcb plus 1024), n, meta)
+            If code is 0
+                If n is at least 8192
+                    Run brcm services fail with s, 7
+                Otherwise
+                    Run brcm services fail with s, 8
+                End if
+                Return 0
+            End if
+            Run mem write u64 with (s plus 120), code
+            Run mem write u64 with (s plus 128), (result of mem read u64 with (meta))
+            Run mem write u64 with (s plus 136), (result of mem read u64 with (meta plus 8))
+        End if
+        Set ign to result of net tcp queue fin with (tcb)
+    End if
+    Return result of net tcp output frame with (tcb, now, tx, 512, mac, (s plus 13312))
+End definition
+
+# Cooperative main-loop hook. Does not send an automatic Internet request.
+# Idle poll 100 ms, active poll 20 ms; one RX and one output per call maximum.
+# Lease expiration invalidates the stale address/probe and fails closed.
+Define brcm services tick with wifi st as whole number and work as whole number
+    Run wifi recovery clock with wifi st,work
+    Set s to result of brcm services base with (work)
+    Set now to result of wifi recovery now
+    If now is below result of mem read u64 with (s plus 16)
+        Return
+    End if
+    Set phase to result of mem read u64 with (s)
+    Set interval to 100000
+    If phase is at least 1 and phase is at most 4
+        Set interval to 20000
+    End if
+    Run mem write u64 with (s plus 16), (now plus interval)
+    If result of mem read u64 with (wifi st plus 104) is not 6
+        Return
+    End if
+    Set leaseexpiry to result of mem read u64 with (s plus 24)
+    If leaseexpiry is not 0 and now is at least leaseexpiry
+        Run mem write u64 with (wifi st plus 96), 0
+        Run mem write u64 with (wifi st plus 128), 0
+        Run mem write u64 with (s plus 24), 0
+        Run mem write u64 with (s plus 32), 0
+        If phase is at least 1 and phase is at most 4
+            Run brcm services fail with s, 2
+        End if
+    End if
+    Set rx to result of brcm services receive frame with (wifi st, work)
+    If rx is below 0
+        Set errors to (result of mem read u64 with (s plus 152)) plus 1
+        Run mem write u64 with (s plus 152), errors
+        Run mem write u64 with (s plus 16), (now plus 250000)
+        If errors is at least 5
+            Run mem write u64 with (s plus 16), (now plus 2000000)
+        End if
+        If errors is at least 5 and phase is at least 1 and phase is at most 4
+            Run brcm services fail with s, 9
+        End if
+        Return
+    End if
+    Run mem write u64 with (s plus 152), 0
+    Set sent to 0
+    If rx is greater than 0
+        Run mem write u64 with (s plus 160), ((result of mem read u64 with (s plus 160)) plus 1)
+        Set sent to result of brcm services dispatch with (wifi st, work, s, rx, now)
+    End if
+    Set phase to result of mem read u64 with (s)
+    If result of mem read u64 with (wifi st plus 56) is not 3 or result of mem read u64 with (wifi st plus 96) is 0
+        Run mem write u64 with (s plus 144), 0
+        If phase is at least 1 and phase is at most 4
+            Run brcm services fail with s, 1
+            Run mem write u64 with (s plus 144), 0
+        End if
+        Return
+    End if
+    If phase is at least 1 and phase is at most 4 and now is at least result of mem read u64 with (s plus 40)
+        If result of mem read u64 with (s plus 616) is at least 8192
+            Run brcm services fail with s, 7
+        Otherwise
+            Run brcm services fail with s, 5
+        End if
+    End if
+    If sent is 0 and result of wifi recovery output with (wifi st,work,now) is 1
+        Return
+    End if
+    If sent is 0
+        If result of mem read u64 with (s plus 144) is 1
+            Run brcm services abort packet with wifi st, work, s
+        Otherwise
+            Set sent to result of brcm services output frame with (wifi st, work, s, now)
+        End if
+    End if
+    If sent is greater than 0
+        If result of brcm ethernet send with (wifi st, work, (s plus 12288), sent) is 0
+            If phase is at least 1 and phase is at most 4
+                Run brcm services fail with s, 4
+            End if
+        End if
+    End if
+End definition

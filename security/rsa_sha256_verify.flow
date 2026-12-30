@@ -1,0 +1,282 @@
+# RSA public signature verification, e=65537, 2048/3072/4096 bit moduli.
+# Recovered source from prior native tests; revalidation required after disk reset.
+Define rsa limb compare with aa as whole number and bb as whole number and n as whole number returning whole number
+    Set i to n minus 1
+    While i is at least 0
+        Set x to result of mem read u64 with (aa plus i multiplied by 8)
+        Set y to result of mem read u64 with (bb plus i multiplied by 8)
+        If x is greater than y
+            Return 1
+        Otherwise if x is below y
+            Return 0
+        End if
+        Decrease i by 1
+    End while
+    Return 1
+End definition
+Define rsa limbs sub with aa as whole number and bb as whole number and n as whole number
+    Set carry to 0
+    Set i to 0
+    While i is below n
+        Set x to result of mem read u64 with (aa plus i multiplied by 8)
+        Set y to result of mem read u64 with (bb plus i multiplied by 8) plus carry
+        If x is below y
+            Set carry to 1
+            Increase x by 65536
+        Otherwise
+            Set carry to 0
+        End if
+        Run mem write u64 with (aa plus i multiplied by 8), (x minus y)
+        Increase i by 1
+    End while
+End definition
+Define rsa limbs dbl with aa as whole number and m as whole number and n as whole number
+    Set carry to 0
+    Set i to 0
+    While i is below n
+        Set z to result of mem read u64 with (aa plus i multiplied by 8) multiplied by 2 plus carry
+        Run mem write u64 with (aa plus i multiplied by 8), (result of band with (z, 65535))
+        Set carry to result of bshr with (z, 16)
+        Increase i by 1
+    End while
+    If carry is not 0 or result of rsa limb compare with (aa, m, n) is 1
+        Run rsa limbs sub with aa, m, n
+    End if
+End definition
+Define rsa mont prod with out as whole number and x as whole number and y as whole number and m as whole number and n as whole number and inv as whole number and t as whole number
+    Run pqc memzero with t, (n plus 1) multiplied by 8
+    Set y0 to result of mem read u64 with (y)
+    Set i to 0
+    While i is below n
+        Set xi to result of mem read u64 with (x plus i multiplied by 8)
+        Set u to result of band with ((result of mem read u64 with (t) plus xi multiplied by y0) multiplied by inv, 65535)
+        Set carry to 0
+        Set j to 0
+        While j is below n
+            Set z to result of mem read u64 with (t plus j multiplied by 8) plus xi multiplied by result of mem read u64 with (y plus j multiplied by 8) plus u multiplied by result of mem read u64 with (m plus j multiplied by 8) plus carry
+            If j is greater than 0
+                Run mem write u64 with (t plus (j minus 1) multiplied by 8), (result of band with (z, 65535))
+            End if
+            Set carry to result of bshr with (z, 16)
+            Increase j by 1
+        End while
+        Set z to result of mem read u64 with (t plus n multiplied by 8) plus carry
+        Run mem write u64 with (t plus (n minus 1) multiplied by 8), (result of band with (z, 65535))
+        Run mem write u64 with (t plus n multiplied by 8), (result of bshr with (z, 16))
+        Increase i by 1
+    End while
+    If result of mem read u64 with (t plus n multiplied by 8) is not 0 or result of rsa limb compare with (t, m, n) is 1
+        Run rsa limbs sub with t, m, n
+    End if
+    Run pqc memcpy with out, t, n multiplied by 8
+End definition
+Define rsa recover sha256 with modptr as whole number and sig as whole number and ksize as whole number and out as whole number and scr as whole number returning whole number
+    If ksize is not 256 and ksize is not 384 and ksize is not 512
+        Return 0
+    End if
+    Run pqc memzero with out, ksize
+    If result of mem read u8 with (modptr) is below 128 or result of band with (result of mem read u8 with (modptr plus ksize minus 1), 1) is 0
+        Return 0
+    End if
+    Set n to result of bshr with (ksize, 1)
+    Set m to scr
+    Set x to scr plus 2048
+    Set r2 to scr plus 4096
+    Set base to scr plus 6144
+    Set acc to scr plus 8192
+    Set oneval to scr plus 10240
+    Set tmp to scr plus 12288
+    Set i to 0
+    While i is below n
+        Set p to ksize minus 2 minus i multiplied by 2
+        Set v to result of bshl with (result of mem read u8 with (modptr plus p), 8) plus result of mem read u8 with (modptr plus p plus 1)
+        Run mem write u64 with (m plus i multiplied by 8), v
+        Set v to result of bshl with (result of mem read u8 with (sig plus p), 8) plus result of mem read u8 with (sig plus p plus 1)
+        Run mem write u64 with (x plus i multiplied by 8), v
+        Increase i by 1
+    End while
+    If result of rsa limb compare with (x, m, n) is 1
+        Return 0
+    End if
+    Set m0 to result of mem read u64 with (m)
+    Set inv to 1
+    Set i to 0
+    While i is below 5
+        Set inv to result of band with (inv multiplied by (2 minus m0 multiplied by inv), 65535)
+        Increase i by 1
+    End while
+    Set inv to result of band with (0 minus inv, 65535)
+    Run pqc memzero with r2, n multiplied by 8
+    Run mem write u64 with r2, 1
+    Set i to 0
+    While i is below n multiplied by 32
+        Run rsa limbs dbl with r2, m, n
+        Increase i by 1
+    End while
+    Run pqc memzero with oneval, n multiplied by 8
+    Run mem write u64 with oneval, 1
+    Run rsa mont prod with base, x, r2, m, n, inv, tmp
+    Run pqc memcpy with acc, base, n multiplied by 8
+    Set i to 0
+    While i is below 16
+        Run rsa mont prod with acc, acc, acc, m, n, inv, tmp
+        Increase i by 1
+    End while
+    Run rsa mont prod with acc, acc, base, m, n, inv, tmp
+    Run rsa mont prod with acc, acc, oneval, m, n, inv, tmp
+    Set i to 0
+    While i is below n
+        Set p to ksize minus 2 minus i multiplied by 2
+        Set v to result of mem read u64 with (acc plus i multiplied by 8)
+        Run mem write u8 with (out plus p), (result of bshr with (v, 8))
+        Run mem write u8 with (out plus p plus 1), (result of band with (v, 255))
+        Increase i by 1
+    End while
+    Return 1
+End definition
+Define rsa mgf sha256 with hash as whole number and out as whole number and n as whole number and scr as whole number
+    Set inbuf to scr plus 1024
+    Set digest to scr plus 1088
+    Run pqc memcpy with inbuf, hash, 32
+    Set i to 0
+    Set pos to 0
+    While pos is below n
+        Run sha256 wr be32 with (inbuf plus 32), i
+        Run sha256 hash with inbuf, 36, digest, scr
+        Set take to n minus pos
+        If take is greater than 32
+            Set take to 32
+        End if
+        Run pqc memcpy with (out plus pos), digest, take
+        Increase i by 1
+        Increase pos by take
+    End while
+End definition
+Define rsa pss encoded sha256 with em as whole number and ksize as whole number and digest as whole number and scr as whole number returning whole number
+    If ksize is not 256 and ksize is not 384 and ksize is not 512
+        Return 0
+    End if
+    If result of mem read u8 with (em plus ksize minus 1) is not 188 or result of band with (result of mem read u8 with (em), 128) is not 0
+        Return 0
+    End if
+    Set dblen to ksize minus 33
+    Set h to em plus dblen
+    Set mask to scr plus 2048
+    Set db to scr plus 2560
+    Run rsa mgf sha256 with h, mask, dblen, scr
+    Set i to 0
+    While i is below dblen
+        Run mem write u8 with (db plus i), (result of bxor with (result of mem read u8 with (em plus i), result of mem read u8 with (mask plus i)))
+        Increase i by 1
+    End while
+    Run mem write u8 with db, (result of band with (result of mem read u8 with (db), 127))
+    Set i to 0
+    While i is below dblen minus 33
+        If result of mem read u8 with (db plus i) is not 0
+            Return 0
+        End if
+        Increase i by 1
+    End while
+    If result of mem read u8 with (db plus dblen minus 33) is not 1
+        Return 0
+    End if
+    Set mprime to scr plus 3072
+    Set hprime to scr plus 3168
+    Run pqc memzero with mprime, 8
+    Run pqc memcpy with (mprime plus 8), digest, 32
+    Run pqc memcpy with (mprime plus 40), db plus dblen minus 32, 32
+    Run sha256 hash with mprime, 72, hprime, scr
+    Return result of pqc ct eq with (hprime, h, 32)
+End definition
+Define rsa verify pss sha256 with modptr as whole number and sig as whole number and ksize as whole number and digest as whole number and scr as whole number returning whole number
+    Set em to scr plus 16384
+    If result of rsa recover sha256 with (modptr, sig, ksize, em, scr) is 0
+        Return 0
+    End if
+    Return result of rsa pss encoded sha256 with (em, ksize, digest, scr plus 17408)
+End definition
+Define rsa pkcs encoded sha256 with em as whole number and ksize as whole number and digest as whole number returning whole number
+    If ksize is not 256 and ksize is not 384 and ksize is not 512
+        Return 0
+    End if
+    If result of mem read u8 with (em) is not 0 or result of mem read u8 with (em plus 1) is not 1
+        Return 0
+    End if
+    Set p to 2
+    While p is below ksize minus 52
+        If result of mem read u8 with (em plus p) is not 255
+            Return 0
+        End if
+        Increase p by 1
+    End while
+    If p is below 10 or result of mem read u8 with (em plus p) is not 0
+        Return 0
+    End if
+    Increase p by 1
+    If result of mem read u8 with (em plus p plus 0) is not 48
+        Return 0
+    End if
+    If result of mem read u8 with (em plus p plus 1) is not 49
+        Return 0
+    End if
+    If result of mem read u8 with (em plus p plus 2) is not 48
+        Return 0
+    End if
+    If result of mem read u8 with (em plus p plus 3) is not 13
+        Return 0
+    End if
+    If result of mem read u8 with (em plus p plus 4) is not 6
+        Return 0
+    End if
+    If result of mem read u8 with (em plus p plus 5) is not 9
+        Return 0
+    End if
+    If result of mem read u8 with (em plus p plus 6) is not 96
+        Return 0
+    End if
+    If result of mem read u8 with (em plus p plus 7) is not 134
+        Return 0
+    End if
+    If result of mem read u8 with (em plus p plus 8) is not 72
+        Return 0
+    End if
+    If result of mem read u8 with (em plus p plus 9) is not 1
+        Return 0
+    End if
+    If result of mem read u8 with (em plus p plus 10) is not 101
+        Return 0
+    End if
+    If result of mem read u8 with (em plus p plus 11) is not 3
+        Return 0
+    End if
+    If result of mem read u8 with (em plus p plus 12) is not 4
+        Return 0
+    End if
+    If result of mem read u8 with (em plus p plus 13) is not 2
+        Return 0
+    End if
+    If result of mem read u8 with (em plus p plus 14) is not 1
+        Return 0
+    End if
+    If result of mem read u8 with (em plus p plus 15) is not 5
+        Return 0
+    End if
+    If result of mem read u8 with (em plus p plus 16) is not 0
+        Return 0
+    End if
+    If result of mem read u8 with (em plus p plus 17) is not 4
+        Return 0
+    End if
+    If result of mem read u8 with (em plus p plus 18) is not 32
+        Return 0
+    End if
+    Return result of pqc ct eq with (em plus p plus 19, digest, 32)
+End definition
+
+Define rsa verify pkcs sha256 with modptr as whole number and sig as whole number and ksize as whole number and digest as whole number and scr as whole number returning whole number
+    Set em to scr plus 16384
+    If result of rsa recover sha256 with (modptr, sig, ksize, em, scr) is 0
+        Return 0
+    End if
+    Return result of rsa pkcs encoded sha256 with (em, ksize, digest)
+End definition

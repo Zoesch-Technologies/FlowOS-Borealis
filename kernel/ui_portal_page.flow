@@ -1,0 +1,410 @@
+# Native static, untrusted captive portal viewer -- no network IO, no credential
+# entry, no HTML execution. Caller-owned 16384 bytes, no BSS/DMA allocations.
+# Store a bounded display-only snapshot of parser descriptors (not HTML).
+# +0 row count; +8 page; +16 focus (Back/previous/next); +24 parser accepted.
+# +32 any content omitted/truncated. +64 rows (max40), stride384: +0 kind, +8 byte count, +16 bytes (max 352);
+# kinds 1 text, 2 link label, 3 text field, 4 password, 5 submit, 6 checkbox.
+# A disabled credential field is an informational row, NEVER an editable field.
+# UI return: 0 unchanged, 1 redraw, 2 back to network settings.
+Define ui portal reset with st as whole number
+    Set i to 0
+    While i is below 16384
+        Run mem write u64 with (st plus i), 0
+        Increase i by 8
+    End while
+End definition
+
+Define ui portal accept with st as whole number
+    Run mem write u64 with (st plus 24), 1
+End definition
+
+Define ui portal count with st as whole number returning whole number
+    Set n to result of mem read u64 with (st)
+    If result of mem read u64 with (st plus 24) is not 1 or n is below 0 or n is greater than 40
+        Return 0
+    End if
+    Return n
+End definition
+
+Define ui portal store with st as whole number and kind as whole number and ptr as whole number and n as whole number returning whole number
+    Set idx to result of mem read u64 with (st)
+    If idx is below 0 or idx is at least 40 or kind is below 1 or kind is greater than 6 or n is below 0 or n is greater than 352
+        Return 0
+    End if
+    Set row to st plus 64 plus idx multiplied by 384
+    Run mem write u64 with row, kind
+    Run mem write u64 with (row plus 8), n
+    Set i to 0
+    While i is below n
+        Set c to result of mem read u8 with (ptr plus i)
+        If c is below 32 or c is greater than 126
+            Set c to 32
+        End if
+        Run mem write u8 with (row plus 16 plus i), c
+        Increase i by 1
+    End while
+    Run mem write u64 with st, (idx plus 1)
+    Return 1
+End definition
+
+Define ui portal rows per page with h as whole number returning whole number
+    Set rows to result of idiv with (h minus 300, 82)
+    If rows is below 1
+        Return 1
+    End if
+    If rows is greater than 10
+        Return 10
+    End if
+    Return rows
+End definition
+
+Define ui portal last page with st as whole number and h as whole number returning whole number
+    Set n to result of ui portal count with (st)
+    If n is 0
+        Return 0
+    End if
+    Return result of idiv with (n minus 1, result of ui portal rows per page with (h))
+End definition
+
+Define ui portal page with st as whole number and h as whole number returning whole number
+    Set p to result of mem read u64 with (st plus 8)
+    If p is below 0 or p is greater than result of ui portal last page with (st, h)
+        Return 0
+    End if
+    Return p
+End definition
+
+Define ui portal focus with st as whole number and h as whole number returning whole number
+    Set f to result of mem read u64 with (st plus 16)
+    Set p to result of ui portal page with (st, h)
+    If f is 1 and p is greater than 0
+        Return 1
+    End if
+    If f is 2 and p is below result of ui portal last page with (st, h)
+        Return 2
+    End if
+    Return 0
+End definition
+
+Define ui portal action with st as whole number and h as whole number and action as whole number returning whole number
+    Set p to result of ui portal page with (st, h)
+    If action is 0
+        Return 2
+    Otherwise if action is 1 and p is greater than 0
+        Run mem write u64 with (st plus 8), (p minus 1)
+        Set desired to 1
+        If p is 1
+            Set desired to 2
+        End if
+        Run mem write u64 with (st plus 16), desired
+        Return 1
+    Otherwise if action is 2 and p is below result of ui portal last page with (st, h)
+        Run mem write u64 with (st plus 8), (p plus 1)
+        Set desired to 2
+        If p plus 1 is result of ui portal last page with (st, h)
+            Set desired to 1
+        End if
+        Run mem write u64 with (st plus 16), desired
+        Return 1
+    End if
+    Return 0
+End definition
+
+Define ui portal key with st as whole number and h as whole number and ch as whole number returning whole number
+    If ch is 27
+        Return 2
+    End if
+    Set f to result of ui portal focus with (st, h)
+    If ch is 9
+        Set p to result of ui portal page with (st, h)
+        Set newfocus to 0
+        If f is 0 and p is greater than 0
+            Set newfocus to 1
+        Otherwise if f is not 2 and p is below result of ui portal last page with (st, h)
+            Set newfocus to 2
+        End if
+        If newfocus is not f
+            Run mem write u64 with (st plus 16), newfocus
+            Return 1
+        End if
+    Otherwise if ch is 10 or ch is 13
+        Return result of ui portal action with (st, h, f)
+    End if
+    # No other key writes input or triggers a network action.
+    Return 0
+End definition
+
+Define ui portal panel width with w as whole number returning whole number
+    If w is below 1120
+        Return w minus 48
+    End if
+    Return 1072
+End definition
+
+Define ui portal click with st as whole number and mx as whole number and my as whole number and w as whole number and h as whole number returning whole number
+    Set pw to result of ui portal panel width with (w)
+    Set x to result of idiv with (w minus pw, 2)
+    If mx is at least 8 and mx is below 120 and my is at least 7 and my is below 37
+        Return 2
+    End if
+    If my is at least h minus 66 and my is below h minus 30
+        If mx is at least x plus pw minus 256 and mx is below x plus pw minus 140
+            Return result of ui portal action with (st, h, 1)
+        Otherwise if mx is at least x plus pw minus 124 and mx is below x plus pw minus 8
+            Return result of ui portal action with (st, h, 2)
+        End if
+    End if
+    Return 0
+End definition
+
+Define ui portal button with ctx as whole number and x as whole number and y as whole number and w as whole number and h as whole number and label as text and focus as whole number
+    Run gfx fill rect with ctx, x, y, w, h, (result of gfx rgb with (ctx, 2174514))
+    Set edge to 4409168
+    If focus is 1
+        Set edge to 6549503
+    End if
+    Run gfx stroke rect with ctx, x, y, w, h, (result of gfx rgb with (ctx, edge))
+    Run gfx draw str with ctx, (x plus 12), (y plus 8), label, (result of gfx rgb with (ctx, 15988735))
+End definition
+
+Define ui portal row title with k as whole number returning text
+    If k is 1
+        Return "Page text"
+    Otherwise if k is 2
+        Return "Link (not opened)"
+    Otherwise if k is 3
+        Return "Text field (disabled)"
+    Otherwise if k is 4
+        Return "Password field (disabled)"
+    Otherwise if k is 5
+        Return "Submit control (disabled)"
+    Otherwise if k is 6
+        Return "Checkbox (disabled)"
+    End if
+    Return "Unsupported element"
+End definition
+
+# Draw sanitized descriptor bytes, with explicit per-glyph bounds and max
+# 3 lines. Input state cannot inject a newline/control, spoof UI chrome or
+# escape the card. Length and category checked again at render.
+Define ui portal paint bytes with ctx as whole number and row as whole number and x as whole number and y as whole number and width as whole number and color as whole number
+    Set n to result of mem read u64 with (row plus 8)
+    If n is below 0 or n is greater than 352
+        Return
+    End if
+    Set cx to x
+    Set cy to y
+    Set line to 0
+    Set i to 0
+    While i is below n
+        If cx plus 16 is greater than x plus width minus 24
+            Set cx to x
+            Increase cy by 16
+            Increase line by 1
+        End if
+        If line is at least 3
+            Run gfx draw str with ctx, (x plus width minus 24), (cy minus 16), "...", color
+            Return
+        End if
+        Set c to result of mem read u8 with (row plus 16 plus i)
+        If c is below 32 or c is greater than 126
+            Set c to 32
+        End if
+        Increase cx by result of gfx draw char with (ctx, cx, cy, c, color)
+        Increase i by 1
+    End while
+End definition
+
+Define ui portal draw with ctx as whole number and st as whole number
+    Set w to result of mem read u64 with (ctx plus 16)
+    Set h to result of mem read u64 with (ctx plus 24)
+    Set pw to result of ui portal panel width with (w)
+    Set x to result of idiv with (w minus pw, 2)
+    Set white to result of gfx rgb with (ctx, 15988735)
+    Set muted to result of gfx rgb with (ctx, 10333378)
+    Set amber to result of gfx rgb with (ctx, 16763218)
+    Set f to result of ui portal focus with (st, h)
+    Set p to result of ui portal page with (st, h)
+    Set last to result of ui portal last page with (st, h)
+    Run gfx fill rect with ctx, 0, 0, w, h, (result of gfx rgb with (ctx, 399392))
+    Run gfx fill rect with ctx, 0, 0, w, 44, (result of gfx rgb with (ctx, 1385517))
+    Set active to 0
+    If f is 0
+        Set active to 1
+    End if
+    Run ui portal button with ctx, 8, 7, 112, 30, "< Wi-Fi", active
+    Run gfx draw str2x with ctx, 138, 12, "Network sign-in", white
+    Run gfx draw str with ctx, x, 66, "READ-ONLY PORTAL PREVIEW   /   UNVERIFIED NETWORK CONTENT", amber
+    Run gfx fill rect with ctx, x, 88, pw, 84, (result of gfx rgb with (ctx, 2632744))
+    Run gfx stroke rect with ctx, x, 88, pw, 84, (result of gfx rgb with (ctx, 7223901))
+    Run gfx draw str2x with ctx, (x plus 16), 98, "Secure sign-in not available", amber
+    Run gfx draw str with ctx, (x plus 16), 128, "This page cannot accept input or submit any details. Use another trusted device to sign in.", white
+    Run gfx draw str with ctx, (x plus 16), 147, "No credentials, links or form actions will be sent from this preview.", muted
+    Run gfx draw str with ctx, x, 186, "Sanitized page content (plain text; some content may be omitted)", muted
+    Set count to result of ui portal count with (st)
+    Set rows to result of ui portal rows per page with (h)
+    Set idx to p multiplied by rows
+    Set nr to 0
+    While idx is below count and nr is below rows
+        Set row to st plus 64 plus idx multiplied by 384
+        Set kind to result of mem read u64 with (row)
+        Set y to 210 plus nr multiplied by 82
+        Run gfx fill rect with ctx, x, y, pw, 76, (result of gfx rgb with (ctx, 1059894))
+        Run gfx stroke rect with ctx, x, y, pw, 76, (result of gfx rgb with (ctx, 3425102))
+        Run gfx draw str with ctx, (x plus 16), (y plus 5), (result of ui portal row title with (kind)), amber
+        If kind is at least 1 and kind is at most 6
+            Run ui portal paint bytes with ctx, row, (x plus 16), (y plus 24), (pw minus 32), white
+        End if
+        Increase idx by 1
+        Increase nr by 1
+    End while
+    If count is 0
+        Run gfx draw str2x with ctx, (x plus 16), 230, "No supported page content", muted
+        Run gfx draw str with ctx, (x plus 16), 264, "An unavailable, rejected or unsupported document cannot be displayed.", muted
+    End if
+    Run gfx draw str with ctx, x, (h minus 58), "Page", muted
+    Set tx to result of gfx draw dec with (ctx, x plus 40, h minus 58, p plus 1, white)
+    Run gfx draw str with ctx, (tx plus 8), (h minus 58), "of", muted
+    Set unused to result of gfx draw dec with (ctx, tx plus 32, h minus 58, last plus 1, white)
+    Run gfx draw str with ctx, x, (h minus 25), "Tab / Enter navigate  |  Esc returns to Wi-Fi", muted
+    If p is greater than 0
+        Set active to 0
+        If f is 1
+            Set active to 1
+        End if
+        Run ui portal button with ctx, (x plus pw minus 256), (h minus 66), 116, 36, "< Previous", active
+    End if
+    If p is below last
+        Set active to 0
+        If f is 2
+            Set active to 1
+        End if
+        Run ui portal button with ctx, (x plus pw minus 124), (h minus 66), 116, 36, "Next >", active
+    End if
+    Run gfx present view with ctx
+End definition
+
+# Import descriptor bytes only after range checks. Offsets are relative to
+# immutable HTTP response body, never trusted pointers or native addresses.
+Define ui portal import span with st as whole number and body as whole number and n as whole number and k as whole number and off as whole number and ln as whole number returning whole number
+    If off is below 0 or off is greater than n or ln is below 0 or ln is greater than n minus off
+        Return 0
+    End if
+    If ln is greater than 352
+        Set ln to 352
+        Run mem write u64 with (st plus 32), 1
+    End if
+    Return result of ui portal store with (st, k, body plus off, ln)
+End definition
+
+Define ui portal import form controls with st as whole number and body as whole number and n as whole number and desc as whole number returning whole number
+    Set fields to result of mem read u64 with (desc plus 8)
+    Set links to result of mem read u64 with (desc plus 16)
+    If fields is below 0 or fields is greater than 8 or links is below 0 or links is greater than 4
+        Return 0
+    End if
+    Set idx to 0
+    While idx is below fields
+        Set rec to desc plus 128 plus idx multiplied by 64
+        Set k to result of mem read u64 with (rec)
+        Set kind to 3
+        If k is 2
+            Set kind to 4
+        Otherwise if k is 4
+            Set kind to 6
+        Otherwise if k is not 1 and k is not 3
+            Return 0
+        End if
+        Set off to result of mem read u64 with (rec plus 40)
+        Set ln to result of mem read u64 with (rec plus 48)
+        If ln is 0
+            Set off to result of mem read u64 with (rec plus 8)
+            Set ln to result of mem read u64 with (rec plus 16)
+        End if
+        If result of ui portal import span with (st,body,n,kind,off,ln) is 0
+            Return 0
+        End if
+        Increase idx by 1
+    End while
+    If result of ui portal import span with (st,body,n,5,result of mem read u64 with (desc plus 24),result of mem read u64 with (desc plus 32)) is 0
+        Return 0
+    End if
+    Set idx to 0
+    While idx is below links
+        Set rec to desc plus 640 plus idx multiplied by 32
+        If result of ui portal import span with (st,body,n,2,result of mem read u64 with (rec plus 16),result of mem read u64 with (rec plus 24)) is 0
+            Return 0
+        End if
+        Increase idx by 1
+    End while
+    Return 1
+End definition
+
+# Omit duplicate text excerpts already shown as an actual descriptor label.
+# Exact range equality only, not substring guessing. Counts bounded before use.
+Define ui portal duplicate label with desc as whole number and off as whole number and ln as whole number returning whole number
+    If off is result of mem read u64 with (desc plus 24) and ln is result of mem read u64 with (desc plus 32)
+        Return 1
+    End if
+    Set count to result of mem read u64 with (desc plus 8)
+    Set idx to 0
+    While idx is below count
+        Set rec to desc plus 128 plus idx multiplied by 64
+        If off is result of mem read u64 with (rec plus 40) and ln is result of mem read u64 with (rec plus 48)
+            Return 1
+        End if
+        Increase idx by 1
+    End while
+    Set count to result of mem read u64 with (desc plus 16)
+    Set idx to 0
+    While idx is below count
+        Set rec to desc plus 640 plus idx multiplied by 32
+        If off is result of mem read u64 with (rec plus 16) and ln is result of mem read u64 with (rec plus 24)
+            Return 1
+        End if
+        Increase idx by 1
+    End while
+    Return 0
+End definition
+
+# Public load entrypoint: validates the parser's descriptor before committing the
+# snapshot. Caller must call portal form inspect on the same immutable body
+# immediately before this routine. No raw HTML, action/href or values are copied.
+Define ui portal load with st as whole number and body as whole number and n as whole number and desc as whole number returning whole number
+    Run ui portal reset with st
+    If n is below 1 or n is greater than 8192 or result of mem read u64 with (desc) is not 1
+        Return 0
+    End if
+    Set spans to result of mem read u64 with (desc plus 1024)
+    Set fields to result of mem read u64 with (desc plus 8)
+    Set links to result of mem read u64 with (desc plus 16)
+    If spans is below 0 or spans is greater than 24 or fields is below 0 or fields is greater than 8 or links is below 0 or links is greater than 4
+        Return 0
+    End if
+    Set idx to 0
+    While idx is below spans
+        Set rec to desc plus 1032 plus idx multiplied by 16
+        Set off to result of mem read u64 with (rec)
+        Set ln to result of mem read u64 with (rec plus 8)
+        If off is below 0 or off is greater than n or ln is below 1 or ln is greater than n minus off
+            Run ui portal reset with st
+            Return 0
+        End if
+        If result of ui portal duplicate label with (desc,off,ln) is 0
+            If result of ui portal import span with (st,body,n,1,off,ln) is 0
+                Run ui portal reset with st
+                Return 0
+            End if
+        End if
+        Increase idx by 1
+    End while
+    If result of ui portal import form controls with (st,body,n,desc) is 0
+        Run ui portal reset with st
+        Return 0
+    End if
+    If result of mem read u64 with (desc plus 1416) is 1 or result of mem read u64 with (desc plus 72) is 1
+        Run mem write u64 with (st plus 32), 1
+    End if
+    Run ui portal accept with st
+    Return 1
+End definition

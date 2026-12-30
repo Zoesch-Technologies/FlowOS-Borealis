@@ -1,0 +1,193 @@
+# WPA2-Personal PMK derivation: PBKDF2-HMAC-SHA1, 4096 rounds, 32 bytes.
+# Only for WPA2 compatibility; not a general-purpose modern password hash.
+# Inputs: SSID 1-32 bytes; passphrase 8-63 bytes. Scratch: 2048 bytes, disjoint
+# from input and output. This is a key derivation primitive, not authentication.
+
+Define wpa rol32 with x as whole number and n as whole number returning whole number
+    Set lo to result of band with (result of bshl with (x, n), 4294967295)
+    Return result of bor with (lo, result of bshr with (x, (32 minus n)))
+End definition
+
+Define wpa sha1 compress with state as whole number and blk as whole number and words as whole number
+    Set j to 0
+    While j is below 16
+        Run mem write u32 with (words plus j multiplied by 4), (result of sha256 rd be32 with (blk plus j multiplied by 4))
+        Increase j by 1
+    End while
+    While j is below 80
+        Set w1 to result of mem read u32 with (words plus (j minus 3) multiplied by 4)
+        Set w2 to result of mem read u32 with (words plus (j minus 8) multiplied by 4)
+        Set w3 to result of mem read u32 with (words plus (j minus 14) multiplied by 4)
+        Set w4 to result of mem read u32 with (words plus (j minus 16) multiplied by 4)
+        Set v to result of bxor with (result of bxor with (w1, w2), result of bxor with (w3, w4))
+        Run mem write u32 with (words plus j multiplied by 4), (result of wpa rol32 with (v, 1))
+        Increase j by 1
+    End while
+
+    Set sha to result of mem read u32 with (state)
+    Set shb to result of mem read u32 with (state plus 4)
+    Set shc to result of mem read u32 with (state plus 8)
+    Set shd to result of mem read u32 with (state plus 12)
+    Set she to result of mem read u32 with (state plus 16)
+    Set j to 0
+    While j is below 80
+        Set shf to 0
+        Set shk to 0
+        If j is below 20
+            Set shf to result of bor with (result of band with (shb, shc), result of band with (result of bnot with (shb), shd))
+            Set shk to 1518500249
+        Otherwise if j is below 40
+            Set shf to result of bxor with (result of bxor with (shb, shc), shd)
+            Set shk to 1859775393
+        Otherwise if j is below 60
+            Set shf to result of bor with (result of bor with (result of band with (shb, shc), result of band with (shb, shd)), result of band with (shc, shd))
+            Set shk to 2400959708
+        Otherwise
+            Set shf to result of bxor with (result of bxor with (shb, shc), shd)
+            Set shk to 3395469782
+        End if
+        Set w to result of mem read u32 with (words plus j multiplied by 4)
+        Set tmp to result of band with ((result of wpa rol32 with (sha, 5)) plus shf plus she plus shk plus w, 4294967295)
+        Set she to shd
+        Set shd to shc
+        Set shc to result of wpa rol32 with (shb, 30)
+        Set shb to sha
+        Set sha to tmp
+        Increase j by 1
+    End while
+    Run mem write u32 with (state), (result of band with ((result of mem read u32 with (state)) plus sha, 4294967295))
+    Run mem write u32 with (state plus 4), (result of band with ((result of mem read u32 with (state plus 4)) plus shb, 4294967295))
+    Run mem write u32 with (state plus 8), (result of band with ((result of mem read u32 with (state plus 8)) plus shc, 4294967295))
+    Run mem write u32 with (state plus 12), (result of band with ((result of mem read u32 with (state plus 12)) plus shd, 4294967295))
+    Run mem write u32 with (state plus 16), (result of band with ((result of mem read u32 with (state plus 16)) plus she, 4294967295))
+End definition
+
+# Restricted message length 0-119 bytes; sufficient for WPA2 HMAC.
+Define wpa sha1 short with msg as whole number and n as whole number and out20 as whole number and scratch as whole number returning whole number
+    If n is below 0 or n is greater than 119
+        Return 0
+    End if
+    Set state to scratch plus 128
+    Set words to scratch plus 160
+    Set i to 0
+    While i is below 128
+        Run mem write u8 with (scratch plus i), 0
+        Increase i by 1
+    End while
+    Set i to 0
+    While i is below n
+        Run mem write u8 with (scratch plus i), (result of mem read u8 with (msg plus i))
+        Increase i by 1
+    End while
+    Run mem write u8 with (scratch plus n), 128
+    Set total to 64
+    If n is greater than 55
+        Set total to 128
+    End if
+    Run sha256 wr be32 with (scratch plus total minus 4), (n multiplied by 8)
+    Run mem write u32 with (state), 1732584193
+    Run mem write u32 with (state plus 4), 4023233417
+    Run mem write u32 with (state plus 8), 2562383102
+    Run mem write u32 with (state plus 12), 271733878
+    Run mem write u32 with (state plus 16), 3285377520
+    Run wpa sha1 compress with state, scratch, words
+    If total is 128
+        Run wpa sha1 compress with state, (scratch plus 64), words
+    End if
+    Set i to 0
+    While i is below 5
+        Run sha256 wr be32 with (out20 plus i multiplied by 4), (result of mem read u32 with (state plus i multiplied by 4))
+        Increase i by 1
+    End while
+    Return 1
+End definition
+
+Define wpa hmac sha1 with key as whole number and key len as whole number and msg as whole number and n as whole number and out20 as whole number and scratch as whole number returning whole number
+    If key len is below 0 or key len is greater than 64 or n is below 0 or n is greater than 55
+        Return 0
+    End if
+    Set inner to scratch
+    Set outer to scratch plus 128
+    Set dig to scratch plus 256
+    Set hs to scratch plus 288
+    Set i to 0
+    While i is below 64
+        Set v to 0
+        If i is below key len
+            Set v to result of mem read u8 with (key plus i)
+        End if
+        Run mem write u8 with (inner plus i), (result of bxor with (v, 54))
+        Run mem write u8 with (outer plus i), (result of bxor with (v, 92))
+        Increase i by 1
+    End while
+    Set i to 0
+    While i is below n
+        Run mem write u8 with (inner plus 64 plus i), (result of mem read u8 with (msg plus i))
+        Increase i by 1
+    End while
+    Set ok to result of wpa sha1 short with (inner, (64 plus n), dig, hs)
+    If ok is 0
+        Return 0
+    End if
+    Set i to 0
+    While i is below 20
+        Run mem write u8 with (outer plus 64 plus i), (result of mem read u8 with (dig plus i))
+        Increase i by 1
+    End while
+    Return result of wpa sha1 short with (outer, 84, out20, hs)
+End definition
+
+Define wpa derive pmk with pass ptr as whole number and pass len as whole number and ssid ptr as whole number and ssid len as whole number and out pmk32 as whole number and scratch as whole number returning whole number
+    If pass len is below 8 or pass len is greater than 63 or ssid len is below 1 or ssid len is greater than 32
+        Return 0
+    End if
+    Set u to scratch
+    Set t to scratch plus 32
+    Set salt to scratch plus 64
+    Set hs to scratch plus 128
+    Set i to 0
+    While i is below ssid len
+        Run mem write u8 with (salt plus i), (result of mem read u8 with (ssid ptr plus i))
+        Increase i by 1
+    End while
+    Set blk to 1
+    While blk is at most 2
+        Run sha256 wr be32 with (salt plus ssid len), blk
+        Set ok to result of wpa hmac sha1 with (pass ptr, pass len, salt, (ssid len plus 4), u, hs)
+        If ok is 0
+            Return 0
+        End if
+        Set i to 0
+        While i is below 20
+            Run mem write u8 with (t plus i), (result of mem read u8 with (u plus i))
+            Increase i by 1
+        End while
+        Set rnd to 1
+        While rnd is below 4096
+            Set ok to result of wpa hmac sha1 with (pass ptr, pass len, u, 20, u, hs)
+            If ok is 0
+                Return 0
+            End if
+            Set i to 0
+            While i is below 20
+                Set v to result of bxor with (result of mem read u8 with (u plus i), result of mem read u8 with (t plus i))
+                Run mem write u8 with (t plus i), v
+                Increase i by 1
+            End while
+            Increase rnd by 1
+        End while
+        Set i to 0
+        While i is below 20 and (blk minus 1) multiplied by 20 plus i is below 32
+            Run mem write u8 with (out pmk32 plus (blk minus 1) multiplied by 20 plus i), (result of mem read u8 with (t plus i))
+            Increase i by 1
+        End while
+        Increase blk by 1
+    End while
+    # Erase key-derived intermediary values.
+    Set i to 0
+    While i is below 2048
+        Run mem write u8 with (scratch plus i), 0
+        Increase i by 1
+    End while
+    Return 1
+End definition

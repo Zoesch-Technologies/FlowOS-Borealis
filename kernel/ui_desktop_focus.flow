@@ -1,0 +1,263 @@
+# Native keyboard accessibility for existing Home/launcher targets.
+# Caller-owned 64 bytes appbase+4160..4223: +0 selection (0 none), +8 drawn
+# index, +16 drawn view, +24 front buffer address, +32..56 geometry scratch.
+# No allocation, no app/network actions in this component. Focus overlay is
+# reversible XOR on the visible page only. Always hide cursor before ring
+# hide/show; erase before redraw/cache flip and restore afterward.
+Define ui focus clear with fs as whole number
+    Run mem write u64 with fs, 0
+End definition
+
+Define ui focus count with viewid as whole number returning whole number
+    If viewid is 0
+        Return 28
+    Otherwise if viewid is 17
+        Return 16
+    End if
+    Return 0
+End definition
+
+Define ui focus box with fs as whole number and viewid as whole number and idx as whole number and w as whole number and h as whole number returning whole number
+    If w is below 1024 or w is greater than 1920 or h is below 720 or h is greater than 1080 or idx is below 1 or idx is greater than result of ui focus count with (viewid)
+        Return 0 minus 1
+    End if
+    Set x to 0
+    Set y to 0
+    Set rw to 0
+    Set rh to 0
+    If viewid is 0
+        If idx is 1
+            Set x to 14
+            Set y to 5
+            Set rw to 110
+            Set rh to 30
+        Otherwise if idx is at most 13
+            Set i to idx minus 2
+            Set x to result of ui grid x with (i,w)
+            Set y to result of ui grid y with (i,h)
+            Set rw to result of ui grid step with (w) minus 8
+            Set rh to result of ui grid ystep with (h) minus 10
+        Otherwise if idx is at most 20
+            Set wx to result of ui widget x with (w)
+            Set ww to result of ui widget width with (w)
+            Set x to wx
+            Set rw to ww
+            Set rh to 88
+            If idx is 14
+                Set x to wx plus ww minus 118
+                Set y to 56
+                Set rw to 118
+                Set rh to 28
+            Otherwise if idx is 15
+                Set y to 96
+                Set rh to 96
+            Otherwise if idx is 16
+                Set y to 202
+            Otherwise if idx is 17
+                Set y to 300
+            Otherwise if idx is 18
+                Set y to 398
+            Otherwise if idx is 19
+                Set y to 496
+                Set rw to ww minus 90
+                Set rh to 106
+            Otherwise
+                Set x to wx plus ww minus 88
+                Set y to 496
+                Set rw to 88
+                Set rh to 106
+            End if
+        Otherwise
+            Set x to result of ui dock x with (w) plus 12 plus (idx minus 21) multiplied by 77
+            Set y to result of ui dock y with (h) plus 7
+            Set rw to 74
+            Set rh to 68
+        End if
+    Otherwise if viewid is 17
+        If idx is 1
+            Set x to 8
+            Set y to 7
+            Set rw to 96
+            Set rh to 30
+        Otherwise
+            Set i to idx minus 2
+            Set x to result of idiv with (w minus 640,2) plus result of band with (i,1) multiplied by 324
+            Set y to 120 plus result of idiv with (i,2) multiplied by 54
+            Set rw to 300
+            Set rh to 42
+        End if
+    End if
+    Set mx to x plus result of idiv with (rw,2)
+    Set my to y plus result of idiv with (rh,2)
+    Set target to 0 minus 1
+    If viewid is 0
+        Set target to result of ui home click target with (mx,my,w,h)
+    Otherwise if viewid is 17
+        Set target to result of ui launcher click target with (mx,my,w)
+    End if
+    # Disabled/unported FlowGuard and Trash rows never receive keyboard focus.
+    If target is below 0 or target is 12
+        Return 0 minus 1
+    End if
+    Run mem write u64 with (fs plus 32), x
+    Run mem write u64 with (fs plus 40), y
+    Run mem write u64 with (fs plus 48), rw
+    Run mem write u64 with (fs plus 56), rh
+    Return target
+End definition
+
+Define ui focus step with fs as whole number and viewid as whole number and idx as whole number and direction as whole number and w as whole number and h as whole number returning whole number
+    Set n to result of ui focus count with (viewid)
+    Set i to 0
+    While i is below n
+        Increase idx by direction
+        If idx is below 1
+            Set idx to n
+        Otherwise if idx is greater than n
+            Set idx to 1
+        End if
+        If result of ui focus box with (fs,viewid,idx,w,h) is at least 0
+            Return idx
+        End if
+        Increase i by 1
+    End while
+    Return 0
+End definition
+
+# Directional navigation chooses a nearest candidate in the requested half-plane.
+# Cross-axis distance is weighted twice, keeping movement on the same row/column
+# when possible; deterministic tie-break is display order.
+Define ui focus spatial with fs as whole number and viewid as whole number and idx as whole number and ch as whole number and w as whole number and h as whole number returning whole number
+    If result of ui focus box with (fs,viewid,idx,w,h) is below 0
+        If ch is 17 or ch is 19
+            Return result of ui focus step with (fs,viewid,0,0 minus 1,w,h)
+        End if
+        Return result of ui focus step with (fs,viewid,0,1,w,h)
+    End if
+    Set cx to result of mem read u64 with (fs plus 32) plus result of idiv with (result of mem read u64 with (fs plus 48),2)
+    Set cy to result of mem read u64 with (fs plus 40) plus result of idiv with (result of mem read u64 with (fs plus 56),2)
+    Set best to idx
+    Set distance to 999999
+    Set i to 1
+    While i is at most result of ui focus count with (viewid)
+        If i is not idx and result of ui focus box with (fs,viewid,i,w,h) is at least 0
+            Set dx to result of mem read u64 with (fs plus 32) plus result of idiv with (result of mem read u64 with (fs plus 48),2) minus cx
+            Set dy to result of mem read u64 with (fs plus 40) plus result of idiv with (result of mem read u64 with (fs plus 56),2) minus cy
+            Set primary to dx
+            Set other to dy
+            If ch is 17
+                Set primary to 0 minus dx
+            Otherwise if ch is 19
+                Set primary to 0 minus dy
+                Set other to dx
+            Otherwise if ch is 20
+                Set primary to dy
+                Set other to dx
+            End if
+            If primary is greater than 0
+                If other is below 0
+                    Set other to 0 minus other
+                End if
+                Set score to primary plus other multiplied by 2
+                If score is below distance
+                    Set distance to score
+                    Set best to i
+                End if
+            End if
+        End if
+        Increase i by 1
+    End while
+    Return best
+End definition
+
+# Key result: -2 focus repaint only; -1 unchanged; >=0 existing click target.
+# HID produces Tab=9, Enter=13, arrows=17..20, Esc=27. It does not distinguish
+# Shift-Tab from Tab, so reverse traversal is via arrow keys only.
+Define ui focus key with fs as whole number and viewid as whole number and ch as whole number and w as whole number and h as whole number returning whole number
+    If result of ui focus count with (viewid) is 0
+        Return 0 minus 1
+    End if
+    Set old to result of mem read u64 with (fs)
+    Set nextidx to old
+    If ch is 9
+        Set nextidx to result of ui focus step with (fs,viewid,old,1,w,h)
+    Otherwise if ch is at least 17 and ch is at most 20
+        Set nextidx to result of ui focus spatial with (fs,viewid,old,ch,w,h)
+    Otherwise if ch is 10 or ch is 13
+        Return result of ui focus box with (fs,viewid,old,w,h)
+    Otherwise if ch is 27
+        Set nextidx to 0
+    End if
+    If nextidx is not old
+        Run mem write u64 with fs, nextidx
+        Return 0 minus 2
+    End if
+    Return 0 minus 1
+End definition
+
+# XOR exact reversible ring, outer full complement and inner high-bit toggle.
+# The inner line differs by 128 in each RGB channel for every possible pixel;
+# alpha unchanged. Bounds derived only from existing validated hit targets.
+Define ui focus toggle pixel with addr as whole number and mask as whole number
+    Run mem write u32 with addr, (result of bxor with (result of mem read u32 with (addr),mask))
+End definition
+
+Define ui focus toggle outline with ctx as whole number and fs as whole number and viewid as whole number and idx as whole number
+    Set w to result of mem read u64 with (ctx plus 16)
+    Set h to result of mem read u64 with (ctx plus 24)
+    If result of ui focus box with (fs,viewid,idx,w,h) is below 0
+        Return
+    End if
+    Set front to result of mem read u64 with (ctx plus 8)
+    Set pitch to result of mem read u64 with (ctx plus 40)
+    Set x to result of mem read u64 with (fs plus 32)
+    Set y to result of mem read u64 with (fs plus 40)
+    Set rw to result of mem read u64 with (fs plus 48)
+    Set rh to result of mem read u64 with (fs plus 56)
+    If front is 0 or pitch is below w multiplied by 4 or x is below 0 or y is below 0 or x plus rw is greater than w or y plus rh is greater than h
+        Return
+    End if
+    Set inset to 1
+    While inset is at most 3
+        Set mask to 16777215
+        If inset is 2 or inset is 3
+            Set mask to 8421504
+        End if
+        Set px to x plus inset
+        While px is below x plus rw minus inset
+            Run ui focus toggle pixel with (front plus (y plus inset) multiplied by pitch plus px multiplied by 4), mask
+            Run ui focus toggle pixel with (front plus (y plus rh minus inset minus 1) multiplied by pitch plus px multiplied by 4), mask
+            Increase px by 1
+        End while
+        Set py to y plus inset plus 1
+        While py is below y plus rh minus inset minus 1
+            Run ui focus toggle pixel with (front plus py multiplied by pitch plus (x plus inset) multiplied by 4), mask
+            Run ui focus toggle pixel with (front plus py multiplied by pitch plus (x plus rw minus inset minus 1) multiplied by 4), mask
+            Increase py by 1
+        End while
+        Increase inset by 1
+    End while
+    Run arm dsb
+End definition
+
+Define ui focus hide with ctx as whole number and fs as whole number
+    Set idx to result of mem read u64 with (fs plus 8)
+    If idx is greater than 0 and result of mem read u64 with (fs plus 24) is result of mem read u64 with (ctx plus 8)
+        Run ui focus toggle outline with ctx, fs, (result of mem read u64 with (fs plus 16)), idx
+    End if
+    Run mem write u64 with (fs plus 8), 0
+End definition
+
+Define ui focus paint with ctx as whole number and fs as whole number and viewid as whole number
+    Set idx to result of mem read u64 with (fs)
+    If idx is below 1 or result of mem read u64 with (fs plus 8) is not 0
+        Return
+    End if
+    If result of ui focus box with (fs,viewid,idx,(result of mem read u64 with (ctx plus 16)),(result of mem read u64 with (ctx plus 24))) is below 0
+        Return
+    End if
+    Run ui focus toggle outline with ctx, fs, viewid, idx
+    Run mem write u64 with (fs plus 8), idx
+    Run mem write u64 with (fs plus 16), viewid
+    Run mem write u64 with (fs plus 24), (result of mem read u64 with (ctx plus 8))
+End definition

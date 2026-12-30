@@ -1,0 +1,22 @@
+{
+  "format": "flowos-app/1",
+  "package_id": "com.zoesch.example",
+  "name": "Example template — NOT INSTALLABLE",
+  "version": "0.0.0",
+  "publisher": "example",
+  "publisher_key_id": null,
+  "target": {
+    "os": "flowos",
+    "arch": "aarch64",
+    "abi": "flowos-pi-app-v1",
+    "min_os": "1.0.0",
+    "board": "bcm2711"
+  },
+  "runtime": "flow-bytecode",
+  "entrypoint": "main.flowb",
+  "source_commit": null,
+  "permissions": [],
+  "files": [{"path": "main.flowb", "size": null, "sha256": null}],
+  "dependencies": [],
+  "rollback": {"data_compatibility_version": 1, "allow_prior_verified_version": false}
+}

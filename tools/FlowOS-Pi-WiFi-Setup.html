@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'">
+<title>FlowOS-Pi | Offline Wi-Fi Setup</title>
+<style>
+:root{color-scheme:dark;background:#091324;color:#edf3ff;font:16px system-ui,sans-serif}body{margin:0;padding:2rem 1rem}main{max-width:560px;margin:auto;background:#16263e;border:1px solid #2b4569;border-radius:20px;padding:1.5rem;box-shadow:0 20px 55px #0004}h1{font-size:1.75rem;margin:.2rem 0}.tag{letter-spacing:.14em;color:#69b8ff;font-size:.75rem;font-weight:700}p,li{line-height:1.5;color:#c7d6eb}label{display:block;margin-top:1.1rem;font-weight:600}input,button{box-sizing:border-box;width:100%;border-radius:10px;font:inherit;padding:.8rem;border:1px solid #43628a;margin-top:.35rem}input{background:#0d1b2f;color:white}button{background:#2684e8;color:white;font-weight:700;cursor:pointer}button.secondary{background:#243a56;color:#dceaff}button:disabled{opacity:.5}#status{min-height:2.5em;color:#9ee7bb;font-weight:600}.warn{background:#372d1b;border:1px solid #745a2d;padding:.8rem;border-radius:10px;color:#f4dfb0}code{color:#b8ddff}small{color:#c0d1e8}</style>
+</head><body><main><div class="tag">ZOESCH TECHNOLOGIES | NATIVE FLOW</div><h1>Wi-Fi setup for FlowOS-Pi</h1><p>Offline setup for the experimental Raspberry Pi 4 native build. This page never sends your network name or password anywhere.</p>
+<ol><li>Flash the latest FlowOS-Pi candidate image to an empty USB drive.</li><li>Enter a WPA2-Personal network name and password below.</li><li>Save <code>flowwifi.bin</code> and copy it onto the drive's <strong>FLOWOS_PI4</strong> boot partition, replacing its blank file.</li><li>Safely eject the drive, remove the Pi's existing microSD card, and try booting.</li></ol>
+<form id="wifiForm"><label for="ssid">Network name (SSID)</label><input id="ssid" autocomplete="off" spellcheck="false" required><label for="pass">Wi-Fi password</label><input id="pass" type="password" autocomplete="off" required minlength="8" maxlength="63"><button id="make" type="submit">Create flowwifi.bin</button></form>
+<p id="status" role="status" aria-live="polite"></p>
+<div class="warn"><strong>Keep the USB drive private.</strong> The saved file holds a WPA2 key equivalent to your password for that network. It contains no plaintext passphrase, but someone with the file could use the key. Use a separate test network if possible and reset the file when you're done. WPA3-only and enterprise Wi-Fi are not supported by this candidate.</div>
+<button class="secondary" type="button" id="reset">Download blank reset file</button><small>Native radio transport is still pending physical Pi testing. A config file is not proof that Internet access works.</small>
+<script>
+const enc=new TextEncoder();
+async function makeFlowWifi(ssid,pass,cryptoProvider=globalThis.crypto){
+ const sb=enc.encode(ssid);const pb=enc.encode(pass);
+ if(sb.length<1||sb.length>32)throw new Error("Network name must be 1–32 UTF-8 bytes.");
+ if(pb.length<8||pb.length>63||!/^[\x20-\x7e]+$/.test(pass))throw new Error("WPA2 password must be 8–63 printable ASCII characters.");
+ if(!cryptoProvider?.subtle)throw new Error("Open this saved page in a current browser that supports Web Crypto.");
+ const raw=await cryptoProvider.subtle.importKey("raw",pb,"PBKDF2",false,["deriveBits"]);
+ const pmk=new Uint8Array(await cryptoProvider.subtle.deriveBits({name:"PBKDF2",salt:sb,iterations:4096,hash:"SHA-1"},raw,256));
+ const file=new Uint8Array(112);file.set(enc.encode("FLWNET01"));const dv=new DataView(file.buffer);dv.setUint32(8,1,true);dv.setUint32(12,sb.length,true);file.set(sb,16);file.set(pmk,48);
+ file.set(new Uint8Array(await cryptoProvider.subtle.digest("SHA-256",file.subarray(0,80))),80);
+ pmk.fill(0);pb.fill(0);return file;
+}
+function saveBytes(bytes){const url=URL.createObjectURL(new Blob([bytes],{type:"application/octet-stream"}));const a=document.createElement("a");a.href=url;a.download="flowwifi.bin";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+document.getElementById("wifiForm").addEventListener("submit",async ev=>{ev.preventDefault();const btn=document.getElementById("make"),pass=document.getElementById("pass"),status=document.getElementById("status");btn.disabled=true;status.textContent="Deriving Wi-Fi key locally…";try{const bytes=await makeFlowWifi(document.getElementById("ssid").value,pass.value);saveBytes(bytes);bytes.fill(0);status.textContent="Saved. Copy flowwifi.bin to the FlowOS boot partition and replace the blank file.";}catch(e){status.textContent=e.message;}finally{pass.value="";btn.disabled=false;}});
+document.getElementById("reset").addEventListener("click",()=>{saveBytes(new Uint8Array(112));document.getElementById("status").textContent="Blank reset file saved. Replace the file on the USB drive to clear its Wi-Fi configuration.";});
+</script></main></body></html>

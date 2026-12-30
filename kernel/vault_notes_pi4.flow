@@ -1,0 +1,455 @@
+# Explicit, opt-in persistent Notes service. Dedicated partition2 only.
+# Old VaultFS V1 headers lack Notes layout marker and are read-only.
+# MBR p1=2048+131072, p2=133120+129024; exact capacity >=262144 sectors.
+# Header p2 LBA133120: FLOWVAULT_PI4_V1, LE64 version/count/blocksize,
+# then FLOWNOTES_PI4_V1, LE64 layout version=1, slotA=1, slotB=5,
+# slot size=4, payload limit=1536. No writes to MBR/header/FAT partition.
+# Slots A (133121..133124), B (133125..133128), each header + 3 payload.
+# Header: 16-byte FLOWNOTE_REC_V1!, u32 generation, u32 byte count,
+# u32 CRC32, u32 record version=1; zero remaining 480 bytes.
+# CRC32 binds header bytes 0..23 and 28..31 and all 1536 padded bytes.
+# Notes state xst+2816..3071: +0 verified, +8 status, +16 seq,
+# +24 selected active base, +32 write intent, +40 inactive base,
+# +48 CPU staging page; +56 inactive header classification;
+# +64 prior generation, +72 prior slot, +80 active bytes, +88 prior bytes;
+# +96 active CRC, +104 prior CRC.
+# History probe regenerates these fields; all are zeroed on validation failure.
+# Dedicated Notes source appbase+256 (1536 B); load scratch appbase+4224 (1536 B).
+# Status: 1 validated volume; 2 no record; 3 loaded; 4 saved;
+# 10 MBR/capacity mismatch; 11 header marker mismatch; 12 I/O;
+# 13 corrupt or ambiguous; 14 size; 15 write/flush failed; 16 verify failed;
+# 17 multiple/uncertain storage interfaces or detached/stale direct port;
+# 18 no previous record. 5 loaded previous (RAM only).
+# Only explicit save action authorizes a write; no automatic formatting.
+
+Define pi usb notes crc octet with crc as whole number and value as whole number returning whole number
+    Set c to result of bxor with (crc, value)
+    Set i to 0
+    While i is below 8
+        Set bitval to result of band with (c, 1)
+        Set c to result of bshr with (c, 1)
+        If bitval is 1
+            Set c to result of bxor with (c, 3988292384)
+        End if
+        Increase i by 1
+    End while
+    Return c
+End definition
+
+Define pi usb notes crc with hdr as whole number and payload as whole number returning whole number
+    Set crc to 4294967295
+    Set i to 0
+    While i is below 32
+        If i is below 24 or i is at least 28
+            Set crc to result of pi usb notes crc octet with (crc, result of mem read u8 with (hdr plus i))
+        End if
+        Increase i by 1
+    End while
+    Set i to 0
+    While i is below 1536
+        Set crc to result of pi usb notes crc octet with (crc, result of mem read u8 with (payload plus i))
+        Increase i by 1
+    End while
+    Return result of bxor with (crc, 4294967295)
+End definition
+
+Define pi usb notes compare with lhs as whole number and rhs as whole number and nbytes as whole number returning whole number
+    Set i to 0
+    While i is below nbytes
+        If result of mem read u8 with (lhs plus i) is not result of mem read u8 with (rhs plus i)
+            Return 0
+        End if
+        Increase i by 1
+    End while
+    Return 1
+End definition
+
+# V1 marker must include a zero-filled reserved area. Future layouts must
+# be explicitly recognized by a newer driver; no forward guessing/writes.
+# This validates only the existing dedicated journal; no migration.
+Define pi usb notes reset history with ns as whole number
+    Run mem write u64 with (ns plus 16), 0
+    Run mem write u64 with (ns plus 24), 0
+    Run mem write u64 with (ns plus 56), 0
+    Run mem write u64 with (ns plus 64), 0
+    Run mem write u64 with (ns plus 72), 0
+    Run mem write u64 with (ns plus 80), 0
+    Run mem write u64 with (ns plus 88), 0
+    Run mem write u64 with (ns plus 96), 0
+    Run mem write u64 with (ns plus 104), 0
+End definition
+
+# Narrow the existing monolithic kernel API to the actual dedicated Notes
+# buffers. Reject all other pointers before disk I/O, not just nulls.
+Define pi usb notes source valid with src as whole number and nbytes as whole number returning whole number
+    If src is 117440768 and nbytes is at least 0 and nbytes is at most 1536 and result of mem read u64 with (result of bss addr plus 25184) is at least 134217728
+        Return 1
+    End if
+    Return 0
+End definition
+
+Define pi usb notes destination valid with dst as whole number and nbytes as whole number returning whole number
+    If dst is 117444736 and nbytes is at least 0 and nbytes is at most 1536 and result of mem read u64 with (result of bss addr plus 25184) is at least 134217728
+        Return 1
+    End if
+    Return 0
+End definition
+
+Define pi usb notes verify volume with xst as whole number returning whole number
+    Set ns to xst plus 2816
+    Set scratch to xst plus 3584
+    Run mem write u64 with ns, 0
+    Run pi usb notes reset history with ns
+    Run mem write u64 with (ns plus 32), 0
+    Run mem write u64 with (ns plus 40), 0
+    Run mem write u64 with (ns plus 8), 17
+    If result of pi usb notes media exclusive with (xst) is 0
+        Return 0
+    End if
+    Run mem write u64 with (ns plus 8), 10
+    If result of pi usb disk open with (xst) is 0 or result of mem read u64 with (xst plus 3168) is below 262143 or result of mem read u64 with (xst plus 3176) is not 512
+        Return 0
+    End if
+    If result of pi usb disk read sector with (xst, 0, scratch) is 0
+        Run mem write u64 with (ns plus 8), 12
+        Return 0
+    End if
+    If result of pi usb fat le16 with (scratch plus 510) is not 43605 or result of mem read u8 with (scratch plus 446) is not 128 or result of mem read u8 with (scratch plus 450) is not 12 or result of pi usb fat le32 with (scratch plus 454) is not 2048 or result of pi usb fat le32 with (scratch plus 458) is not 131072 or result of mem read u8 with (scratch plus 462) is not 0 or result of mem read u8 with (scratch plus 466) is not 131 or result of pi usb fat le32 with (scratch plus 470) is not 133120 or result of pi usb fat le32 with (scratch plus 474) is not 129024
+        Return 0
+    End if
+    Set i to 478
+    While i is below 510
+        If result of mem read u8 with (scratch plus i) is not 0
+            Return 0
+        End if
+        Increase i by 1
+    End while
+    Run mem write u64 with (ns plus 8), 11
+    If result of pi usb disk read sector with (xst, 133120, scratch) is 0
+        Run mem write u64 with (ns plus 8), 12
+        Return 0
+    End if
+    If result of mem read u64 with (scratch) is not 5500374358990736454 or result of mem read u64 with (scratch plus 8) is not 3555133634028527444 or result of mem read u64 with (scratch plus 16) is not 1 or result of mem read u64 with (scratch plus 24) is not 129024 or result of mem read u64 with (scratch plus 32) is not 512 or result of mem read u64 with (scratch plus 40) is not 4995705084551580742 or result of mem read u64 with (scratch plus 48) is not 3555133634028527443 or result of mem read u64 with (scratch plus 56) is not 1 or result of mem read u64 with (scratch plus 64) is not 1 or result of mem read u64 with (scratch plus 72) is not 5 or result of mem read u64 with (scratch plus 80) is not 4 or result of mem read u64 with (scratch plus 88) is not 1536
+        Return 0
+    End if
+    Set i to 96
+    While i is below 512
+        If result of mem read u64 with (scratch plus i) is not 0
+            Return 0
+        End if
+        Increase i by 8
+    End while
+    Set page to result of mem read u64 with (ns plus 48)
+    If page is 0
+        Set arena to result of mem read u64 with (xst plus 400)
+        Set page to result of pi usb alloc pages with (arena, 1)
+        If page is 0
+            Return 0
+        End if
+        Run mem write u64 with (ns plus 48), page
+    End if
+    If page is below 33554432 or page is greater than 50327552 or result of band with (page, 4095) is not 0
+        Return 0
+    End if
+    Run mem write u64 with ns, 1
+    Run mem write u64 with (ns plus 8), 1
+    Return 1
+End definition
+
+# Read and validate one slot. Result: 0 blank header, 1 valid record,
+# 2 corrupt, 3 I/O error. Staging page holds header + payload on success.
+Define pi usb notes inspect with xst as whole number and base lba as whole number returning whole number
+    Set ns to xst plus 2816
+    Set page to result of mem read u64 with (ns plus 48)
+    If result of mem read u64 with (ns) is not 1 or (base lba is not 133121 and base lba is not 133125)
+        Return 3
+    End if
+    If result of pi usb disk read sector with (xst, base lba, page) is 0
+        Return 3
+    End if
+    Set nz to 0
+    Set i to 0
+    While i is below 512
+        If result of mem read u64 with (page plus i) is not 0
+            Set nz to 1
+            Break
+        End if
+        Increase i by 8
+    End while
+    If nz is 0
+        Return 0
+    End if
+    If result of mem read u64 with (page) is not 4995705084551580742 or result of mem read u64 with (page plus 8) is not 2391787844260942431 or result of mem read u32 with (page plus 16) is 0 or result of mem read u32 with (page plus 20) is greater than 1536 or result of mem read u32 with (page plus 28) is not 1
+        Return 2
+    End if
+    Set i to 32
+    While i is below 512
+        If result of mem read u64 with (page plus i) is not 0
+            Return 2
+        End if
+        Increase i by 8
+    End while
+    Set i to 0
+    While i is below 3
+        If result of pi usb disk read sector with (xst, base lba plus 1 plus i, page plus 512 plus i multiplied by 512) is 0
+            Return 3
+        End if
+        Increase i by 1
+    End while
+    If result of pi usb notes crc with (page, page plus 512) is not result of mem read u32 with (page plus 24)
+        Return 2
+    End if
+    Set i to result of mem read u32 with (page plus 20)
+    While i is below 1536
+        If result of mem read u8 with (page plus 512 plus i) is not 0
+            Return 2
+        End if
+        Increase i by 1
+    End while
+    Return 1
+End definition
+
+# Select newest valid generation, and identify a safe inactive slot.
+# Equal or nonadjacent valid generations are ambiguous and fail closed.
+# Unknown data with no valid
+# or blank header is never overwritten. Preserve a corrupt slot if possible.
+Define pi usb notes choose slot with xst as whole number returning whole number
+    Set ns to xst plus 2816
+    Set page to result of mem read u64 with (ns plus 48)
+    Run pi usb notes reset history with ns
+    Run mem write u64 with (ns plus 40), 0
+    Set astat to result of pi usb notes inspect with (xst, 133121)
+    Set aseq to 0
+    Set alen to 0
+    Set acrc to 0
+    If astat is 1
+        Set aseq to result of mem read u32 with (page plus 16)
+        Set alen to result of mem read u32 with (page plus 20)
+        Set acrc to result of mem read u32 with (page plus 24)
+    End if
+    Set bstat to result of pi usb notes inspect with (xst, 133125)
+    Set bseq to 0
+    Set blen to 0
+    Set bcrc to 0
+    If bstat is 1
+        Set bseq to result of mem read u32 with (page plus 16)
+        Set blen to result of mem read u32 with (page plus 20)
+        Set bcrc to result of mem read u32 with (page plus 24)
+    End if
+    If astat is 3 or bstat is 3
+        Run mem write u64 with (ns plus 8), 12
+        Return 0
+    End if
+    If astat is 1 and bstat is 1 and aseq is not bseq plus 1 and bseq is not aseq plus 1
+        Run mem write u64 with (ns plus 8), 13
+        Return 0
+    End if
+    If aseq is greater than bseq
+        Run mem write u64 with (ns plus 16), aseq
+        Run mem write u64 with (ns plus 24), 133121
+        Run mem write u64 with (ns plus 40), 133125
+        Run mem write u64 with (ns plus 56), bstat
+        Run mem write u64 with (ns plus 80), alen
+        Run mem write u64 with (ns plus 96), acrc
+        If bstat is 1
+            Run mem write u64 with (ns plus 64), bseq
+            Run mem write u64 with (ns plus 72), 133125
+            Run mem write u64 with (ns plus 88), blen
+            Run mem write u64 with (ns plus 104), bcrc
+        End if
+        Return 1
+    End if
+    If bseq is greater than aseq
+        Run mem write u64 with (ns plus 16), bseq
+        Run mem write u64 with (ns plus 24), 133125
+        Run mem write u64 with (ns plus 40), 133121
+        Run mem write u64 with (ns plus 56), astat
+        Run mem write u64 with (ns plus 80), blen
+        Run mem write u64 with (ns plus 96), bcrc
+        If astat is 1
+            Run mem write u64 with (ns plus 64), aseq
+            Run mem write u64 with (ns plus 72), 133121
+            Run mem write u64 with (ns plus 88), alen
+            Run mem write u64 with (ns plus 104), acrc
+        End if
+        Return 1
+    End if
+    If astat is 0
+        Run mem write u64 with (ns plus 40), 133121
+    Otherwise if bstat is 0
+        Run mem write u64 with (ns plus 40), 133125
+    Otherwise
+        Run mem write u64 with (ns plus 8), 13
+        Return 0
+    End if
+    Run mem write u64 with (ns plus 8), 2
+    Return 1
+End definition
+
+# Explicit separate history probe. Returns -1 validation/I/O/ambiguity,
+# 0 absent, 1 newest only, 2 newest+previous. Read-only. The caller can
+# inspect generations (+16,+64) and lengths (+80,+88) without loading data.
+Define pi usb notes history with xst as whole number returning whole number
+    Set ns to xst plus 2816
+    If result of pi usb notes verify volume with (xst) is 0 or result of pi usb notes choose slot with (xst) is 0
+        Return 0 minus 1
+    End if
+    If result of mem read u64 with (ns plus 24) is 0
+        Return 0
+    End if
+    If result of mem read u64 with (ns plus 72) is 0
+        Return 1
+    End if
+    Return 2
+End definition
+
+# Explicit read-only restore. Does not promote history, write any sector,
+# or replace caller text on failure. Caller must request a later explicit Save
+# to persist restored text. Generation and exact length must still match
+# the freshly inspected snapshot on the second read.
+Define pi usb notes load selected with xst as whole number and dst as whole number and max bytes as whole number and prior as whole number returning whole number
+    Set ns to xst plus 2816
+    If result of pi usb notes destination valid with (dst, max bytes) is 0 or (prior is not 0 and prior is not 1)
+        Run mem write u64 with (ns plus 8), 14
+        Return 0 minus 1
+    End if
+    Set count to result of pi usb notes history with (xst)
+    If count is below 0
+        Return 0 minus 1
+    End if
+    If prior is 1 and count is below 2
+        Run mem write u64 with (ns plus 8), 18
+        Return 0 minus 1
+    End if
+    If count is 0
+        Return 0 minus 1
+    End if
+    Set activebase to result of mem read u64 with (ns plus 24)
+    Set seqno to result of mem read u64 with (ns plus 16)
+    Set expected bytes to result of mem read u64 with (ns plus 80)
+    Set expected crc to result of mem read u64 with (ns plus 96)
+    If prior is 1
+        Set activebase to result of mem read u64 with (ns plus 72)
+        Set seqno to result of mem read u64 with (ns plus 64)
+        Set expected bytes to result of mem read u64 with (ns plus 88)
+        Set expected crc to result of mem read u64 with (ns plus 104)
+    End if
+    If result of pi usb notes inspect with (xst, activebase) is not 1
+        Run mem write u64 with (ns plus 8), 12
+        Return 0 minus 1
+    End if
+    Set page to result of mem read u64 with (ns plus 48)
+    Set nbytes to result of mem read u32 with (page plus 20)
+    If result of mem read u32 with (page plus 16) is not seqno or nbytes is not expected bytes or result of mem read u32 with (page plus 24) is not expected crc
+        Run mem write u64 with (ns plus 8), 13
+        Return 0 minus 1
+    End if
+    If nbytes is greater than max bytes
+        Run mem write u64 with (ns plus 8), 14
+        Return 0 minus 1
+    End if
+    Run pi usb copy with dst, (page plus 512), nbytes
+    If prior is 1
+        Run mem write u64 with (ns plus 8), 5
+    Otherwise
+        Run mem write u64 with (ns plus 8), 3
+    End if
+    Return nbytes
+End definition
+
+# Backwards compatible newest-record read for the current UI.
+Define pi usb notes load with xst as whole number and dst as whole number and max bytes as whole number returning whole number
+    Return result of pi usb notes load selected with (xst, dst, max bytes, 0)
+End definition
+
+# Future explicit Restore Previous action. Not wired to desktop in this patch.
+Define pi usb notes load prior with xst as whole number and dst as whole number and max bytes as whole number returning whole number
+    Return result of pi usb notes load selected with (xst, dst, max bytes, 1)
+End definition
+
+Define pi usb notes reject op with ns as whole number and errorcode as whole number returning whole number
+    Run mem write u64 with (ns plus 32), 0
+    Run pi usb notes reset history with ns
+    Run mem write u64 with (ns plus 40), 0
+    Run mem write u64 with (ns plus 8), errorcode
+    Return 0
+End definition
+
+# Explicit Save only. Commit inactive payload first, cache sync, reread and
+# verify every payload sector; then commit header, sync, and inspect the
+# entire new record again. Old active slot is never written during save.
+Define pi usb notes commit with xst as whole number and src as whole number and nbytes as whole number returning whole number
+    Set ns to xst plus 2816
+    If result of pi usb notes source valid with (src, nbytes) is 0
+        Return result of pi usb notes reject op with (ns, 14)
+    End if
+    If result of pi usb notes verify volume with (xst) is 0 or result of pi usb notes choose slot with (xst) is 0
+        Return 0
+    End if
+    Set seqno to result of mem read u64 with (ns plus 16) plus 1
+    If seqno is greater than 4294967295
+        Return result of pi usb notes reject op with (ns, 13)
+    End if
+    Set target to result of mem read u64 with (ns plus 40)
+    If target is not 133121 and target is not 133125
+        Return result of pi usb notes reject op with (ns, 13)
+    End if
+    Set page to result of mem read u64 with (ns plus 48)
+    Run k clear mem with page, 2048
+    Run mem write u64 with page, 4995705084551580742
+    Run mem write u64 with (page plus 8), 2391787844260942431
+    Run mem write u32 with (page plus 16), seqno
+    Run mem write u32 with (page plus 20), nbytes
+    Run mem write u32 with (page plus 28), 1
+    Run pi usb copy with (page plus 512), src, nbytes
+    Set crc to result of pi usb notes crc with (page, page plus 512)
+    Run mem write u32 with (page plus 24), crc
+    Run mem write u64 with (ns plus 32), 1
+    # Invalidate a nonblank inactive header before replacing its payload.
+    # Otherwise a failed save that reconstructs its OLD payload could make
+    # the previous generation valid again without a new commit.
+    If result of mem read u64 with (ns plus 56) is not 0
+        Run k clear mem with (page plus 2048), 512
+        If result of pi usb bot note write with (xst, target, page plus 2048) is 0 or result of pi usb bot note sync with (xst, target) is 0
+            Return result of pi usb notes reject op with (ns, 15)
+        End if
+        If result of pi usb disk read sector with (xst, target, page plus 2560) is 0 or result of pi usb notes compare with (page plus 2048, page plus 2560, 512) is 0
+            Return result of pi usb notes reject op with (ns, 16)
+        End if
+    End if
+    Set i to 0
+    While i is below 3
+        If result of pi usb bot note write with (xst, target plus 1 plus i, page plus 512 plus i multiplied by 512) is 0
+            Return result of pi usb notes reject op with (ns, 15)
+        End if
+        Increase i by 1
+    End while
+    If result of pi usb bot note sync with (xst, target) is 0
+        Return result of pi usb notes reject op with (ns, 15)
+    End if
+    Set i to 0
+    While i is below 3
+        If result of pi usb disk read sector with (xst, target plus 1 plus i, page plus 2048) is 0 or result of pi usb notes compare with (page plus 512 plus i multiplied by 512, page plus 2048, 512) is 0
+            Return result of pi usb notes reject op with (ns, 16)
+        End if
+        Increase i by 1
+    End while
+    If result of pi usb bot note write with (xst, target, page) is 0 or result of pi usb bot note sync with (xst, target) is 0
+        Return result of pi usb notes reject op with (ns, 15)
+    End if
+    Run mem write u64 with (ns plus 32), 0
+    If result of pi usb notes inspect with (xst, target) is not 1 or result of mem read u32 with (page plus 16) is not seqno or result of mem read u32 with (page plus 20) is not nbytes or result of mem read u32 with (page plus 24) is not crc or result of pi usb notes compare with (page plus 512, src, nbytes) is 0
+        Return result of pi usb notes reject op with (ns, 16)
+    End if
+    Run mem write u64 with (ns plus 64), (result of mem read u64 with (ns plus 16))
+    Run mem write u64 with (ns plus 72), (result of mem read u64 with (ns plus 24))
+    Run mem write u64 with (ns plus 88), (result of mem read u64 with (ns plus 80))
+    Run mem write u64 with (ns plus 104), (result of mem read u64 with (ns plus 96))
+    Run mem write u64 with (ns plus 96), crc
+    Run mem write u64 with (ns plus 80), nbytes
+    Run mem write u64 with (ns plus 16), seqno
+    Run mem write u64 with (ns plus 24), target
+    Run mem write u64 with (ns plus 8), 4
+    Run uart putln with "[FLOW-USB] NOTES_COMMITTED_VERIFIED"
+    Return 1
+End definition

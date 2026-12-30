@@ -1,0 +1,22 @@
+PASS full SHA3 and SHA256 KAT
+PASS full SHA3 expected
+PASS SHA3 rejects final byte corruption
+PASS full SHA256 expected
+PASS SHA256 rejects final byte corruption
+PASS production package installs denied
+PASS production TLS trust denied
+PASS production auth transport denied
+PASS HTTPS diagnostic does not start
+PASS HTTPS reports trust required
+PASS HTTPS does not modify TCP state
+PASS HTTPS no generated route
+PASS HTTPS cannot interrupt active connection
+PASS active phase remains
+PASS active status remains
+PASS DHCP radio renewal gate closed
+PASS no usable IP when offline
+PASS portal initially unavailable
+PASS portal does not start without validated link
+PASS no fabricated preview
+ASTRAL_GATES_DONE
+qemu-system-aarch64: terminating on signal 15 from pid 20 (timeout)

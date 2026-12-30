@@ -1,0 +1,406 @@
+# Restricted RSA-2048 X.509 version 3 profile; strict DER exact extraction.
+# 192-byte parsed result offsets:
+# 0 valid marker,8 tbs ptr,16 tbs len,24 issuer ptr,32 issuer len,
+# 40 subject ptr,48 subject len,56 notBefore,64 notAfter,72 modulus ptr,
+# 80 signature ptr,88 SAN ext ptr,96 SAN ext len,104 basic constraints present,
+# 112 CA boolean,120 basic critical,128 keyUsage bits,136 keyUsage critical,
+# 144 EKU serverAuth,152 SKI ptr,160 AKI ptr,168 pathLen (0 or -1),
+# 176 keyUsage present,184 EKU present. Output usable only when marker 1.
+# All pointers alias immutable input DER, owned by kernel. Metadata scratch 32.
+Define x509 bytes clear with p as whole number and n as whole number
+    Set i to 0
+    While i is below n
+        Run mem write u8 with (p plus i), 0
+        Increase i by 1
+    End while
+End definition
+
+# Exact PKCS RSA AlgorithmIdentifier with NULL parameters.
+# alg last OID arc 1 = rsaEncryption, 11 = sha256WithRSAEncryption.
+Define x509 rsa alg with p as whole number and finish as whole number and last as whole number returning whole number
+    If finish minus p is below 15
+        Return 0
+    End if
+    If (result of mem read u8 with (p)) is not 48 or (result of mem read u8 with (p plus 1)) is not 13 or (result of mem read u8 with (p plus 2)) is not 6 or (result of mem read u8 with (p plus 3)) is not 9
+        Return 0
+    End if
+    If (result of mem read u8 with (p plus 4)) is not 42 or (result of mem read u8 with (p plus 5)) is not 134 or (result of mem read u8 with (p plus 6)) is not 72 or (result of mem read u8 with (p plus 7)) is not 134 or (result of mem read u8 with (p plus 8)) is not 247 or (result of mem read u8 with (p plus 9)) is not 13 or (result of mem read u8 with (p plus 10)) is not 1 or (result of mem read u8 with (p plus 11)) is not 1 or (result of mem read u8 with (p plus 12)) is not last or (result of mem read u8 with (p plus 13)) is not 5 or (result of mem read u8 with (p plus 14)) is not 0
+        Return 0
+    End if
+    Return 1
+End definition
+
+Define x509 spki modulus with p as whole number and finish as whole number and meta as whole number returning whole number
+    If result of der tagged with (p,finish,48,meta) is 0
+        Return 0
+    End if
+    If result of mem read u64 with (meta plus 24) is not finish
+        Return 0
+    End if
+    Set pos to result of mem read u64 with (meta plus 8)
+    If result of x509 rsa alg with (pos,finish,1) is 0
+        Return 0
+    End if
+    Increase pos by 15
+    If result of der tagged with (pos,finish,3,meta) is 0
+        Return 0
+    End if
+    If (result of mem read u64 with (meta plus 24)) is not finish or (result of mem read u64 with (meta plus 16)) is below 2
+        Return 0
+    End if
+    Set pos to result of mem read u64 with (meta plus 8)
+    If (result of mem read u8 with (pos)) is not 0 or (result of der tagged with ((pos plus 1),finish,48,meta)) is 0
+        Return 0
+    End if
+    If result of mem read u64 with (meta plus 24) is not finish
+        Return 0
+    End if
+    Set pos to result of mem read u64 with (meta plus 8)
+    If result of der tagged with (pos,finish,2,meta) is 0
+        Return 0
+    End if
+    If result of mem read u64 with (meta plus 16) is not 257
+        Return 0
+    End if
+    Set modptr to result of mem read u64 with (meta plus 8)
+    If (result of mem read u8 with (modptr)) is not 0 or (result of mem read u8 with (modptr plus 1)) is below 128 or (result of band with ((result of mem read u8 with (modptr plus 256)),1)) is 0
+        Return 0
+    End if
+    Set pos to result of mem read u64 with (meta plus 24)
+    If result of der tagged with (pos,finish,2,meta) is 0
+        Return 0
+    End if
+    If (result of mem read u64 with (meta plus 16)) is not 3 or (result of mem read u64 with (meta plus 24)) is not finish
+        Return 0
+    End if
+    Set exp to result of mem read u64 with (meta plus 8)
+    If (result of mem read u8 with (exp)) is not 1 or (result of mem read u8 with (exp plus 1)) is not 0 or (result of mem read u8 with (exp plus 2)) is not 1
+        Return 0
+    End if
+    Return modptr plus 1
+End definition
+
+# ext OID 2.5.29.X -> X, only explicitly supported extensions.
+Define x509 extension code with p as whole number and n as whole number returning whole number
+    If n is not 3 or (result of mem read u8 with (p)) is not 85 or (result of mem read u8 with (p plus 1)) is not 29
+        Return 0
+    End if
+    Set c to result of mem read u8 with (p plus 2)
+    If c is 14 or c is 15 or c is 17 or c is 19 or c is 35 or c is 37
+        Return c
+    End if
+    Return 0
+End definition
+
+Define x509 basic parse with p as whole number and finish as whole number and out as whole number and meta as whole number returning whole number
+    If result of der tagged with (p,finish,48,meta) is 0
+        Return 0
+    End if
+    If result of mem read u64 with (meta plus 24) is not finish
+        Return 0
+    End if
+    Set pos to result of mem read u64 with (meta plus 8)
+    Run mem write u64 with (out plus 168), (0 minus 1)
+    If pos is finish
+        Return 1
+    End if
+    If result of der tagged with (pos,finish,1,meta) is 0
+        Return 0
+    End if
+    If (result of mem read u64 with (meta plus 16)) is not 1 or (result of mem read u8 with (result of mem read u64 with (meta plus 8))) is not 255
+        Return 0
+    End if
+    Run mem write u64 with (out plus 112), 1
+    Set pos to result of mem read u64 with (meta plus 24)
+    If pos is finish
+        Return 1
+    End if
+    # Direct chain supports only pathLen=0, or absent.
+    If result of der tagged with (pos,finish,2,meta) is 0
+        Return 0
+    End if
+    If (result of mem read u64 with (meta plus 16)) is not 1 or (result of mem read u8 with (result of mem read u64 with (meta plus 8))) is not 0 or (result of mem read u64 with (meta plus 24)) is not finish
+        Return 0
+    End if
+    Run mem write u64 with (out plus 168), 0
+    Return 1
+End definition
+
+# Restricted KU one payload byte (no decipherOnly); canonical unused bits.
+Define x509 usage parse with p as whole number and finish as whole number and out as whole number and meta as whole number returning whole number
+    If result of der tagged with (p,finish,3,meta) is 0
+        Return 0
+    End if
+    If (result of mem read u64 with (meta plus 16)) is not 2 or (result of mem read u64 with (meta plus 24)) is not finish
+        Return 0
+    End if
+    Set body to result of mem read u64 with (meta plus 8)
+    Set unused to result of mem read u8 with (body)
+    Set bits to result of mem read u8 with (body plus 1)
+    If unused is greater than 7 or bits is 0
+        Return 0
+    End if
+    Set lowbit to result of bshl with (1,unused)
+    If (result of band with (bits,(lowbit minus 1))) is not 0 or (result of band with (bits,lowbit)) is 0
+        Return 0
+    End if
+    Run mem write u64 with (out plus 128), bits
+    Return 1
+End definition
+
+# EKU permits exactly id-kp-serverAuth (1.3.6.1.5.5.7.3.1).
+Define x509 eku server with p as whole number and finish as whole number returning whole number
+    If finish minus p is not 12
+        Return 0
+    End if
+    If (result of mem read u8 with (p)) is not 48 or (result of mem read u8 with (p plus 1)) is not 10 or (result of mem read u8 with (p plus 2)) is not 6 or (result of mem read u8 with (p plus 3)) is not 8 or (result of mem read u8 with (p plus 4)) is not 43 or (result of mem read u8 with (p plus 5)) is not 6 or (result of mem read u8 with (p plus 6)) is not 1 or (result of mem read u8 with (p plus 7)) is not 5 or (result of mem read u8 with (p plus 8)) is not 5 or (result of mem read u8 with (p plus 9)) is not 7 or (result of mem read u8 with (p plus 10)) is not 3 or (result of mem read u8 with (p plus 11)) is not 1
+        Return 0
+    End if
+    Return 1
+End definition
+
+Define x509 key identifier with p as whole number and finish as whole number and code as whole number and meta as whole number returning whole number
+    If code is 14
+        If result of der tagged with (p,finish,4,meta) is 0
+            Return 0
+        End if
+    Otherwise
+        If result of der tagged with (p,finish,48,meta) is 0
+            Return 0
+        End if
+        If result of mem read u64 with (meta plus 24) is not finish
+            Return 0
+        End if
+        Set pos to result of mem read u64 with (meta plus 8)
+        If result of der tagged with (pos,finish,128,meta) is 0
+            Return 0
+        End if
+    End if
+    If (result of mem read u64 with (meta plus 16)) is not 20 or (result of mem read u64 with (meta plus 24)) is not finish
+        Return 0
+    End if
+    Return result of mem read u64 with (meta plus 8)
+End definition
+
+# Extensions are exact DER, unique, bounded, whitelist only. Unknown noncritical
+# also rejected (not general WebPKI). Critical SKI/AKI rejected.
+Define x509 extensions parse with p as whole number and finish as whole number and out as whole number and meta as whole number returning whole number
+    If result of der tagged with (p,finish,163,meta) is 0
+        Return 0
+    End if
+    If result of mem read u64 with (meta plus 24) is not finish
+        Return 0
+    End if
+    Set pos to result of mem read u64 with (meta plus 8)
+    If result of der tagged with (pos,finish,48,meta) is 0
+        Return 0
+    End if
+    If result of mem read u64 with (meta plus 24) is not finish
+        Return 0
+    End if
+    Set pos to result of mem read u64 with (meta plus 8)
+    Set count to 0
+    Set seen to 0
+    While pos is below finish
+        If count is at least 6 or (result of der tagged with (pos,finish,48,meta)) is 0
+            Return 0
+        End if
+        Set extfinish to result of mem read u64 with (meta plus 24)
+        Set cursor to result of mem read u64 with (meta plus 8)
+        If result of der tagged with (cursor,extfinish,6,meta) is 0
+            Return 0
+        End if
+        Set code to result of x509 extension code with ((result of mem read u64 with (meta plus 8)),(result of mem read u64 with (meta plus 16)))
+        If code is 0
+            Return 0
+        End if
+        Set mask to result of bshl with (1,code)
+        If result of band with (seen,mask) is not 0
+            Return 0
+        End if
+        Set seen to result of bor with (seen,mask)
+        Set cursor to result of mem read u64 with (meta plus 24)
+        Set crit to 0
+        If result of der node with (cursor,extfinish,meta) is 0
+            Return 0
+        End if
+        If result of mem read u64 with (meta) is 1
+            If (result of mem read u64 with (meta plus 16)) is not 1 or (result of mem read u8 with (result of mem read u64 with (meta plus 8))) is not 255
+                Return 0
+            End if
+            Set crit to 1
+            Set cursor to result of mem read u64 with (meta plus 24)
+        End if
+        If result of der tagged with (cursor,extfinish,4,meta) is 0
+            Return 0
+        End if
+        If result of mem read u64 with (meta plus 24) is not extfinish
+            Return 0
+        End if
+        Set val to result of mem read u64 with (meta plus 8)
+        Set vlen to result of mem read u64 with (meta plus 16)
+        If code is 19
+            If result of x509 basic parse with (val,(val plus vlen),out,meta) is 0
+                Return 0
+            End if
+            Run mem write u64 with (out plus 104), 1
+            Run mem write u64 with (out plus 120), crit
+        Otherwise if code is 15
+            If result of x509 usage parse with (val,(val plus vlen),out,meta) is 0
+                Return 0
+            End if
+            Run mem write u64 with (out plus 176), 1
+            Run mem write u64 with (out plus 136), crit
+        Otherwise if code is 17
+            If result of x509 san scan with (val,vlen,0,0,meta) is 0
+                Return 0
+            End if
+            Run mem write u64 with (out plus 88), val
+            Run mem write u64 with (out plus 96), vlen
+        Otherwise if code is 37
+            If result of x509 eku server with (val,(val plus vlen)) is 0
+                Return 0
+            End if
+            Run mem write u64 with (out plus 144), 1
+            Run mem write u64 with (out plus 184), 1
+        Otherwise
+            If crit is 1
+                Return 0
+            End if
+            Set kid to result of x509 key identifier with (val,(val plus vlen),code,meta)
+            If kid is 0
+                Return 0
+            End if
+            If code is 14
+                Run mem write u64 with (out plus 152), kid
+            Otherwise
+                Run mem write u64 with (out plus 160), kid
+            End if
+        End if
+        Set pos to extfinish
+        Increase count by 1
+    End while
+    If count is 0
+        Return 0
+    End if
+    Return 1
+End definition
+
+Define x509 parse cert with p as whole number and n as whole number and out as whole number and meta as whole number returning whole number
+    Run x509 bytes clear with out, 192
+    If n is below 1 or n is greater than 16384 or p is below 1 or p is greater than 8999999983616
+        Return 0
+    End if
+    Set finish to p plus n
+    If result of der tagged with (p,finish,48,meta) is 0
+        Return 0
+    End if
+    If result of mem read u64 with (meta plus 24) is not finish
+        Return 0
+    End if
+    Set tbs to result of mem read u64 with (meta plus 8)
+    If result of der tagged with (tbs,finish,48,meta) is 0
+        Return 0
+    End if
+    Set tbsfinish to result of mem read u64 with (meta plus 24)
+    Set pos to result of mem read u64 with (meta plus 8)
+    Run mem write u64 with (out plus 8), tbs
+    Run mem write u64 with (out plus 16), (tbsfinish minus tbs)
+    # Version exact v3 [0] EXPLICIT INTEGER 2.
+    If tbsfinish minus pos is below 5
+        Return 0
+    End if
+    If (result of mem read u8 with (pos)) is not 160 or (result of mem read u8 with (pos plus 1)) is not 3 or (result of mem read u8 with (pos plus 2)) is not 2 or (result of mem read u8 with (pos plus 3)) is not 1 or (result of mem read u8 with (pos plus 4)) is not 2
+        Return 0
+    End if
+    Increase pos by 5
+    If result of der tagged with (pos,tbsfinish,2,meta) is 0
+        Return 0
+    End if
+    Set size to result of mem read u64 with (meta plus 16)
+    If size is below 1 or size is greater than 20 or (result of der integer positive with ((result of mem read u64 with (meta plus 8)),size)) is 0
+        Return 0
+    End if
+    Set pos to result of mem read u64 with (meta plus 24)
+    If result of x509 rsa alg with (pos,tbsfinish,11) is 0
+        Return 0
+    End if
+    Increase pos by 15
+    # issuer exact Name
+    If result of der tagged with (pos,tbsfinish,48,meta) is 0
+        Return 0
+    End if
+    Set nameend to result of mem read u64 with (meta plus 24)
+    If result of der name valid with (pos,nameend,meta) is 0
+        Return 0
+    End if
+    Run mem write u64 with (out plus 24), pos
+    Run mem write u64 with (out plus 32), (nameend minus pos)
+    Set pos to nameend
+    If result of der tagged with (pos,tbsfinish,48,meta) is 0
+        Return 0
+    End if
+    Set vend to result of mem read u64 with (meta plus 24)
+    Set cursor to result of mem read u64 with (meta plus 8)
+    If result of der node with (cursor,vend,meta) is 0
+        Return 0
+    End if
+    Set before to result of utc certificate date with ((result of mem read u64 with (meta plus 8)),(result of mem read u64 with (meta plus 16)),(result of mem read u64 with (meta)))
+    If before is below 0
+        Return 0
+    End if
+    Set cursor to result of mem read u64 with (meta plus 24)
+    If result of der node with (cursor,vend,meta) is 0
+        Return 0
+    End if
+    Set after to result of utc certificate date with ((result of mem read u64 with (meta plus 8)),(result of mem read u64 with (meta plus 16)),(result of mem read u64 with (meta)))
+    If after is below before or (result of mem read u64 with (meta plus 24)) is not vend
+        Return 0
+    End if
+    Run mem write u64 with (out plus 56), before
+    Run mem write u64 with (out plus 64), after
+    Set pos to vend
+    # subject exact Name
+    If result of der tagged with (pos,tbsfinish,48,meta) is 0
+        Return 0
+    End if
+    Set nameend to result of mem read u64 with (meta plus 24)
+    If result of der name valid with (pos,nameend,meta) is 0
+        Return 0
+    End if
+    Run mem write u64 with (out plus 40), pos
+    Run mem write u64 with (out plus 48), (nameend minus pos)
+    Set pos to nameend
+    If result of der tagged with (pos,tbsfinish,48,meta) is 0
+        Return 0
+    End if
+    Set spkiend to result of mem read u64 with (meta plus 24)
+    Set modptr to result of x509 spki modulus with (pos,spkiend,meta)
+    If modptr is 0
+        Return 0
+    End if
+    Run mem write u64 with (out plus 72), modptr
+    # No unique IDs or optional fields other than exact v3 extensions.
+    If result of x509 extensions parse with (spkiend,tbsfinish,out,meta) is 0
+        Return 0
+    End if
+    # Outer signatureAlgorithm exactly same canonical sha256WithRSA.
+    Set pos to tbsfinish
+    If result of x509 rsa alg with (pos,finish,11) is 0
+        Return 0
+    End if
+    Increase pos by 15
+    If result of der tagged with (pos,finish,3,meta) is 0
+        Return 0
+    End if
+    If (result of mem read u64 with (meta plus 16)) is not 257 or (result of mem read u64 with (meta plus 24)) is not finish
+        Return 0
+    End if
+    Set sig to result of mem read u64 with (meta plus 8)
+    If result of mem read u8 with (sig) is not 0
+        Return 0
+    End if
+    Run mem write u64 with (out plus 80), (sig plus 1)
+    Run mem write u64 with out, 1
+    Return 1
+End definition

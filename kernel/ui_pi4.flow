@@ -1,0 +1,285 @@
+# FlowOS-Pi Liquid Glass Desktop & Wi-Fi Settings UI (ARM64)
+# Renders:
+#   - Smooth ocean-blue Liquid Glass wallpaper (Lucas's signature FlowOS aesthetic)
+#   - Full-width translucent top bar with Wi-Fi status, Ethernet status, BCM2711 ARM64 badge
+#   - Interactive Dock (Terminal, Files/VaultFS, FlowBrowser v2, FlowBench, Settings / Wi-Fi)
+#   - View 0: Desktop Overview (Terminal + System Telemetry + FlowBench + FlowBrowser v2)
+#   - View 1: Settings -> Wi-Fi (CYW43455 Driver State, FAT32 Firmware Blobs, Networks & WPA2-PSK, System About)
+
+Define ui draw card with ctx as whole number and x as whole number and y as whole number and w as whole number and h as whole number and title as text
+    # Translucent dark sapphire glass card with crisp 1px rim highlight
+    # Only the exposed bottom and right of the opaque offset shadow survive.
+    Set shade to result of gfx rgb with (ctx, 594978)
+    Run gfx fill rect with ctx, (x plus w), (y plus 4), 4, h, shade
+    Run gfx fill rect with ctx, (x plus 4), (y plus h), w, 4, shade
+    Run gfx fill rect with ctx, x, y, w, h, (result of gfx rgb with (ctx, 1059894))
+    Run gfx fill rect with ctx, x, y, w, 34, (result of gfx rgb with (ctx, 1784140))
+    Run gfx stroke rect with ctx, x, y, w, h, (result of gfx rgb with (ctx, 3762580))
+    # Window traffic dots
+    Run gfx fill rect with ctx, (x plus 12), (y plus 12), 10, 10, (result of gfx rgb with (ctx, 16736858))
+    Run gfx fill rect with ctx, (x plus 28), (y plus 12), 10, 10, (result of gfx rgb with (ctx, 16760120))
+    Run gfx fill rect with ctx, (x plus 44), (y plus 12), 10, 10, (result of gfx rgb with (ctx, 3133802))
+    Run gfx draw str with ctx, (x plus 66), (y plus 9), title, (result of gfx rgb with (ctx, 15464959))
+End definition
+
+Define ui draw pill with ctx as whole number and x as whole number and y as whole number and w as whole number and h as whole number and bg hex as whole number and fg hex as whole number and label as text
+    Run gfx fill rect with ctx, x, y, w, h, (result of gfx rgb with (ctx, bg hex))
+    Run gfx stroke rect with ctx, x, y, w, h, (result of gfx rgb with (ctx, fg hex))
+    Run gfx draw str with ctx, (x plus 10), (y plus 6), label, (result of gfx rgb with (ctx, fg hex))
+End definition
+
+Define ui draw topbar with ctx as whole number and wifi st as whole number and eth st as whole number and view mode as whole number
+    Set w to result of mem read u64 with (ctx plus 16)
+    Run gfx fill rect with ctx, 0, 0, w, 36, (result of gfx rgb with (ctx, 665648))
+    Run gfx fill rect with ctx, 0, 35, w, 1, (result of gfx rgb with (ctx, 2906772))
+    Run gfx draw str with ctx, 16, 10, "FlowOS 2 Borealis", (result of gfx rgb with (ctx, 8248791))
+    Run gfx draw str with ctx, 164, 10, "BCM2711 ARM64", (result of gfx rgb with (ctx, 10075632))
+    If view mode is 0
+        Run gfx draw str with ctx, 296, 10, "Desktop", (result of gfx rgb with (ctx, 15660543))
+    Otherwise
+        Run gfx draw str with ctx, 296, 10, "Settings > Wi-Fi", (result of gfx rgb with (ctx, 15660543))
+    End if
+
+    # Right-side status indicators (Wi-Fi + Ethernet + Clock)
+    Set rx to w minus 360
+    Set sdio ok to result of mem read u64 with (wifi st plus 0)
+    Set fw sz to result of mem read u64 with (wifi st plus 16)
+    If sdio ok is 1
+        Run ui draw pill with ctx, rx, 5, 132, 26, 935720, 4911780, "Wi-Fi: CYW43455"
+    Otherwise if fw sz is greater than 0
+        Run ui draw pill with ctx, rx, 5, 132, 26, 1190736, 6805759, "Wi-Fi: FW staged"
+    Otherwise
+        Run ui draw pill with ctx, rx, 5, 132, 26, 2236976, 14540253, "Wi-Fi: Standby"
+    End if
+    Set eth ok to result of mem read u64 with (eth st plus 0)
+    If eth ok is 1
+        Run ui draw pill with ctx, (rx plus 142), 5, 106, 26, 935720, 4911780, "Eth: 1000M"
+    Otherwise
+        Run ui draw pill with ctx, (rx plus 142), 5, 106, 26, 1190736, 9418478, "Eth: GENET"
+    End if
+    Run gfx draw str with ctx, (w minus 98), 10, "Pi 4", (result of gfx rgb with (ctx, 14084863))
+End definition
+
+Define ui draw dock with ctx as whole number and active idx as whole number
+    Set w to result of mem read u64 with (ctx plus 16)
+    Set h to result of mem read u64 with (ctx plus 24)
+    Set dw to 560
+    Set dh to 56
+    Set dx to result of idiv with ((w minus dw), 2)
+    Set dy to h minus dh minus 16
+    Run gfx fill rect with ctx, dx, dy, dw, dh, (result of gfx rgb with (ctx, 926014))
+    Run gfx stroke rect with ctx, dx, dy, dw, dh, (result of gfx rgb with (ctx, 3762580))
+
+    Set c1 to 1915224
+    Set c2 to 1915224
+    Set c3 to 1915224
+    Set c4 to 1915224
+    Set c5 to 1915224
+    If active idx is 0
+        Set c1 to 2195140
+    End if
+    If active idx is 4
+        Set c5 to 2195140
+    End if
+    Run ui draw pill with ctx, (dx plus 14), (dy plus 14), 96, 28, c1, 15134975, "Terminal"
+    Run ui draw pill with ctx, (dx plus 122), (dy plus 14), 96, 28, c2, 15134975, "VaultFS"
+    Run ui draw pill with ctx, (dx plus 230), (dy plus 14), 104, 28, c3, 15134975, "Browser v2"
+    Run ui draw pill with ctx, (dx plus 346), (dy plus 14), 96, 28, c4, 15134975, "FlowBench"
+    Run ui draw pill with ctx, (dx plus 454), (dy plus 14), 92, 28, c5, 6805759, "Settings"
+End definition
+
+Define ui draw desktop view with ctx as whole number and wifi st as whole number and eth st as whole number and emmc st as whole number and pcie st as whole number and pqc ok as whole number and board rev as whole number
+    If result of ou render pi home with (ctx, wifi st, (result of bss addr plus 24992)) is 1
+        Return
+    End if
+    # If firmware supplies insufficient ARM RAM or an unhandled screen geometry,
+    # never advertise invented hardware/driver readiness or draw overlapping cards.
+    Set w to result of mem read u64 with (ctx plus 16)
+    Set h to result of mem read u64 with (ctx plus 24)
+    Run gfx fill vgrad with ctx, 0, 0, w, h, 596816, 1524604
+    Run ui draw topbar with ctx, wifi st, eth st, 0
+    Run gfx draw str2x with ctx, 24, 72, "FlowOS Borealis", (result of gfx rgb with (ctx, 15660543))
+    Run gfx draw str with ctx, 24, 120, "Desktop unavailable for this memory/display mode.", (result of gfx rgb with (ctx, 10995919))
+    Run gfx draw str with ctx, 24, 150, "Press 2 for Settings and display diagnostics.", (result of gfx rgb with (ctx, 15660543))
+    Run gfx present view with ctx
+End definition
+
+Define ui draw ipv4 with ctx as whole number and px as whole number and py as whole number and ipaddr as whole number and color as whole number
+    Set nx to px
+    Set shift to 24
+    While shift is at least 0
+        Set nx to result of gfx draw dec with (ctx, nx, py, (result of band with (result of bshr with (ipaddr, shift), 255)), color)
+        If shift is greater than 0
+            Run gfx draw str with ctx, nx, py, ".", color
+            Increase nx by 8
+        End if
+        Decrease shift by 8
+    End while
+End definition
+
+Define ui draw wifi advanced view with ctx as whole number and wifi st as whole number and eth st as whole number and emmc st as whole number
+    Set w to result of mem read u64 with (ctx plus 16)
+    Set h to result of mem read u64 with (ctx plus 24)
+    Set sw to w minus 96
+    Set sh to h minus 150
+    If h is below 760
+        Set sh to h minus 132
+    End if
+    Run gfx fill vgrad outside with ctx, w, h, 48, 56, sw, sh, 596816, 1524604
+    Run ui draw topbar with ctx, wifi st, eth st, 1
+
+    Set white to result of gfx rgb with (ctx, 15660543)
+    Set cyan to result of gfx rgb with (ctx, 8248791)
+    Set mint to result of gfx rgb with (ctx, 4911780)
+    Set muted to result of gfx rgb with (ctx, 10995919)
+    Set amber to result of gfx rgb with (ctx, 16763218)
+
+    # Main centered Settings Window
+    Run ui draw card with ctx, 48, 56, sw, sh, "FlowOS Borealis - Wi-Fi Advanced"
+
+    # Left Sidebar
+    Run gfx fill rect with ctx, 50, 92, 220, (sh minus 38), (result of gfx rgb with (ctx, 729644))
+    Run ui draw pill with ctx, 64, 110, 192, 30, 2195140, 15660543, "Wi-Fi (CYW43455)"
+    Run ui draw pill with ctx, 64, 150, 192, 30, 1188918, 10205916, "Ethernet (GENET v5)"
+    Run ui draw pill with ctx, 64, 190, 192, 30, 1188918, 10205916, "USB 3.0 (VL805)"
+    Run ui draw pill with ctx, 64, 230, 192, 30, 1188918, 10205916, "HDMI & Audio (H)"
+    Run ui draw pill with ctx, 64, 270, 192, 30, 1188918, 10205916, "About This Pi 4"
+    Run ui draw pill with ctx, 64, 310, 192, 30, 2195140, 15660543, "Wi-Fi Advanced"
+
+    # Right Pane Content
+    Set px to 296
+    Run gfx draw str2x with ctx, px, 108, "Wi-Fi · CYW43455", white
+
+    Set sdio ok to result of mem read u64 with (wifi st plus 0)
+    Set fw sz to result of mem read u64 with (wifi st plus 16)
+    Set nv txt sz to result of mem read u64 with (wifi st plus 24)
+    Set nv pk sz to result of mem read u64 with (wifi st plus 32)
+    Set clm sz to result of mem read u64 with (wifi st plus 40)
+
+    If sdio ok is 1
+        Run ui draw pill with ctx, (px plus 380), 112, 210, 28, 935720, 4911780, "Radio: SDIO detected"
+    Otherwise
+        Run ui draw pill with ctx, (px plus 380), 112, 240, 28, 1584950, 6805759, "Radio: Not detected"
+    End if
+
+    # Firmware & Driver Status Box
+    Set rw to sw minus 280
+    Run gfx fill rect with ctx, px, 158, rw, 152, (result of gfx rgb with (ctx, 729644))
+    Run gfx stroke rect with ctx, px, 158, rw, 152, (result of gfx rgb with (ctx, 2317404))
+    Run gfx draw str with ctx, (px plus 16), 170, "Driver & Firmware Pipeline (Native Flow brcmfmac)", cyan
+
+    Run gfx draw str with ctx, (px plus 16), 196, "SDIO Controller:  BCM2711 Arasan SDHCI @ 0xFE300000 (GPIO 34-39 ALT3)", white
+    Run gfx draw str with ctx, (px plus 16), 218, "Firmware Binary:  brcmfmac43455-sdio.bin  -> ", white
+    Set nx to result of gfx draw dec with (ctx, (px plus 376), 218, fw sz, mint)
+    Run gfx draw str with ctx, nx, 218, " bytes staged", mint
+
+    Run gfx draw str with ctx, (px plus 16), 240, "NVRAM Config:     brcmfmac43455-sdio.txt  -> ", white
+    Set nx2 to result of gfx draw dec with (ctx, (px plus 376), 240, nv txt sz, mint)
+    Run gfx draw str with ctx, nx2, 240, " B raw / ", muted
+    Set nx3 to result of gfx draw dec with (ctx, (nx2 plus 72), 240, nv pk sz, mint)
+    Run gfx draw str with ctx, nx3, 240, " B packed", mint
+
+    Run gfx draw str with ctx, (px plus 16), 262, "Regulatory CLM:   brcmfmac43455-sdio.clm_blob -> ", white
+    Set nx4 to result of gfx draw dec with (ctx, (px plus 408), 262, clm sz, mint)
+    Run gfx draw str with ctx, nx4, 262, " bytes loaded", mint
+
+    If sdio ok is 1 and result of mem read u64 with (wifi st plus 56) is 3
+        Run gfx draw str with ctx, (px plus 16), 284, "SDIO Bus State:   Radio detected; WPA2 authenticated", mint
+    Otherwise if sdio ok is 1
+        Run gfx draw str with ctx, (px plus 16), 284, "SDIO Bus State:   Device detected; link not verified", mint
+    Otherwise
+        Run gfx draw str with ctx, (px plus 16), 284, "SDIO Bus State:   No radio detected; firmware staging only", amber
+    End if
+
+    # Networks & WPA2-PSK Connect Panel
+    Run gfx fill rect with ctx, px, 326, rw, 134, (result of gfx rgb with (ctx, 729644))
+    Run gfx stroke rect with ctx, px, 326, rw, 134, (result of gfx rgb with (ctx, 2317404))
+    Run gfx draw str with ctx, (px plus 16), 338, "Native WPA2 connection - Borealis", cyan
+    Set stage to result of mem read u64 with (wifi st plus 104)
+    Run gfx draw str with ctx, (px plus 16), 364, "Radio control stage (6 = acknowledged): ", white
+    Set nx5 to result of gfx draw dec with (ctx, (px plus 352), 364, stage, mint)
+    Set linkstate to result of mem read u64 with (wifi st plus 56)
+    Set ipaddr to result of mem read u64 with (wifi st plus 96)
+    Set probe to result of mem read u64 with (wifi st plus 128)
+    Set conf to result of mem read u64 with (wifi st plus 136)
+    If linkstate is 3 and ipaddr is not 0 and probe is 2
+        Run gfx draw str with ctx, (px plus 16), 388, "WPA2, DHCP, DNS and TCP 443 OK. HTTPS untested.", mint
+    Otherwise if linkstate is 3 and ipaddr is not 0 and probe is 1
+        Run gfx draw str with ctx, (px plus 16), 388, "WPA2, DHCP and DNS OK. TCP probe failed.", amber
+    Otherwise if linkstate is 3 and ipaddr is not 0
+        Run gfx draw str with ctx, (px plus 16), 388, "WPA2 event + DHCP ACK. Internet not verified.", mint
+    Otherwise if linkstate is 3
+        Run gfx draw str with ctx, (px plus 16), 388, "WPA2 authenticated. No IPv4 lease.", amber
+    Otherwise if linkstate is 2
+        Run gfx draw str with ctx, (px plus 16), 388, "Waiting for WPA2 authentication.", amber
+    Otherwise if conf is 1 and stage is not 6
+        Run gfx draw str with ctx, (px plus 16), 388, "Wi-Fi key loaded; physical radio not ready.", amber
+    Otherwise if conf is 2
+        Run gfx draw str with ctx, (px plus 16), 388, "Wi-Fi configuration rejected (invalid checksum).", amber
+    Otherwise
+        Run gfx draw str with ctx, (px plus 16), 388, "Not connected. Use Wi-Fi networks in Settings.", white
+    End if
+    If linkstate is 3 and ipaddr is not 0
+        Run gfx draw str with ctx, (px plus 16), 420, "IPv4: ", white
+        Run ui draw ipv4 with ctx, (px plus 80), 420, ipaddr, mint
+    Otherwise
+        Run gfx draw str with ctx, (px plus 16), 420, "Choose nearby networks in the Wi-Fi menu.", muted
+    End if
+    Set joinerr to result of mem read u64 with (wifi st plus 144)
+    Set initerr to result of mem read u64 with (wifi st plus 152)
+    If initerr is not 0 and stage is not 6
+        Run gfx draw str with ctx, (px plus 16), 442, "Radio failure checkpoint: ", amber
+        Set nxerr to result of gfx draw dec with (ctx, (px plus 240), 442, initerr, amber)
+    Otherwise if joinerr is not 0
+        Run gfx draw str with ctx, (px plus 16), 442, "Join failure code: ", amber
+        Set nxerr to result of gfx draw dec with (ctx, (px plus 192), 442, joinerr, amber)
+    End if
+
+    # System About Strip
+    Run gfx fill rect with ctx, px, 476, rw, 68, (result of gfx rgb with (ctx, 729644))
+    Run gfx stroke rect with ctx, px, 476, rw, 68, (result of gfx rgb with (ctx, 2317404))
+    Run gfx draw str with ctx, (px plus 16), 488, "System About:  Raspberry Pi 4 Model B · BCM2711 ARM64 · 4 GB", cyan
+    Run gfx draw str with ctx, (px plus 16), 512, "OS: FlowOS 2 Borealis · 100% Native Flow · MIT License (Lucas John Zoesch)", muted
+
+    Set usbst to result of bss addr plus 24992
+    Run gfx draw str with ctx, (px plus 16), 556, "USB HID: keyboards / mice", cyan
+    Set nk to result of gfx draw dec with (ctx, (px plus 260), 556, (result of mem read u64 with (usbst plus 8)), mint)
+    Run gfx draw str with ctx, (nk plus 8), 556, "/", white
+    Set nm to result of gfx draw dec with (ctx, (nk plus 24), 556, (result of mem read u64 with (usbst plus 16)), mint)
+    Run gfx draw str with ctx, (px plus 16), 580, "USB PCIe / controller / device / CC:", muted
+    Set up to result of gfx draw dec with (ctx, (px plus 330), 580, (result of mem read u64 with (usbst plus 24)), mint)
+    Run gfx draw str with ctx, (up plus 5), 580, "/", muted
+    Set up to result of gfx draw dec with (ctx, (up plus 15), 580, (result of mem read u64 with (usbst plus 32)), mint)
+    Run gfx draw str with ctx, (up plus 5), 580, "/", muted
+    Set up to result of gfx draw dec with (ctx, (up plus 15), 580, (result of mem read u64 with (usbst plus 40)), mint)
+    Run gfx draw str with ctx, (up plus 5), 580, "/", muted
+    Set up to result of gfx draw dec with (ctx, (up plus 15), 580, (result of mem read u64 with (usbst plus 56)), mint)
+
+    # Keep all radio diagnostics visible at 720p as well as full HD.
+    Set diag to result of bss addr plus 29120
+    Set dy to 606
+    Set gap to 22
+    If h is below 760
+        Set dy to 598
+        Set gap to 14
+    End if
+    Run gfx draw str with ctx, (px plus 16), dy, "RX mask:", cyan
+    Set dn to result of gfx draw dec with (ctx, (px plus 100), dy, (result of mem read u64 with (diag plus 80)), mint)
+    Run gfx draw str with ctx, (dn plus 12), dy, "Empty:", muted
+    Set dn to result of gfx draw dec with (ctx, (dn plus 76), dy, (result of mem read u64 with (diag plus 88)), mint)
+    Run gfx draw str with ctx, (dn plus 12), dy, "Errors:", muted
+    Set dn to result of gfx draw dec with (ctx, (dn plus 80), dy, (result of mem read u64 with (diag plus 96)), mint)
+    Increase dy by gap
+    Run gfx draw str with ctx, (px plus 16), dy, "BSSID state:", cyan
+    Set dn to result of gfx draw dec with (ctx, (px plus 132), dy, (result of mem read u64 with (diag plus 120)), mint)
+    Run gfx draw str with ctx, (dn plus 12), dy, "Firmware SSID len:", muted
+    Set dn to result of gfx draw dec with (ctx, (dn plus 172), dy, (result of mem read u64 with (diag plus 128)), mint)
+    Increase dy by gap
+    Run gfx draw str with ctx, (px plus 16), dy, "Radio flag:", cyan
+    Set dn to result of gfx draw dec with (ctx, (px plus 132), dy, (result of mem read u64 with (diag plus 136)), mint)
+    Run gfx draw str with ctx, (dn plus 12), dy, "US country set:", muted
+    Set dn to result of gfx draw dec with (ctx, (dn plus 150), dy, (result of mem read u64 with (diag plus 144)), mint)
+
+    Run ui draw dock with ctx, 4
+    Run gfx present view with ctx
+End definition

@@ -1,0 +1,1937 @@
+# Flow Static Semantic & Type Checker written in Flow
+# Validates types, definite assignment, signatures, returns, and loop controls (F2001-F2004).
+# Types are represented as canonical strings:
+#   "0"=void, "1"=whole, "2"=decimal, "3"=text, "4"=boolean, "5"=nothing,
+#   "6".."10"=flat list of 1..5, "11"=error,
+#   "L:<inner>"=nested/complex list, "M:<k>|<v>"=map, "R:<name>"=record, "C:<name>"=choice
+
+Define build err with code as text and ln as text and cl as text and msg as text returning list of text
+    Return list of text ("ERR", code, ln, cl, msg)
+End definition
+
+Define builtin sig with nm as text returning list of text
+    If nm is "json parse"
+        Return list of text ("3", "3")
+    Otherwise if nm is "json format"
+        Return list of text ("3", "*")
+    Otherwise if nm is "json get"
+        Return list of text ("3", "3", "3")
+    Otherwise if nm is "json valid"
+        Return list of text ("4", "3")
+    Otherwise if nm is "http get"
+        Return list of text ("3", "3")
+    Otherwise if nm is "http get status"
+        Return list of text ("1", "3")
+    Otherwise if nm is "http post"
+        Return list of text ("3", "3", "3")
+    Otherwise if nm is "http request"
+        Return list of text ("3", "3", "3", "3")
+    Otherwise if nm is "http listen"
+        Return list of text ("1", "3")
+    Otherwise if nm is "http server port"
+        Return list of text ("1", "1")
+    Otherwise if nm is "http accept"
+        Return list of text ("1", "1", "1")
+    Otherwise if nm is "http request info"
+        Return list of text ("3", "1")
+    Otherwise if nm is "http respond"
+        Return list of text ("0", "1", "1", "3", "3")
+    Otherwise if nm is "http close"
+        Return list of text ("0", "1")
+    Otherwise if nm is "channel new"
+        Return list of text ("1")
+    Otherwise if nm is "channel send"
+        Return list of text ("0", "1", "3")
+    Otherwise if nm is "channel recv"
+        Return list of text ("3", "1", "1")
+    Otherwise if nm is "channel try recv"
+        Return list of text ("3", "1")
+    Otherwise if nm is "task spawn"
+        Return list of text ("1", "3", "3")
+    Otherwise if nm is "task join"
+        Return list of text ("3", "1", "1")
+    Otherwise if nm is "mem read u8"
+        Return list of text ("1", "1")
+    Otherwise if nm is "mem read u16"
+        Return list of text ("1", "1")
+    Otherwise if nm is "mem read u32"
+        Return list of text ("1", "1")
+    Otherwise if nm is "mem read u64"
+        Return list of text ("1", "1")
+    Otherwise if nm is "mem write u8"
+        Return list of text ("0", "1", "1")
+    Otherwise if nm is "mem write u16"
+        Return list of text ("0", "1", "1")
+    Otherwise if nm is "mem write u32"
+        Return list of text ("0", "1", "1")
+    Otherwise if nm is "mem write u64"
+        Return list of text ("0", "1", "1")
+    Otherwise if nm is "port inb"
+        Return list of text ("1", "1")
+    Otherwise if nm is "port inw"
+        Return list of text ("1", "1")
+    Otherwise if nm is "port inl"
+        Return list of text ("1", "1")
+    Otherwise if nm is "port outb"
+        Return list of text ("0", "1", "1")
+    Otherwise if nm is "port outw"
+        Return list of text ("0", "1", "1")
+    Otherwise if nm is "port outl"
+        Return list of text ("0", "1", "1")
+    Otherwise if nm is "cpu cli"
+        Return list of text ("0")
+    Otherwise if nm is "cpu sti"
+        Return list of text ("0")
+    Otherwise if nm is "cpu hlt"
+        Return list of text ("0")
+    Otherwise if nm is "cpu pause"
+        Return list of text ("0")
+    Otherwise if nm is "cpu rdtsc"
+        Return list of text ("1")
+    Otherwise if nm is "cpu cpuid eax"
+        Return list of text ("1", "1")
+    Otherwise if nm is "cpu cpuid ebx"
+        Return list of text ("1", "1")
+    Otherwise if nm is "cpu cpuid ecx"
+        Return list of text ("1", "1")
+    Otherwise if nm is "cpu cpuid edx"
+        Return list of text ("1", "1")
+    Otherwise if nm is "cpu has rdrand"
+        Return list of text ("1")
+    Otherwise if nm is "cpu has rdseed"
+        Return list of text ("1")
+    Otherwise if nm is "cpu rdrand64"
+        Return list of text ("1")
+    Otherwise if nm is "cpu rdseed64"
+        Return list of text ("1")
+    Otherwise if nm is "band"
+        Return list of text ("1", "1", "1")
+    Otherwise if nm is "bor"
+        Return list of text ("1", "1", "1")
+    Otherwise if nm is "bxor"
+        Return list of text ("1", "1", "1")
+    Otherwise if nm is "bnot"
+        Return list of text ("1", "1")
+    Otherwise if nm is "bshl"
+        Return list of text ("1", "1", "1")
+    Otherwise if nm is "bshr"
+        Return list of text ("1", "1", "1")
+    Otherwise if nm is "bmod"
+        Return list of text ("1", "1", "1")
+    Otherwise if nm is "idiv"
+        Return list of text ("1", "1", "1")
+    Otherwise if nm is "str addr"
+        Return list of text ("1", "3")
+    Otherwise if nm is "bss addr"
+        Return list of text ("1")
+    Otherwise if nm is "image base"
+        Return list of text ("1")
+    Otherwise if nm is "call ptr0"
+        Return list of text ("1", "1")
+    Otherwise if nm is "call ptr1"
+        Return list of text ("1", "1", "1")
+    Otherwise if nm is "call ptr2"
+        Return list of text ("1", "1", "1", "1")
+    Otherwise if nm is "call ptr3"
+        Return list of text ("1", "1", "1", "1", "1")
+    Otherwise if nm is "call ptr4"
+        Return list of text ("1", "1", "1", "1", "1", "1")
+    Otherwise if nm is "call ptr5"
+        Return list of text ("1", "1", "1", "1", "1", "1", "1")
+    Otherwise if nm is "call ptr6"
+        Return list of text ("1", "1", "1", "1", "1", "1", "1", "1")
+    Otherwise if nm is "call sysv1"
+        Return list of text ("1", "1", "1")
+    Otherwise if nm is "arm cntpct"
+        Return list of text ("1")
+    Otherwise if nm is "arm cntfrq"
+        Return list of text ("1")
+    Otherwise if nm is "arm currentel"
+        Return list of text ("1")
+    Otherwise if nm is "arm mpidr"
+        Return list of text ("1")
+    Otherwise if nm is "arm dmb"
+        Return list of text ("0")
+    Otherwise if nm is "arm dsb"
+        Return list of text ("0")
+    Otherwise if nm is "arm isb"
+        Return list of text ("0")
+    Otherwise if nm is "arm wfi"
+        Return list of text ("0")
+    Otherwise if nm is "arm wfe"
+        Return list of text ("0")
+    Otherwise if nm is "arm sev"
+        Return list of text ("0")
+    Otherwise if nm is "arm dc civac"
+        Return list of text ("0", "1")
+    Otherwise if nm is "arm vbar write"
+        Return list of text ("0", "1")
+    Otherwise if nm is "arm sctlr read"
+        Return list of text ("1")
+    Otherwise if nm is "arm ttbr0 write"
+        Return list of text ("0", "1")
+    Otherwise if nm is "arm mair write"
+        Return list of text ("0", "1")
+    Otherwise if nm is "arm tcr write"
+        Return list of text ("0", "1")
+    Otherwise if nm is "arm sctlr write"
+        Return list of text ("0", "1")
+    Otherwise if nm is "arm tlbi all"
+        Return list of text ("0")
+    End if
+    Return list of text ()
+End definition
+
+Define max ver with va as text and vb as text returning text
+    If va is "2" or vb is "2"
+        Return "2"
+    End if
+    If va is "1" or vb is "1"
+        Return "1"
+    End if
+    Return "0"
+End definition
+
+Define ty ch with b as whole number returning text
+    If b is 76
+        Return "L"
+    Otherwise if b is 77
+        Return "M"
+    Otherwise if b is 82
+        Return "R"
+    Otherwise if b is 67
+        Return "C"
+    Otherwise if b is 58
+        Return ":"
+    Otherwise if b is 124
+        Return "|"
+    Otherwise if b is 32
+        Return " "
+    Otherwise if b is 95
+        Return "_"
+    End if
+    Return result of lower ascii char with (b)
+End definition
+
+Define ty slice with s as text and start idx as whole number and hi idx as whole number returning text
+    Set out to ""
+    Set i to start idx
+    While i is at most hi idx
+        Set out to out followed by result of ty ch with (byte i of s)
+        Increase i by 1
+    End while
+    Return out
+End definition
+
+Define ty seq chk with t as text returning boolean
+    If t is "6" or t is "7" or t is "8" or t is "9" or t is "10"
+        Return true
+    End if
+    If length of t is at least 3 and byte 1 of t is 76 and byte 2 of t is 58
+        Return true
+    End if
+    Return false
+End definition
+
+Define ty seq elem with t as text returning text
+    If t is "6"
+        Return "1"
+    Otherwise if t is "7"
+        Return "2"
+    Otherwise if t is "8"
+        Return "3"
+    Otherwise if t is "9"
+        Return "4"
+    Otherwise if t is "10"
+        Return "5"
+    End if
+    Return result of ty slice with (t, 3, length of t)
+End definition
+
+Define ty seq wrap with inner as text returning text
+    If inner is "1"
+        Return "6"
+    Otherwise if inner is "2"
+        Return "7"
+    Otherwise if inner is "3"
+        Return "8"
+    Otherwise if inner is "4"
+        Return "9"
+    Otherwise if inner is "5"
+        Return "10"
+    End if
+    Return "L:" followed by inner
+End definition
+
+Define ty map chk with t as text returning boolean
+    Return length of t is at least 5 and byte 1 of t is 77 and byte 2 of t is 58
+End definition
+
+Define ty map bar with t as text returning whole number
+    Set n to length of t
+    Set i to 3
+    While i is at most n
+        If byte i of t is 124
+            Return i
+        End if
+        Increase i by 1
+    End while
+    Return 0
+End definition
+
+Define ty map key with t as text returning text
+    Set p to result of ty map bar with (t)
+    Return result of ty slice with (t, 3, p minus 1)
+End definition
+
+Define ty map val with t as text returning text
+    Set p to result of ty map bar with (t)
+    Return result of ty slice with (t, p plus 1, length of t)
+End definition
+
+Define ty map key ok with t as text returning boolean
+    If t is "1" or t is "2" or t is "3" or t is "4"
+        Return true
+    End if
+    If length of t is at least 3 and byte 1 of t is 67 and byte 2 of t is 58
+        Return true
+    End if
+    Return false
+End definition
+
+Define ty ver with t as text returning text
+    If t is "0" or t is "1" or t is "2" or t is "3" or t is "4" or t is "5"
+        Return "0"
+    End if
+    If t is "6" or t is "7" or t is "8" or t is "9" or t is "10"
+        Return "1"
+    End if
+    Return "2"
+End definition
+
+Define ty resolve with t as text and sig names as list of text returning text
+    If length of t is at least 3 and byte 1 of t is 85 and byte 2 of t is 58
+        Set nm to result of ty slice with (t, 3, length of t)
+        If result of find str with (sig names, "@R:" followed by nm) is not 0
+            Return "R:" followed by nm
+        End if
+        If result of find str with (sig names, "@C:" followed by nm) is not 0
+            Return "C:" followed by nm
+        End if
+        Return ""
+    End if
+    If length of t is at least 3 and byte 1 of t is 76 and byte 2 of t is 58
+        Set inner to result of ty resolve with (result of ty slice with (t, 3, length of t), sig names)
+        If length of inner is 0
+            Return ""
+        End if
+        Return result of ty seq wrap with (inner)
+    End if
+    If length of t is at least 5 and byte 1 of t is 77 and byte 2 of t is 58
+        Set rk to result of ty resolve with (result of ty map key with (t), sig names)
+        Set rv to result of ty resolve with (result of ty map val with (t), sig names)
+        If length of rk is 0 or length of rv is 0
+            Return ""
+        End if
+        Return "M:" followed by rk followed by "|" followed by rv
+    End if
+    Return t
+End definition
+
+Define ty rec has cycle with cur rec as text and target as text and sig names as list of text and sig pstart as list of whole number and sig pcount as list of whole number and sig ptys as list of text and depth as whole number returning boolean
+    If depth is greater than 32
+        Return true
+    End if
+    Set ridx to result of find str with (sig names, "@R:" followed by cur rec)
+    If ridx is 0
+        Return false
+    End if
+    Set pbase to item ridx of sig pstart
+    Set pcnt to item ridx of sig pcount
+    Set i to 0
+    While i is below pcnt
+        Set fty to item (pbase plus i plus 1) of sig ptys
+        If length of fty is at least 3 and byte 1 of fty is 82 and byte 2 of fty is 58
+            Set nxt rec to result of ty slice with (fty, 3, length of fty)
+            If nxt rec is target
+                Return true
+            End if
+            If result of ty rec has cycle with (nxt rec, target, sig names, sig pstart, sig pcount, sig ptys, depth plus 1)
+                Return true
+            End if
+        End if
+        Increase i by 2
+    End while
+    Return false
+End definition
+
+Define ty numeric str with t as text returning boolean
+    Return t is "1" or t is "2"
+End definition
+
+Define ty compat str with actual as text and want as text returning boolean
+    If actual is want
+        Return true
+    End if
+    If actual is "1" and want is "2"
+        Return true
+    End if
+    Return false
+End definition
+
+Define find str with items as list of text and target as text returning whole number
+    Set cnt to length of items
+    Set idx to 1
+    While idx is at most cnt
+        If item idx of items is target
+            Return idx
+        End if
+        Increase idx by 1
+    End while
+    Return 0
+End definition
+
+Define jump expr with ir as list of text and start as whole number returning whole number
+    Set cur to start
+    Set need to 1
+    While need is greater than 0
+        Set tag to item cur of ir
+        Decrease need by 1
+        If tag is "E_WHL" or tag is "E_DEC" or tag is "E_RD"
+            Increase cur by 4
+        Otherwise if tag is "E_TXT"
+            Increase cur by 5
+        Otherwise if tag is "E_TRU" or tag is "E_FLS" or tag is "E_NTH"
+            Increase cur by 3
+        Otherwise if tag is "E_CALL" or tag is "E_LIST" or tag is "E_REC_NEW"
+            Set acnt to result of parse int str with (item (cur plus 4) of ir)
+            Increase cur by 5
+            Increase need by acnt
+        Otherwise if tag is "E_REC_FLD"
+            Increase cur by 2
+            Increase need by 1
+        Otherwise if tag is "E_FIELD"
+            Increase cur by 4
+            Increase need by 1
+        Otherwise if tag is "E_CHOICE"
+            Increase cur by 5
+        Otherwise if tag is "E_QCALL"
+            Set acnt to result of parse int str with (item (cur plus 5) of ir)
+            Increase cur by 6
+            Increase need by acnt
+        Otherwise if tag is "E_MAP"
+            Set pcnt to result of parse int str with (item (cur plus 5) of ir)
+            Increase cur by 6
+            Increase need by (pcnt multiplied by 2)
+        Otherwise if tag is "E_ITEM" or tag is "E_BYTE" or tag is "E_MAP_GET" or tag is "E_MAP_HAS"
+            Increase cur by 3
+            Increase need by 2
+        Otherwise if tag is "E_LEN" or tag is "E_COUNT"
+            Increase cur by 3
+            Increase need by 1
+        Otherwise if tag is "E_OP"
+            Set opc to item (cur plus 3) of ir
+            Increase cur by 4
+            If opc is "18"
+                Increase need by 1
+            Otherwise
+                Increase need by 2
+            End if
+        End if
+    End while
+    Return cur
+End definition
+
+Define jump block with ir as list of text and start as whole number returning whole number
+    Set cur to start
+    Set scnt to result of parse int str with (item (cur plus 1) of ir)
+    Increase cur by 2
+    Set pending to list of whole number (scnt)
+    While length of pending is greater than 0
+        Set top idx to length of pending
+        Set rem to item top idx of pending
+        Set fresh to list of whole number ()
+        Set k to 1
+        While k is below top idx
+            Append item k of pending to fresh
+            Increase k by 1
+        End while
+        If rem is 0
+            Set pending to fresh
+            Continue
+        End if
+        If rem is greater than 0
+            Append (rem minus 1) to fresh
+            Set pending to fresh
+            Set tag to item cur of ir
+            If tag is "S_SAY" or tag is "S_RETV"
+                Set cur to result of jump expr with (ir, cur plus 3)
+            Otherwise if tag is "S_SET"
+                Set cur to result of jump expr with (ir, cur plus 5)
+            Otherwise if tag is "S_ASK"
+                Increase cur by 7
+            Otherwise if tag is "S_IF"
+                Set acnt to result of parse int str with (item (cur plus 3) of ir)
+                Increase cur by 4
+                Append (0 minus acnt) to pending
+            Otherwise if tag is "S_REP" or tag is "S_WHL"
+                Set cur to result of jump expr with (ir, cur plus 3)
+                Set bcnt to result of parse int str with (item (cur plus 1) of ir)
+                Increase cur by 2
+                Append bcnt to pending
+            Otherwise if tag is "S_FOREACH"
+                Set cur to result of jump expr with (ir, cur plus 4)
+                Set bcnt to result of parse int str with (item (cur plus 1) of ir)
+                Increase cur by 2
+                Append bcnt to pending
+            Otherwise if tag is "S_SET_ENTRY"
+                Set cur to result of jump expr with (ir, cur plus 4)
+                Set cur to result of jump expr with (ir, cur)
+            Otherwise if tag is "S_REM_ENTRY"
+                Set cur to result of jump expr with (ir, cur plus 4)
+            Otherwise if tag is "S_RUN"
+                Set acnt to result of parse int str with (item (cur plus 4) of ir)
+                Increase cur by 5
+                Repeat acnt times
+                    Set cur to result of jump expr with (ir, cur)
+                End repeat
+            Otherwise if tag is "S_RET" or tag is "S_BRK" or tag is "S_CNT" or tag is "S_HLT"
+                Increase cur by 3
+            Otherwise if tag is "S_APP"
+                Set cur to result of jump expr with (ir, cur plus 4)
+            Otherwise if tag is "S_SET_FIELD"
+                Set cur to result of jump expr with (ir, cur plus 5)
+            Otherwise if tag is "S_FAIL"
+                Set cur to result of jump expr with (ir, cur plus 3)
+                Set cur to result of jump expr with (ir, cur)
+            Otherwise if tag is "S_MATCH"
+                Set cur to result of jump expr with (ir, cur plus 3)
+                Set macnt to result of parse int str with (item (cur plus 1) of ir)
+                Increase cur by 2
+                Repeat macnt times
+                    Increase cur by 2
+                    Set cur to result of jump block with (ir, cur)
+                End repeat
+                Set has oth to item (cur plus 1) of ir
+                Increase cur by 2
+                If has oth is "1"
+                    Set cur to result of jump block with (ir, cur)
+                End if
+            Otherwise if tag is "S_TRY"
+                Set cur to result of jump block with (ir, cur plus 3)
+                Increase cur by 2
+                Set cur to result of jump block with (ir, cur)
+            Otherwise if tag is "S_QRUN"
+                Set acnt to result of parse int str with (item (cur plus 5) of ir)
+                Increase cur by 6
+                Repeat acnt times
+                    Set cur to result of jump expr with (ir, cur)
+                End repeat
+            End if
+        Otherwise
+            Set rem arms to 0 minus rem
+            If rem arms is greater than 1
+                Append (0 minus (rem arms minus 1)) to fresh
+            End if
+            Set pending to fresh
+            Set hasc to item (cur plus 1) of ir
+            Increase cur by 2
+            If hasc is "1"
+                Set cur to result of jump expr with (ir, cur)
+            End if
+            Set bcnt to result of parse int str with (item (cur plus 1) of ir)
+            Increase cur by 2
+            Append bcnt to pending
+        End if
+    End while
+    Return cur
+End definition
+
+Define check expr with ir as list of text and start as whole number and sig names as list of text and sig res as list of text and sig pstart as list of whole number and sig pcount as list of whole number and sig ptys as list of text and var names as list of text and var tys as list of text and ready names as list of text returning list of text
+    Set tag to item start of ir
+    Set ln to item (start plus 1) of ir
+    Set cl to item (start plus 2) of ir
+    If tag is "E_WHL"
+        Return list of text ("OK", "" followed by (start plus 4), "1", "0")
+    End if
+    If tag is "E_DEC"
+        Return list of text ("OK", "" followed by (start plus 4), "2", "0")
+    End if
+    If tag is "E_TXT"
+        Return list of text ("OK", "" followed by (start plus 5), "3", "0")
+    End if
+    If tag is "E_TRU" or tag is "E_FLS"
+        Return list of text ("OK", "" followed by (start plus 3), "4", "0")
+    End if
+    If tag is "E_NTH"
+        Return list of text ("OK", "" followed by (start plus 3), "5", "0")
+    End if
+    If tag is "E_RD"
+        Set nm to item (start plus 3) of ir
+        If result of find str with (ready names, nm) is 0
+            Return result of build err with ("2002", ln, cl, "Variable needs a value on every path before this read")
+        End if
+        Set vi to result of find str with (var names, nm)
+        Set vt to item vi of var tys
+        Return list of text ("OK", "" followed by (start plus 4), vt, "0")
+    End if
+    If tag is "E_CALL"
+        Set nm to item (start plus 3) of ir
+        Set acnt to result of parse int str with (item (start plus 4) of ir)
+        Set si to result of find str with (sig names, nm)
+        If si is 0
+            Set bsig to result of builtin sig with (nm)
+            If length of bsig is 0
+                Return result of build err with ("2003", ln, cl, "Unknown definition")
+            End if
+            Set brty to item 1 of bsig
+            Set bpcnt to (length of bsig) minus 1
+            If brty is "0" or acnt is not bpcnt
+                Return result of build err with ("2003", ln, cl, "Function call signature mismatch")
+            End if
+            Set cur to start plus 5
+            Set ucoll to "0"
+            Set ai to 0
+            While ai is below acnt
+                Set arg ln to item (cur plus 1) of ir
+                Set arg cl to item (cur plus 2) of ir
+                Set er to result of check expr with (ir, cur, sig names, sig res, sig pstart, sig pcount, sig ptys, var names, var tys, ready names)
+                If item 1 of er is "ERR"
+                    Return er
+                End if
+                Set cur to result of parse int str with (item 2 of er)
+                Set aty to item 3 of er
+                Set ucoll to result of max ver with (ucoll, item 4 of er)
+                Set wty to item (ai plus 2) of bsig
+                If wty is not "*" and not result of ty compat str with (aty, wty)
+                    Return result of build err with ("2001", arg ln, arg cl, "Incompatible argument type")
+                End if
+                Increase ai by 1
+            End while
+            Return list of text ("OK", "" followed by cur, brty, ucoll)
+        End if
+        Set rty to item si of sig res
+        Set pcnt to item si of sig pcount
+        If rty is "0" or acnt is not pcnt
+            Return result of build err with ("2003", ln, cl, "Function call signature mismatch")
+        End if
+        Set pbase to item si of sig pstart
+        Set cur to start plus 5
+        Set ucoll to result of ty ver with (rty)
+        Set ai to 0
+        While ai is below acnt
+            Set arg ln to item (cur plus 1) of ir
+            Set arg cl to item (cur plus 2) of ir
+            Set er to result of check expr with (ir, cur, sig names, sig res, sig pstart, sig pcount, sig ptys, var names, var tys, ready names)
+            If item 1 of er is "ERR"
+                Return er
+            End if
+            Set cur to result of parse int str with (item 2 of er)
+            Set aty to item 3 of er
+            Set ucoll to result of max ver with (ucoll, item 4 of er)
+            Set wty to item (pbase plus ai) of sig ptys
+            If not result of ty compat str with (aty, wty)
+                Return result of build err with ("2001", arg ln, arg cl, "Incompatible argument type")
+            End if
+            Increase ai by 1
+        End while
+        Return list of text ("OK", "" followed by cur, rty, ucoll)
+    End if
+    If tag is "E_LIST"
+        Set ety to item (start plus 3) of ir
+        Set icnt to result of parse int str with (item (start plus 4) of ir)
+        Set res ty to result of ty seq wrap with (ety)
+        Set ucoll to result of max ver with ("1", result of ty ver with (res ty))
+        Set cur to start plus 5
+        Repeat icnt times
+            Set elem ln to item (cur plus 1) of ir
+            Set elem cl to item (cur plus 2) of ir
+            Set er to result of check expr with (ir, cur, sig names, sig res, sig pstart, sig pcount, sig ptys, var names, var tys, ready names)
+            If item 1 of er is "ERR"
+                Return er
+            End if
+            Set cur to result of parse int str with (item 2 of er)
+            Set aty to item 3 of er
+            Set ucoll to result of max ver with (ucoll, item 4 of er)
+            If not result of ty compat str with (aty, ety)
+                Return result of build err with ("2001", elem ln, elem cl, "List element type mismatch")
+            End if
+        End repeat
+        Return list of text ("OK", "" followed by cur, res ty, ucoll)
+    End if
+    If tag is "E_MAP"
+        Set kty to item (start plus 3) of ir
+        Set vty to item (start plus 4) of ir
+        Set pcnt to result of parse int str with (item (start plus 5) of ir)
+        If not result of ty map key ok with (kty)
+            Return result of build err with ("2001", ln, cl, "Map key must be whole, decimal, text, boolean, or choice")
+        End if
+        Set cur to start plus 6
+        Repeat pcnt times
+            Set kln to item (cur plus 1) of ir
+            Set kcl to item (cur plus 2) of ir
+            Set ker to result of check expr with (ir, cur, sig names, sig res, sig pstart, sig pcount, sig ptys, var names, var tys, ready names)
+            If item 1 of ker is "ERR"
+                Return ker
+            End if
+            Set cur to result of parse int str with (item 2 of ker)
+            If not result of ty compat str with (item 3 of ker, kty)
+                Return result of build err with ("2001", kln, kcl, "Map key type mismatch")
+            End if
+            Set vln to item (cur plus 1) of ir
+            Set vcl to item (cur plus 2) of ir
+            Set ver to result of check expr with (ir, cur, sig names, sig res, sig pstart, sig pcount, sig ptys, var names, var tys, ready names)
+            If item 1 of ver is "ERR"
+                Return ver
+            End if
+            Set cur to result of parse int str with (item 2 of ver)
+            If not result of ty compat str with (item 3 of ver, vty)
+                Return result of build err with ("2001", vln, vcl, "Map value type mismatch")
+            End if
+        End repeat
+        Return list of text ("OK", "" followed by cur, "M:" followed by kty followed by "|" followed by vty, "2")
+    End if
+    If tag is "E_MAP_GET" or tag is "E_MAP_HAS"
+        Set kln to item (start plus 4) of ir
+        Set kcl to item (start plus 5) of ir
+        Set er1 to result of check expr with (ir, start plus 3, sig names, sig res, sig pstart, sig pcount, sig ptys, var names, var tys, ready names)
+        If item 1 of er1 is "ERR"
+            Return er1
+        End if
+        Set cur to result of parse int str with (item 2 of er1)
+        Set kty to item 3 of er1
+        Set mln to item (cur plus 1) of ir
+        Set mcl to item (cur plus 2) of ir
+        Set er2 to result of check expr with (ir, cur, sig names, sig res, sig pstart, sig pcount, sig ptys, var names, var tys, ready names)
+        If item 1 of er2 is "ERR"
+            Return er2
+        End if
+        Set cur to result of parse int str with (item 2 of er2)
+        Set mty to item 3 of er2
+        If not result of ty map chk with (mty)
+            Return result of build err with ("2001", mln, mcl, "Expected a map")
+        End if
+        If not result of ty compat str with (kty, result of ty map key with (mty))
+            Return result of build err with ("2001", kln, kcl, "Map key type mismatch")
+        End if
+        If tag is "E_MAP_HAS"
+            Return list of text ("OK", "" followed by cur, "4", "2")
+        End if
+        Return list of text ("OK", "" followed by cur, result of ty map val with (mty), "2")
+    End if
+    If tag is "E_COUNT"
+        Set er1 to result of check expr with (ir, start plus 3, sig names, sig res, sig pstart, sig pcount, sig ptys, var names, var tys, ready names)
+        If item 1 of er1 is "ERR"
+            Return er1
+        End if
+        Set cur to result of parse int str with (item 2 of er1)
+        Set tty to item 3 of er1
+        If not result of ty map chk with (tty) and not result of ty seq chk with (tty)
+            Return result of build err with ("2001", ln, cl, "Expected a map or list")
+        End if
+        Return list of text ("OK", "" followed by cur, "1", "2")
+    End if
+    If tag is "E_ITEM"
+        Set idx ln to item (start plus 4) of ir
+        Set idx cl to item (start plus 5) of ir
+        Set er1 to result of check expr with (ir, start plus 3, sig names, sig res, sig pstart, sig pcount, sig ptys, var names, var tys, ready names)
+        If item 1 of er1 is "ERR"
+            Return er1
+        End if
+        Set cur to result of parse int str with (item 2 of er1)
+        Set ity to item 3 of er1
+        Set ucoll to result of max ver with ("1", item 4 of er1)
+        If not result of ty compat str with (ity, "1")
+            Return result of build err with ("2001", idx ln, idx cl, "List index must be a whole number")
+        End if
+        Set lst ln to item (cur plus 1) of ir
+        Set lst cl to item (cur plus 2) of ir
+        Set er2 to result of check expr with (ir, cur, sig names, sig res, sig pstart, sig pcount, sig ptys, var names, var tys, ready names)
+        If item 1 of er2 is "ERR"
+            Return er2
+        End if
+        Set cur to result of parse int str with (item 2 of er2)
+        Set lty to item 3 of er2
+        Set ucoll to result of max ver with (ucoll, item 4 of er2)
+        If not result of ty seq chk with (lty)
+            Return result of build err with ("2001", lst ln, lst cl, "Item target must be a list")
+        End if
+        Set res ty to result of ty seq elem with (lty)
+        Set ucoll to result of max ver with (ucoll, result of ty ver with (lty))
+        Return list of text ("OK", "" followed by cur, res ty, ucoll)
+    End if
+    If tag is "E_LEN"
+        Set er1 to result of check expr with (ir, start plus 3, sig names, sig res, sig pstart, sig pcount, sig ptys, var names, var tys, ready names)
+        If item 1 of er1 is "ERR"
+            Return er1
+        End if
+        Set cur to result of parse int str with (item 2 of er1)
+        Set tty to item 3 of er1
+        If tty is not "3" and not result of ty seq chk with (tty)
+            Return result of build err with ("2001", ln, cl, "Expected a list or text")
+        End if
+        Set ucoll to result of max ver with ("1", item 4 of er1)
+        Set ucoll to result of max ver with (ucoll, result of ty ver with (tty))
+        Return list of text ("OK", "" followed by cur, "1", ucoll)
+    End if
+    If tag is "E_BYTE"
+        Set idx ln to item (start plus 4) of ir
+        Set idx cl to item (start plus 5) of ir
+        Set er1 to result of check expr with (ir, start plus 3, sig names, sig res, sig pstart, sig pcount, sig ptys, var names, var tys, ready names)
+        If item 1 of er1 is "ERR"
+            Return er1
+        End if
+        Set cur to result of parse int str with (item 2 of er1)
+        Set ity to item 3 of er1
+        Set ucoll to result of max ver with ("1", item 4 of er1)
+        If not result of ty compat str with (ity, "1")
+            Return result of build err with ("2001", idx ln, idx cl, "Byte index must be a whole number")
+        End if
+        Set txt ln to item (cur plus 1) of ir
+        Set txt cl to item (cur plus 2) of ir
+        Set er2 to result of check expr with (ir, cur, sig names, sig res, sig pstart, sig pcount, sig ptys, var names, var tys, ready names)
+        If item 1 of er2 is "ERR"
+            Return er2
+        End if
+        Set cur to result of parse int str with (item 2 of er2)
+        Set tty to item 3 of er2
+        Set ucoll to result of max ver with (ucoll, item 4 of er2)
+        If not result of ty compat str with (tty, "3")
+            Return result of build err with ("2001", txt ln, txt cl, "Byte target must be text")
+        End if
+        Return list of text ("OK", "" followed by cur, "1", ucoll)
+    End if
+    If tag is "E_REC_NEW"
+        Set rnm to item (start plus 3) of ir
+        Set fcnt to result of parse int str with (item (start plus 4) of ir)
+        Set ridx to result of find str with (sig names, "@R:" followed by rnm)
+        If ridx is 0
+            Return result of build err with ("2001", ln, cl, "Unknown record type")
+        End if
+        Set pbase to item ridx of sig pstart
+        Set dcnt2 to item ridx of sig pcount
+        Set cur to start plus 5
+        Set seen f to list of text ()
+        Repeat fcnt times
+            Set fnm to item (cur plus 1) of ir
+            If result of find str with (seen f, fnm) is not 0
+                Return result of build err with ("2003", ln, cl, "Duplicate field in record construction")
+            End if
+            Append fnm to seen f
+            Set want fty to ""
+            Set fi to 0
+            While fi is below dcnt2
+                If item (pbase plus fi) of sig ptys is fnm
+                    Set want fty to item (pbase plus fi plus 1) of sig ptys
+                    Break
+                End if
+                Increase fi by 2
+            End while
+            If length of want fty is 0
+                Return result of build err with ("2001", ln, cl, "Unknown field for record")
+            End if
+            Set fer to result of check expr with (ir, cur plus 2, sig names, sig res, sig pstart, sig pcount, sig ptys, var names, var tys, ready names)
+            If item 1 of fer is "ERR"
+                Return fer
+            End if
+            Set cur to result of parse int str with (item 2 of fer)
+            If not result of ty compat str with (item 3 of fer, want fty)
+                Return result of build err with ("2001", ln, cl, "Record field value type mismatch")
+            End if
+        End repeat
+        If length of seen f multiplied by 2 is not dcnt2
+            Return result of build err with ("2001", ln, cl, "Missing required field in record construction")
+        End if
+        Return list of text ("OK", "" followed by cur, "R:" followed by rnm, "2")
+    End if
+    If tag is "E_FIELD"
+        Set fnm to item (start plus 3) of ir
+        Set ter to result of check expr with (ir, start plus 4, sig names, sig res, sig pstart, sig pcount, sig ptys, var names, var tys, ready names)
+        If item 1 of ter is "ERR"
+            Return ter
+        End if
+        Set cur to result of parse int str with (item 2 of ter)
+        Set tty to item 3 of ter
+        If tty is "11"
+            If fnm is "code" or fnm is "message"
+                Return list of text ("OK", "" followed by cur, "3", "2")
+            End if
+            Return result of build err with ("2001", ln, cl, "Error only has fields 'code' and 'message'")
+        End if
+        If length of tty is at least 3 and byte 1 of tty is 82 and byte 2 of tty is 58
+            Set rnm to result of ty slice with (tty, 3, length of tty)
+            Set ridx to result of find str with (sig names, "@R:" followed by rnm)
+            If ridx is 0
+                Return result of build err with ("2001", ln, cl, "Unknown record type")
+            End if
+            Set pbase to item ridx of sig pstart
+            Set dcnt2 to item ridx of sig pcount
+            Set fi to 0
+            While fi is below dcnt2
+                If item (pbase plus fi) of sig ptys is fnm
+                    Return list of text ("OK", "" followed by cur, item (pbase plus fi plus 1) of sig ptys, "2")
+                End if
+                Increase fi by 2
+            End while
+            Return result of build err with ("2001", ln, cl, "Unknown field on record")
+        End if
+        Return result of build err with ("2001", ln, cl, "Field access requires a record or error")
+    End if
+    If tag is "E_CHOICE"
+        Set cnm to item (start plus 3) of ir
+        Set vnm to item (start plus 4) of ir
+        Set cidx to result of find str with (sig names, "@C:" followed by cnm)
+        If cidx is 0
+            Return result of build err with ("2001", ln, cl, "Unknown choice type")
+        End if
+        Set pbase to item cidx of sig pstart
+        Set vcnt to item cidx of sig pcount
+        Set found v to false
+        Set vi to 0
+        While vi is below vcnt
+            If item (pbase plus vi) of sig ptys is vnm
+                Set found v to true
+                Break
+            End if
+            Increase vi by 1
+        End while
+        If not found v
+            Return result of build err with ("2001", ln, cl, "Unknown variant for choice")
+        End if
+        Return list of text ("OK", "" followed by (start plus 5), "C:" followed by cnm, "2")
+    End if
+    If tag is "E_OP"
+        Set opc to result of parse int str with (item (start plus 3) of ir)
+        Set er1 to result of check expr with (ir, start plus 4, sig names, sig res, sig pstart, sig pcount, sig ptys, var names, var tys, ready names)
+        If item 1 of er1 is "ERR"
+            Return er1
+        End if
+        Set cur to result of parse int str with (item 2 of er1)
+        Set aty to item 3 of er1
+        Set ucoll to item 4 of er1
+        Set bty to aty
+        If opc is not 18
+            Set er2 to result of check expr with (ir, cur, sig names, sig res, sig pstart, sig pcount, sig ptys, var names, var tys, ready names)
+            If item 1 of er2 is "ERR"
+                Return er2
+            End if
+            Set cur to result of parse int str with (item 2 of er2)
+            Set bty to item 3 of er2
+            Set ucoll to result of max ver with (ucoll, item 4 of er2)
+        End if
+        If opc is 25
+            Return list of text ("OK", "" followed by cur, "3", ucoll)
+        End if
+        If opc is 16 or opc is 17 or opc is 18
+            If aty is not "4" or bty is not "4"
+                Return result of build err with ("2001", ln, cl, "Logical operator needs boolean operands")
+            End if
+            Return list of text ("OK", "" followed by cur, "4", ucoll)
+        End if
+        If (opc is 19 or opc is 20) and aty is bty
+            Return list of text ("OK", "" followed by cur, "4", ucoll)
+        End if
+        If not result of ty numeric str with (aty) or not result of ty numeric str with (bty)
+            Return result of build err with ("2001", ln, cl, "Operator needs numeric operands")
+        End if
+        If opc is at least 19 and opc is at most 24
+            Return list of text ("OK", "" followed by cur, "4", ucoll)
+        End if
+        If opc is 29
+            Return list of text ("OK", "" followed by cur, "2", ucoll)
+        End if
+        If aty is "2" or bty is "2"
+            Return list of text ("OK", "" followed by cur, "2", ucoll)
+        End if
+        Return list of text ("OK", "" followed by cur, "1", ucoll)
+    End if
+    Return result of build err with ("4001", ln, cl, "Unknown IR expression tag")
+End definition
+
+Define check block with ir as list of text and start as whole number and sig names as list of text and sig res as list of text and sig pstart as list of whole number and sig pcount as list of whole number and sig ptys as list of text and in vnames as list of text and in vtys as list of text and in ready as list of text and res mode as whole number and res ty as text and in cycling as boolean returning list of text
+    # Returns ("OK", next_cur, falls, ucoll, vcnt, <vname, vty>..., rcnt, <ready>..., <patch_ir_idx, resolved_ty>...)
+    Set vnames to list of text ()
+    Set vtys to list of text ()
+    Set vi to 1
+    While vi is at most length of in vnames
+        Append item vi of in vnames to vnames
+        Append item vi of in vtys to vtys
+        Increase vi by 1
+    End while
+    Set ready to list of text ()
+    Set ri to 1
+    While ri is at most length of in ready
+        Append item ri of in ready to ready
+        Increase ri by 1
+    End while
+    Set scnt to result of parse int str with (item (start plus 1) of ir)
+    Set cur to start plus 2
+    Set falls to true
+    Set ucoll to "0"
+    Set patches to list of text ()
+    Repeat scnt times
+        Set tag to item cur of ir
+        Set ln to item (cur plus 1) of ir
+        Set cl to item (cur plus 2) of ir
+        If tag is "S_SAY"
+            Set es to cur plus 3
+            Set er to result of check expr with (ir, es, sig names, sig res, sig pstart, sig pcount, sig ptys, vnames, vtys, ready)
+            If item 1 of er is "ERR"
+                Return er
+            End if
+            Set cur to result of parse int str with (item 2 of er)
+            Set ucoll to result of max ver with (ucoll, item 4 of er)
+        Otherwise if tag is "S_SET"
+            Set nm to item (cur plus 3) of ir
+            Set ty slot to cur plus 4
+            Set ann to item ty slot of ir
+            Set es to cur plus 5
+            Set er to result of check expr with (ir, es, sig names, sig res, sig pstart, sig pcount, sig ptys, vnames, vtys, ready)
+            If item 1 of er is "ERR"
+                Return er
+            End if
+            Set cur to result of parse int str with (item 2 of er)
+            Set actual to item 3 of er
+            Set ucoll to result of max ver with (ucoll, item 4 of er)
+            Set found vi to result of find str with (vnames, nm)
+            Set dest ty to actual
+            If found vi is 0
+                If ann is not "0"
+                    Set dest ty to ann
+                End if
+                Append nm to vnames
+                Append dest ty to vtys
+            Otherwise
+                Set dest ty to item found vi of vtys
+                If ann is not "0" and ann is not dest ty
+                    Return result of build err with ("2001", ln, cl, "Conflicting annotation")
+                End if
+            End if
+            If not result of ty compat str with (actual, dest ty)
+                Return result of build err with ("2001", ln, cl, "Incompatible assignment type")
+            End if
+            Set ucoll to result of max ver with (ucoll, result of ty ver with (dest ty))
+            If result of find str with (ready, nm) is 0
+                Append nm to ready
+            End if
+            Append ("" followed by ty slot) to patches
+            Append dest ty to patches
+        Otherwise if tag is "S_ASK"
+            Set nm to item (cur plus 5) of ir
+            Set aty to item (cur plus 6) of ir
+            If result of ty seq chk with (aty) or result of ty map chk with (aty)
+                Return result of build err with ("2001", ln, cl, "Input must be a scalar type")
+            End if
+            Set found vi to result of find str with (vnames, nm)
+            If found vi is 0
+                Append nm to vnames
+                Append aty to vtys
+            Otherwise if item found vi of vtys is not aty
+                Return result of build err with ("2001", ln, cl, "Conflicting input variable type")
+            End if
+            If result of find str with (ready, nm) is 0
+                Append nm to ready
+            End if
+            Increase cur by 7
+        Otherwise if tag is "S_APP"
+            Set nm to item (cur plus 3) of ir
+            If result of find str with (ready, nm) is 0
+                Return result of build err with ("2002", ln, cl, "Variable needs a value before append")
+            End if
+            Set found vi to result of find str with (vnames, nm)
+            Set lty to item found vi of vtys
+            If not result of ty seq chk with (lty)
+                Return result of build err with ("2001", ln, cl, "Append target must be a list")
+            End if
+            Set es to cur plus 4
+            Set eln to item (es plus 1) of ir
+            Set ecl to item (es plus 2) of ir
+            Set er to result of check expr with (ir, es, sig names, sig res, sig pstart, sig pcount, sig ptys, vnames, vtys, ready)
+            If item 1 of er is "ERR"
+                Return er
+            End if
+            Set cur to result of parse int str with (item 2 of er)
+            Set aty to item 3 of er
+            Set ucoll to result of max ver with (ucoll, "1")
+            Set ucoll to result of max ver with (ucoll, item 4 of er)
+            Set ucoll to result of max ver with (ucoll, result of ty ver with (lty))
+            If not result of ty compat str with (aty, result of ty seq elem with (lty))
+                Return result of build err with ("2001", eln, ecl, "Append element type mismatch")
+            End if
+        Otherwise if tag is "S_SET_ENTRY"
+            Set nm to item (cur plus 3) of ir
+            If result of find str with (ready, nm) is 0
+                Return result of build err with ("2002", ln, cl, "Map variable needs a value before Set entry")
+            End if
+            Set found vi to result of find str with (vnames, nm)
+            Set mty to item found vi of vtys
+            If not result of ty map chk with (mty)
+                Return result of build err with ("2001", ln, cl, "Set entry target must be a map")
+            End if
+            Set ker to result of check expr with (ir, cur plus 4, sig names, sig res, sig pstart, sig pcount, sig ptys, vnames, vtys, ready)
+            If item 1 of ker is "ERR"
+                Return ker
+            End if
+            Set cur to result of parse int str with (item 2 of ker)
+            If not result of ty compat str with (item 3 of ker, result of ty map key with (mty))
+                Return result of build err with ("2001", ln, cl, "Map key type mismatch")
+            End if
+            Set ver to result of check expr with (ir, cur, sig names, sig res, sig pstart, sig pcount, sig ptys, vnames, vtys, ready)
+            If item 1 of ver is "ERR"
+                Return ver
+            End if
+            Set cur to result of parse int str with (item 2 of ver)
+            If not result of ty compat str with (item 3 of ver, result of ty map val with (mty))
+                Return result of build err with ("2001", ln, cl, "Map value type mismatch")
+            End if
+            Set ucoll to "2"
+        Otherwise if tag is "S_REM_ENTRY"
+            Set nm to item (cur plus 3) of ir
+            If result of find str with (ready, nm) is 0
+                Return result of build err with ("2002", ln, cl, "Map variable needs a value before Remove entry")
+            End if
+            Set found vi to result of find str with (vnames, nm)
+            Set mty to item found vi of vtys
+            If not result of ty map chk with (mty)
+                Return result of build err with ("2001", ln, cl, "Remove entry target must be a map")
+            End if
+            Set ker to result of check expr with (ir, cur plus 4, sig names, sig res, sig pstart, sig pcount, sig ptys, vnames, vtys, ready)
+            If item 1 of ker is "ERR"
+                Return ker
+            End if
+            Set cur to result of parse int str with (item 2 of ker)
+            If not result of ty compat str with (item 3 of ker, result of ty map key with (mty))
+                Return result of build err with ("2001", ln, cl, "Map key type mismatch")
+            End if
+            Set ucoll to "2"
+        Otherwise if tag is "S_FOREACH"
+            Set vnm to item (cur plus 3) of ir
+            Set es to cur plus 4
+            Set eln to item (es plus 1) of ir
+            Set ecl to item (es plus 2) of ir
+            Set er to result of check expr with (ir, es, sig names, sig res, sig pstart, sig pcount, sig ptys, vnames, vtys, ready)
+            If item 1 of er is "ERR"
+                Return er
+            End if
+            Set cur to result of parse int str with (item 2 of er)
+            Set ity to item 3 of er
+            Set elem ty to ""
+            If result of ty seq chk with (ity)
+                Set elem ty to result of ty seq elem with (ity)
+            Otherwise if result of ty map chk with (ity)
+                Set elem ty to result of ty map key with (ity)
+            Otherwise
+                Return result of build err with ("2001", eln, ecl, "For each target must be a list or map")
+            End if
+            Set ucoll to "2"
+            Set lvnames to list of text ()
+            Set lvtys to list of text ()
+            Set lready to list of text ()
+            Set li to 1
+            While li is at most length of vnames
+                Append item li of vnames to lvnames
+                Append item li of vtys to lvtys
+                Increase li by 1
+            End while
+            Set li to 1
+            While li is at most length of ready
+                Append item li of ready to lready
+                Increase li by 1
+            End while
+            Set fvi to result of find str with (lvnames, vnm)
+            If fvi is 0
+                Append vnm to lvnames
+                Append elem ty to lvtys
+            Otherwise if item fvi of lvtys is not elem ty
+                Return result of build err with ("2001", ln, cl, "Loop variable conflicts with existing variable type")
+            End if
+            If result of find str with (lready, vnm) is 0
+                Append vnm to lready
+            End if
+            Set br to result of check block with (ir, cur, sig names, sig res, sig pstart, sig pcount, sig ptys, lvnames, lvtys, lready, res mode, res ty, true)
+            If item 1 of br is "ERR"
+                Return br
+            End if
+            Set cur to result of parse int str with (item 2 of br)
+            Set ucoll to result of max ver with (ucoll, item 4 of br)
+            Set vcnt to result of parse int str with (item 5 of br)
+            Set bi to 6 plus vcnt multiplied by 2
+            Set rcnt to result of parse int str with (item bi of br)
+            Increase bi by (1 plus rcnt)
+            While bi is at most length of br
+                Append item bi of br to patches
+                Increase bi by 1
+            End while
+        Otherwise if tag is "S_RUN"
+            Set pnm to item (cur plus 3) of ir
+            Set acnt to result of parse int str with (item (cur plus 4) of ir)
+            Set si to result of find str with (sig names, pnm)
+            If si is 0
+                Set bsig to result of builtin sig with (pnm)
+                If length of bsig is 0
+                    Return result of build err with ("2003", ln, cl, "Unknown definition")
+                End if
+                Set brty to item 1 of bsig
+                Set bpcnt to (length of bsig) minus 1
+                If brty is not "0" or acnt is not bpcnt
+                    Return result of build err with ("2003", ln, cl, "Procedure call signature mismatch")
+                End if
+                Increase cur by 5
+                Set ai to 0
+                While ai is below acnt
+                    Set arg ln to item (cur plus 1) of ir
+                    Set arg cl to item (cur plus 2) of ir
+                    Set er to result of check expr with (ir, cur, sig names, sig res, sig pstart, sig pcount, sig ptys, vnames, vtys, ready)
+                    If item 1 of er is "ERR"
+                        Return er
+                    End if
+                    Set cur to result of parse int str with (item 2 of er)
+                    Set aty to item 3 of er
+                    Set ucoll to result of max ver with (ucoll, item 4 of er)
+                    Set wty to item (ai plus 2) of bsig
+                    If wty is not "*" and not result of ty compat str with (aty, wty)
+                        Return result of build err with ("2001", arg ln, arg cl, "Incompatible argument type")
+                    End if
+                    Increase ai by 1
+                End while
+            Otherwise
+                If item si of sig res is not "0" or acnt is not item si of sig pcount
+                    Return result of build err with ("2003", ln, cl, "Procedure call signature mismatch")
+                End if
+                Set pbase to item si of sig pstart
+                Increase cur by 5
+                Set ai to 0
+                While ai is below acnt
+                    Set arg ln to item (cur plus 1) of ir
+                    Set arg cl to item (cur plus 2) of ir
+                    Set er to result of check expr with (ir, cur, sig names, sig res, sig pstart, sig pcount, sig ptys, vnames, vtys, ready)
+                    If item 1 of er is "ERR"
+                        Return er
+                    End if
+                    Set cur to result of parse int str with (item 2 of er)
+                    Set aty to item 3 of er
+                    Set ucoll to result of max ver with (ucoll, item 4 of er)
+                    Set wty to item (pbase plus ai) of sig ptys
+                    If not result of ty compat str with (aty, wty)
+                        Return result of build err with ("2001", arg ln, arg cl, "Incompatible argument type")
+                    End if
+                    Increase ai by 1
+                End while
+            End if
+        Otherwise if tag is "S_RETV"
+            If res mode is not 2
+                Return result of build err with ("2004", ln, cl, "Return must match its enclosing definition")
+            End if
+            Set es to cur plus 3
+            Set eln to item (es plus 1) of ir
+            Set ecl to item (es plus 2) of ir
+            Set er to result of check expr with (ir, es, sig names, sig res, sig pstart, sig pcount, sig ptys, vnames, vtys, ready)
+            If item 1 of er is "ERR"
+                Return er
+            End if
+            Set cur to result of parse int str with (item 2 of er)
+            Set aty to item 3 of er
+            Set ucoll to result of max ver with (ucoll, item 4 of er)
+            If not result of ty compat str with (aty, res ty)
+                Return result of build err with ("2001", eln, ecl, "Incompatible return value type")
+            End if
+            Set falls to false
+        Otherwise if tag is "S_RET"
+            If res mode is not 1
+                Return result of build err with ("2004", ln, cl, "Return must match its enclosing definition")
+            End if
+            Increase cur by 3
+            Set falls to false
+        Otherwise if tag is "S_BRK" or tag is "S_CNT"
+            If not in cycling
+                Return result of build err with ("2004", ln, cl, "Loop control requires an enclosing loop")
+            End if
+            Increase cur by 3
+            Set falls to false
+        Otherwise if tag is "S_HLT"
+            Increase cur by 3
+            Set falls to false
+        Otherwise if tag is "S_IF"
+            Set acnt to result of parse int str with (item (cur plus 3) of ir)
+            Increase cur by 4
+            Set has joined to false
+            Set joined to list of text ()
+            Set exhaustive to false
+            Set ai to 0
+            While ai is below acnt
+                Set hasc to item (cur plus 1) of ir
+                Increase cur by 2
+                If hasc is "1"
+                    Set cln to item (cur plus 1) of ir
+                    Set ccl to item (cur plus 2) of ir
+                    Set er to result of check expr with (ir, cur, sig names, sig res, sig pstart, sig pcount, sig ptys, vnames, vtys, ready)
+                    If item 1 of er is "ERR"
+                        Return er
+                    End if
+                    Set cur to result of parse int str with (item 2 of er)
+                    Set cty to item 3 of er
+                    Set ucoll to result of max ver with (ucoll, item 4 of er)
+                    If not result of ty compat str with (cty, "4")
+                        Return result of build err with ("2001", cln, ccl, "Condition must be boolean")
+                    End if
+                Otherwise
+                    Set exhaustive to true
+                End if
+                Set br to result of check block with (ir, cur, sig names, sig res, sig pstart, sig pcount, sig ptys, vnames, vtys, ready, res mode, res ty, in cycling)
+                If item 1 of br is "ERR"
+                    Return br
+                End if
+                Set cur to result of parse int str with (item 2 of br)
+                Set bfalls to item 3 of br
+                Set ucoll to result of max ver with (ucoll, item 4 of br)
+                Set vcnt to result of parse int str with (item 5 of br)
+                Set vnames to list of text ()
+                Set vtys to list of text ()
+                Set bi to 6
+                Repeat vcnt times
+                    Append item bi of br to vnames
+                    Append item (bi plus 1) of br to vtys
+                    Increase bi by 2
+                End repeat
+                Set rcnt to result of parse int str with (item bi of br)
+                Increase bi by 1
+                Set path ready to list of text ()
+                Repeat rcnt times
+                    Append item bi of br to path ready
+                    Increase bi by 1
+                End repeat
+                If bfalls is "1"
+                    If not has joined
+                        Set joined to path ready
+                        Set has joined to true
+                    Otherwise
+                        Set inter to list of text ()
+                        Set ji to 1
+                        While ji is at most length of joined
+                            Set jn to item ji of joined
+                            If result of find str with (path ready, jn) is not 0
+                                Append jn to inter
+                            End if
+                            Increase ji by 1
+                        End while
+                        Set joined to inter
+                    End if
+                End if
+                While bi is at most length of br
+                    Append item bi of br to patches
+                    Increase bi by 1
+                End while
+                Increase ai by 1
+            End while
+            If exhaustive
+                If has joined
+                    Set ready to joined
+                Otherwise
+                    Set falls to false
+                End if
+            End if
+        Otherwise if tag is "S_REP" or tag is "S_WHL"
+            Set want cond to "4"
+            If tag is "S_REP"
+                Set want cond to "1"
+            End if
+            Set es to cur plus 3
+            Set eln to item (es plus 1) of ir
+            Set ecl to item (es plus 2) of ir
+            Set er to result of check expr with (ir, es, sig names, sig res, sig pstart, sig pcount, sig ptys, vnames, vtys, ready)
+            If item 1 of er is "ERR"
+                Return er
+            End if
+            Set cur to result of parse int str with (item 2 of er)
+            Set cty to item 3 of er
+            Set ucoll to result of max ver with (ucoll, item 4 of er)
+            If not result of ty compat str with (cty, want cond)
+                Return result of build err with ("2001", eln, ecl, "Incompatible loop control expression")
+            End if
+            Set br to result of check block with (ir, cur, sig names, sig res, sig pstart, sig pcount, sig ptys, vnames, vtys, ready, res mode, res ty, true)
+            If item 1 of br is "ERR"
+                Return br
+            End if
+            Set cur to result of parse int str with (item 2 of br)
+            Set ucoll to result of max ver with (ucoll, item 4 of br)
+            Set vcnt to result of parse int str with (item 5 of br)
+            Set vnames to list of text ()
+            Set vtys to list of text ()
+            Set bi to 6
+            Repeat vcnt times
+                Append item bi of br to vnames
+                Append item (bi plus 1) of br to vtys
+                Increase bi by 2
+            End repeat
+            Set rcnt to result of parse int str with (item bi of br)
+            Increase bi by (1 plus rcnt)
+            While bi is at most length of br
+                Append item bi of br to patches
+                Increase bi by 1
+            End while
+        Otherwise if tag is "S_SET_FIELD"
+            Set vnm to item (cur plus 3) of ir
+            Set fnm to item (cur plus 4) of ir
+            Set vidx to result of find str with (vnames, vnm)
+            If vidx is 0 or result of find str with (ready, vnm) is 0
+                Return result of build err with ("2002", ln, cl, "Variable must be initialized before setting field")
+            End if
+            Set vty to item vidx of vtys
+            If length of vty is below 3 or byte 1 of vty is not 82 or byte 2 of vty is not 58
+                Return result of build err with ("2001", ln, cl, "Set field requires a record variable")
+            End if
+            Set rnm to result of ty slice with (vty, 3, length of vty)
+            Set ridx to result of find str with (sig names, "@R:" followed by rnm)
+            If ridx is 0
+                Return result of build err with ("2001", ln, cl, "Unknown record type")
+            End if
+            Set pbase to item ridx of sig pstart
+            Set dcnt2 to item ridx of sig pcount
+            Set want fty to ""
+            Set fi to 0
+            While fi is below dcnt2
+                If item (pbase plus fi) of sig ptys is fnm
+                    Set want fty to item (pbase plus fi plus 1) of sig ptys
+                    Break
+                End if
+                Increase fi by 2
+            End while
+            If length of want fty is 0
+                Return result of build err with ("2001", ln, cl, "Unknown field on record")
+            End if
+            Set er to result of check expr with (ir, cur plus 5, sig names, sig res, sig pstart, sig pcount, sig ptys, vnames, vtys, ready)
+            If item 1 of er is "ERR"
+                Return er
+            End if
+            Set cur to result of parse int str with (item 2 of er)
+            If not result of ty compat str with (item 3 of er, want fty)
+                Return result of build err with ("2001", ln, cl, "Incompatible value for record field")
+            End if
+            Set ucoll to "2"
+        Otherwise if tag is "S_FAIL"
+            Set cer to result of check expr with (ir, cur plus 3, sig names, sig res, sig pstart, sig pcount, sig ptys, vnames, vtys, ready)
+            If item 1 of cer is "ERR"
+                Return cer
+            End if
+            Set cur to result of parse int str with (item 2 of cer)
+            If item 3 of cer is not "3"
+                Return result of build err with ("2001", ln, cl, "Fail code must be text")
+            End if
+            Set mer to result of check expr with (ir, cur, sig names, sig res, sig pstart, sig pcount, sig ptys, vnames, vtys, ready)
+            If item 1 of mer is "ERR"
+                Return mer
+            End if
+            Set cur to result of parse int str with (item 2 of mer)
+            If item 3 of mer is not "3"
+                Return result of build err with ("2001", ln, cl, "Fail message must be text")
+            End if
+            Set falls to false
+            Set ucoll to "2"
+        Otherwise if tag is "S_TRY"
+            Set tbr to result of check block with (ir, cur plus 3, sig names, sig res, sig pstart, sig pcount, sig ptys, vnames, vtys, ready, res mode, res ty, in cycling)
+            If item 1 of tbr is "ERR"
+                Return tbr
+            End if
+            Set cur to result of parse int str with (item 2 of tbr)
+            Set tfalls to item 3 of tbr is "1"
+            Set ucoll to "2"
+            Set tvnames to list of text ()
+            Set tvtys to list of text ()
+            Set tvcnt to result of parse int str with (item 5 of tbr)
+            Set tbi to 6
+            Repeat tvcnt times
+                Append item tbi of tbr to tvnames
+                Append item (tbi plus 1) of tbr to tvtys
+                Increase tbi by 2
+            End repeat
+            Set trcnt to result of parse int str with (item tbi of tbr)
+            Increase tbi by 1
+            Set tready to list of text ()
+            Repeat trcnt times
+                Append item tbi of tbr to tready
+                Increase tbi by 1
+            End repeat
+            While tbi is at most length of tbr
+                Append item tbi of tbr to patches
+                Increase tbi by 1
+            End while
+            Set err nm to item (cur plus 1) of ir
+            Increase cur by 2
+            Set cvnames to list of text ()
+            Set cvtys to list of text ()
+            Set cready to list of text ()
+            Set ci to 1
+            While ci is at most length of vnames
+                Append item ci of vnames to cvnames
+                Append item ci of vtys to cvtys
+                Increase ci by 1
+            End while
+            Set ci to 1
+            While ci is at most length of ready
+                Append item ci of ready to cready
+                Increase ci by 1
+            End while
+            Set eidx to result of find str with (cvnames, err nm)
+            If eidx is 0
+                Append err nm to cvnames
+                Append "11" to cvtys
+            Otherwise if item eidx of cvtys is not "11"
+                Return result of build err with ("2001", ln, cl, "Error variable conflicts with existing variable type")
+            End if
+            If result of find str with (cready, err nm) is 0
+                Append err nm to cready
+            End if
+            Set cbr to result of check block with (ir, cur, sig names, sig res, sig pstart, sig pcount, sig ptys, cvnames, cvtys, cready, res mode, res ty, in cycling)
+            If item 1 of cbr is "ERR"
+                Return cbr
+            End if
+            Set cur to result of parse int str with (item 2 of cbr)
+            Set cfalls to item 3 of cbr is "1"
+            Set cvcnt to result of parse int str with (item 5 of cbr)
+            Set cbi to 6
+            Repeat cvcnt times
+                Set cn to item cbi of cbr
+                Set ct to item (cbi plus 1) of cbr
+                If cn is not err nm
+                    Set exi to result of find str with (tvnames, cn)
+                    If exi is 0
+                        Append cn to tvnames
+                        Append ct to tvtys
+                    End if
+                End if
+                Increase cbi by 2
+            End repeat
+            Set crcnt to result of parse int str with (item cbi of cbr)
+            Increase cbi by 1
+            Set cready out to list of text ()
+            Repeat crcnt times
+                Append item cbi of cbr to cready out
+                Increase cbi by 1
+            End repeat
+            While cbi is at most length of cbr
+                Append item cbi of cbr to patches
+                Increase cbi by 1
+            End while
+            Set vnames to tvnames
+            Set vtys to tvtys
+            If not tfalls and not cfalls
+                Set falls to false
+            Otherwise
+                Set new ready to list of text ()
+                Set ri to 1
+                While ri is at most length of vnames
+                    Set rn to item ri of vnames
+                    Set ok to true
+                    If tfalls and result of find str with (tready, rn) is 0
+                        Set ok to false
+                    End if
+                    If cfalls and result of find str with (cready out, rn) is 0
+                        Set ok to false
+                    End if
+                    If ok
+                        Append rn to new ready
+                    End if
+                    Increase ri by 1
+                End while
+                Set ready to new ready
+            End if
+        Otherwise if tag is "S_MATCH"
+            Set ter to result of check expr with (ir, cur plus 3, sig names, sig res, sig pstart, sig pcount, sig ptys, vnames, vtys, ready)
+            If item 1 of ter is "ERR"
+                Return ter
+            End if
+            Set cur to result of parse int str with (item 2 of ter)
+            Set tty to item 3 of ter
+            If length of tty is below 3 or byte 1 of tty is not 67 or byte 2 of tty is not 58
+                Return result of build err with ("2001", ln, cl, "Match target must be a choice value")
+            End if
+            Set cnm to result of ty slice with (tty, 3, length of tty)
+            Set cidx to result of find str with (sig names, "@C:" followed by cnm)
+            If cidx is 0
+                Return result of build err with ("2001", ln, cl, "Unknown choice type")
+            End if
+            Set pbase to item cidx of sig pstart
+            Set total vars to item cidx of sig pcount
+            Set macnt to result of parse int str with (item (cur plus 1) of ir)
+            Increase cur by 2
+            Set seen vars to list of text ()
+            Set any falls to false
+            Set ucoll to "2"
+            Repeat macnt times
+                Set vnm to item (cur plus 1) of ir
+                Increase cur by 2
+                Set valid v to false
+                Set vi to 0
+                While vi is below total vars
+                    If item (pbase plus vi) of sig ptys is vnm
+                        Set valid v to true
+                        Break
+                    End if
+                    Increase vi by 1
+                End while
+                If not valid v
+                    Return result of build err with ("2001", ln, cl, "Unknown variant in Match arm")
+                End if
+                If result of find str with (seen vars, vnm) is not 0
+                    Return result of build err with ("2003", ln, cl, "Duplicate When arm in Match")
+                End if
+                Append vnm to seen vars
+                Set abr to result of check block with (ir, cur, sig names, sig res, sig pstart, sig pcount, sig ptys, vnames, vtys, ready, res mode, res ty, in cycling)
+                If item 1 of abr is "ERR"
+                    Return abr
+                End if
+                Set cur to result of parse int str with (item 2 of abr)
+                If item 3 of abr is "1"
+                    Set any falls to true
+                End if
+                Set avcnt to result of parse int str with (item 5 of abr)
+                Set abi to 6
+                Repeat avcnt times
+                    Set anm to item abi of abr
+                    Set aty to item (abi plus 1) of abr
+                    If result of find str with (vnames, anm) is 0
+                        Append anm to vnames
+                        Append aty to vtys
+                    End if
+                    Increase abi by 2
+                End repeat
+                Set arcnt to result of parse int str with (item abi of abr)
+                Increase abi by (1 plus arcnt)
+                While abi is at most length of abr
+                    Append item abi of abr to patches
+                    Increase abi by 1
+                End while
+            End repeat
+            Set has oth to item (cur plus 1) of ir
+            Increase cur by 2
+            If has oth is "1"
+                Set obr to result of check block with (ir, cur, sig names, sig res, sig pstart, sig pcount, sig ptys, vnames, vtys, ready, res mode, res ty, in cycling)
+                If item 1 of obr is "ERR"
+                    Return obr
+                End if
+                Set cur to result of parse int str with (item 2 of obr)
+                If item 3 of obr is "1"
+                    Set any falls to true
+                End if
+                Set ovcnt to result of parse int str with (item 5 of obr)
+                Set obi to 6
+                Repeat ovcnt times
+                    Set onm to item obi of obr
+                    Set oty to item (obi plus 1) of obr
+                    If result of find str with (vnames, onm) is 0
+                        Append onm to vnames
+                        Append oty to vtys
+                    End if
+                    Increase obi by 2
+                End repeat
+                Set orcnt to result of parse int str with (item obi of obr)
+                Increase obi by (1 plus orcnt)
+                While obi is at most length of obr
+                    Append item obi of obr to patches
+                    Increase obi by 1
+                End while
+            End if
+            Set exhaustive to has oth is "1" or length of seen vars is total vars
+            If exhaustive and not any falls
+                Set falls to false
+            End if
+        Otherwise
+            Return result of build err with ("4001", ln, cl, "Unknown IR statement tag")
+        End if
+    End repeat
+    Set fstr to "0"
+    If falls
+        Set fstr to "1"
+    End if
+    Set out to list of text ("OK", "" followed by cur, fstr, ucoll, "" followed by length of vnames)
+    Set vi to 1
+    While vi is at most length of vnames
+        Append item vi of vnames to out
+        Append item vi of vtys to out
+        Increase vi by 1
+    End while
+    Append ("" followed by length of ready) to out
+    Set ri to 1
+    While ri is at most length of ready
+        Append item ri of ready to out
+        Increase ri by 1
+    End while
+    Set pi to 1
+    While pi is at most length of patches
+        Append item pi of patches to out
+        Increase pi by 1
+    End while
+    Return out
+End definition
+
+Define analyze ir with ir as list of text returning list of text
+    If length of ir is below 3
+        Return result of build err with ("4001", "1", "1", "Empty IR stream")
+    End if
+    If item 1 of ir is not "OK"
+        Return ir
+    End if
+    Set dcnt to result of parse int str with (item 3 of ir)
+    Set sig names to list of text ()
+    Set sig res to list of text ()
+    Set sig pstart to list of whole number ()
+    Set sig pcount to list of whole number ()
+    Set sig ptys to list of text ()
+    Set ucoll to "0"
+    Set cur to 4
+    Set exp names to list of text ()
+    Set exp lns to list of text ()
+    Set exp cls to list of text ()
+    Set strip lim to 3
+    While cur is at most length of ir
+        Set htag to item cur of ir
+        If htag is "MOD_USE"
+            Return result of build err with ("2005", item (cur plus 1) of ir, item (cur plus 2) of ir, "Unresolved Use statement (compile with compile-modules)")
+        Otherwise if htag is "MOD_EXP"
+            Append item (cur plus 1) of ir to exp lns
+            Append item (cur plus 2) of ir to exp cls
+            Append item (cur plus 3) of ir to exp names
+            Increase cur by 4
+            Set strip lim to cur minus 1
+        Otherwise
+            Break
+        End if
+    End while
+    Set rec start to cur
+    Set rec nms to list of text ()
+    While cur is at most length of ir and item cur of ir is "REC_DEF"
+        Set rln to item (cur plus 1) of ir
+        Set rcl to item (cur plus 2) of ir
+        Set rnm to item (cur plus 3) of ir
+        Set fcnt to result of parse int str with (item (cur plus 4) of ir)
+        If result of find str with (sig names, "@R:" followed by rnm) is not 0 or result of find str with (sig names, "@C:" followed by rnm) is not 0
+            Return result of build err with ("2003", rln, rcl, "Duplicate type definition")
+        End if
+        Append ("@R:" followed by rnm) to sig names
+        Append ("R:" followed by rnm) to sig res
+        Append (length of sig ptys plus 1) to sig pstart
+        Append (fcnt multiplied by 2) to sig pcount
+        Append rnm to rec nms
+        Set ucoll to "2"
+        Increase cur by 5
+        Set seen rf to list of text ()
+        Repeat fcnt times
+            Set fnm to item cur of ir
+            Set fty to item (cur plus 1) of ir
+            If result of find str with (seen rf, fnm) is not 0
+                Return result of build err with ("2003", rln, rcl, "Duplicate field in record")
+            End if
+            Append fnm to seen rf
+            Append fnm to sig ptys
+            Append fty to sig ptys
+            Increase cur by 2
+        End repeat
+    End while
+    While cur is at most length of ir and item cur of ir is "ENUM_DEF"
+        Set eln to item (cur plus 1) of ir
+        Set ecl to item (cur plus 2) of ir
+        Set enm to item (cur plus 3) of ir
+        Set vcnt to result of parse int str with (item (cur plus 4) of ir)
+        If result of find str with (sig names, "@R:" followed by enm) is not 0 or result of find str with (sig names, "@C:" followed by enm) is not 0
+            Return result of build err with ("2003", eln, ecl, "Duplicate type definition")
+        End if
+        Append ("@C:" followed by enm) to sig names
+        Append ("C:" followed by enm) to sig res
+        Append (length of sig ptys plus 1) to sig pstart
+        Append vcnt to sig pcount
+        Set ucoll to "2"
+        Increase cur by 5
+        Set seen ev to list of text ()
+        Repeat vcnt times
+            Set vnm to item cur of ir
+            If result of find str with (seen ev, vnm) is not 0
+                Return result of build err with ("2003", eln, ecl, "Duplicate variant in choice")
+            End if
+            Append vnm to seen ev
+            Append vnm to sig ptys
+            Increase cur by 1
+        End repeat
+    End while
+    # Resolve any unresolved custom type names ("U:...") across IR and record field types
+    Set res ir to list of text ("OK", item 2 of ir, item 3 of ir)
+    Set ri to rec start
+    Set ir total to length of ir
+    While ri is at most ir total
+        Set tok to item ri of ir
+        If length of tok is at least 3 and byte 2 of tok is 58
+            Set b1 to byte 1 of tok
+            If b1 is 85 or b1 is 76 or b1 is 77
+                Set rtok to result of ty resolve with (tok, sig names)
+                If length of rtok is 0
+                    Return result of build err with ("2001", "1", "1", "Unknown type name")
+                End if
+                Append rtok to res ir
+            Otherwise
+                Append tok to res ir
+            End if
+        Otherwise
+            Append tok to res ir
+        End if
+        Increase ri by 1
+    End while
+    Set ir to res ir
+    Set spi to 1
+    While spi is at most length of sig ptys
+        Set st to item spi of sig ptys
+        If length of st is at least 3 and byte 2 of st is 58
+            Set b1 to byte 1 of st
+            If b1 is 85 or b1 is 76 or b1 is 77
+                Set rst to result of ty resolve with (st, sig names)
+                If length of rst is 0
+                    Return result of build err with ("2001", "1", "1", "Unknown record field type")
+                End if
+                Set new sig ptys to list of text ()
+                Set sj to 1
+                While sj is at most length of sig ptys
+                    If sj is spi
+                        Append rst to new sig ptys
+                    Otherwise
+                        Append item sj of sig ptys to new sig ptys
+                    End if
+                    Increase sj by 1
+                End while
+                Set sig ptys to new sig ptys
+            End if
+        End if
+        Increase spi by 1
+    End while
+    # Check for direct/transitive recursive record cycles
+    Set rci to 1
+    While rci is at most length of rec nms
+        Set rcnm to item rci of rec nms
+        If result of ty rec has cycle with (rcnm, rcnm, sig names, sig pstart, sig pcount, sig ptys, 0)
+            Return result of build err with ("2001", "1", "1", "Recursive record cycle is not allowed")
+        End if
+        Increase rci by 1
+    End while
+    # Advance cur past REC_DEF and ENUM_DEF in resolved ir
+    Set defs start to 4
+    While defs start is at most length of ir and (item defs start of ir is "REC_DEF" or item defs start of ir is "ENUM_DEF")
+        If item defs start of ir is "REC_DEF"
+            Set fcnt to result of parse int str with (item (defs start plus 4) of ir)
+            Increase defs start by (5 plus fcnt multiplied by 2)
+        Otherwise
+            Set vcnt to result of parse int str with (item (defs start plus 4) of ir)
+            Increase defs start by (5 plus vcnt)
+        End if
+    End while
+    Set cur to defs start
+    Repeat dcnt times
+        Set dln to item (cur plus 1) of ir
+        Set dcl to item (cur plus 2) of ir
+        Set dnm to item (cur plus 3) of ir
+        Set rty to item (cur plus 4) of ir
+        Set pcnt to result of parse int str with (item (cur plus 5) of ir)
+        If result of find str with (sig names, dnm) is not 0
+            Return result of build err with ("2003", dln, dcl, "Duplicate definition")
+        End if
+        Set ucoll to result of max ver with (ucoll, result of ty ver with (rty))
+        Append dnm to sig names
+        Append rty to sig res
+        Append (length of sig ptys plus 1) to sig pstart
+        Append pcnt to sig pcount
+        Increase cur by 6
+        Set seen p to list of text ()
+        Repeat pcnt times
+            Set pnm to item cur of ir
+            Set pty to item (cur plus 1) of ir
+            If result of find str with (seen p, pnm) is not 0
+                Return result of build err with ("2003", dln, dcl, "Duplicate parameter")
+            End if
+            Set ucoll to result of max ver with (ucoll, result of ty ver with (pty))
+            Append pnm to seen p
+            Append pty to sig ptys
+            Increase cur by 2
+        End repeat
+        Set cur to result of jump block with (ir, cur)
+    End repeat
+    # Validate Export names against definitions
+    Set ei to 1
+    While ei is at most length of exp names
+        Set enm to item ei of exp names
+        If result of find str with (sig names, enm) is 0 and result of find str with (sig names, "@R:" followed by enm) is 0 and result of find str with (sig names, "@C:" followed by enm) is 0
+            Return result of build err with ("2003", item ei of exp lns, item ei of exp cls, "Exported symbol is not defined")
+        End if
+        Increase ei by 1
+    End while
+    # Pass 2: collect S_SET type patches in exact ascending IR order
+    Set patch pos to list of whole number ()
+    Set patch val to list of text ()
+    Set cur to defs start
+    Repeat dcnt times
+        Set dln to item (cur plus 1) of ir
+        Set dcl to item (cur plus 2) of ir
+        Set rty to item (cur plus 4) of ir
+        Set pcnt to result of parse int str with (item (cur plus 5) of ir)
+        Increase cur by 6
+        Set vnames to list of text ()
+        Set vtys to list of text ()
+        Set ready to list of text ()
+        Repeat pcnt times
+            Set pnm to item cur of ir
+            Set pty to item (cur plus 1) of ir
+            Append pnm to vnames
+            Append pty to vtys
+            Append pnm to ready
+            Increase cur by 2
+        End repeat
+        Set rmode to 1
+        If rty is not "0"
+            Set rmode to 2
+        End if
+        Set br to result of check block with (ir, cur, sig names, sig res, sig pstart, sig pcount, sig ptys, vnames, vtys, ready, rmode, rty, false)
+        If item 1 of br is "ERR"
+            Return br
+        End if
+        Set cur to result of parse int str with (item 2 of br)
+        If item 3 of br is "1" and rty is not "0"
+            Return result of build err with ("2004", dln, dcl, "Function can finish without returning a value")
+        End if
+        Set ucoll to result of max ver with (ucoll, item 4 of br)
+        Set vcnt to result of parse int str with (item 5 of br)
+        Set bi to 6 plus vcnt multiplied by 2
+        Set rcnt to result of parse int str with (item bi of br)
+        Increase bi by (1 plus rcnt)
+        While bi is at most length of br
+            Append result of parse int str with (item bi of br) to patch pos
+            Append item (bi plus 1) of br to patch val
+            Increase bi by 2
+        End while
+    End repeat
+    Set empty str to list of text ()
+    Set tbr to result of check block with (ir, cur, sig names, sig res, sig pstart, sig pcount, sig ptys, empty str, empty str, empty str, 0, "0", false)
+    If item 1 of tbr is "ERR"
+        Return tbr
+    End if
+    Set ucoll to result of max ver with (ucoll, item 4 of tbr)
+    Set vcnt to result of parse int str with (item 5 of tbr)
+    Set bi to 6 plus vcnt multiplied by 2
+    Set rcnt to result of parse int str with (item bi of tbr)
+    Increase bi by (1 plus rcnt)
+    While bi is at most length of tbr
+        Append result of parse int str with (item bi of tbr) to patch pos
+        Append item (bi plus 1) of tbr to patch val
+        Increase bi by 2
+    End while
+    # Pass 3: emit checked IR in ONE flat linear pass applying patches in order
+    Set out to list of text ("OK", ucoll, "" followed by dcnt)
+    Set pcur to 1
+    Set ptotal to length of patch pos
+    Set ir total to length of ir
+    Set k to 4
+    While k is at most ir total
+        If pcur is at most ptotal and item pcur of patch pos is k
+            Append item pcur of patch val to out
+            Increase pcur by 1
+        Otherwise
+            Append item k of ir to out
+        End if
+        Increase k by 1
+    End while
+    Return out
+End definition

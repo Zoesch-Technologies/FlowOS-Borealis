@@ -1,0 +1,70 @@
+Define wifi ui check with lbl as text and actual as whole number and expected as whole number
+    If actual is expected
+        Run uart puts with "PASS "
+    Otherwise
+        Run uart puts with "FAIL "
+    End if
+    Run uart putln with lbl
+End definition
+Define kernel main
+    Run pi uart0 init
+    Set us to 33554432
+    Set ss to 33619968
+    Run net clear bytes with ss, 16384
+    Run mem write u64 with (us minus 8), 12345
+    Run mem write u64 with (us plus 4096), 67890
+    Run ui wifi init with us
+    Run wifi ui check with "initial list", (result of mem read u64 with (us)), 0
+    Run wifi ui check with "nothing from idle", (result of ui wifi count with (ss)), 0
+    Run wifi ui check with "explicit refresh", (result of ui wifi key with (us,ss,114,1,100)), 2
+    Run mem write u64 with ss, 2
+    Run mem write u64 with (ss plus 8), 65
+    Run wifi ui check with "untrusted count", (result of ui wifi count with (ss)), 0
+    Run mem write u64 with (ss plus 8), 2
+    Run mem write u64 with (ss plus 24), 10
+    Set rec to ss plus 256
+    Run mem write u64 with rec, 8
+    Run mem write u64 with (rec plus 56), 2
+    Run mem write u64 with (rec plus 128), 9
+    Run mem write u64 with (rec plus 184), 1
+    Run wifi ui check with "valid count", (result of ui wifi count with (ss)), 2
+    Run wifi ui check with "select WPA2", (result of ui wifi select with (us,ss,0,100)), 1
+    Run wifi ui check with "password mode", (result of mem read u64 with (us)), 1
+    Run wifi ui check with "serial blocked", (result of ui wifi key with (us,ss,65,0,101)), 0
+    Run wifi ui check with "empty password blocked", (result of ui wifi submit with (us,ss)), 1
+    Set i to 0
+    While i is below 70
+        Set r to result of ui wifi key with (us,ss,65,1,102)
+        Increase i by 1
+    End while
+    Run wifi ui check with "password bounded", (result of mem read u64 with (us plus 32)), 63
+    Run wifi ui check with "trailing byte zero", (result of mem read u8 with (us plus 127)), 0
+    Run wifi ui check with "backspace", (result of ui wifi key with (us,ss,8,1,104)), 1
+    Run wifi ui check with "backspace zero", (result of mem read u8 with (us plus 126)), 0
+    Run wifi ui check with "valid password submit", (result of ui wifi submit with (us,ss)), 3
+    Run ui wifi complete with us, 0
+    Run wifi ui check with "submit completion clears length", (result of mem read u64 with (us plus 32)), 0
+    Set i to 0
+    Set sum to 0
+    While i is below 64
+        Increase sum by result of mem read u8 with (us plus 64 plus i)
+        Increase i by 1
+    End while
+    Run wifi ui check with "submit completion clears full password", sum, 0
+    Run wifi ui check with "open selected", (result of ui wifi select with (us,ss,1,100)), 1
+    Run wifi ui check with "explicit open confirmation mode", (result of mem read u64 with (us)), 3
+    Run wifi ui check with "no serial open submit", (result of ui wifi key with (us,ss,13,0,101)), 0
+    Run wifi ui check with "explicit local open submit", (result of ui wifi key with (us,ss,13,1,102)), 3
+    Run ui wifi complete with us, 1
+    Run wifi ui check with "select again", (result of ui wifi select with (us,ss,0,100)), 1
+    Run mem write u64 with (ss plus 24), 11
+    Run wifi ui check with "stale generation canceled", (result of ui wifi timeout with (us,ss,101)), 1
+    Run wifi ui check with "state canceled", (result of mem read u64 with (us)), 0
+    Run wifi ui check with "portal check denied without active Wi-Fi", (result of ui wifi portal can check), 0
+    Run wifi ui check with "state lower canary", (result of mem read u64 with (us minus 8)), 12345
+    Run wifi ui check with "state upper canary", (result of mem read u64 with (us plus 4096)), 67890
+    Run uart putln with "WIFI_UI_DONE"
+    While 1 is 1
+        Run arm wfe
+    End while
+End definition

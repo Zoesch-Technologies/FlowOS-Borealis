@@ -1,0 +1,591 @@
+# Bounded PNG 8-bit grayscale/RGB/gray-alpha/RGBA, noninterlaced.
+# Scratch owned by trusted caller, 344064 bytes, disjoint from input/output.
+# Work +0..65535 compressed IDAT, +65536..327935 scanline output,
+# +327936..327999 bit reader state, +328000..328319 code lengths,
+# +328320..328351 CL lengths, +328352..329631 CL tree,
+# +329632..330911 literal tree, +330912..332191 distance tree.
+# Huffman trees: 16 u32 counts; up to 288 canonical symbols as u32.
+Define png crc32 with src as whole number and n as whole number returning whole number
+    Set crc to 4294967295
+    Set p to 0
+    While p is below n
+        Set crc to result of bxor with (crc,(result of mem read u8 with (src plus p)))
+        Repeat 8 times
+            If result of band with (crc,1) is 1
+                Set crc to result of bxor with ((result of bshr with (crc,1)),3988292384)
+            Otherwise
+                Set crc to result of bshr with (crc,1)
+            End if
+        End repeat
+        Increase p by 1
+    End while
+    Return result of bxor with (crc,4294967295)
+End definition
+
+Define png read bits with st as whole number and n as whole number returning whole number
+    Set bitpos to result of mem read u64 with (st plus 8)
+    Set bitlimit to result of mem read u64 with (st plus 16)
+    If n is below 0 or n is greater than 16 or bitpos is greater than bitlimit or n is greater than bitlimit minus bitpos
+        Run mem write u64 with (st plus 24),1
+        Return 0
+    End if
+    Set src to result of mem read u64 with (st)
+    Set got to 0
+    Set i to 0
+    While i is below n
+        Set octet to result of mem read u8 with (src plus result of bshr with (bitpos,3))
+        Set bitval to result of band with ((result of bshr with (octet,(result of band with (bitpos,7)))),1)
+        Set got to result of bor with (got,(result of bshl with (bitval,i)))
+        Increase bitpos by 1
+        Increase i by 1
+    End while
+    Run mem write u64 with (st plus 8),bitpos
+    Return got
+End definition
+
+# Build canonical Huffman count/sorted-symbol table from bounded length
+# list. Type 0 code-length tree requires complete tree. Type 1 allows aa
+# legal single-symbol length-1 incomplete alphabet. Type 2 also permits
+# empty distance alphabet (no distance references may be decoded).
+Define png huff build with tree as whole number and lens as whole number and n as whole number and mode as whole number returning whole number
+    If n is below 1 or n is greater than 288
+        Return 0
+    End if
+    Set i to 0
+    While i is below 16
+        Run mem write u32 with (tree plus i multiplied by 4),0
+        Increase i by 1
+    End while
+    Set active to 0
+    Set i to 0
+    While i is below n
+        Set sz to result of mem read u8 with (lens plus i)
+        If sz is greater than 15
+            Return 0
+        End if
+        If sz is greater than 0
+            Set ptr to tree plus sz multiplied by 4
+            Run mem write u32 with ptr, (result of mem read u32 with (ptr) plus 1)
+            Increase active by 1
+        End if
+        Increase i by 1
+    End while
+    If active is 0
+        If mode is 2
+            Return 1
+        End if
+        Return 0
+    End if
+    Set slots to 1
+    Set sz to 1
+    While sz is below 16
+        Set slots to slots multiplied by 2 minus result of mem read u32 with (tree plus sz multiplied by 4)
+        If slots is below 0
+            Return 0
+        End if
+        Increase sz by 1
+    End while
+    If slots is not 0
+        If mode is 0 or active is not 1 or result of mem read u32 with (tree plus 4) is not 1
+            Return 0
+        End if
+    End if
+    # Stable symbol sort by length, then number. No untrusted offset math.
+    Set k to 0
+    Set sz to 1
+    While sz is below 16
+        Set i to 0
+        While i is below n
+            If result of mem read u8 with (lens plus i) is sz
+                Run mem write u32 with (tree plus 64 plus k multiplied by 4),i
+                Increase k by 1
+            End if
+            Increase i by 1
+        End while
+        Increase sz by 1
+    End while
+    Return 1
+End definition
+
+Define png huff read with st as whole number and tree as whole number returning whole number
+    Set codeval to 0
+    Set firstcode to 0
+    Set slot to 0
+    Set sz to 1
+    While sz is below 16
+        Set codeval to codeval plus result of png read bits with (st,1)
+        If result of mem read u64 with (st plus 24) is 1
+            Return -1
+        End if
+        Set cnt to result of mem read u32 with (tree plus sz multiplied by 4)
+        If codeval is at least firstcode and codeval is below firstcode plus cnt
+            Return result of mem read u32 with (tree plus 64 plus (slot plus codeval minus firstcode) multiplied by 4)
+        End if
+        Increase slot by cnt
+        Set firstcode to (firstcode plus cnt) multiplied by 2
+        Set codeval to codeval multiplied by 2
+        Increase sz by 1
+    End while
+    Return -1
+End definition
+
+Define png cl order with i as whole number returning whole number
+    If i is 0
+        Return 16
+    Otherwise if i is 1
+        Return 17
+    Otherwise if i is 2
+        Return 18
+    Otherwise if i is 3
+        Return 0
+    End if
+    If result of band with (i,1) is 0
+        Return 8 plus result of idiv with ((i minus 4),2)
+    End if
+    Return 8 minus result of idiv with ((i minus 3),2)
+End definition
+
+Define png fixed trees with lens as whole number and lit as whole number and dist as whole number returning whole number
+    Set i to 0
+    While i is below 288
+        Set sz to 8
+        If i is at least 144 and i is below 256
+            Set sz to 9
+        Otherwise if i is at least 256 and i is below 280
+            Set sz to 7
+        End if
+        Run mem write u8 with (lens plus i),sz
+        Increase i by 1
+    End while
+    If result of png huff build with (lit,lens,288,1) is 0
+        Return 0
+    End if
+    Set i to 0
+    While i is below 32
+        Run mem write u8 with (lens plus i),5
+        Increase i by 1
+    End while
+    Return result of png huff build with (dist,lens,32,2)
+End definition
+
+Define png dynamic trees with st as whole number and lens as whole number and clens as whole number and cltree as whole number and lit as whole number and dist as whole number returning whole number
+    Set hlit to result of png read bits with (st,5) plus 257
+    Set hdist to result of png read bits with (st,5) plus 1
+    Set hclen to result of png read bits with (st,4) plus 4
+    If hlit is greater than 286 or hdist is greater than 32 or result of mem read u64 with (st plus 24) is 1
+        Return 0
+    End if
+    Set i to 0
+    While i is below 19
+        Run mem write u8 with (clens plus i),0
+        Increase i by 1
+    End while
+    Set i to 0
+    While i is below hclen
+        Set sz to result of png read bits with (st,3)
+        Run mem write u8 with (clens plus result of png cl order with (i)),sz
+        Increase i by 1
+    End while
+    If result of mem read u64 with (st plus 24) is 1 or result of png huff build with (cltree,clens,19,0) is 0
+        Return 0
+    End if
+    Set total to hlit plus hdist
+    Set i to 0
+    While i is below total
+        Set sym to result of png huff read with (st,cltree)
+        If sym is below 0 or sym is greater than 18
+            Return 0
+        End if
+        Set cnt to 1
+        Set sz to sym
+        If sym is 16
+            If i is 0
+                Return 0
+            End if
+            Set sz to result of mem read u8 with (lens plus i minus 1)
+            Set cnt to result of png read bits with (st,2) plus 3
+        Otherwise if sym is 17
+            Set sz to 0
+            Set cnt to result of png read bits with (st,3) plus 3
+        Otherwise if sym is 18
+            Set sz to 0
+            Set cnt to result of png read bits with (st,7) plus 11
+        End if
+        If cnt is greater than total minus i or result of mem read u64 with (st plus 24) is 1
+            Return 0
+        End if
+        Repeat cnt times
+            Run mem write u8 with (lens plus i),sz
+            Increase i by 1
+        End repeat
+    End while
+    If result of mem read u8 with (lens plus 256) is 0
+        Return 0
+    End if
+    If result of png huff build with (lit,lens,hlit,1) is 0
+        Return 0
+    End if
+    Return result of png huff build with (dist,(lens plus hlit),hdist,2)
+End definition
+
+Define png match size with st as whole number and sym as whole number returning whole number
+    If sym is below 257 or sym is greater than 285
+        Return 0
+    End if
+    If sym is 285
+        Return 258
+    End if
+    If sym is below 265
+        Return sym minus 254
+    End if
+    Set group to result of idiv with ((sym minus 265),4)
+    Set n to group plus 1
+    Set baseval to result of bshl with (1,(n plus 2)) plus 3
+    Set offset to (sym minus 265 minus group multiplied by 4) multiplied by result of bshl with (1,n)
+    Return baseval plus offset plus result of png read bits with (st,n)
+End definition
+
+Define png match span with st as whole number and sym as whole number returning whole number
+    If sym is below 0 or sym is greater than 29
+        Return 0
+    End if
+    If sym is below 4
+        Return sym plus 1
+    End if
+    Set n to result of idiv with (sym,2) minus 1
+    Return 1 plus result of bshl with ((2 plus result of band with (sym,1)),n) plus result of png read bits with (st,n)
+End definition
+
+Define png adler with src as whole number and n as whole number returning whole number
+    Set aa to 1
+    Set bb to 0
+    Set i to 0
+    While i is below n
+        Increase aa by result of mem read u8 with (src plus i)
+        If aa is at least 65521
+            Decrease aa by 65521
+        End if
+        Increase bb by aa
+        If bb is at least 65521
+            Decrease bb by 65521
+        End if
+        Increase i by 1
+    End while
+    Return bb multiplied by 65536 plus aa
+End definition
+
+# Exact expected scanline length enforced while decoding. No output beyond
+# cap, no distance before beginning of output, no trailing compressed bytes.
+Define png inflate with work as whole number and n as whole number and cap as whole number returning whole number
+    If n is below 7 or n is greater than 65536 or cap is below 1 or cap is greater than 262400
+        Return 3
+    End if
+    Set cmf to result of mem read u8 with (work)
+    Set flg to result of mem read u8 with (work plus 1)
+    Set windowcode to result of bshr with (cmf,4)
+    Set headval to cmf multiplied by 256 plus flg
+    If result of band with (cmf,15) is not 8 or windowcode is greater than 7 or result of band with (flg,32) is not 0 or headval is not (result of idiv with (headval,31)) multiplied by 31
+        Return 3
+    End if
+    Set windowbytes to result of bshl with (1,(windowcode plus 8))
+    Set st to work plus 327936
+    Set outptr to work plus 65536
+    Set lens to work plus 328000
+    Set clens to work plus 328320
+    Set cltree to work plus 328352
+    Set lit to work plus 329632
+    Set dist to work plus 330912
+    Run mem write u64 with st, (work plus 2)
+    Run mem write u64 with (st plus 8),0
+    Run mem write u64 with (st plus 16),(n minus 6) multiplied by 8
+    Run mem write u64 with (st plus 24),0
+    Set written to 0
+    Set finalblock to 0
+    Set blocks to 0
+    While finalblock is 0
+        If blocks is at least 1024
+            Return 4
+        End if
+        Increase blocks by 1
+        Set finalblock to result of png read bits with (st,1)
+        Set kind to result of png read bits with (st,2)
+        If result of mem read u64 with (st plus 24) is 1 or kind is 3
+            Return 3
+        End if
+        If kind is 0
+            Set bitpos to result of mem read u64 with (st plus 8)
+            Run mem write u64 with (st plus 8), (result of idiv with ((bitpos plus 7),8)) multiplied by 8
+            Set cnt to result of png read bits with (st,16)
+            Set inv to result of png read bits with (st,16)
+            If result of bxor with (cnt,inv) is not 65535 or result of mem read u64 with (st plus 24) is 1
+                Return 3
+            End if
+            If cnt is greater than cap minus written
+                Return 4
+            End if
+            Repeat cnt times
+                Set octet to result of png read bits with (st,8)
+                If result of mem read u64 with (st plus 24) is 1
+                    Return 3
+                End if
+                Run mem write u8 with (outptr plus written),octet
+                Increase written by 1
+            End repeat
+        Otherwise
+            Set ok to 0
+            If kind is 1
+                Set ok to result of png fixed trees with (lens,lit,dist)
+            Otherwise
+                Set ok to result of png dynamic trees with (st,lens,clens,cltree,lit,dist)
+            End if
+            If ok is 0
+                Return 3
+            End if
+            Set sym to 0
+            While sym is not 256
+                Set sym to result of png huff read with (st,lit)
+                If sym is below 0 or sym is greater than 285
+                    Return 3
+                End if
+                If sym is below 256
+                    If written is at least cap
+                        Return 4
+                    End if
+                    Run mem write u8 with (outptr plus written),sym
+                    Increase written by 1
+                Otherwise if sym is greater than 256
+                    Set cnt to result of png match size with (st,sym)
+                    Set dsym to result of png huff read with (st,dist)
+                    Set backspan to result of png match span with (st,dsym)
+                    If cnt is below 3 or backspan is below 1 or backspan is greater than written or backspan is greater than windowbytes or result of mem read u64 with (st plus 24) is 1
+                        Return 3
+                    End if
+                    If cnt is greater than cap minus written
+                        Return 4
+                    End if
+                    Repeat cnt times
+                        Run mem write u8 with (outptr plus written), (result of mem read u8 with (outptr plus written minus backspan))
+                        Increase written by 1
+                    End repeat
+                End if
+            End while
+        End if
+    End while
+    Set bitpos to result of mem read u64 with (st plus 8)
+    If written is not cap or result of idiv with ((bitpos plus 7),8) is not n minus 6
+        Return 3
+    End if
+    If result of png adler with (outptr,cap) is not result of media be32 with (work plus n minus 4)
+        Return 3
+    End if
+    Return 1
+End definition
+
+Define png abs with v as whole number returning whole number
+    If v is below 0
+        Return 0 minus v
+    End if
+    Return v
+End definition
+Define png paeth with aa as whole number and bb as whole number and cc as whole number returning whole number
+    Set p to aa plus bb minus cc
+    Set pa to result of png abs with ((p minus aa))
+    Set pb to result of png abs with ((p minus bb))
+    Set pc to result of png abs with ((p minus cc))
+    If pa is at most pb and pa is at most pc
+        Return aa
+    Otherwise if pb is at most pc
+        Return bb
+    End if
+    Return cc
+End definition
+
+Define png unfilter with rawptr as whole number and w as whole number and h as whole number and bpp as whole number returning whole number
+    Set stride to w multiplied by bpp plus 1
+    Set y to 0
+    While y is below h
+        Set row to rawptr plus y multiplied by stride
+        Set filtercode to result of mem read u8 with (row)
+        If filtercode is greater than 4
+            Return 3
+        End if
+        Set x to 1
+        While x is below stride
+            Set aa to 0
+            Set bb to 0
+            Set cc to 0
+            If x is greater than bpp
+                Set aa to result of mem read u8 with (row plus x minus bpp)
+            End if
+            If y is greater than 0
+                Set bb to result of mem read u8 with (row plus x minus stride)
+                If x is greater than bpp
+                    Set cc to result of mem read u8 with (row plus x minus stride minus bpp)
+                End if
+            End if
+            Set addval to 0
+            If filtercode is 1
+                Set addval to aa
+            Otherwise if filtercode is 2
+                Set addval to bb
+            Otherwise if filtercode is 3
+                Set addval to result of idiv with ((aa plus bb),2)
+            Otherwise if filtercode is 4
+                Set addval to result of png paeth with (aa,bb,cc)
+            End if
+            Set v to result of band with ((result of mem read u8 with (row plus x) plus addval),255)
+            Run mem write u8 with (row plus x),v
+            Increase x by 1
+        End while
+        Increase y by 1
+    End while
+    Return 1
+End definition
+
+Define media png decode with src as whole number and n as whole number and dst as whole number and cap as whole number and work as whole number and meta as whole number returning whole number
+    If n is below 57 or n is greater than 65536
+        Return 3
+    End if
+    If result of media be32 with (src) is not 2303741511 or result of media be32 with (src plus 4) is not 218765834
+        Return 3
+    End if
+    Set pos to 8
+    Set phase to 0
+    Set chunks to 0
+    Set idatbytes to 0
+    Set w to 0
+    Set h to 0
+    Set bpp to 0
+    Set colorcode to 0
+    While pos is below n
+        If chunks is at least 1024
+            Return 4
+        End if
+        Increase chunks by 1
+        If n minus pos is below 12
+            Return 3
+        End if
+        Set cnt to result of media be32 with (src plus pos)
+        If cnt is greater than n minus pos minus 12
+            Return 3
+        End if
+        Set tagptr to src plus pos plus 4
+        Set bodyptr to tagptr plus 4
+        Set tag to result of media be32 with (tagptr)
+        Set i to 0
+        While i is below 4
+            Set v to result of mem read u8 with (tagptr plus i)
+            If (v is below 65 or v is greater than 90) and (v is below 97 or v is greater than 122)
+                Return 3
+            End if
+            Increase i by 1
+        End while
+        # PNG reserved third-character case bit must be uppercase.
+        If result of band with ((result of mem read u8 with (tagptr plus 2)),32) is not 0
+            Return 3
+        End if
+        If result of png crc32 with (tagptr,(cnt plus 4)) is not result of media be32 with (bodyptr plus cnt)
+            Return 3
+        End if
+        If phase is 0
+            If tag is not 1229472850 or cnt is not 13
+                Return 3
+            End if
+            Set w to result of media be32 with (bodyptr)
+            Set h to result of media be32 with (bodyptr plus 4)
+            If w is below 1 or w is greater than 256 or h is below 1 or h is greater than 256 or w multiplied by h multiplied by 4 is greater than cap
+                Return 4
+            End if
+            Set depth to result of mem read u8 with (bodyptr plus 8)
+            Set colorcode to result of mem read u8 with (bodyptr plus 9)
+            If depth is not 8 or result of mem read u8 with (bodyptr plus 10) is not 0 or result of mem read u8 with (bodyptr plus 11) is not 0 or result of mem read u8 with (bodyptr plus 12) is not 0
+                Return 2
+            End if
+            If colorcode is 0
+                Set bpp to 1
+            Otherwise if colorcode is 2
+                Set bpp to 3
+            Otherwise if colorcode is 4
+                Set bpp to 2
+            Otherwise if colorcode is 6
+                Set bpp to 4
+            Otherwise
+                Return 2
+            End if
+            Set phase to 1
+        Otherwise if tag is 1229209940
+            If phase is greater than 2
+                Return 3
+            End if
+            If cnt is greater than 65536 minus idatbytes
+                Return 4
+            End if
+            Set i to 0
+            While i is below cnt
+                Run mem write u8 with (work plus idatbytes plus i), (result of mem read u8 with (bodyptr plus i))
+                Increase i by 1
+            End while
+            Increase idatbytes by cnt
+            Set phase to 2
+        Otherwise if tag is 1229278788
+            If phase is below 2 or cnt is not 0 or pos plus 12 is not n
+                Return 3
+            End if
+            Set phase to 4
+        Otherwise
+            If tag is 1229472850
+                Return 3
+            End if
+            # PLTE, tRNS and animated PNG deliberately not supported.
+            If tag is 1347179589 or tag is 1951551059 or tag is 1633899596 or tag is 1717785676 or tag is 1717846356
+                Return 2
+            End if
+            If result of band with ((result of mem read u8 with (tagptr)),32) is 0
+                Return 2
+            End if
+            If phase is 2
+                Set phase to 3
+            End if
+        End if
+        Increase pos by cnt plus 12
+    End while
+    If phase is not 4 or idatbytes is below 7
+        Return 3
+    End if
+    Set stride to w multiplied by bpp plus 1
+    Set rc to result of png inflate with (work,idatbytes,(stride multiplied by h))
+    If rc is not 1
+        Return rc
+    End if
+    Set rawptr to work plus 65536
+    Set rc to result of png unfilter with (rawptr,w,h,bpp)
+    If rc is not 1
+        Return rc
+    End if
+    Set y to 0
+    While y is below h
+        Set p to rawptr plus y multiplied by stride plus 1
+        Set x to 0
+        While x is below w
+            Set r to result of mem read u8 with (p)
+            Set g to r
+            Set bb to r
+            Set alpha to 255
+            If colorcode is 2 or colorcode is 6
+                Set g to result of mem read u8 with (p plus 1)
+                Set bb to result of mem read u8 with (p plus 2)
+            End if
+            If colorcode is 4 or colorcode is 6
+                Set alpha to result of mem read u8 with (p plus bpp minus 1)
+            End if
+            Run mem write u32 with (dst plus (y multiplied by w plus x) multiplied by 4), (result of media pixel with (r,g,bb,alpha))
+            Increase p by bpp
+            Increase x by 1
+        End while
+        Increase y by 1
+    End while
+    Run mem write u64 with meta,w
+    Run mem write u64 with (meta plus 8),h
+    Run mem write u64 with (meta plus 16),3
+    Return 1
+End definition

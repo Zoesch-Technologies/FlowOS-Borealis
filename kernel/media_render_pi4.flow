@@ -1,0 +1,31 @@
+# Render only an already validated canonical bitmap. Caller controls ctx
+# and viewport. Straight-alpha against the known dark preview background
+# (R=18 G=24 B=38); use C13 clipping and framebuffer channel-order helpers.
+Define media draw bitmap with ctx as whole number and dst as whole number and meta as whole number and leftx as whole number and topy as whole number
+    Set w to result of mem read u64 with (meta)
+    Set h to result of mem read u64 with (meta plus 8)
+    Set fmt to result of mem read u64 with (meta plus 16)
+    If w is below 1 or w is greater than 256 or h is below 1 or h is greater than 256 or (fmt is not 1 and fmt is not 2 and fmt is not 3 and fmt is not 4 and fmt is not 6)
+        Return
+    End if
+    Set y to 0
+    While y is below h
+        Set x to 0
+        While x is below w
+            Set col to result of mem read u32 with (dst plus (y multiplied by w plus x) multiplied by 4)
+            Set alpha to result of band with (result of bshr with (col,24),255)
+            Set r to result of band with (result of bshr with (col,16),255)
+            Set g to result of band with (result of bshr with (col,8),255)
+            Set b to result of band with (col,255)
+            If alpha is below 255
+                Set inverse to 255 minus alpha
+                Set r to result of idiv with ((r multiplied by alpha plus 18 multiplied by inverse plus 127),255)
+                Set g to result of idiv with ((g multiplied by alpha plus 24 multiplied by inverse plus 127),255)
+                Set b to result of idiv with ((b multiplied by alpha plus 38 multiplied by inverse plus 127),255)
+            End if
+            Run gfx put pixel with ctx, (leftx plus x), (topy plus y), (result of gfx color with (ctx,r,g,b))
+            Increase x by 1
+        End while
+        Increase y by 1
+    End while
+End definition

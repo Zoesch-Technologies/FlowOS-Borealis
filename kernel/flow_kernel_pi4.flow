@@ -1,0 +1,955 @@
+# FlowOS 2 Borealis Kernel Entry Point (kernel8.img @ 0x00080000)
+# Target: Raspberry Pi 4 Model B (4 GB, Broadcom BCM2711, ARM64 AArch64)
+# Drivers: PL011 UART0, Mini UART, ARM Generic Timer, GIC-400, MMU/VBAR_EL1,
+#          VideoCore Property Mailbox HDMI Framebuffer, EMMC2 microSD + FAT32 + VaultFS,
+#          Arasan SDIO + Broadcom CYW43455 Wi-Fi FullMAC, PCIe RC + VL805 xHCI USB 3.0,
+#          GENET v5 Gigabit Ethernet, FlowOS PQC Crypto (SHA3-256 / SHA-256).
+
+Define k clear mem with ptr as whole number and nbytes as whole number
+    Set i to 0
+    While i is below nbytes
+        Run mem write u64 with (ptr plus i), 0
+        Increase i by 8
+    End while
+End definition
+
+Define k sha3 expected with out as whole number returning whole number
+    If result of mem read u32 with (out plus 0) is not 2807928890
+        Return 0
+    End if
+    If result of mem read u32 with (out plus 4) is not 2988827215
+        Return 0
+    End if
+    If result of mem read u32 with (out plus 8) is not 756505604
+        Return 0
+    End if
+    If result of mem read u32 with (out plus 12) is not 3180385131
+        Return 0
+    End if
+    If result of mem read u32 with (out plus 16) is not 1846042501
+        Return 0
+    End if
+    If result of mem read u32 with (out plus 20) is not 1532140862
+        Return 0
+    End if
+    If result of mem read u32 with (out plus 24) is not 1172488006
+        Return 0
+    End if
+    If result of mem read u32 with (out plus 28) is not 840254225
+        Return 0
+    End if
+    Return 1
+End definition
+
+Define k sha256 expected with out as whole number returning whole number
+    If result of mem read u32 with (out plus 0) is not 3205920954
+        Return 0
+    End if
+    If result of mem read u32 with (out plus 4) is not 3939434895
+        Return 0
+    End if
+    If result of mem read u32 with (out plus 8) is not 3728752961
+        Return 0
+    End if
+    If result of mem read u32 with (out plus 12) is not 589475421
+        Return 0
+    End if
+    If result of mem read u32 with (out plus 16) is not 2741044144
+        Return 0
+    End if
+    If result of mem read u32 with (out plus 20) is not 2625247126
+        Return 0
+    End if
+    If result of mem read u32 with (out plus 24) is not 1644105908
+        Return 0
+    End if
+    If result of mem read u32 with (out plus 28) is not 2903834866
+        Return 0
+    End if
+    Return 1
+End definition
+
+Define k pqc selftest with scr as whole number returning whole number
+    Set msg to scr plus 2048
+    Set out to scr plus 2112
+    Run mem write u8 with msg, 97
+    Run mem write u8 with (msg plus 1), 98
+    Run mem write u8 with (msg plus 2), 99
+    Run sha3256 with msg, 3, out, scr
+    If result of k sha3 expected with (out) is not 1
+        Return 0
+    End if
+    Run sha256 hash with msg, 3, out, scr
+    Return result of k sha256 expected with (out)
+End definition
+
+# Temporary hardware bring-up console. Credentials are entered locally, not
+# written to logs or disk. The passphrase is never echoed.
+Define pi wifi read line with dst as whole number and maxlen as whole number and echo as whole number returning whole number
+    Run net clear bytes with dst, maxlen
+    Set n to 0
+    Set overflowed to 0
+    Set start to result of pi timer us
+    While result of pi timer us is below start plus 120000000
+        Set ch to result of uart try getc
+        If ch is 13 or ch is 10
+            Run uart putln with ""
+            If overflowed is 1
+                Run net clear bytes with dst, maxlen
+                Return 0 minus 1
+            End if
+            Return n
+        Otherwise if ch is 27
+            Run net clear bytes with dst, maxlen
+            Return 0 minus 1
+        Otherwise if ch is 8 or ch is 127
+            If n is greater than 0
+                Decrease n by 1
+                Run mem write u8 with (dst plus n), 0
+            End if
+        Otherwise if ch is at least 32 and ch is at most 255
+            If n is below maxlen
+                Run mem write u8 with (dst plus n), ch
+                Increase n by 1
+                If echo is 1
+                    Run uart putc with ch
+                End if
+            Otherwise
+                Set overflowed to 1
+            End if
+        End if
+        Run pi delay ms with 2
+    End while
+    Run net clear bytes with dst, maxlen
+    Return 0 minus 1
+End definition
+
+Define pi uart ipv4 with addr as whole number
+    Set shift to 24
+    While shift is at least 0
+        Run uart put dec with (result of band with (result of bshr with (addr, shift), 255))
+        If shift is greater than 0
+            Run uart putc with 46
+        End if
+        Decrease shift by 8
+    End while
+End definition
+
+Define pi wifi finish join with wifi st as whole number and work as whole number and status as whole number returning whole number
+    If status is below 0
+        Run mem write u64 with (wifi st plus 144), (0 minus status)
+        Run uart puts with "[FLOW-PI4] JOIN_COMMAND_FAILED code="
+        Run uart put dec with (0 minus status)
+        Run uart putln with ""
+        Return 0
+    End if
+    Run pi boot stage with "14: Await WPA2 authentication"
+    Set start to result of pi timer us
+    While result of pi timer us is below start plus 30000000
+        If result of mem read u64 with (wifi st plus 56) is 3
+            Break
+        End if
+        If result of mem read u64 with (wifi st plus 56) is 1
+            Run mem write u64 with (wifi st plus 144), 10
+            Return 0
+        End if
+        Set ign to result of brcm poll event with (wifi st, work)
+        Run pi delay ms with 10
+    End while
+    If result of mem read u64 with (wifi st plus 56) is not 3
+        Run pi boot stage with "14b: Query radio association state"
+        Run brcm association diagnostic with wifi st, work
+    End if
+    If result of mem read u64 with (wifi st plus 56) is not 3
+        Run mem write u64 with (wifi st plus 144), 8
+        Run uart putln with "[FLOW-PI4] WPA2_AUTH_NOT_CONFIRMED"
+        Return 0
+    End if
+    Run uart putln with "[FLOW-PI4] WPA2_AUTH_CONFIRMED"
+    Run pi boot stage with "15: DHCP address"
+    If result of brcm acquire dhcp with (wifi st, work) is 0
+        Run mem write u64 with (wifi st plus 144), 9
+        Run uart putln with "[FLOW-PI4] DHCP_NO_ACK"
+        Return 0
+    End if
+    Run uart puts with "[FLOW-PI4] DHCP_ACK IPv4="
+    Run pi uart ipv4 with (result of mem read u64 with (wifi st plus 96))
+    Run uart putln with ""
+    Run pi boot stage with "16: DNS and TCP connectivity"
+    Set probe ok to result of brcm probe internet with (wifi st, work)
+    Run uart puts with "[FLOW-PI4] INTERNET_PROBE (0=none,1=DNS,2=TCP443)="
+    Run uart put dec with probe ok
+    Run uart putln with ""
+    Run mem write u64 with (wifi st plus 128), probe ok
+    Return 1
+End definition
+
+# The optional boot configuration is loaded by the Pi boot firmware, not
+# read through the unfinished USB storage driver. Header:
+# magic FLWNET01, version u32 LE, SSID length u32 LE, 32-byte SSID slot,
+# 32-byte WPA2 PMK, SHA256 of the first 80 bytes. No plaintext passphrase.
+Define pi wifi boot config with wifi st as whole number and work as whole number returning whole number
+    Set configptr to 16777216
+    If result of mem read u32 with (configptr) is not 1314344006 or result of mem read u32 with (configptr plus 4) is not 825250885
+        Return 0 minus 1
+    End if
+    Set ssidlen to result of mem read u32 with (configptr plus 12)
+    If result of mem read u32 with (configptr plus 8) is not 1 or ssidlen is below 1 or ssidlen is greater than 32
+        Run net clear bytes with configptr, 112
+        Run mem write u64 with (wifi st plus 136), 2
+        Run uart putln with "[FLOW-PI4] WIFI_BOOT_CONFIG_INVALID"
+        Return 0
+    End if
+    Set dig to work plus 876000
+    Set scratch to work plus 876032
+    Run sha256 hash with configptr, 80, dig, scratch
+    If result of net compare bytes with (dig, (configptr plus 80), 32) is 0
+        Run net clear bytes with configptr, 112
+        Run net clear bytes with scratch, 4096
+        Run mem write u64 with (wifi st plus 136), 2
+        Run uart putln with "[FLOW-PI4] WIFI_BOOT_CONFIG_INVALID"
+        Return 0
+    End if
+    Run net clear bytes with scratch, 4096
+    Run net clear bytes with dig, 32
+    Run mem write u64 with (wifi st plus 136), 1
+    Run uart putln with "[FLOW-PI4] WIFI_BOOT_CONFIG_OK"
+    Set ssid to work plus 875008
+    Set pmk to work plus 869376
+    Run net copy bytes with ssid, (configptr plus 16), ssidlen
+    Run net copy bytes with pmk, (configptr plus 48), 32
+    # Erase the secret in loaded RAM even if no radio is detected.
+    Run net clear bytes with configptr, 112
+    If result of mem read u64 with (wifi st plus 104) is not 6
+        Run net clear bytes with pmk, 32
+        Run net clear bytes with ssid, 32
+        Run uart putln with "[FLOW-PI4] WIFI_BOOT_CONFIG_RADIO_NOT_READY"
+        Return 0
+    End if
+    Run mem write u64 with (wifi st plus 144), 0
+    Run pi boot stage with "13: WPA2 join command"
+    Set status to result of brcm join key with (wifi st, work, ssid, ssidlen, pmk)
+    Run net clear bytes with pmk, 32
+    Run net clear bytes with ssid, 32
+    Return result of pi wifi finish join with (wifi st, work, status)
+End definition
+
+Define pi wifi console join with wifi st as whole number and work as whole number returning whole number
+    If result of mem read u64 with (wifi st plus 104) is not 6
+        Run uart putln with "[FLOW-PI4] JOIN_BLOCKED: no verified firmware control"
+        Return 0
+    End if
+    Set ssid to work plus 875008
+    Set passptr to work plus 875072
+    Run uart putln with "SSID (max 32 bytes, ESC cancels):"
+    Set ssidlen to result of pi wifi read line with (ssid, 32, 1)
+    If ssidlen is below 1
+        Return 0
+    End if
+    Run uart putln with "WPA2 password (8-63 bytes, not echoed, ESC cancels):"
+    Set passlen to result of pi wifi read line with (passptr, 63, 0)
+    If passlen is below 8
+        Run net clear bytes with passptr, 63
+        Return 0
+    End if
+    Set status to result of brcm join wpa2 with (wifi st, work, ssid, ssidlen, passptr, passlen)
+    Run net clear bytes with passptr, 63
+    Run net clear bytes with ssid, 32
+    Return result of pi wifi finish join with (wifi st, work, status)
+End definition
+
+# Visible HDMI checkpoints allow diagnosis without a serial adapter.
+Define pi boot stage with msg as text
+    Run uart puts with "[FLOW-PI4] STAGE "
+    Run uart putln with msg
+    Run pi audio poll with (result of mem read u64 with (result of bss addr plus 25184))
+    Set ctx to result of bss addr plus 24576
+    Set width to result of mem read u64 with (ctx plus 16)
+    If result of mem read u64 with (ctx plus 8) is not 0 and width is at least 320 and width is at most 4096
+        Set splash flag to result of bss addr plus 29000
+        If result of mem read u64 with (splash flag) is 1
+            Run pi astral splash stage with ctx, msg, splash flag
+        Otherwise
+            Run gfx fill rect with ctx, 0, 145, width, 48, (result of gfx rgb with (ctx, 596816))
+            Run gfx draw str with ctx, 48, 160, msg, (result of gfx rgb with (ctx, 15660543))
+            Run gfx flush with ctx
+        End if
+    End if
+End definition
+
+Define kernel main
+    Set kernel enter us to result of pi timer us
+    # 1. Initialize PL011 UART0 serial console immediately
+    Run pi uart0 init
+    Run uart putln with "[FLOW-PI4] BOOT_START v1.0.0 BCM2711 AArch64"
+    Run uart putln with "[FLOW-PI4] BOREALIS_DEVELOPMENT 2.0.0-alpha.1"
+
+    Set el to result of arm currentel
+    Run uart puts with "[FLOW-PI4] CURRENT_EL="
+    Run uart put dec with el
+    Run uart putln with ""
+
+    # 2. Allocate structured kernel memory regions in .bss (starting at bss_addr)
+    #   +0x000000 : VBAR_EL1 exception vector table (4 KiB)
+    #   +0x001000 : MMU L1/L2 page tables (16 KiB)
+    #   +0x005000 : Mailbox buffer (4 KiB)
+    #   +0x006000 : Driver state structs (gfx_ctx, emmc_st, wifi_st, pcie_st, usb_st, eth_st) (4 KiB)
+    #   +0x007000 : (unused; font atlas moved to +0x200000, see below)
+    #   +0x008000 : PQC Scratchpad (16 KiB)
+    #   +0x00C000 : xHCI Ring Memory (16 KiB)
+    #   +0x010000 : Wi-Fi Firmware & FAT32 Work Buffer (1.5 MiB)
+    Set bss to result of bss addr
+    Run k clear mem with bss, 65536
+
+    Set vbar buf to bss
+    Set mmu buf to bss plus 4096
+    Set mbox buf to bss plus 20480
+    Set gfx ctx to bss plus 24576
+    Set emmc st to bss plus 24640
+    Set wifi st to bss plus 24768
+    Set pcie st to bss plus 24928
+    Set usb st to bss plus 24992
+    Set eth st to bss plus 25056
+    # The shared FlowOS font atlas (2 faces, 4-bit AA unpacked to 8-bit alpha) is 19,965 bytes,
+    # so it lives past the 1.5 MiB Wi-Fi work buffer instead of the old 4 KiB slot at +0x7000
+    # (which overflowed into the PQC scratchpad and got overwritten by the SHA3 attestation).
+    Set font buf to bss plus 2097152
+    Set pqc scr to bss plus 32768
+    Set xhci mem to bss plus 49152
+    Set wifi work to bss plus 65536
+
+    # 3. Install Exception Vector Table, GIC-400, and MMU Identity/Device Page Tables
+    Run pi install vectors with vbar buf
+    Set gic typer to result of pi gic400 init
+    Set mmu l1 to result of pi build mmu tables with (mmu buf)
+    Run uart puts with "[FLOW-PI4] GIC400_OK TYPER=0x"
+    Run uart put hex32 with gic typer
+    Run uart puts with " MMU_L1=0x"
+    Run uart put hex64 with mmu l1
+    Run uart putln with ""
+
+    # 4. Run PQC Crypto Self-Test (SHA3-256 + SHA-256)
+    Set pqc ok to result of k pqc selftest with (pqc scr)
+    If pqc ok is 1
+        Run uart putln with "[FLOW-PI4] PQC_SELFTEST_OK SHA3_256+SHA256"
+    Otherwise
+        Run uart putln with "[FLOW-PI4] PQC_SELFTEST_FAIL"
+    End if
+
+    # 5. Query VideoCore Board Revision & Initialize HDMI Framebuffer
+    Set board rev to result of mbox get board rev with (mbox buf)
+    Set arm mem to result of mbox get arm mem with (mbox buf)
+    Run mem write u64 with (bss plus 25184), arm mem
+    Run uart puts with "[FLOW-PI4] MBOX_BOARD_REV=0x"
+    Run uart put hex32 with board rev
+    Run uart puts with " ARM_MEM="
+    Run uart put dec with arm mem
+    Run uart putln with ""
+
+    Run flow font init with font buf
+    Run mem write u64 with (gfx ctx plus 48), font buf
+    Set fb ok to result of pi fb init with (mbox buf, gfx ctx)
+    If fb ok is 1
+        Run uart puts with "[FLOW-PI4] FB_OK "
+        Run uart put dec with (result of mem read u64 with (gfx ctx plus 16))
+        Run uart puts with "x"
+        Run uart put dec with (result of mem read u64 with (gfx ctx plus 24))
+        Run uart puts with " BASE=0x"
+        Run uart put hex64 with (result of mem read u64 with (gfx ctx plus 8))
+        Run uart putln with ""
+        Set bootw to result of mem read u64 with (gfx ctx plus 16)
+        Set booth to result of mem read u64 with (gfx ctx plus 24)
+        If result of pi astral splash with (gfx ctx) is 0
+            Run gfx fill rect with gfx ctx, 0, 0, bootw, booth, (result of gfx rgb with (gfx ctx, 596816))
+            Run gfx draw str2x with gfx ctx, 48, 56, "FlowOS-Pi", (result of gfx rgb with (gfx ctx, 15660543))
+            Run gfx draw str with gfx ctx, 48, 110, "FlowOS 2 Borealis", (result of gfx rgb with (gfx ctx, 15660543))
+            Run gfx flush with gfx ctx
+        End if
+        # Default asset header leaves audio off. Explicitly authorized opt-in
+        # images may start bounded DMA after the first rendered splash.
+        Set audstate to result of pi audio prepare with (arm mem, board rev)
+        Run uart puts with "[FLOW-PI4] AUDIO_BOOT_STATUS="
+        Run uart put dec with audstate
+        Run uart putln with ""
+    Otherwise
+        Run uart putln with "[FLOW-PI4] FB_UNAVAILABLE"
+    End if
+
+    # USB-first build: firmware is already staged in the kernel. Do not
+    # touch the absent SD card or reset the controller used by boot media.
+    # Preserve explicit QEMU SD regression path with its existing marker.
+    Set full probe to 0
+    If result of mem read u32 with (15728640) is 1431127377 and result of mem read u32 with (15728644) is 1414743380
+        Set full probe to 1
+    End if
+    If full probe is 1
+        Run pi boot stage with "01: SD regression probe"
+        Set sd ok to result of emmc2 init with (emmc st)
+        If sd ok is 1
+            Set fat ok to result of fat32 mount with (emmc st, wifi work)
+            Run uart puts with "[FLOW-PI4] EMMC2_OK FAT32="
+            Run uart put dec with fat ok
+            Run uart putln with ""
+        Otherwise
+            Run uart putln with "[FLOW-PI4] EMMC2_NO_CARD"
+        End if
+    Otherwise
+        Run pi boot stage with "01: SD bypassed (USB boot)"
+        Run uart putln with "[FLOW-PI4] EMMC2_DEFERRED_USB"
+    End if
+
+    # 7. Enable the physical radio if the Pi firmware reports it powered off.
+    Run pi boot stage with "02: Radio power mailbox"
+    Set power ok to result of pi wifi power on with (mbox buf)
+    If power ok is 1
+        Run uart putln with "[FLOW-PI4] WLAN_POWER_ON"
+    Otherwise
+        Run uart putln with "[FLOW-PI4] WLAN_POWER_UNCONFIRMED"
+    End if
+    # Initialize CYW43455 SDIO and read firmware.
+    Run pi boot stage with "03: Stage radio firmware"
+    Set wifi ok to result of wifi brcmfmac init with (wifi st, emmc st, wifi work, pqc scr)
+    Run uart puts with "[FLOW-PI4] WIFI_BRCMFMAC SDIO="
+    Run uart put dec with (result of mem read u64 with (wifi st plus 0))
+    Run uart puts with " FW_BIN="
+    Run uart put dec with (result of mem read u64 with (wifi st plus 16))
+    Run uart puts with " NVRAM_RAW="
+    Run uart put dec with (result of mem read u64 with (wifi st plus 24))
+    Run uart puts with " NVRAM_PACK="
+    Run uart put dec with (result of mem read u64 with (wifi st plus 32))
+    Run uart puts with " CLM="
+    Run uart put dec with (result of mem read u64 with (wifi st plus 40))
+    Run uart puts with " CTRL_STAGE="
+    Run uart put dec with (result of mem read u64 with (wifi st plus 104))
+    Run uart putln with ""
+
+    # Leave the optional, unverified PCIe/USB and Ethernet probes out of
+    # the physical USB-first path until the Wi-Fi bring-up is understood.
+    Set pcie ok to 0
+    Set usb ok to 0
+    Set eth ok to 0
+    If full probe is 1
+        Run pi boot stage with "11: PCIe regression probe"
+        Set pcie ok to result of pcie bcm2711 init with (pcie st)
+        If pcie ok is 1
+            Set usb ok to result of xhci arm64 init with (usb st, result of mem read u64 with (pcie st plus 16), xhci mem)
+        End if
+        Run pi boot stage with "12: Ethernet regression probe"
+        Set eth ok to result of genet v5 init with (eth st)
+    Otherwise
+        Run pi boot stage with "11: Optional USB and Ethernet probes deferred"
+        Run uart putln with "[FLOW-PI4] OPTIONAL_PROBES_DEFERRED_USB"
+    End if
+    Run uart puts with "[FLOW-PI4] PCIE="
+    Run uart put dec with pcie ok
+    Run uart puts with " XHCI_VL805="
+    Run uart put dec with usb ok
+    Run uart putln with ""
+    Run uart puts with "[FLOW-PI4] GENET_V5="
+    Run uart put dec with eth ok
+    Run uart putln with ""
+
+    # Retain the branded loading screen through the network and USB checks.
+    Set cur view to 0
+    # App scratch 112MiB..112MiB+64KiB, media +64KiB..+384KiB+256 B, past canonical 80..112MiB
+    # buffers, and only used when firmware reports at least 128MiB ARM RAM.
+    Set appbase to 117440512
+    Run net clear bytes with (wifi work plus 1064992),16
+    Set focus st to appbase plus 4160
+    Set scan st to appbase plus 786432
+    Set wifi ui st to appbase plus 802816
+    Set portal st to appbase plus 806912
+    Set app ok to 0
+    Set old scan status to 0 minus 1
+    Set old scan count to 0
+    Set old scan gen to 0
+    Set old join status to 0
+    Set old connection type to 0
+    Set old rssi to 0 minus 128
+    Set old rx bucket to 0 minus 1
+    Set old tx bucket to 0 minus 1
+    Set old portal status to 0
+    If arm mem is at least 134217728
+        Run k clear mem with appbase, 65536
+        Run ui app init with appbase
+        Run wifi recovery attach with wifi work,(appbase plus 831488)
+        # Session-only desktop state, isolated from core apps and Files.
+        Run ui desktop init with (appbase plus 4096), kernel enter us
+        Run ui editor init with (appbase plus 32768)
+        Run ui files state init with (appbase plus 8192)
+        Run wifi scan init with scan st
+        Run ui wifi init with wifi ui st
+        Run portal init with portal st
+        Run net clear bytes with (portal st plus 2048), 2048
+        Run ui portal reset with (portal st plus 4096)
+        Set app ok to 1
+    End if
+    Run brcm services init with wifi st, wifi work
+    Set browser phase to 0
+    Set old link to result of mem read u64 with (wifi st plus 56)
+    Set old probe to result of mem read u64 with (wifi st plus 128)
+    Set old address to result of mem read u64 with (wifi st plus 96)
+    Set autoconfig to result of pi wifi boot config with (wifi st, wifi work)
+    If autoconfig is at least 0
+        Run uart putln with "[FLOW-PI4] WIFI_BOOT_CONFIG_STATUS_READY"
+    End if
+    # USB boot firmware already configured PCIe. Probe its existing link after
+    # the network view has rendered; never reprogram live outbound windows.
+    Set fullusb st to 33558528
+    Set mstate to bss plus 25312
+    Set cursor st to bss plus 25216
+    Set key out to bss plus 25344
+    Set oldbuttons to 0
+    Set usb ready to 0
+    If full probe is 0 and arm mem is at least 67108864
+        Run pi boot stage with "USB: Probe firmware PCIe"
+        Set pcie ready to result of pi pcie bringup with (pcie st, mbox buf)
+        Run mem write u64 with (usb st plus 24), (result of mem read u64 with (pcie st plus 24))
+        If pcie ready is 1
+            Set usb ready to result of xhci arm64 full init with (fullusb st, (result of mem read u64 with (pcie st plus 16)), arm mem)
+            Run mem write u64 with (usb st plus 32), (result of mem read u64 with (fullusb st plus 304))
+            Run mem write u64 with (usb st plus 40), (result of mem read u64 with (fullusb st plus 312))
+            Run mem write u64 with (usb st plus 48), (result of mem read u64 with (fullusb st plus 96))
+            Run mem write u64 with (usb st plus 56), (result of mem read u64 with (fullusb st plus 296))
+        End if
+        Run mem write u64 with usb st, usb ready
+        If usb ready is 1
+            Run mem write u64 with (usb st plus 8), (result of mem read u64 with (fullusb st plus 200))
+            Run mem write u64 with (usb st plus 16), (result of mem read u64 with (fullusb st plus 208))
+            Run uart putln with "[FLOW-PI4] USB_CONTROLLER_ACK"
+        Otherwise
+            Run uart putln with "[FLOW-PI4] USB_CONTROLLER_UNVERIFIED"
+        End if
+    End if
+    If fb ok is 1
+        Run pi boot stage with "Loading your FlowOS desktop"
+        Run ui routed screen with gfx ctx, 0, appbase, wifi work, arm mem, board rev, pqc ok
+        Run mem write u64 with (bss plus 29000), 0
+        Run uart putln with "[FLOW-PI4] DESKTOP_RENDERED_OK"
+        Run mem write u64 with mstate, (result of idiv with ((result of mem read u64 with (gfx ctx plus 16)), 2))
+        Run mem write u64 with (mstate plus 8), (result of idiv with ((result of mem read u64 with (gfx ctx plus 24)), 2))
+        If result of mem read u64 with (usb st plus 16) is greater than 0
+            Run ui cursor move with gfx ctx, cursor st, (result of mem read u64 with (mstate)), (result of mem read u64 with (mstate plus 8))
+        End if
+    End if
+    Run uart putln with "[FLOW-PI4] READY_INTERACTIVE (send '1'=Desktop, '2'=WiFi Settings, 'j'=experimental UART WPA2 join)"
+    Run uart putln with "[FLOW-PI4] INPUT_LOOP_READY"
+    Set old audio to result of pi audio status with (arm mem)
+    While 1 is 1
+        Set uart ch to result of uart try getc
+        Set ch to uart ch
+        Set mouseflags to 0
+        Set requested view to 0 minus 1
+        Set app changed to 0
+        Set focus dirty to 0
+        Set shutdown req to 0
+        Set audio action to 0
+        Set wifi action to 0
+        Set telemetry changed to 0
+        Run wifi recovery clock with wifi st,wifi work
+        Run pi audio poll with arm mem
+        Set audnow to result of pi audio status with (arm mem)
+        If cur view is 15 and audnow is not old audio
+            Set app changed to 1
+        End if
+        Set old audio to audnow
+        If app ok is 1
+            Run wifi scan tick with wifi st, wifi work, scan st
+            Set scan status to result of mem read u64 with (scan st)
+            If scan status is not 1
+                Run brcm services tick with wifi st, wifi work
+            End if
+            Run brcm portal check tick with wifi st, wifi work, portal st
+            Set scan count to result of mem read u64 with (scan st plus 8)
+            Set scan gen to result of mem read u64 with (scan st plus 24)
+            Set join indicator to result of mem read u64 with (scan st plus 56)
+            Set connection type to result of mem read u64 with (scan st plus 168)
+            If connection type is not old connection type
+                Set telemetry changed to 1
+                Set old connection type to connection type
+            End if
+            If scan status is not old scan status or scan count is not old scan count or scan gen is not old scan gen or join indicator is not old join status
+                If cur view is 1
+                    Set app changed to 1
+                End if
+                Set old scan status to scan status
+                Set old scan count to scan count
+                Set old scan gen to scan gen
+                Set old join status to join indicator
+            End if
+            Set new rssi to 0 minus 128
+            Set new rx bucket to 0 minus 1
+            Set new tx bucket to 0 minus 1
+            If result of mem read u64 with (wifi st plus 56) is 3
+                Set new rssi to result of mem read u64 with (scan st plus 32)
+                Set new rx bucket to result of ui wifi rate bucket with (result of mem read u64 with (scan st plus 40))
+                Set new tx bucket to result of ui wifi rate bucket with (result of mem read u64 with (scan st plus 48))
+            End if
+            If new rssi is not old rssi or new rx bucket is not old rx bucket or new tx bucket is not old tx bucket
+                Set telemetry changed to 1
+                Set old rssi to new rssi
+                Set old rx bucket to new rx bucket
+                Set old tx bucket to new tx bucket
+            End if
+            Set portal now to result of ui wifi portal current
+            If cur view is 23 and result of ui wifi portal preview ready is 0
+                Set requested view to 1
+            End if
+            If portal now is not old portal status
+                If cur view is 0 or cur view is 1
+                    Set app changed to 1
+                End if
+                Set old portal status to portal now
+            End if
+            If cur view is 1 and result of ui wifi timeout with (wifi ui st, scan st, result of pi timer us) is 1
+                Set app changed to 1
+            End if
+        Otherwise
+            Run brcm services tick with wifi st, wifi work
+        End if
+        Set new phase to result of brcm services status with (wifi work)
+        If cur view is 7 and new phase is not browser phase
+            Set app changed to 1
+        End if
+        Set browser phase to new phase
+        Set linknow to result of mem read u64 with (wifi st plus 56)
+        Set probenow to result of mem read u64 with (wifi st plus 128)
+        Set addressnow to result of mem read u64 with (wifi st plus 96)
+        If linknow is not old link or probenow is not old probe or addressnow is not old address
+            If cur view is 0 or cur view is 1
+                Set app changed to 1
+            End if
+            Set old link to linknow
+            Set old probe to probenow
+            Set old address to addressnow
+        End if
+        If usb ready is 1
+            Run mem write u64 with key out, 0
+            Set mouseflags to result of xhci full poll hid with (fullusb st, mstate, key out, (result of mem read u64 with (gfx ctx plus 16)), (result of mem read u64 with (gfx ctx plus 24)))
+            If ch is 0 and result of band with (mouseflags, 2) is not 0
+                Set ch to result of mem read u64 with (key out)
+            End if
+            If fb ok is 1 and result of band with (mouseflags, 1) is 1
+                Set mx to result of mem read u64 with (mstate)
+                Set my to result of mem read u64 with (mstate plus 8)
+                Set buttons to result of mem read u64 with (mstate plus 16)
+                If result of band with (buttons, 1) is 1 and result of band with (oldbuttons, 1) is 0
+                    Set sw to result of mem read u64 with (gfx ctx plus 16)
+                    Set sh to result of mem read u64 with (gfx ctx plus 24)
+                    If app ok is 1 and (cur view is 0 or cur view is 17) and result of mem read u64 with (focus st) is not 0
+                        Run ui focus clear with focus st
+                        Set focus dirty to 1
+                    End if
+                    If cur view is 0 and app ok is 1
+                        Set requested view to result of ui home click target with (mx, my, sw, sh)
+                    Otherwise if cur view is 23 and app ok is 1
+                        Set portal action to result of ui portal click with ((portal st plus 4096),mx,my,sw,sh)
+                        If portal action is 2
+                            Set requested view to 1
+                        Otherwise if portal action is 1
+                            Set app changed to 1
+                        End if
+                    Otherwise if cur view is 1 and app ok is 1
+                        Set wifi action to result of ui wifi click with (wifi ui st, scan st, mx, my, sw, sh, result of pi timer us)
+                    Otherwise if cur view is 1 or cur view is 22 or (cur view is at least 13 and cur view is at most 16)
+                        If cur view is 15
+                            Set audio action to result of ui hdmi audio click with (mx, my)
+                        End if
+                        If audio action is 0
+                            Set requested view to result of ui settings click target with (mx, my, sw, sh)
+                        End if
+                    Otherwise if cur view is at least 2 and cur view is at most 5
+                        If result of ui app close hit with (cur view, mx, my, sw, sh) is 1
+                            Set requested view to 0
+                        Otherwise
+                            Set app changed to result of ui app click with (appbase, cur view, mx, my, sw, sh)
+                        End if
+                    Otherwise if cur view is 17
+                        Set requested view to result of ui launcher click target with (mx, my, sw)
+                    Otherwise if result of ui point inside with (mx, my, 0, 0, 110, 44) is 1
+                        Set requested view to 0
+                    Otherwise if cur view is 8 or cur view is 11
+                        Set app changed to result of ui editor click with ((appbase plus 32768), cur view, mx, my, sw, sh)
+                    Otherwise if cur view is 6 or cur view is 10
+                        Run ui cursor hide with gfx ctx, cursor st
+                        Set app changed to result of ui files click with ((appbase plus 8192), fullusb st, mx, my, sw, sh)
+                    Otherwise if cur view is 19
+                        Set power action to result of ui power click with (mx, my, sw)
+                        If power action is 1
+                            Set shutdown req to 1
+                        Otherwise if power action is 2
+                            Set requested view to 0
+                        End if
+                    Otherwise if cur view is 18
+                        Set market action to result of ui marketplace click with ((appbase plus 16384), mx, my, sw, sh)
+                        If market action is 99
+                            Set app changed to 1
+                        Otherwise if (market action is at least 1 and market action is at most 8) or market action is 10 or market action is 11
+                            Set requested view to market action
+                        End if
+                    Otherwise if cur view is 7
+                        If result of ui point inside with (mx, my, 28, 100, 146, 34) is 1
+                            Set started to result of brcm services http start with (wifi st, wifi work)
+                            Set app changed to 1
+                        Otherwise if result of ui point inside with (mx, my, 322, 100, 150, 34) is 1
+                            Set started to result of brcm services https diagnostic with (wifi st, wifi work)
+                            Set app changed to 1
+                        Otherwise if result of ui point inside with (mx, my, 188, 100, 120, 34) is 1
+                            Run brcm services cancel with wifi work
+                            Set app changed to 1
+                        End if
+                    End if
+                End if
+                Set oldbuttons to buttons
+            End if
+        End if
+        If cur view is 19 and (ch is 13 or ch is 10)
+            Set shutdown req to 1
+        Otherwise if cur view is 23 and app ok is 1
+            Set portal action to result of ui portal key with ((portal st plus 4096),(result of mem read u64 with (gfx ctx plus 24)),ch)
+            If portal action is 2
+                Set requested view to 1
+            Otherwise if portal action is 1
+                Set app changed to 1
+            End if
+        Otherwise if cur view is 1 and app ok is 1
+            Set local key to 0
+            If uart ch is 0 and result of band with (mouseflags, 2) is not 0
+                Set local key to 1
+            End if
+            If result of mem read u64 with (wifi ui st) is 0 and (ch is 104 or ch is 72)
+                Set requested view to 15
+            Otherwise if wifi action is 0
+                Set wifi action to result of ui wifi key with (wifi ui st, scan st, ch, local key, result of pi timer us)
+            End if
+        Otherwise if ch is 27
+            If cur view is 0 and app ok is 1 and result of mem read u64 with (focus st) is not 0
+                Run ui focus clear with focus st
+                Set focus dirty to 1
+            End if
+            Set requested view to 0
+        Otherwise if ch is 49 and (cur view is 1 or cur view is at least 13)
+            Set requested view to 0
+        Otherwise if ch is 50 and (cur view is 0 or cur view is 1 or cur view is 22 or (cur view is at least 13 and cur view is at most 16))
+            Set requested view to 1
+        Otherwise if (cur view is 1 or cur view is 22 or (cur view is at least 13 and cur view is at most 16)) and (ch is 104 or ch is 72)
+            Set requested view to 15
+        Otherwise if cur view is 15 and (ch is 116 or ch is 84)
+            Set audio action to 1
+        Otherwise if cur view is 15 and (ch is 115 or ch is 83)
+            Set audio action to 2
+        Otherwise if cur view is 0 and (ch is 114 or ch is 82)
+            Set requested view to 21
+        Otherwise if cur view is 0 and (ch is 119 or ch is 87)
+            Set requested view to 20
+        Otherwise if app ok is 1 and fb ok is 1 and (cur view is 0 or cur view is 17) and (ch is 9 or ch is 10 or ch is 13 or (ch is at least 17 and ch is at most 20))
+            Set target to result of ui focus key with (focus st,cur view,ch,(result of mem read u64 with (gfx ctx plus 16)),(result of mem read u64 with (gfx ctx plus 24)))
+            If target is 0 minus 2
+                Set focus dirty to 1
+            Otherwise if target is at least 0
+                Set requested view to target
+            End if
+        Otherwise if cur view is 0 or cur view is 17
+            Set keyboard target to result of ui desktop key target with (ch)
+            If keyboard target is at least 0
+                Set requested view to keyboard target
+            End if
+        Otherwise if cur view is at least 2 and cur view is at most 5 and ch is not 0
+            Set app changed to result of ui app key with (appbase, cur view, ch)
+        Otherwise if (cur view is 8 or cur view is 11) and ch is not 0
+            Set app changed to result of ui editor key with ((appbase plus 32768), cur view, ch)
+        Otherwise if cur view is 7 and (ch is 116 or ch is 84)
+            Set started to result of brcm services http start with (wifi st, wifi work)
+            Set app changed to 1
+        Otherwise if cur view is 7 and (ch is 104 or ch is 72)
+            Set started to result of brcm services https diagnostic with (wifi st, wifi work)
+            Set app changed to 1
+        End if
+        If cur view is 1 and app ok is 1
+            If wifi action is 1
+                Set app changed to 1
+            Otherwise if wifi action is 2
+                Set scan requested to result of wifi scan request with (wifi st, wifi work, scan st)
+                Run uart putln with "[FLOW-PI4] WIFI_UI_SCAN_REQUESTED"
+                Set old scan status to result of mem read u64 with (scan st)
+                Set old scan count to result of mem read u64 with (scan st plus 8)
+                Set old scan gen to result of mem read u64 with (scan st plus 24)
+                Set app changed to 1
+            Otherwise if wifi action is 3
+                If fb ok is 1
+                    Run ui cursor hide with gfx ctx, cursor st
+                    Run ui routed screen with gfx ctx, 1, appbase, wifi work, arm mem, board rev, pqc ok
+                End if
+                Run brcm portal link reset with wifi work, portal st
+                Run brcm services cancel with wifi work
+                Set join ok to result of wifi scan select join with (wifi st, wifi work, scan st, result of mem read u64 with (wifi ui st plus 16), result of mem read u64 with (wifi ui st plus 24), wifi ui st plus 64, result of mem read u64 with (wifi ui st plus 32))
+                Run ui wifi complete with wifi ui st, join ok
+                Run brcm services init with wifi st, wifi work
+                Set app changed to 1
+            Otherwise if wifi action is 4
+                Set requested view to 0
+            Otherwise if wifi action is 23 and result of ui wifi portal preview ready is 1
+                Set requested view to 23
+            Otherwise if wifi action is 24
+                Set started to result of brcm portal check start with (wifi st,wifi work,portal st)
+                Set app changed to 1
+            Otherwise if wifi action is 22 or (wifi action is at least 13 and wifi action is at most 16)
+                Set requested view to wifi action
+            End if
+        End if
+        # Audio hardware test and Stop both require direct user action on HDMI page.
+        If cur view is 15 and audio action is not 0
+            If fb ok is 1
+                Run ui cursor hide with gfx ctx, cursor st
+            End if
+            If audio action is 1
+                Set audnow to result of pi audio replay with (arm mem, board rev)
+                Run uart puts with "[FLOW-PI4] AUDIO_TEST_STATUS="
+            Otherwise
+                Run pi audio mute with arm mem
+                Set audnow to result of pi audio status with (arm mem)
+                Run uart puts with "[FLOW-PI4] AUDIO_STOP_STATUS="
+            End if
+            Run uart put dec with audnow
+            Run uart putln with ""
+            Set old audio to audnow
+            Set app changed to 1
+        End if
+        # UART-only credential console. Typing J in Notes/Terminal is safe.
+        If uart ch is 106 and cur view is 0 and (app ok is 0 or result of mem read u64 with (scan st) is not 1)
+            If fb ok is 1
+                Run ui cursor hide with gfx ctx, cursor st
+                If app ok is 1
+                    Run ui focus hide with gfx ctx, focus st
+                    Run ui focus clear with focus st
+                End if
+                Run k clear mem with (bss plus 30000), 1152
+            End if
+            If app ok is 1
+                Run brcm portal link reset with wifi work, portal st
+            End if
+            Run brcm services cancel with wifi work
+            Set join ok to result of pi wifi console join with (wifi st, wifi work)
+            Run brcm services init with wifi st, wifi work
+            Set requested view to 1
+            Set app changed to 1
+        End if
+        # Save/Load are explicit Notes buttons only; temporary data is never
+        # persisted automatically and failed loads preserve typed content.
+        If cur view is 3 and (app changed is 2 or app changed is 3)
+            Set note rc to result of ui note storage action with (appbase, fullusb st, app changed)
+            Set app changed to 1
+        End if
+        # Operations above (including explicit storage sync/readback) are
+        # synchronous. Halting here leaves no queued storage command.
+        If shutdown req is 1
+            If result of pi audio status with (arm mem) is 2
+                Run pi audio mute with arm mem
+            End if
+            Run brcm services cancel with wifi work
+            If fb ok is 1
+                Run ui cursor hide with gfx ctx, cursor st
+                Run ui draw power halted with gfx ctx
+            End if
+            Run uart putln with "[FLOW-PI4] POWER_HALT_READY"
+            While 1 is 1
+                Run cpu pause
+            End while
+        End if
+        If cur view is 0 and app ok is 1 and (requested view is 20 or requested view is 21)
+            Run ui desktop action with (appbase plus 4096), requested view, (result of pi timer us)
+            If requested view is 20
+                Run uart putln with "[FLOW-PI4] DESKTOP_DETAILS_CHANGED"
+            Otherwise
+                Run uart putln with "[FLOW-PI4] DESKTOP_REFRESHED"
+            End if
+            Set requested view to 0 minus 1
+            Set app changed to 1
+        End if
+        If app ok is 0 and requested view is greater than 1
+            Set requested view to 0 minus 1
+        End if
+        If requested view is 23 and result of ui wifi portal preview ready is not 1
+            Set requested view to 1
+        End if
+        If requested view is at least 0 and requested view is not cur view
+            If fb ok is 1
+                Run ui cursor hide with gfx ctx, cursor st
+            End if
+            If app ok is 1
+                If fb ok is 1
+                    Run ui focus hide with gfx ctx, focus st
+                End if
+                Run ui focus clear with focus st
+            End if
+            If cur view is 1 and app ok is 1
+                Run ui wifi cancel with wifi ui st, 0
+            End if
+            Set cur view to requested view
+            If cur view is 1 and app ok is 1 and result of mem read u64 with (scan st) is 0
+                Set scan requested to result of wifi scan request with (wifi st, wifi work, scan st)
+                Set old scan status to result of mem read u64 with (scan st)
+                Set old scan count to result of mem read u64 with (scan st plus 8)
+                Set old scan gen to result of mem read u64 with (scan st plus 24)
+            End if
+            If cur view is 6 or cur view is 10
+                # Real USB enumeration/read-only mount, only when explicitly opened.
+                If result of mem read u64 with (appbase plus 8192) is 0
+                    Set mounted to result of ui files launch with ((appbase plus 8192), fullusb st)
+                End if
+            End if
+            If fb ok is 1
+                Run ui routed screen with gfx ctx, cur view, appbase, wifi work, arm mem, board rev, pqc ok
+                If cur view is 0
+                    Run uart putln with "[FLOW-PI4] VIEW_DESKTOP_OK"
+                Otherwise if cur view is 1
+                    Run uart putln with "[FLOW-PI4] VIEW_WIFI_SETTINGS_OK"
+                Otherwise
+                    Run uart puts with "[FLOW-PI4] VIEW_APP="
+                    Run uart put dec with cur view
+                    Run uart putln with ""
+                End if
+            End if
+        Otherwise if app changed is 1 and fb ok is 1
+            Run ui cursor hide with gfx ctx, cursor st
+            If app ok is 1
+                Run ui focus hide with gfx ctx, focus st
+            End if
+            If cur view is 1 and app ok is 1
+                Run ui wifi invalidate front with gfx ctx
+                Run ui wifi update with gfx ctx, wifi st, scan st, wifi ui st, (result of ui wifi portal current)
+                Run ui wifi topbar refresh with gfx ctx, wifi st, scan st, (result of ui wifi portal current)
+            Otherwise if cur view is at least 2 and cur view is at most 5
+                Run ui app update with gfx ctx, appbase, cur view, wifi st, arm mem
+            Otherwise if cur view is 8 or cur view is 11
+                Run ui editor update with gfx ctx, (appbase plus 32768), cur view
+            Otherwise
+                Run ui routed screen with gfx ctx, cur view, appbase, wifi work, arm mem, board rev, pqc ok
+            End if
+            If app ok is 1
+                Run ui focus paint with gfx ctx, focus st, cur view
+            End if
+        Otherwise if app ok is 1 and fb ok is 1 and (focus dirty is 1 or telemetry changed is 1)
+            Run ui cursor hide with gfx ctx, cursor st
+            Run ui focus hide with gfx ctx, focus st
+            If telemetry changed is 1
+                If cur view is 0
+                    Run ui wifi topbar refresh with gfx ctx, wifi st, scan st, (result of ui wifi portal current)
+                Otherwise if cur view is 1
+                    Run ui wifi status refresh with gfx ctx, wifi st, scan st, wifi ui st, (result of ui wifi portal current)
+                    Run ui wifi topbar refresh with gfx ctx, wifi st, scan st, (result of ui wifi portal current)
+                End if
+            End if
+            Run ui focus paint with gfx ctx, focus st, cur view
+            If focus dirty is 1
+                Run uart putln with "[FLOW-PI4] DESKTOP_FOCUS_CHANGED"
+            End if
+        End if
+        If usb ready is 1 and fb ok is 1 and result of mem read u64 with (usb st plus 16) is greater than 0
+            If result of band with (mouseflags, 1) is not 0 or result of mem read u64 with (cursor st) is 0
+                Run ui cursor move with gfx ctx, cursor st, (result of mem read u64 with (mstate)), (result of mem read u64 with (mstate plus 8))
+            End if
+        End if
+        Run cpu pause
+    End while
+End definition

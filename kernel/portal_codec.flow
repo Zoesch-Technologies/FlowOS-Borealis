@@ -1,0 +1,445 @@
+# Recovered bounded native portal source following cloud reset.
+# No automatic URL following, requests, credentials or submission.
+Define portal lower with ch as whole number returning whole number
+    If ch is at least 65 and ch is at most 90
+        Return ch plus 32
+    End if
+    Return ch
+End definition
+
+Define portal eqstr with ptr as whole number and n as whole number and txt as text and fold as whole number returning whole number
+    If n is not length of txt
+        Return 0
+    End if
+    Set i to 0
+    While i is below n
+        Set c to result of mem read u8 with (ptr plus i)
+        If fold is 1
+            Set c to result of portal lower with (c)
+        End if
+        If c is not byte (i plus 1) of txt
+            Return 0
+        End if
+        Increase i by 1
+    End while
+    Return 1
+End definition
+
+Define portal hexdigit with c as whole number returning whole number
+    If c is at least 48 and c is at most 57
+        Return c minus 48
+    End if
+    Set c to result of portal lower with (c)
+    If c is at least 97 and c is at most 102
+        Return c minus 87
+    End if
+    Return 0 minus 1
+End definition
+
+Define portal alpha num with c as whole number returning whole number
+    Set c to result of portal lower with (c)
+    If (c is at least 97 and c is at most 122) or (c is at least 48 and c is at most 57)
+        Return 1
+    End if
+    Return 0
+End definition
+
+Define portal ipv4 literal with ptr as whole number and n as whole number returning whole number
+    Set i to 0
+    Set octets to 0
+    While i is below n
+        Set v to 0
+        Set digits to 0
+        Set first to result of mem read u8 with (ptr plus i)
+        While i is below n
+            Set c to result of mem read u8 with (ptr plus i)
+            If c is 46
+                Break
+            End if
+            If c is below 48 or c is greater than 57 or digits is at least 3
+                Return 0
+            End if
+            Set v to v multiplied by 10 plus c minus 48
+            Increase digits by 1
+            Increase i by 1
+        End while
+        If digits is 0 or v is greater than 255 or (digits is greater than 1 and first is 48)
+            Return 0
+        End if
+        If octets is 0 and (v is 0 or v is 127 or v is at least 224)
+            Return 0
+        End if
+        Increase octets by 1
+        If i is below n
+            Increase i by 1
+            If i is n
+                Return 0
+            End if
+        End if
+    End while
+    If octets is 4
+        Return 1
+    End if
+    Return 0
+End definition
+
+Define portal host valid with ptr as whole number and n as whole number returning whole number
+    If n is below 1 or n is greater than 253 or result of portal eqstr with (ptr,n,"localhost",1) is 1
+        Return 0
+    End if
+    If n is greater than 10 and result of portal eqstr with (ptr plus n minus 10,10,".localhost",1) is 1
+        Return 0
+    End if
+    Set i to 0
+    Set labeln to 0
+    Set numeric to 1
+    While i is below n
+        Set c to result of mem read u8 with (ptr plus i)
+        If c is 46
+            If labeln is 0 or result of mem read u8 with (ptr plus i minus 1) is 45
+                Return 0
+            End if
+            Set labeln to 0
+        Otherwise
+            If result of portal alpha num with (c) is 0 and c is not 45
+                Return 0
+            End if
+            If c is below 48 or c is greater than 57
+                Set numeric to 0
+            End if
+            If labeln is 0 and c is 45
+                Return 0
+            End if
+            Increase labeln by 1
+            If labeln is greater than 63
+                Return 0
+            End if
+        End if
+        Increase i by 1
+    End while
+    If labeln is 0 or result of mem read u8 with (ptr plus n minus 1) is 45
+        Return 0
+    End if
+    If numeric is 1
+        Return result of portal ipv4 literal with (ptr,n)
+    End if
+    Return 1
+End definition
+
+Define portal path valid with ptr as whole number and n as whole number returning whole number
+    Set i to 0
+    While i is below n
+        Set c to result of mem read u8 with (ptr plus i)
+        If c is 37
+            If (i plus 2) is at least n
+                Return 0
+            End if
+            Set h1 to result of portal hexdigit with (result of mem read u8 with (ptr plus i plus 1))
+            Set h2 to result of portal hexdigit with (result of mem read u8 with (ptr plus i plus 2))
+            If h1 is below 0 or h2 is below 0
+                Return 0
+            End if
+            Set decoded to h1 multiplied by 16 plus h2
+            If decoded is below 32 or decoded is 127 or decoded is 92 or decoded is 37
+                Return 0
+            End if
+            Increase i by 3
+            Continue
+        End if
+        If result of portal alpha num with (c) is 0 and c is not 45 and c is not 46 and c is not 95 and c is not 126 and c is not 33 and c is not 36 and c is not 38 and c is not 39 and c is not 40 and c is not 41 and c is not 42 and c is not 43 and c is not 44 and c is not 59 and c is not 61 and c is not 58 and c is not 64 and c is not 47 and c is not 63
+            Return 0
+        End if
+        Increase i by 1
+    End while
+    Return 1
+End definition
+
+# meta scheme 1 HTTP,2 HTTPS,3 origin-relative; +8 host offset,+16 len.
+Define portal uri inspect with ptr as whole number and n as whole number and https only as whole number and meta as whole number returning whole number
+    If n is below 1 or n is greater than 255
+        Return 0
+    End if
+    Set scheme to 0
+    Set hs to 0
+    If n is greater than 8 and result of portal eqstr with (ptr,8,"https://",1) is 1
+        Set scheme to 2
+        Set hs to 8
+    Otherwise if https only is 0 and n is greater than 7 and result of portal eqstr with (ptr,7,"http://",1) is 1
+        Set scheme to 1
+        Set hs to 7
+    Otherwise if https only is 0 and result of mem read u8 with (ptr) is 47
+        If n is greater than 1 and result of mem read u8 with (ptr plus 1) is 47
+            Return 0
+        End if
+        If result of portal path valid with (ptr,n) is 0
+            Return 0
+        End if
+        Run mem write u64 with meta, 3
+        Run mem write u64 with (meta plus 8), 0
+        Run mem write u64 with (meta plus 16), 0
+        Return 3
+    Otherwise
+        Return 0
+    End if
+    Set p to hs
+    While p is below n
+        Set c to result of mem read u8 with (ptr plus p)
+        If c is 47 or c is 63 or c is 58
+            Break
+        End if
+        Increase p by 1
+    End while
+    Set hn to p minus hs
+    If result of portal host valid with (ptr plus hs, hn) is 0
+        Return 0
+    End if
+    If p is below n and result of mem read u8 with (ptr plus p) is 58
+        Increase p by 1
+        Set portstart to p
+        While p is below n
+            Set c to result of mem read u8 with (ptr plus p)
+            If c is 47 or c is 63
+                Break
+            End if
+            Increase p by 1
+        End while
+        If (scheme is 1 and result of portal eqstr with (ptr plus portstart,p minus portstart,"80",0) is 0) or (scheme is 2 and result of portal eqstr with (ptr plus portstart,p minus portstart,"443",0) is 0)
+            Return 0
+        End if
+    End if
+    If result of portal path valid with (ptr plus p,n minus p) is 0
+        Return 0
+    End if
+    Run mem write u64 with meta, scheme
+    Run mem write u64 with (meta plus 8), hs
+    Run mem write u64 with (meta plus 16), hn
+    Return scheme
+End definition
+
+Define portal dhcp hint with opts as whole number and n as whole number and outptr as whole number and meta as whole number returning whole number
+    If n is below 1 or n is greater than 1500
+        Return 0 minus 1
+    End if
+    Set p to 0
+    Set found to 0
+    Set uri off to 0
+    Set uri len to 0
+    Set ended to 0
+    While p is below n
+        Set code to result of mem read u8 with (opts plus p)
+        Increase p by 1
+        If code is 255
+            Set ended to 1
+            Break
+        End if
+        If code is 0
+            Continue
+        End if
+        If p is at least n
+            Return 0 minus 1
+        End if
+        Set olen to result of mem read u8 with (opts plus p)
+        Increase p by 1
+        If (p plus olen) is greater than n or code is 52
+            Return 0 minus 1
+        End if
+        If code is 114
+            If found is not 0 or olen is 0
+                Return 0 minus 1
+            End if
+            Set uri off to p
+            Set uri len to olen
+            If result of portal eqstr with (opts plus p,olen,"urn:ietf:params:capport:unrestricted",0) is 1
+                Set found to 2
+            Otherwise if result of portal uri inspect with (opts plus p,olen,1,meta) is 2
+                Set found to 1
+            Otherwise
+                Return 0 minus 1
+            End if
+        End if
+        Increase p by olen
+    End while
+    If ended is 0
+        Return 0 minus 1
+    End if
+    Run net clear bytes with outptr, 256
+    Run mem write u64 with (meta plus 24), 0
+    If found is 1
+        Run net copy bytes with outptr, opts plus uri off, uri len
+        Run mem write u64 with (meta plus 24), uri len
+    End if
+    Return found
+End definition
+
+Define portal token char with c as whole number returning whole number
+    If result of portal alpha num with (c) is 1 or c is 33 or c is 35 or c is 36 or c is 37 or c is 38 or c is 39 or c is 42 or c is 43 or c is 45 or c is 46 or c is 94 or c is 95 or c is 96 or c is 124 or c is 126
+        Return 1
+    End if
+    Return 0
+End definition
+
+# HTTP meta: code,+8 body off,+16 len,+24 Location off,+32 len,+40 scheme,
+# +48 host off,+56 host len,+64 CAPPORT media,+72 HTML media,+80 scratch.
+Define portal http inspect with ptr as whole number and n as whole number and meta as whole number returning whole number
+    If n is below 17 or n is greater than 8192
+        Return 0
+    End if
+    Run net clear bytes with meta, 112
+    If result of portal eqstr with (ptr,7,"http/1.",1) is 0 or (result of mem read u8 with (ptr plus 7) is not 48 and result of mem read u8 with (ptr plus 7) is not 49) or result of mem read u8 with (ptr plus 8) is not 32 or result of mem read u8 with (ptr plus 12) is not 32
+        Return 0
+    End if
+    Set code to 0
+    Set p to 9
+    While p is below 12
+        Set ch to result of mem read u8 with (ptr plus p)
+        If ch is below 48 or ch is greater than 57
+            Return 0
+        End if
+        Set code to code multiplied by 10 plus ch minus 48
+        Increase p by 1
+    End while
+    If code is below 200 or code is greater than 599
+        Return 0
+    End if
+    Set p to 0
+    Set lines to 0
+    Set contentlen to 0 minus 1
+    Set ctseen to 0
+    Set locseen to 0
+    Set bodyoff to 0
+    While p is below n and p is below 4096 and lines is below 64
+        Set startline to p
+        While p is below n and p is below 4096
+            Set ch to result of mem read u8 with (ptr plus p)
+            If ch is 13
+                Break
+            End if
+            If (ch is below 32 and ch is not 9) or ch is greater than 126 or (p minus startline) is at least 1024
+                Return 0
+            End if
+            Increase p by 1
+        End while
+        If (p plus 1) is at least n or (p plus 1) is at least 4096 or result of mem read u8 with (ptr plus p) is not 13 or result of mem read u8 with (ptr plus p plus 1) is not 10
+            Return 0
+        End if
+        Set lastline to p
+        Increase p by 2
+        If lastline is startline
+            Set bodyoff to p
+            Break
+        End if
+        If lines is 0
+            If (lastline minus startline) is below 13
+                Return 0
+            End if
+        Otherwise
+            Set colon to startline
+            While colon is below lastline
+                Set ch to result of mem read u8 with (ptr plus colon)
+                If ch is 58
+                    Break
+                End if
+                If result of portal token char with (ch) is 0
+                    Return 0
+                End if
+                Increase colon by 1
+            End while
+            If colon is startline or colon is lastline
+                Return 0
+            End if
+            Set startval to colon plus 1
+            Set endval to lastline
+            While startval is below endval and (result of mem read u8 with (ptr plus startval) is 32 or result of mem read u8 with (ptr plus startval) is 9)
+                Increase startval by 1
+            End while
+            While endval is greater than startval and (result of mem read u8 with (ptr plus endval minus 1) is 32 or result of mem read u8 with (ptr plus endval minus 1) is 9)
+                Decrease endval by 1
+            End while
+            Set namelen to colon minus startline
+            Set valuelen to endval minus startval
+            If result of portal eqstr with (ptr plus startline,namelen,"transfer-encoding",1) is 1 or result of portal eqstr with (ptr plus startline,namelen,"content-encoding",1) is 1
+                Return 0
+            End if
+            If result of portal eqstr with (ptr plus startline,namelen,"content-length",1) is 1
+                If contentlen is at least 0 or valuelen is below 1 or valuelen is greater than 4
+                    Return 0
+                End if
+                Set contentlen to 0
+                Set i to startval
+                While i is below endval
+                    Set c to result of mem read u8 with (ptr plus i)
+                    If c is below 48 or c is greater than 57
+                        Return 0
+                    End if
+                    Set contentlen to contentlen multiplied by 10 plus c minus 48
+                    Increase i by 1
+                End while
+                If contentlen is greater than 8192
+                    Return 0
+                End if
+            Otherwise if result of portal eqstr with (ptr plus startline,namelen,"location",1) is 1
+                If locseen is 1 or result of portal uri inspect with (ptr plus startval,valuelen,0,meta plus 80) is 0
+                    Return 0
+                End if
+                Set locseen to 1
+                Run mem write u64 with (meta plus 24), startval
+                Run mem write u64 with (meta plus 32), valuelen
+                Run mem write u64 with (meta plus 40), result of mem read u64 with (meta plus 80)
+                Run mem write u64 with (meta plus 48), (startval plus result of mem read u64 with (meta plus 88))
+                Run mem write u64 with (meta plus 56), result of mem read u64 with (meta plus 96)
+            Otherwise if result of portal eqstr with (ptr plus startline,namelen,"content-type",1) is 1
+                If ctseen is 1
+                    Return 0
+                End if
+                Set ctseen to 1
+                If result of portal eqstr with (ptr plus startval,valuelen,"application/captive+json",1) is 1 or result of portal eqstr with (ptr plus startval,valuelen,"application/captive+json; charset=utf-8",1) is 1
+                    Run mem write u64 with (meta plus 64), 1
+                Otherwise if result of portal eqstr with (ptr plus startval,valuelen,"text/html",1) is 1 or result of portal eqstr with (ptr plus startval,valuelen,"text/html; charset=utf-8",1) is 1
+                    Run mem write u64 with (meta plus 72), 1
+                End if
+            End if
+        End if
+        Increase lines by 1
+    End while
+    If bodyoff is 0
+        Return 0
+    End if
+    Set bodylen to n minus bodyoff
+    If code is 204 or code is 304
+        If bodylen is not 0 or (code is 204 and contentlen is greater than 0)
+            Return 0
+        End if
+    Otherwise if contentlen is at least 0 and bodylen is not contentlen
+        Return 0
+    End if
+    Run mem write u64 with meta, code
+    Run mem write u64 with (meta plus 8), bodyoff
+    Run mem write u64 with (meta plus 16), bodylen
+    Return code
+End definition
+
+# expected code 0 = no exact oracle, only classify redirect/511.
+Define portal http classify with ptr as whole number and n as whole number and expected code as whole number and expected ptr as whole number and expected n as whole number and meta as whole number returning whole number
+    If (expected code is not 0 and expected code is not 204 and expected code is not 200) or (expected code is 0 and expected n is not 0) or expected n is below 0 or expected n is greater than 512 or (expected code is 204 and expected n is not 0) or (expected code is 200 and expected n is 0)
+        Return 6
+    End if
+    Set code to result of portal http inspect with (ptr,n,meta)
+    If code is 0
+        Return 6
+    End if
+    If code is 511
+        Return 8
+    End if
+    If code is 301 or code is 302 or code is 303 or code is 307 or code is 308
+        If result of mem read u64 with (meta plus 32) is not 0
+            Return 5
+        End if
+        Return 6
+    End if
+    If code is expected code and result of mem read u64 with (meta plus 16) is expected n and result of mem read u64 with (meta plus 32) is 0
+        If expected n is 0 or result of net compare bytes with (ptr plus result of mem read u64 with (meta plus 8),expected ptr,expected n) is 1
+            Return 4
+        End if
+    End if
+    Return 6
+End definition

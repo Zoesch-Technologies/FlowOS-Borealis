@@ -1,0 +1,63 @@
+PASS Home Tab
+PASS first menu selected
+PASS Enter target launcher
+PASS down to first app
+PASS keyboard same Files route
+PASS right to Browser
+PASS keyboard Browser target
+PASS left returns Files
+PASS Files route
+PASS up to launcher
+PASS menu route
+PASS all 28 Home targets match clicks at 720p
+PASS all 28 Home targets match clicks at 1080p
+PASS Tab wraps
+PASS wrapped index
+PASS Esc clears
+PASS no focus Enter is inert
+PASS launcher Guard security page available
+PASS launcher disabled Trash skipped
+PASS Tab selects Guard
+PASS launcher real Guard route
+PASS Tab skips disabled Trash
+PASS launcher marketplace
+PASS invalid resolution rejected
+PASS inner high contrast exact
+PASS outer complement exact
+PASS hidden page untouched
+PASS show idempotent
+PASS inner exact restoration
+PASS outer exact restoration
+PASS hide idempotent
+PASS lower canary
+PASS upper canary
+FOCUS_VECTORS_DONE
+qemu-system-aarch64: terminating on signal 15 from pid 43 (timeout)
+PASS initial list
+PASS nothing from idle
+PASS explicit refresh
+PASS untrusted count
+PASS valid count
+PASS select WPA2
+PASS password mode
+PASS serial blocked
+PASS empty password blocked
+PASS password bounded
+PASS trailing byte zero
+PASS backspace
+PASS backspace zero
+PASS valid password submit
+PASS submit completion clears length
+PASS submit completion clears full password
+PASS open selected
+PASS explicit open confirmation mode
+PASS no serial open submit
+PASS explicit local open submit
+PASS select again
+PASS stale generation canceled
+PASS state canceled
+PASS portal check denied without active Wi-Fi
+PASS state lower canary
+PASS state upper canary
+WIFI_UI_DONE
+qemu-system-aarch64: terminating on signal 15 from pid 62 (timeout)

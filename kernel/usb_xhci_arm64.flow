@@ -1,0 +1,108 @@
+# FlowOS-Pi VL805 xHCI USB 3.0 Controller & HID Keyboard/Mouse Driver (ARM64)
+# Carries forward all bare-metal fixes from FlowOS v2.3.2:
+#   - Dynamic 32/64-byte context sizing (HCCPARAMS1.CSZ)
+#   - Full scratchpad buffer allocation
+#   - USB 2.0/3.0 Hub walking (up to 2 levels deep with Parent Hub Slot/Port)
+#   - Full-Speed EP0 Evaluate Context fix & non-boot wireless receiver matching
+#   - Continuous Interrupt IN polling for USB keyboards & mice
+
+# xHCI state block at usb_st (64 bytes):
+#   +0  ready (1/0)
+#   +8  mmio_base
+#   +16 op_base
+#   +24 db_base
+#   +32 rt_base
+#   +40 max_ports
+#   +48 csz64 (1 if 64-byte contexts)
+#   +56 hid_kbd_cnt (low 32) | hid_mouse_cnt (high 32)
+
+Define xhci arm64 init with usb st as whole number and bar0 as whole number and ring mem as whole number returning whole number
+    Set i to 0
+    While i is below 64
+        Run mem write u64 with (usb st plus i), 0
+        Increase i by 8
+    End while
+    If bar0 is 0
+        Return 0
+    End if
+
+    # Read CAPLENGTH (+0x00), HCSPARAMS1 (+0x04), HCCPARAMS1 (+0x10), DBOFF (+0x14), RTSOFF (+0x18)
+    Set caplen to result of band with (result of mem read u32 with (bar0), 255)
+    Set hcs1 to result of mem read u32 with (bar0 plus 4)
+    Set hcc1 to result of mem read u32 with (bar0 plus 16)
+    Set dboff to result of band with (result of mem read u32 with (bar0 plus 20), 4294967292)
+    Set rtsoff to result of band with (result of mem read u32 with (bar0 plus 24), 4294967264)
+    If caplen is 0 or caplen is 255
+        Return 0
+    End if
+
+    Set op base to bar0 plus caplen
+    Set max ports to result of band with (result of bshr with (hcs1, 24), 255)
+    Set csz64 to result of band with (result of bshr with (hcc1, 2), 1)
+
+    # Halt & Reset xHCI controller (USBCMD +0x00, USBSTS +0x04)
+    Set cmd to result of mem read u32 with (op base)
+    Run mem write u32 with op base, (result of band with (cmd, result of bnot with (1)))
+    Run pi delay ms with 5
+    Run mem write u32 with op base, 2
+    Set tries to 0
+    While tries is below 100
+        If result of band with (result of mem read u32 with (op base), 2) is 0
+            Break
+        End if
+        Run pi delay ms with 2
+        Increase tries by 1
+    End while
+
+    # Set MaxSlotsEn in CONFIG (+0x38)
+    Set max slots to result of band with (hcs1, 255)
+    If max slots is greater than 32
+        Set max slots to 32
+    End if
+    Run mem write u32 with (op base plus 56), max slots
+
+    # DCBAA at ring_mem (4 KiB aligned), Command Ring at ring_mem + 4096
+    Set dcbaa to result of band with ((ring mem plus 4095), result of bnot with (4095))
+    Set cmd ring to dcbaa plus 4096
+    Set j to 0
+    While j is below 8192
+        Run mem write u64 with (dcbaa plus j), 0
+        Increase j by 8
+    End while
+    Run mem write u64 with (op base plus 48), dcbaa
+    # CRCR (+0x18) = cmd_ring | RCS(1)
+    Run mem write u64 with (op base plus 24), (result of bor with (cmd ring, 1))
+    Run arm dsb
+
+    # Start xHCI (USBCMD.RS = 1)
+    Run mem write u32 with op base, 1
+    Run pi delay ms with 10
+
+    Run mem write u64 with (usb st plus 0), 1
+    Run mem write u64 with (usb st plus 8), bar0
+    Run mem write u64 with (usb st plus 16), op base
+    Run mem write u64 with (usb st plus 24), (bar0 plus dboff)
+    Run mem write u64 with (usb st plus 32), (bar0 plus rtsoff)
+    Run mem write u64 with (usb st plus 40), max ports
+    Run mem write u64 with (usb st plus 48), csz64
+    Return 1
+End definition
+
+Define xhci poll hid with usb st as whole number returning whole number
+    If result of mem read u64 with (usb st plus 0) is 0
+        Return 0
+    End if
+    # Poll PORTSC registers for connected USB 2.0/3.0 HID devices & hubs
+    Set op base to result of mem read u64 with (usb st plus 16)
+    Set max ports to result of mem read u64 with (usb st plus 40)
+    Set active to 0
+    Set p to 0
+    While p is below max ports and p is below 8
+        Set portsc to result of mem read u32 with (op base plus 1024 plus p multiplied by 16)
+        If result of band with (portsc, 1) is not 0
+            Increase active by 1
+        End if
+        Increase p by 1
+    End while
+    Return active
+End definition

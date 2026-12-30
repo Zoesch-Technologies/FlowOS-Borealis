@@ -1,0 +1,1875 @@
+Define wav check with label as text and actual as whole number and expected as whole number
+    If actual is expected
+        Run uart puts with "PASS "
+    Otherwise
+        Run uart puts with "FAIL "
+    End if
+    Run uart putln with label
+End definition
+Define kernel main
+    Run pi uart0 init
+    Set src to 33558528
+    Set dst to 34607104
+    Set table to 35000000
+    Set meta to 35001000
+    Set work to 36000000
+
+    # WAV_PYTHON_STEREO16
+    Run mem write u64 with (src plus 0),224517310802
+    Run mem write u64 with (src plus 8),2338614392529502551
+    Run mem write u64 with (src plus 16),562954248388624
+    Run mem write u64 with (src plus 24),757632231058500
+    Run mem write u64 with (src plus 32),7022344801103118340
+    Run mem write u64 with (src plus 40),9223231299366420496
+    Run mem write u64 with (src plus 48),281475785805767
+    Run mem write u8 with (src plus 56),255
+    Run mem write u8 with (src plus 57),255
+    Run mem write u8 with (src plus 58),43
+    Run mem write u8 with (src plus 59),2
+    Run mem write u64 with (meta plus 0),123
+    Run mem write u64 with (meta plus 8),123
+    Run mem write u64 with (meta plus 16),123
+    Run mem write u64 with (meta plus 32),123
+    Run mem write u64 with (meta plus 40),123
+    Run mem write u64 with (meta plus 48),123
+    Run mem write u64 with (meta plus 56),123
+    Run mem write u64 with (meta plus 64),123
+    Run mem write u64 with (meta plus 24),99
+    Run mem write u64 with (meta plus 72),12345
+    Run mem write u32 with (dst minus 4),3735928559
+    Run mem write u8 with (dst plus 16),165
+    Run mem write u32 with work,3735928559
+    Run mem write u32 with table,3735928559
+    Set rc to result of media decode extended with (src,60,dst,262144,table,meta,5,work)
+    Set ok to 1
+    If rc is not 1 or result of mem read u64 with (meta plus 0) is not 44100 or result of mem read u64 with (meta plus 8) is not 2 or result of mem read u64 with (meta plus 16) is not 5 or result of mem read u64 with (meta plus 32) is not 16 or result of mem read u64 with (meta plus 40) is not 4 or result of mem read u64 with (meta plus 48) is not 0 or result of mem read u64 with (meta plus 56) is not 16 or result of mem read u64 with (meta plus 64) is not 32768
+        Set ok to 0
+    End if
+    If result of mem read u16 with (dst plus 0) is not 32768
+        Set ok to 0
+    End if
+    If result of mem read u16 with (dst plus 2) is not 32767
+        Set ok to 0
+    End if
+    If result of mem read u16 with (dst plus 4) is not 53191
+        Set ok to 0
+    End if
+    If result of mem read u16 with (dst plus 6) is not 12345
+        Set ok to 0
+    End if
+    If result of mem read u16 with (dst plus 8) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u16 with (dst plus 10) is not 1
+        Set ok to 0
+    End if
+    If result of mem read u16 with (dst plus 12) is not 65535
+        Set ok to 0
+    End if
+    If result of mem read u16 with (dst plus 14) is not 555
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 16) is not 165 or result of mem read u32 with (work) is not 3735928559 or result of mem read u32 with (table) is not 3735928559 or result of mem read u64 with (meta plus 24) is not 99 or result of mem read u64 with (meta plus 72) is not 12345
+        Set ok to 0
+    End if
+    Run wav check with "WAV_PYTHON_STEREO16",ok,1
+    If ok is 0
+        Run uart puts with " rc="
+        Run uart put dec with rc
+        Run uart putln with ""
+    End if
+    # WAV_MONO8_ODD_PAD
+    Run mem write u64 with (src plus 0),172977703250
+    Run mem write u64 with (src plus 8),2338614392529502551
+    Run mem write u64 with (src plus 16),281479271677968
+    Run mem write u64 with (src plus 24),34359738376000
+    Run mem write u64 with (src plus 32),7022344801102594049
+    Run mem write u64 with (src plus 40),71916856549572611
+    Run mem write u64 with (meta plus 0),123
+    Run mem write u64 with (meta plus 8),123
+    Run mem write u64 with (meta plus 16),123
+    Run mem write u64 with (meta plus 32),123
+    Run mem write u64 with (meta plus 40),123
+    Run mem write u64 with (meta plus 48),123
+    Run mem write u64 with (meta plus 56),123
+    Run mem write u64 with (meta plus 64),123
+    Run mem write u64 with (meta plus 24),99
+    Run mem write u64 with (meta plus 72),12345
+    Run mem write u32 with (dst minus 4),3735928559
+    Run mem write u8 with (dst plus 6),165
+    Run mem write u32 with work,3735928559
+    Run mem write u32 with table,3735928559
+    Set rc to result of media decode extended with (src,48,dst,6,table,meta,5,work)
+    Set ok to 1
+    If rc is not 1 or result of mem read u64 with (meta plus 0) is not 8000 or result of mem read u64 with (meta plus 8) is not 1 or result of mem read u64 with (meta plus 16) is not 5 or result of mem read u64 with (meta plus 32) is not 8 or result of mem read u64 with (meta plus 40) is not 3 or result of mem read u64 with (meta plus 48) is not 0 or result of mem read u64 with (meta plus 56) is not 6 or result of mem read u64 with (meta plus 64) is not 32768
+        Set ok to 0
+    End if
+    If result of mem read u16 with (dst plus 0) is not 32768
+        Set ok to 0
+    End if
+    If result of mem read u16 with (dst plus 2) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u16 with (dst plus 4) is not 32512
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 6) is not 165 or result of mem read u32 with (work) is not 3735928559 or result of mem read u32 with (table) is not 3735928559 or result of mem read u64 with (meta plus 24) is not 99 or result of mem read u64 with (meta plus 72) is not 12345
+        Set ok to 0
+    End if
+    Run wav check with "WAV_MONO8_ODD_PAD",ok,1
+    If ok is 0
+        Run uart puts with " rc="
+        Run uart put dec with rc
+        Run uart putln with ""
+    End if
+    # WAV_STEREO8
+    Run mem write u64 with (src plus 0),181567637842
+    Run mem write u64 with (src plus 8),2338614392529502551
+    Run mem write u64 with (src plus 16),562954248388624
+    Run mem write u64 with (src plus 24),189408057775650
+    Run mem write u64 with (src plus 32),7022344801102594050
+    Run mem write u64 with (src plus 40),-9187344339347439610
+    Run mem write u8 with (src plus 48),240
+    Run mem write u8 with (src plus 49),17
+    Run mem write u64 with (meta plus 0),123
+    Run mem write u64 with (meta plus 8),123
+    Run mem write u64 with (meta plus 16),123
+    Run mem write u64 with (meta plus 32),123
+    Run mem write u64 with (meta plus 40),123
+    Run mem write u64 with (meta plus 48),123
+    Run mem write u64 with (meta plus 56),123
+    Run mem write u64 with (meta plus 64),123
+    Run mem write u64 with (meta plus 24),99
+    Run mem write u64 with (meta plus 72),12345
+    Run mem write u32 with (dst minus 4),3735928559
+    Run mem write u8 with (dst plus 12),165
+    Run mem write u32 with work,3735928559
+    Run mem write u32 with table,3735928559
+    Set rc to result of media decode extended with (src,50,dst,262144,table,meta,5,work)
+    Set ok to 1
+    If rc is not 1 or result of mem read u64 with (meta plus 0) is not 22050 or result of mem read u64 with (meta plus 8) is not 2 or result of mem read u64 with (meta plus 16) is not 5 or result of mem read u64 with (meta plus 32) is not 8 or result of mem read u64 with (meta plus 40) is not 3 or result of mem read u64 with (meta plus 48) is not 0 or result of mem read u64 with (meta plus 56) is not 12 or result of mem read u64 with (meta plus 64) is not 32768
+        Set ok to 0
+    End if
+    If result of mem read u16 with (dst plus 0) is not 32768
+        Set ok to 0
+    End if
+    If result of mem read u16 with (dst plus 2) is not 32512
+        Set ok to 0
+    End if
+    If result of mem read u16 with (dst plus 4) is not 65280
+        Set ok to 0
+    End if
+    If result of mem read u16 with (dst plus 6) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u16 with (dst plus 8) is not 28672
+        Set ok to 0
+    End if
+    If result of mem read u16 with (dst plus 10) is not 37120
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 12) is not 165 or result of mem read u32 with (work) is not 3735928559 or result of mem read u32 with (table) is not 3735928559 or result of mem read u64 with (meta plus 24) is not 99 or result of mem read u64 with (meta plus 72) is not 12345
+        Set ok to 0
+    End if
+    Run wav check with "WAV_STEREO8",ok,1
+    If ok is 0
+        Run uart puts with " rc="
+        Run uart put dec with rc
+        Run uart putln with ""
+    End if
+    # WAV_MONO24_TRUNCATION
+    Run mem write u64 with (src plus 0),276056918354
+    Run mem write u64 with (src plus 8),2338614392529502551
+    Run mem write u64 with (src plus 16),281479271677968
+    Run mem write u64 with (src plus 24),618475290672000
+    Run mem write u64 with (src plus 32),7022344801103642627
+    Run mem write u64 with (src plus 40),-36028797018963941
+    Run mem write u64 with (src plus 48),2199023222783
+    Run mem write u64 with (src plus 56),4328521471
+    Run mem write u64 with (src plus 64),71776123372961536
+    Run mem write u64 with (meta plus 0),123
+    Run mem write u64 with (meta plus 8),123
+    Run mem write u64 with (meta plus 16),123
+    Run mem write u64 with (meta plus 32),123
+    Run mem write u64 with (meta plus 40),123
+    Run mem write u64 with (meta plus 48),123
+    Run mem write u64 with (meta plus 56),123
+    Run mem write u64 with (meta plus 64),123
+    Run mem write u64 with (meta plus 24),99
+    Run mem write u64 with (meta plus 72),12345
+    Run mem write u32 with (dst minus 4),3735928559
+    Run mem write u8 with (dst plus 18),165
+    Run mem write u32 with work,3735928559
+    Run mem write u32 with table,3735928559
+    Set rc to result of media decode extended with (src,72,dst,262144,table,meta,5,work)
+    Set ok to 1
+    If rc is not 1 or result of mem read u64 with (meta plus 0) is not 48000 or result of mem read u64 with (meta plus 8) is not 1 or result of mem read u64 with (meta plus 16) is not 5 or result of mem read u64 with (meta plus 32) is not 24 or result of mem read u64 with (meta plus 40) is not 9 or result of mem read u64 with (meta plus 48) is not 0 or result of mem read u64 with (meta plus 56) is not 18 or result of mem read u64 with (meta plus 64) is not 32768
+        Set ok to 0
+    End if
+    If result of mem read u16 with (dst plus 0) is not 32768
+        Set ok to 0
+    End if
+    If result of mem read u16 with (dst plus 2) is not 32767
+        Set ok to 0
+    End if
+    If result of mem read u16 with (dst plus 4) is not 65535
+        Set ok to 0
+    End if
+    If result of mem read u16 with (dst plus 6) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u16 with (dst plus 8) is not 65534
+        Set ok to 0
+    End if
+    If result of mem read u16 with (dst plus 10) is not 1
+        Set ok to 0
+    End if
+    If result of mem read u16 with (dst plus 12) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u16 with (dst plus 14) is not 255
+        Set ok to 0
+    End if
+    If result of mem read u16 with (dst plus 16) is not 65280
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 18) is not 165 or result of mem read u32 with (work) is not 3735928559 or result of mem read u32 with (table) is not 3735928559 or result of mem read u64 with (meta plus 24) is not 99 or result of mem read u64 with (meta plus 72) is not 12345
+        Set ok to 0
+    End if
+    Run wav check with "WAV_MONO24_TRUNCATION",ok,1
+    If ok is 0
+        Run uart puts with " rc="
+        Run uart put dec with rc
+        Run uart putln with ""
+    End if
+    # WAV_STEREO32_TRUNCATION
+    Run mem write u64 with (src plus 0),293236787538
+    Run mem write u64 with (src plus 8),2338614392529502551
+    Run mem write u64 with (src plus 16),562954248388624
+    Run mem write u64 with (src plus 24),1649267441712000
+    Run mem write u64 with (src plus 32),7022344801104166920
+    Run mem write u64 with (src plus 40),-9223372036854775776
+    Run mem write u64 with (src plus 48),-2147483649
+    Run mem write u64 with (src plus 56),-281479271677951
+    Run mem write u64 with (src plus 64),65537
+    Run mem write u8 with (src plus 72),255
+    Run mem write u8 with (src plus 73),255
+    Run mem write u8 with (src plus 74),255
+    Run mem write u8 with (src plus 75),0
+    Run mem write u64 with (meta plus 0),123
+    Run mem write u64 with (meta plus 8),123
+    Run mem write u64 with (meta plus 16),123
+    Run mem write u64 with (meta plus 32),123
+    Run mem write u64 with (meta plus 40),123
+    Run mem write u64 with (meta plus 48),123
+    Run mem write u64 with (meta plus 56),123
+    Run mem write u64 with (meta plus 64),123
+    Run mem write u64 with (meta plus 24),99
+    Run mem write u64 with (meta plus 72),12345
+    Run mem write u32 with (dst minus 4),3735928559
+    Run mem write u8 with (dst plus 16),165
+    Run mem write u32 with work,3735928559
+    Run mem write u32 with table,3735928559
+    Set rc to result of media decode extended with (src,76,dst,262144,table,meta,5,work)
+    Set ok to 1
+    If rc is not 1 or result of mem read u64 with (meta plus 0) is not 48000 or result of mem read u64 with (meta plus 8) is not 2 or result of mem read u64 with (meta plus 16) is not 5 or result of mem read u64 with (meta plus 32) is not 32 or result of mem read u64 with (meta plus 40) is not 4 or result of mem read u64 with (meta plus 48) is not 0 or result of mem read u64 with (meta plus 56) is not 16 or result of mem read u64 with (meta plus 64) is not 32768
+        Set ok to 0
+    End if
+    If result of mem read u16 with (dst plus 0) is not 32768
+        Set ok to 0
+    End if
+    If result of mem read u16 with (dst plus 2) is not 32767
+        Set ok to 0
+    End if
+    If result of mem read u16 with (dst plus 4) is not 65535
+        Set ok to 0
+    End if
+    If result of mem read u16 with (dst plus 6) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u16 with (dst plus 8) is not 65534
+        Set ok to 0
+    End if
+    If result of mem read u16 with (dst plus 10) is not 1
+        Set ok to 0
+    End if
+    If result of mem read u16 with (dst plus 12) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u16 with (dst plus 14) is not 255
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 16) is not 165 or result of mem read u32 with (work) is not 3735928559 or result of mem read u32 with (table) is not 3735928559 or result of mem read u64 with (meta plus 24) is not 99 or result of mem read u64 with (meta plus 72) is not 12345
+        Set ok to 0
+    End if
+    Run wav check with "WAV_STEREO32_TRUNCATION",ok,1
+    If ok is 0
+        Run uart puts with " rc="
+        Run uart put dec with rc
+        Run uart putln with ""
+    End if
+    # WAV_FMT18_EMPTY_EXTENSION
+    Run mem write u64 with (src plus 0),198747507026
+    Run mem write u64 with (src plus 8),2338614392529502551
+    Run mem write u64 with (src plus 16),281479271677970
+    Run mem write u64 with (src plus 24),137438953488000
+    Run mem write u64 with (src plus 32),7017734119351123970
+    Run mem write u64 with (src plus 40),281474977259892
+    Run mem write u8 with (src plus 48),255
+    Run mem write u8 with (src plus 49),255
+    Run mem write u8 with (src plus 50),123
+    Run mem write u8 with (src plus 51),0
+    Run mem write u8 with (src plus 52),200
+    Run mem write u8 with (src plus 53),1
+    Run mem write u64 with (meta plus 0),123
+    Run mem write u64 with (meta plus 8),123
+    Run mem write u64 with (meta plus 16),123
+    Run mem write u64 with (meta plus 32),123
+    Run mem write u64 with (meta plus 40),123
+    Run mem write u64 with (meta plus 48),123
+    Run mem write u64 with (meta plus 56),123
+    Run mem write u64 with (meta plus 64),123
+    Run mem write u64 with (meta plus 24),99
+    Run mem write u64 with (meta plus 72),12345
+    Run mem write u32 with (dst minus 4),3735928559
+    Run mem write u8 with (dst plus 8),165
+    Run mem write u32 with work,3735928559
+    Run mem write u32 with table,3735928559
+    Set rc to result of media decode extended with (src,54,dst,262144,table,meta,5,work)
+    Set ok to 1
+    If rc is not 1 or result of mem read u64 with (meta plus 0) is not 16000 or result of mem read u64 with (meta plus 8) is not 1 or result of mem read u64 with (meta plus 16) is not 5 or result of mem read u64 with (meta plus 32) is not 16 or result of mem read u64 with (meta plus 40) is not 4 or result of mem read u64 with (meta plus 48) is not 0 or result of mem read u64 with (meta plus 56) is not 8 or result of mem read u64 with (meta plus 64) is not 456
+        Set ok to 0
+    End if
+    If result of mem read u16 with (dst plus 0) is not 1
+        Set ok to 0
+    End if
+    If result of mem read u16 with (dst plus 2) is not 65535
+        Set ok to 0
+    End if
+    If result of mem read u16 with (dst plus 4) is not 123
+        Set ok to 0
+    End if
+    If result of mem read u16 with (dst plus 6) is not 456
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 8) is not 165 or result of mem read u32 with (work) is not 3735928559 or result of mem read u32 with (table) is not 3735928559 or result of mem read u64 with (meta plus 24) is not 99 or result of mem read u64 with (meta plus 72) is not 12345
+        Set ok to 0
+    End if
+    Run wav check with "WAV_FMT18_EMPTY_EXTENSION",ok,1
+    If ok is 0
+        Run uart puts with " rc="
+        Run uart put dec with rc
+        Run uart putln with ""
+    End if
+    # WAV_UNKNOWN_CHUNKS_SKIP
+    Run mem write u64 with (src plus 0),336186460498
+    Run mem write u64 with (src plus 8),5426368378507247959
+    Run mem write u64 with (src plus 16),27974191445704707
+    Run mem write u64 with (src plus 24),69263977830
+    Run mem write u64 with (src plus 32),34359738433537
+    Run mem write u64 with (src plus 40),4503608217321088
+    Run mem write u64 with (src plus 48),18594613580
+    Run mem write u64 with (src plus 56),7022344802737087853
+    Run mem write u64 with (src plus 64),562954248388614
+    Run mem write u64 with (src plus 72),955975690289149
+    Run mem write u8 with (src plus 80),0
+    Run mem write u8 with (src plus 81),0
+    Run mem write u8 with (src plus 82),122
+    Run mem write u8 with (src plus 83),122
+    Run mem write u8 with (src plus 84),122
+    Run mem write u8 with (src plus 85),0
+    Run mem write u64 with (meta plus 0),123
+    Run mem write u64 with (meta plus 8),123
+    Run mem write u64 with (meta plus 16),123
+    Run mem write u64 with (meta plus 32),123
+    Run mem write u64 with (meta plus 40),123
+    Run mem write u64 with (meta plus 48),123
+    Run mem write u64 with (meta plus 56),123
+    Run mem write u64 with (meta plus 64),123
+    Run mem write u64 with (meta plus 24),99
+    Run mem write u64 with (meta plus 72),12345
+    Run mem write u32 with (dst minus 4),3735928559
+    Run mem write u8 with (dst plus 6),165
+    Run mem write u32 with work,3735928559
+    Run mem write u32 with table,3735928559
+    Set rc to result of media decode extended with (src,86,dst,262144,table,meta,5,work)
+    Set ok to 1
+    If rc is not 1 or result of mem read u64 with (meta plus 0) is not 8000 or result of mem read u64 with (meta plus 8) is not 1 or result of mem read u64 with (meta plus 16) is not 5 or result of mem read u64 with (meta plus 32) is not 16 or result of mem read u64 with (meta plus 40) is not 3 or result of mem read u64 with (meta plus 48) is not 0 or result of mem read u64 with (meta plus 56) is not 6 or result of mem read u64 with (meta plus 64) is not 3
+        Set ok to 0
+    End if
+    If result of mem read u16 with (dst plus 0) is not 1
+        Set ok to 0
+    End if
+    If result of mem read u16 with (dst plus 2) is not 2
+        Set ok to 0
+    End if
+    If result of mem read u16 with (dst plus 4) is not 65533
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 6) is not 165 or result of mem read u32 with (work) is not 3735928559 or result of mem read u32 with (table) is not 3735928559 or result of mem read u64 with (meta plus 24) is not 99 or result of mem read u64 with (meta plus 72) is not 12345
+        Set ok to 0
+    End if
+    Run wav check with "WAV_UNKNOWN_CHUNKS_SKIP",ok,1
+    If ok is 0
+        Run uart puts with " rc="
+        Run uart put dec with rc
+        Run uart putln with ""
+    End if
+    # WAV_DURATION_123MS
+    Run mem write u64 with (src plus 0),4382045653330
+    Run mem write u64 with (src plus 8),2338614392529502551
+    Run mem write u64 with (src plus 16),281479271677968
+    Run mem write u64 with (src plus 24),34359738376000
+    Run mem write u64 with (src plus 32),7022344801102594049
+    Run mem write u64 with (src plus 40),-9114861779770407976
+    Set p to 48
+    While p is below 1024
+        Run mem write u64 with (src plus p),-9114861777597660799
+        Increase p by 8
+    End while
+    Run mem write u8 with (src plus 1024),129
+    Run mem write u8 with (src plus 1025),129
+    Run mem write u8 with (src plus 1026),129
+    Run mem write u8 with (src plus 1027),129
+    Run mem write u64 with (meta plus 0),123
+    Run mem write u64 with (meta plus 8),123
+    Run mem write u64 with (meta plus 16),123
+    Run mem write u64 with (meta plus 32),123
+    Run mem write u64 with (meta plus 40),123
+    Run mem write u64 with (meta plus 48),123
+    Run mem write u64 with (meta plus 56),123
+    Run mem write u64 with (meta plus 64),123
+    Run mem write u64 with (meta plus 24),99
+    Run mem write u64 with (meta plus 72),12345
+    Run mem write u32 with (dst minus 4),3735928559
+    Run mem write u8 with (dst plus 1968),165
+    Run mem write u32 with work,3735928559
+    Run mem write u32 with table,3735928559
+    Set rc to result of media decode extended with (src,1028,dst,262144,table,meta,5,work)
+    Set ok to 1
+    If rc is not 1 or result of mem read u64 with (meta plus 0) is not 8000 or result of mem read u64 with (meta plus 8) is not 1 or result of mem read u64 with (meta plus 16) is not 5 or result of mem read u64 with (meta plus 32) is not 8 or result of mem read u64 with (meta plus 40) is not 984 or result of mem read u64 with (meta plus 48) is not 123 or result of mem read u64 with (meta plus 56) is not 1968 or result of mem read u64 with (meta plus 64) is not 256
+        Set ok to 0
+    End if
+    Set p to 0
+    While p is below 984
+        If result of mem read u16 with (dst plus p multiplied by 2) is not 256
+            Set ok to 0
+        End if
+        Increase p by 1
+    End while
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 1968) is not 165 or result of mem read u32 with (work) is not 3735928559 or result of mem read u32 with (table) is not 3735928559 or result of mem read u64 with (meta plus 24) is not 99 or result of mem read u64 with (meta plus 72) is not 12345
+        Set ok to 0
+    End if
+    Run wav check with "WAV_DURATION_123MS",ok,1
+    If ok is 0
+        Run uart puts with " rc="
+        Run uart put dec with rc
+        Run uart putln with ""
+    End if
+    # WAV_MAX_FILE_PCM16_ALL_SAMPLES
+    Run mem write u64 with (src plus 0),281441795983698
+    Run mem write u64 with (src plus 8),2338614392529502551
+    Run mem write u64 with (src plus 16),281479271677968
+    Run mem write u64 with (src plus 24),34359738376000
+    Run mem write u64 with (src plus 32),7022344801102594049
+    Run mem write u64 with (src plus 40),65492
+    Set p to 48
+    While p is below 65536
+        Run mem write u64 with (src plus p),0
+        Increase p by 8
+    End while
+    Run mem write u64 with (meta plus 0),123
+    Run mem write u64 with (meta plus 8),123
+    Run mem write u64 with (meta plus 16),123
+    Run mem write u64 with (meta plus 32),123
+    Run mem write u64 with (meta plus 40),123
+    Run mem write u64 with (meta plus 48),123
+    Run mem write u64 with (meta plus 56),123
+    Run mem write u64 with (meta plus 64),123
+    Run mem write u64 with (meta plus 24),99
+    Run mem write u64 with (meta plus 72),12345
+    Run mem write u32 with (dst minus 4),3735928559
+    Run mem write u8 with (dst plus 130984),165
+    Run mem write u32 with work,3735928559
+    Run mem write u32 with table,3735928559
+    Set rc to result of media decode extended with (src,65536,dst,262144,table,meta,5,work)
+    Set ok to 1
+    If rc is not 1 or result of mem read u64 with (meta plus 0) is not 8000 or result of mem read u64 with (meta plus 8) is not 1 or result of mem read u64 with (meta plus 16) is not 5 or result of mem read u64 with (meta plus 32) is not 8 or result of mem read u64 with (meta plus 40) is not 65492 or result of mem read u64 with (meta plus 48) is not 8186 or result of mem read u64 with (meta plus 56) is not 130984 or result of mem read u64 with (meta plus 64) is not 32768
+        Set ok to 0
+    End if
+    Set p to 0
+    While p is below 65492
+        If result of mem read u16 with (dst plus p multiplied by 2) is not 32768
+            Set ok to 0
+        End if
+        Increase p by 1
+    End while
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 130984) is not 165 or result of mem read u32 with (work) is not 3735928559 or result of mem read u32 with (table) is not 3735928559 or result of mem read u64 with (meta plus 24) is not 99 or result of mem read u64 with (meta plus 72) is not 12345
+        Set ok to 0
+    End if
+    Run wav check with "WAV_MAX_FILE_PCM16_ALL_SAMPLES",ok,1
+    If ok is 0
+        Run uart puts with " rc="
+        Run uart put dec with rc
+        Run uart putln with ""
+    End if
+    # WAV_WRONG_RIFF
+    Run mem write u64 with (src plus 0),173279693138
+    Run mem write u64 with (src plus 8),2338614392529502551
+    Run mem write u64 with (src plus 16),281479271677968
+    Run mem write u64 with (src plus 24),68719476744000
+    Run mem write u64 with (src plus 32),7022344801103118338
+    Run mem write u64 with (src plus 40),562954248388612
+    Run mem write u64 with (meta plus 0),123
+    Run mem write u64 with (meta plus 8),123
+    Run mem write u64 with (meta plus 16),123
+    Run mem write u64 with (meta plus 32),123
+    Run mem write u64 with (meta plus 40),123
+    Run mem write u64 with (meta plus 48),123
+    Run mem write u64 with (meta plus 56),123
+    Run mem write u64 with (meta plus 64),123
+    Run mem write u64 with (meta plus 24),99
+    Run mem write u64 with (meta plus 72),12345
+    Run mem write u32 with (dst minus 4),3735928559
+    Run mem write u8 with (dst plus 262144),165
+    Run mem write u32 with work,3735928559
+    Run mem write u32 with table,3735928559
+    Set rc to result of media decode extended with (src,48,dst,262144,table,meta,5,work)
+    Set ok to 1
+    If rc is not 2 or result of mem read u64 with (meta plus 0) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0 or result of mem read u64 with (meta plus 32) is not 0 or result of mem read u64 with (meta plus 40) is not 0 or result of mem read u64 with (meta plus 48) is not 0 or result of mem read u64 with (meta plus 56) is not 0 or result of mem read u64 with (meta plus 64) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (work) is not 3735928559 or result of mem read u32 with (table) is not 3735928559 or result of mem read u64 with (meta plus 24) is not 99 or result of mem read u64 with (meta plus 72) is not 12345
+        Set ok to 0
+    End if
+    Run wav check with "WAV_WRONG_RIFF",ok,1
+    If ok is 0
+        Run uart puts with " rc="
+        Run uart put dec with rc
+        Run uart putln with ""
+    End if
+    # WAV_RF64_UNSUPPORTED
+    Run mem write u64 with (src plus 0),172674664018
+    Run mem write u64 with (src plus 8),2338614392529502551
+    Run mem write u64 with (src plus 16),281479271677968
+    Run mem write u64 with (src plus 24),68719476744000
+    Run mem write u64 with (src plus 32),7022344801103118338
+    Run mem write u64 with (src plus 40),562954248388612
+    Run mem write u64 with (meta plus 0),123
+    Run mem write u64 with (meta plus 8),123
+    Run mem write u64 with (meta plus 16),123
+    Run mem write u64 with (meta plus 32),123
+    Run mem write u64 with (meta plus 40),123
+    Run mem write u64 with (meta plus 48),123
+    Run mem write u64 with (meta plus 56),123
+    Run mem write u64 with (meta plus 64),123
+    Run mem write u64 with (meta plus 24),99
+    Run mem write u64 with (meta plus 72),12345
+    Run mem write u32 with (dst minus 4),3735928559
+    Run mem write u8 with (dst plus 262144),165
+    Run mem write u32 with work,3735928559
+    Run mem write u32 with table,3735928559
+    Set rc to result of media decode extended with (src,48,dst,262144,table,meta,5,work)
+    Set ok to 1
+    If rc is not 2 or result of mem read u64 with (meta plus 0) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0 or result of mem read u64 with (meta plus 32) is not 0 or result of mem read u64 with (meta plus 40) is not 0 or result of mem read u64 with (meta plus 48) is not 0 or result of mem read u64 with (meta plus 56) is not 0 or result of mem read u64 with (meta plus 64) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (work) is not 3735928559 or result of mem read u32 with (table) is not 3735928559 or result of mem read u64 with (meta plus 24) is not 99 or result of mem read u64 with (meta plus 72) is not 12345
+        Set ok to 0
+    End if
+    Run wav check with "WAV_RF64_UNSUPPORTED",ok,1
+    If ok is 0
+        Run uart puts with " rc="
+        Run uart put dec with rc
+        Run uart putln with ""
+    End if
+    # WAV_WRONG_FORM
+    Run mem write u64 with (src plus 0),172977703250
+    Run mem write u64 with (src plus 8),2338614391907898945
+    Run mem write u64 with (src plus 16),281479271677968
+    Run mem write u64 with (src plus 24),68719476744000
+    Run mem write u64 with (src plus 32),7022344801103118338
+    Run mem write u64 with (src plus 40),562954248388612
+    Run mem write u64 with (meta plus 0),123
+    Run mem write u64 with (meta plus 8),123
+    Run mem write u64 with (meta plus 16),123
+    Run mem write u64 with (meta plus 32),123
+    Run mem write u64 with (meta plus 40),123
+    Run mem write u64 with (meta plus 48),123
+    Run mem write u64 with (meta plus 56),123
+    Run mem write u64 with (meta plus 64),123
+    Run mem write u64 with (meta plus 24),99
+    Run mem write u64 with (meta plus 72),12345
+    Run mem write u32 with (dst minus 4),3735928559
+    Run mem write u8 with (dst plus 262144),165
+    Run mem write u32 with work,3735928559
+    Run mem write u32 with table,3735928559
+    Set rc to result of media decode extended with (src,48,dst,262144,table,meta,5,work)
+    Set ok to 1
+    If rc is not 2 or result of mem read u64 with (meta plus 0) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0 or result of mem read u64 with (meta plus 32) is not 0 or result of mem read u64 with (meta plus 40) is not 0 or result of mem read u64 with (meta plus 48) is not 0 or result of mem read u64 with (meta plus 56) is not 0 or result of mem read u64 with (meta plus 64) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (work) is not 3735928559 or result of mem read u32 with (table) is not 3735928559 or result of mem read u64 with (meta plus 24) is not 99 or result of mem read u64 with (meta plus 72) is not 12345
+        Set ok to 0
+    End if
+    Run wav check with "WAV_WRONG_FORM",ok,1
+    If ok is 0
+        Run uart puts with " rc="
+        Run uart put dec with rc
+        Run uart putln with ""
+    End if
+    # WAV_SHORT_HEADER
+    Run mem write u64 with (src plus 0),172977703250
+    Run mem write u8 with (src plus 8),87
+    Run mem write u8 with (src plus 9),65
+    Run mem write u8 with (src plus 10),86
+    Run mem write u64 with (meta plus 0),123
+    Run mem write u64 with (meta plus 8),123
+    Run mem write u64 with (meta plus 16),123
+    Run mem write u64 with (meta plus 32),123
+    Run mem write u64 with (meta plus 40),123
+    Run mem write u64 with (meta plus 48),123
+    Run mem write u64 with (meta plus 56),123
+    Run mem write u64 with (meta plus 64),123
+    Run mem write u64 with (meta plus 24),99
+    Run mem write u64 with (meta plus 72),12345
+    Run mem write u32 with (dst minus 4),3735928559
+    Run mem write u8 with (dst plus 262144),165
+    Run mem write u32 with work,3735928559
+    Run mem write u32 with table,3735928559
+    Set rc to result of media decode extended with (src,11,dst,262144,table,meta,5,work)
+    Set ok to 1
+    If rc is not 4 or result of mem read u64 with (meta plus 0) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0 or result of mem read u64 with (meta plus 32) is not 0 or result of mem read u64 with (meta plus 40) is not 0 or result of mem read u64 with (meta plus 48) is not 0 or result of mem read u64 with (meta plus 56) is not 0 or result of mem read u64 with (meta plus 64) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (work) is not 3735928559 or result of mem read u32 with (table) is not 3735928559 or result of mem read u64 with (meta plus 24) is not 99 or result of mem read u64 with (meta plus 72) is not 12345
+        Set ok to 0
+    End if
+    Run wav check with "WAV_SHORT_HEADER",ok,1
+    If ok is 0
+        Run uart puts with " rc="
+        Run uart put dec with rc
+        Run uart putln with ""
+    End if
+    # WAV_SIZE_TOO_LARGE
+    Run mem write u64 with (src plus 0),-3115955886
+    Run mem write u64 with (src plus 8),2338614392529502551
+    Run mem write u64 with (src plus 16),281479271677968
+    Run mem write u64 with (src plus 24),68719476744000
+    Run mem write u64 with (src plus 32),7022344801103118338
+    Run mem write u64 with (src plus 40),562954248388612
+    Run mem write u64 with (meta plus 0),123
+    Run mem write u64 with (meta plus 8),123
+    Run mem write u64 with (meta plus 16),123
+    Run mem write u64 with (meta plus 32),123
+    Run mem write u64 with (meta plus 40),123
+    Run mem write u64 with (meta plus 48),123
+    Run mem write u64 with (meta plus 56),123
+    Run mem write u64 with (meta plus 64),123
+    Run mem write u64 with (meta plus 24),99
+    Run mem write u64 with (meta plus 72),12345
+    Run mem write u32 with (dst minus 4),3735928559
+    Run mem write u8 with (dst plus 262144),165
+    Run mem write u32 with work,3735928559
+    Run mem write u32 with table,3735928559
+    Set rc to result of media decode extended with (src,48,dst,262144,table,meta,5,work)
+    Set ok to 1
+    If rc is not 3 or result of mem read u64 with (meta plus 0) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0 or result of mem read u64 with (meta plus 32) is not 0 or result of mem read u64 with (meta plus 40) is not 0 or result of mem read u64 with (meta plus 48) is not 0 or result of mem read u64 with (meta plus 56) is not 0 or result of mem read u64 with (meta plus 64) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (work) is not 3735928559 or result of mem read u32 with (table) is not 3735928559 or result of mem read u64 with (meta plus 24) is not 99 or result of mem read u64 with (meta plus 72) is not 12345
+        Set ok to 0
+    End if
+    Run wav check with "WAV_SIZE_TOO_LARGE",ok,1
+    If ok is 0
+        Run uart puts with " rc="
+        Run uart put dec with rc
+        Run uart putln with ""
+    End if
+    # WAV_SIZE_TOO_SMALL
+    Run mem write u64 with (src plus 0),168682735954
+    Run mem write u64 with (src plus 8),2338614392529502551
+    Run mem write u64 with (src plus 16),281479271677968
+    Run mem write u64 with (src plus 24),68719476744000
+    Run mem write u64 with (src plus 32),7022344801103118338
+    Run mem write u64 with (src plus 40),562954248388612
+    Run mem write u64 with (meta plus 0),123
+    Run mem write u64 with (meta plus 8),123
+    Run mem write u64 with (meta plus 16),123
+    Run mem write u64 with (meta plus 32),123
+    Run mem write u64 with (meta plus 40),123
+    Run mem write u64 with (meta plus 48),123
+    Run mem write u64 with (meta plus 56),123
+    Run mem write u64 with (meta plus 64),123
+    Run mem write u64 with (meta plus 24),99
+    Run mem write u64 with (meta plus 72),12345
+    Run mem write u32 with (dst minus 4),3735928559
+    Run mem write u8 with (dst plus 262144),165
+    Run mem write u32 with work,3735928559
+    Run mem write u32 with table,3735928559
+    Set rc to result of media decode extended with (src,48,dst,262144,table,meta,5,work)
+    Set ok to 1
+    If rc is not 3 or result of mem read u64 with (meta plus 0) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0 or result of mem read u64 with (meta plus 32) is not 0 or result of mem read u64 with (meta plus 40) is not 0 or result of mem read u64 with (meta plus 48) is not 0 or result of mem read u64 with (meta plus 56) is not 0 or result of mem read u64 with (meta plus 64) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (work) is not 3735928559 or result of mem read u32 with (table) is not 3735928559 or result of mem read u64 with (meta plus 24) is not 99 or result of mem read u64 with (meta plus 72) is not 12345
+        Set ok to 0
+    End if
+    Run wav check with "WAV_SIZE_TOO_SMALL",ok,1
+    If ok is 0
+        Run uart puts with " rc="
+        Run uart put dec with rc
+        Run uart putln with ""
+    End if
+    # WAV_TRUNCATED_DATA
+    Run mem write u64 with (src plus 0),172977703250
+    Run mem write u64 with (src plus 8),2338614392529502551
+    Run mem write u64 with (src plus 16),281479271677968
+    Run mem write u64 with (src plus 24),68719476744000
+    Run mem write u64 with (src plus 32),7022344801103118338
+    Run mem write u8 with (src plus 40),4
+    Run mem write u8 with (src plus 41),0
+    Run mem write u8 with (src plus 42),0
+    Run mem write u8 with (src plus 43),0
+    Run mem write u8 with (src plus 44),1
+    Run mem write u8 with (src plus 45),0
+    Run mem write u8 with (src plus 46),2
+    Run mem write u64 with (meta plus 0),123
+    Run mem write u64 with (meta plus 8),123
+    Run mem write u64 with (meta plus 16),123
+    Run mem write u64 with (meta plus 32),123
+    Run mem write u64 with (meta plus 40),123
+    Run mem write u64 with (meta plus 48),123
+    Run mem write u64 with (meta plus 56),123
+    Run mem write u64 with (meta plus 64),123
+    Run mem write u64 with (meta plus 24),99
+    Run mem write u64 with (meta plus 72),12345
+    Run mem write u32 with (dst minus 4),3735928559
+    Run mem write u8 with (dst plus 262144),165
+    Run mem write u32 with work,3735928559
+    Run mem write u32 with table,3735928559
+    Set rc to result of media decode extended with (src,47,dst,262144,table,meta,5,work)
+    Set ok to 1
+    If rc is not 3 or result of mem read u64 with (meta plus 0) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0 or result of mem read u64 with (meta plus 32) is not 0 or result of mem read u64 with (meta plus 40) is not 0 or result of mem read u64 with (meta plus 48) is not 0 or result of mem read u64 with (meta plus 56) is not 0 or result of mem read u64 with (meta plus 64) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (work) is not 3735928559 or result of mem read u32 with (table) is not 3735928559 or result of mem read u64 with (meta plus 24) is not 99 or result of mem read u64 with (meta plus 72) is not 12345
+        Set ok to 0
+    End if
+    Run wav check with "WAV_TRUNCATED_DATA",ok,1
+    If ok is 0
+        Run uart puts with " rc="
+        Run uart put dec with rc
+        Run uart putln with ""
+    End if
+    # WAV_TRAILING_GARBAGE
+    Run mem write u64 with (src plus 0),172977703250
+    Run mem write u64 with (src plus 8),2338614392529502551
+    Run mem write u64 with (src plus 16),281479271677968
+    Run mem write u64 with (src plus 24),68719476744000
+    Run mem write u64 with (src plus 32),7022344801103118338
+    Run mem write u64 with (src plus 40),562954248388612
+    Run mem write u8 with (src plus 48),0
+    Run mem write u64 with (meta plus 0),123
+    Run mem write u64 with (meta plus 8),123
+    Run mem write u64 with (meta plus 16),123
+    Run mem write u64 with (meta plus 32),123
+    Run mem write u64 with (meta plus 40),123
+    Run mem write u64 with (meta plus 48),123
+    Run mem write u64 with (meta plus 56),123
+    Run mem write u64 with (meta plus 64),123
+    Run mem write u64 with (meta plus 24),99
+    Run mem write u64 with (meta plus 72),12345
+    Run mem write u32 with (dst minus 4),3735928559
+    Run mem write u8 with (dst plus 262144),165
+    Run mem write u32 with work,3735928559
+    Run mem write u32 with table,3735928559
+    Set rc to result of media decode extended with (src,49,dst,262144,table,meta,5,work)
+    Set ok to 1
+    If rc is not 3 or result of mem read u64 with (meta plus 0) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0 or result of mem read u64 with (meta plus 32) is not 0 or result of mem read u64 with (meta plus 40) is not 0 or result of mem read u64 with (meta plus 48) is not 0 or result of mem read u64 with (meta plus 56) is not 0 or result of mem read u64 with (meta plus 64) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (work) is not 3735928559 or result of mem read u32 with (table) is not 3735928559 or result of mem read u64 with (meta plus 24) is not 99 or result of mem read u64 with (meta plus 72) is not 12345
+        Set ok to 0
+    End if
+    Run wav check with "WAV_TRAILING_GARBAGE",ok,1
+    If ok is 0
+        Run uart puts with " rc="
+        Run uart put dec with rc
+        Run uart putln with ""
+    End if
+    # WAV_TRAILING_CHUNK_HEADER
+    Run mem write u64 with (src plus 0),177272670546
+    Run mem write u64 with (src plus 8),2338614392529502551
+    Run mem write u64 with (src plus 16),281479271677968
+    Run mem write u64 with (src plus 24),68719476744000
+    Run mem write u64 with (src plus 32),7022344801103118338
+    Run mem write u64 with (src plus 40),7088947288457871362
+    Run mem write u8 with (src plus 48),99
+    Run mem write u64 with (meta plus 0),123
+    Run mem write u64 with (meta plus 8),123
+    Run mem write u64 with (meta plus 16),123
+    Run mem write u64 with (meta plus 32),123
+    Run mem write u64 with (meta plus 40),123
+    Run mem write u64 with (meta plus 48),123
+    Run mem write u64 with (meta plus 56),123
+    Run mem write u64 with (meta plus 64),123
+    Run mem write u64 with (meta plus 24),99
+    Run mem write u64 with (meta plus 72),12345
+    Run mem write u32 with (dst minus 4),3735928559
+    Run mem write u8 with (dst plus 262144),165
+    Run mem write u32 with work,3735928559
+    Run mem write u32 with table,3735928559
+    Set rc to result of media decode extended with (src,49,dst,262144,table,meta,5,work)
+    Set ok to 1
+    If rc is not 3 or result of mem read u64 with (meta plus 0) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0 or result of mem read u64 with (meta plus 32) is not 0 or result of mem read u64 with (meta plus 40) is not 0 or result of mem read u64 with (meta plus 48) is not 0 or result of mem read u64 with (meta plus 56) is not 0 or result of mem read u64 with (meta plus 64) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (work) is not 3735928559 or result of mem read u32 with (table) is not 3735928559 or result of mem read u64 with (meta plus 24) is not 99 or result of mem read u64 with (meta plus 72) is not 12345
+        Set ok to 0
+    End if
+    Run wav check with "WAV_TRAILING_CHUNK_HEADER",ok,1
+    If ok is 0
+        Run uart puts with " rc="
+        Run uart put dec with rc
+        Run uart putln with ""
+    End if
+    # WAV_CHUNK_SIZE_U32_OVERFLOW
+    Run mem write u64 with (src plus 0),172977703250
+    Run mem write u64 with (src plus 8),2338614392529502551
+    Run mem write u64 with (src plus 16),281483566645247
+    Run mem write u64 with (src plus 24),68719476744000
+    Run mem write u64 with (src plus 32),7022344801103118338
+    Run mem write u64 with (src plus 40),562954248388612
+    Run mem write u64 with (meta plus 0),123
+    Run mem write u64 with (meta plus 8),123
+    Run mem write u64 with (meta plus 16),123
+    Run mem write u64 with (meta plus 32),123
+    Run mem write u64 with (meta plus 40),123
+    Run mem write u64 with (meta plus 48),123
+    Run mem write u64 with (meta plus 56),123
+    Run mem write u64 with (meta plus 64),123
+    Run mem write u64 with (meta plus 24),99
+    Run mem write u64 with (meta plus 72),12345
+    Run mem write u32 with (dst minus 4),3735928559
+    Run mem write u8 with (dst plus 262144),165
+    Run mem write u32 with work,3735928559
+    Run mem write u32 with table,3735928559
+    Set rc to result of media decode extended with (src,48,dst,262144,table,meta,5,work)
+    Set ok to 1
+    If rc is not 3 or result of mem read u64 with (meta plus 0) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0 or result of mem read u64 with (meta plus 32) is not 0 or result of mem read u64 with (meta plus 40) is not 0 or result of mem read u64 with (meta plus 48) is not 0 or result of mem read u64 with (meta plus 56) is not 0 or result of mem read u64 with (meta plus 64) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (work) is not 3735928559 or result of mem read u32 with (table) is not 3735928559 or result of mem read u64 with (meta plus 24) is not 99 or result of mem read u64 with (meta plus 72) is not 12345
+        Set ok to 0
+    End if
+    Run wav check with "WAV_CHUNK_SIZE_U32_OVERFLOW",ok,1
+    If ok is 0
+        Run uart puts with " rc="
+        Run uart put dec with rc
+        Run uart putln with ""
+    End if
+    # WAV_FMT_MISSING
+    Run mem write u64 with (src plus 0),61308553554
+    Run mem write u64 with (src plus 8),7022344802265350487
+    Run mem write u8 with (src plus 16),2
+    Run mem write u8 with (src plus 17),0
+    Run mem write u8 with (src plus 18),0
+    Run mem write u8 with (src plus 19),0
+    Run mem write u8 with (src plus 20),0
+    Run mem write u8 with (src plus 21),0
+    Run mem write u64 with (meta plus 0),123
+    Run mem write u64 with (meta plus 8),123
+    Run mem write u64 with (meta plus 16),123
+    Run mem write u64 with (meta plus 32),123
+    Run mem write u64 with (meta plus 40),123
+    Run mem write u64 with (meta plus 48),123
+    Run mem write u64 with (meta plus 56),123
+    Run mem write u64 with (meta plus 64),123
+    Run mem write u64 with (meta plus 24),99
+    Run mem write u64 with (meta plus 72),12345
+    Run mem write u32 with (dst minus 4),3735928559
+    Run mem write u8 with (dst plus 262144),165
+    Run mem write u32 with work,3735928559
+    Run mem write u32 with table,3735928559
+    Set rc to result of media decode extended with (src,22,dst,262144,table,meta,5,work)
+    Set ok to 1
+    If rc is not 3 or result of mem read u64 with (meta plus 0) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0 or result of mem read u64 with (meta plus 32) is not 0 or result of mem read u64 with (meta plus 40) is not 0 or result of mem read u64 with (meta plus 48) is not 0 or result of mem read u64 with (meta plus 56) is not 0 or result of mem read u64 with (meta plus 64) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (work) is not 3735928559 or result of mem read u32 with (table) is not 3735928559 or result of mem read u64 with (meta plus 24) is not 99 or result of mem read u64 with (meta plus 72) is not 12345
+        Set ok to 0
+    End if
+    Run wav check with "WAV_FMT_MISSING",ok,1
+    If ok is 0
+        Run uart puts with " rc="
+        Run uart put dec with rc
+        Run uart putln with ""
+    End if
+    # WAV_DATA_BEFORE_FMT
+    Run mem write u64 with (src plus 0),164387768658
+    Run mem write u64 with (src plus 8),7022344802265350487
+    Run mem write u64 with (src plus 16),7882988197758631938
+    Run mem write u64 with (src plus 24),281474977767540
+    Run mem write u64 with (src plus 32),4503599627894784001
+    Run mem write u8 with (src plus 40),0
+    Run mem write u8 with (src plus 41),0
+    Run mem write u8 with (src plus 42),2
+    Run mem write u8 with (src plus 43),0
+    Run mem write u8 with (src plus 44),16
+    Run mem write u8 with (src plus 45),0
+    Run mem write u64 with (meta plus 0),123
+    Run mem write u64 with (meta plus 8),123
+    Run mem write u64 with (meta plus 16),123
+    Run mem write u64 with (meta plus 32),123
+    Run mem write u64 with (meta plus 40),123
+    Run mem write u64 with (meta plus 48),123
+    Run mem write u64 with (meta plus 56),123
+    Run mem write u64 with (meta plus 64),123
+    Run mem write u64 with (meta plus 24),99
+    Run mem write u64 with (meta plus 72),12345
+    Run mem write u32 with (dst minus 4),3735928559
+    Run mem write u8 with (dst plus 262144),165
+    Run mem write u32 with work,3735928559
+    Run mem write u32 with table,3735928559
+    Set rc to result of media decode extended with (src,46,dst,262144,table,meta,5,work)
+    Set ok to 1
+    If rc is not 3 or result of mem read u64 with (meta plus 0) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0 or result of mem read u64 with (meta plus 32) is not 0 or result of mem read u64 with (meta plus 40) is not 0 or result of mem read u64 with (meta plus 48) is not 0 or result of mem read u64 with (meta plus 56) is not 0 or result of mem read u64 with (meta plus 64) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (work) is not 3735928559 or result of mem read u32 with (table) is not 3735928559 or result of mem read u64 with (meta plus 24) is not 99 or result of mem read u64 with (meta plus 72) is not 12345
+        Set ok to 0
+    End if
+    Run wav check with "WAV_DATA_BEFORE_FMT",ok,1
+    If ok is 0
+        Run uart puts with " rc="
+        Run uart put dec with rc
+        Run uart putln with ""
+    End if
+    # WAV_DATA_MISSING
+    Run mem write u64 with (src plus 0),121438095698
+    Run mem write u64 with (src plus 8),2338614392529502551
+    Run mem write u64 with (src plus 16),281479271677968
+    Run mem write u64 with (src plus 24),68719476744000
+    Run mem write u8 with (src plus 32),2
+    Run mem write u8 with (src plus 33),0
+    Run mem write u8 with (src plus 34),16
+    Run mem write u8 with (src plus 35),0
+    Run mem write u64 with (meta plus 0),123
+    Run mem write u64 with (meta plus 8),123
+    Run mem write u64 with (meta plus 16),123
+    Run mem write u64 with (meta plus 32),123
+    Run mem write u64 with (meta plus 40),123
+    Run mem write u64 with (meta plus 48),123
+    Run mem write u64 with (meta plus 56),123
+    Run mem write u64 with (meta plus 64),123
+    Run mem write u64 with (meta plus 24),99
+    Run mem write u64 with (meta plus 72),12345
+    Run mem write u32 with (dst minus 4),3735928559
+    Run mem write u8 with (dst plus 262144),165
+    Run mem write u32 with work,3735928559
+    Run mem write u32 with table,3735928559
+    Set rc to result of media decode extended with (src,36,dst,262144,table,meta,5,work)
+    Set ok to 1
+    If rc is not 3 or result of mem read u64 with (meta plus 0) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0 or result of mem read u64 with (meta plus 32) is not 0 or result of mem read u64 with (meta plus 40) is not 0 or result of mem read u64 with (meta plus 48) is not 0 or result of mem read u64 with (meta plus 56) is not 0 or result of mem read u64 with (meta plus 64) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (work) is not 3735928559 or result of mem read u32 with (table) is not 3735928559 or result of mem read u64 with (meta plus 24) is not 99 or result of mem read u64 with (meta plus 72) is not 12345
+        Set ok to 0
+    End if
+    Run wav check with "WAV_DATA_MISSING",ok,1
+    If ok is 0
+        Run uart puts with " rc="
+        Run uart put dec with rc
+        Run uart putln with ""
+    End if
+    # WAV_FMT_DUPLICATE
+    Run mem write u64 with (src plus 0),267466983762
+    Run mem write u64 with (src plus 8),2338614392529502551
+    Run mem write u64 with (src plus 16),281479271677968
+    Run mem write u64 with (src plus 24),68719476744000
+    Run mem write u64 with (src plus 32),2338614391367270402
+    Run mem write u64 with (src plus 40),281479271677968
+    Run mem write u64 with (src plus 48),68719476744000
+    Run mem write u64 with (src plus 56),7022344801103118338
+    Run mem write u8 with (src plus 64),2
+    Run mem write u8 with (src plus 65),0
+    Run mem write u8 with (src plus 66),0
+    Run mem write u8 with (src plus 67),0
+    Run mem write u8 with (src plus 68),0
+    Run mem write u8 with (src plus 69),0
+    Run mem write u64 with (meta plus 0),123
+    Run mem write u64 with (meta plus 8),123
+    Run mem write u64 with (meta plus 16),123
+    Run mem write u64 with (meta plus 32),123
+    Run mem write u64 with (meta plus 40),123
+    Run mem write u64 with (meta plus 48),123
+    Run mem write u64 with (meta plus 56),123
+    Run mem write u64 with (meta plus 64),123
+    Run mem write u64 with (meta plus 24),99
+    Run mem write u64 with (meta plus 72),12345
+    Run mem write u32 with (dst minus 4),3735928559
+    Run mem write u8 with (dst plus 262144),165
+    Run mem write u32 with work,3735928559
+    Run mem write u32 with table,3735928559
+    Set rc to result of media decode extended with (src,70,dst,262144,table,meta,5,work)
+    Set ok to 1
+    If rc is not 3 or result of mem read u64 with (meta plus 0) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0 or result of mem read u64 with (meta plus 32) is not 0 or result of mem read u64 with (meta plus 40) is not 0 or result of mem read u64 with (meta plus 48) is not 0 or result of mem read u64 with (meta plus 56) is not 0 or result of mem read u64 with (meta plus 64) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (work) is not 3735928559 or result of mem read u32 with (table) is not 3735928559 or result of mem read u64 with (meta plus 24) is not 99 or result of mem read u64 with (meta plus 72) is not 12345
+        Set ok to 0
+    End if
+    Run wav check with "WAV_FMT_DUPLICATE",ok,1
+    If ok is 0
+        Run uart puts with " rc="
+        Run uart put dec with rc
+        Run uart putln with ""
+    End if
+    # WAV_DATA_DUPLICATE
+    Run mem write u64 with (src plus 0),207337441618
+    Run mem write u64 with (src plus 8),2338614392529502551
+    Run mem write u64 with (src plus 16),281479271677968
+    Run mem write u64 with (src plus 24),68719476744000
+    Run mem write u64 with (src plus 32),7022344801103118338
+    Run mem write u64 with (src plus 40),7017734119350075394
+    Run mem write u64 with (src plus 48),156020
+    Run mem write u64 with (meta plus 0),123
+    Run mem write u64 with (meta plus 8),123
+    Run mem write u64 with (meta plus 16),123
+    Run mem write u64 with (meta plus 32),123
+    Run mem write u64 with (meta plus 40),123
+    Run mem write u64 with (meta plus 48),123
+    Run mem write u64 with (meta plus 56),123
+    Run mem write u64 with (meta plus 64),123
+    Run mem write u64 with (meta plus 24),99
+    Run mem write u64 with (meta plus 72),12345
+    Run mem write u32 with (dst minus 4),3735928559
+    Run mem write u8 with (dst plus 262144),165
+    Run mem write u32 with work,3735928559
+    Run mem write u32 with table,3735928559
+    Set rc to result of media decode extended with (src,56,dst,262144,table,meta,5,work)
+    Set ok to 1
+    If rc is not 3 or result of mem read u64 with (meta plus 0) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0 or result of mem read u64 with (meta plus 32) is not 0 or result of mem read u64 with (meta plus 40) is not 0 or result of mem read u64 with (meta plus 48) is not 0 or result of mem read u64 with (meta plus 56) is not 0 or result of mem read u64 with (meta plus 64) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (work) is not 3735928559 or result of mem read u32 with (table) is not 3735928559 or result of mem read u64 with (meta plus 24) is not 99 or result of mem read u64 with (meta plus 72) is not 12345
+        Set ok to 0
+    End if
+    Run wav check with "WAV_DATA_DUPLICATE",ok,1
+    If ok is 0
+        Run uart puts with " rc="
+        Run uart put dec with rc
+        Run uart putln with ""
+    End if
+    # WAV_FMT_SHORT
+    Run mem write u64 with (src plus 0),164387768658
+    Run mem write u64 with (src plus 8),2338614392529502551
+    Run mem write u64 with (src plus 16),15
+    Run mem write u64 with (src plus 24),0
+    Run mem write u64 with (src plus 32),7022344801102069760
+    Run mem write u8 with (src plus 40),2
+    Run mem write u8 with (src plus 41),0
+    Run mem write u8 with (src plus 42),0
+    Run mem write u8 with (src plus 43),0
+    Run mem write u8 with (src plus 44),0
+    Run mem write u8 with (src plus 45),0
+    Run mem write u64 with (meta plus 0),123
+    Run mem write u64 with (meta plus 8),123
+    Run mem write u64 with (meta plus 16),123
+    Run mem write u64 with (meta plus 32),123
+    Run mem write u64 with (meta plus 40),123
+    Run mem write u64 with (meta plus 48),123
+    Run mem write u64 with (meta plus 56),123
+    Run mem write u64 with (meta plus 64),123
+    Run mem write u64 with (meta plus 24),99
+    Run mem write u64 with (meta plus 72),12345
+    Run mem write u32 with (dst minus 4),3735928559
+    Run mem write u8 with (dst plus 262144),165
+    Run mem write u32 with work,3735928559
+    Run mem write u32 with table,3735928559
+    Set rc to result of media decode extended with (src,46,dst,262144,table,meta,5,work)
+    Set ok to 1
+    If rc is not 3 or result of mem read u64 with (meta plus 0) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0 or result of mem read u64 with (meta plus 32) is not 0 or result of mem read u64 with (meta plus 40) is not 0 or result of mem read u64 with (meta plus 48) is not 0 or result of mem read u64 with (meta plus 56) is not 0 or result of mem read u64 with (meta plus 64) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (work) is not 3735928559 or result of mem read u32 with (table) is not 3735928559 or result of mem read u64 with (meta plus 24) is not 99 or result of mem read u64 with (meta plus 72) is not 12345
+        Set ok to 0
+    End if
+    Run wav check with "WAV_FMT_SHORT",ok,1
+    If ok is 0
+        Run uart puts with " rc="
+        Run uart put dec with rc
+        Run uart putln with ""
+    End if
+    # WAV_FLOAT_UNSUPPORTED
+    Run mem write u64 with (src plus 0),172977703250
+    Run mem write u64 with (src plus 8),2338614392529502551
+    Run mem write u64 with (src plus 16),281487861612560
+    Run mem write u64 with (src plus 24),137438953480000
+    Run mem write u64 with (src plus 32),7022344801104166916
+    Run mem write u64 with (src plus 40),4
+    Run mem write u64 with (meta plus 0),123
+    Run mem write u64 with (meta plus 8),123
+    Run mem write u64 with (meta plus 16),123
+    Run mem write u64 with (meta plus 32),123
+    Run mem write u64 with (meta plus 40),123
+    Run mem write u64 with (meta plus 48),123
+    Run mem write u64 with (meta plus 56),123
+    Run mem write u64 with (meta plus 64),123
+    Run mem write u64 with (meta plus 24),99
+    Run mem write u64 with (meta plus 72),12345
+    Run mem write u32 with (dst minus 4),3735928559
+    Run mem write u8 with (dst plus 262144),165
+    Run mem write u32 with work,3735928559
+    Run mem write u32 with table,3735928559
+    Set rc to result of media decode extended with (src,48,dst,262144,table,meta,5,work)
+    Set ok to 1
+    If rc is not 2 or result of mem read u64 with (meta plus 0) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0 or result of mem read u64 with (meta plus 32) is not 0 or result of mem read u64 with (meta plus 40) is not 0 or result of mem read u64 with (meta plus 48) is not 0 or result of mem read u64 with (meta plus 56) is not 0 or result of mem read u64 with (meta plus 64) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (work) is not 3735928559 or result of mem read u32 with (table) is not 3735928559 or result of mem read u64 with (meta plus 24) is not 99 or result of mem read u64 with (meta plus 72) is not 12345
+        Set ok to 0
+    End if
+    Run wav check with "WAV_FLOAT_UNSUPPORTED",ok,1
+    If ok is 0
+        Run uart puts with " rc="
+        Run uart put dec with rc
+        Run uart putln with ""
+    End if
+    # WAV_EXTENSIBLE_UNSUPPORTED
+    Run mem write u64 with (src plus 0),284646852946
+    Run mem write u64 with (src plus 8),2338614392529502551
+    Run mem write u64 with (src plus 16),844416340197416
+    Run mem write u64 with (src plus 24),1236950581296000
+    Run mem write u64 with (src plus 32),1572870
+    Run mem write u64 with (src plus 40),0
+    Run mem write u64 with (src plus 48),0
+    Run mem write u64 with (src plus 56),7022344801102069760
+    Run mem write u64 with (src plus 64),6
+    Run mem write u8 with (src plus 72),0
+    Run mem write u8 with (src plus 73),0
+    Run mem write u64 with (meta plus 0),123
+    Run mem write u64 with (meta plus 8),123
+    Run mem write u64 with (meta plus 16),123
+    Run mem write u64 with (meta plus 32),123
+    Run mem write u64 with (meta plus 40),123
+    Run mem write u64 with (meta plus 48),123
+    Run mem write u64 with (meta plus 56),123
+    Run mem write u64 with (meta plus 64),123
+    Run mem write u64 with (meta plus 24),99
+    Run mem write u64 with (meta plus 72),12345
+    Run mem write u32 with (dst minus 4),3735928559
+    Run mem write u8 with (dst plus 262144),165
+    Run mem write u32 with work,3735928559
+    Run mem write u32 with table,3735928559
+    Set rc to result of media decode extended with (src,74,dst,262144,table,meta,5,work)
+    Set ok to 1
+    If rc is not 2 or result of mem read u64 with (meta plus 0) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0 or result of mem read u64 with (meta plus 32) is not 0 or result of mem read u64 with (meta plus 40) is not 0 or result of mem read u64 with (meta plus 48) is not 0 or result of mem read u64 with (meta plus 56) is not 0 or result of mem read u64 with (meta plus 64) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (work) is not 3735928559 or result of mem read u32 with (table) is not 3735928559 or result of mem read u64 with (meta plus 24) is not 99 or result of mem read u64 with (meta plus 72) is not 12345
+        Set ok to 0
+    End if
+    Run wav check with "WAV_EXTENSIBLE_UNSUPPORTED",ok,1
+    If ok is 0
+        Run uart puts with " rc="
+        Run uart put dec with rc
+        Run uart putln with ""
+    End if
+    # WAV_ADPCM_UNSUPPORTED
+    Run mem write u64 with (src plus 0),164387768658
+    Run mem write u64 with (src plus 8),2338614392529502551
+    Run mem write u64 with (src plus 16),281483566645264
+    Run mem write u64 with (src plus 24),68719476744000
+    Run mem write u64 with (src plus 32),7022344801103118338
+    Run mem write u8 with (src plus 40),2
+    Run mem write u8 with (src plus 41),0
+    Run mem write u8 with (src plus 42),0
+    Run mem write u8 with (src plus 43),0
+    Run mem write u8 with (src plus 44),0
+    Run mem write u8 with (src plus 45),0
+    Run mem write u64 with (meta plus 0),123
+    Run mem write u64 with (meta plus 8),123
+    Run mem write u64 with (meta plus 16),123
+    Run mem write u64 with (meta plus 32),123
+    Run mem write u64 with (meta plus 40),123
+    Run mem write u64 with (meta plus 48),123
+    Run mem write u64 with (meta plus 56),123
+    Run mem write u64 with (meta plus 64),123
+    Run mem write u64 with (meta plus 24),99
+    Run mem write u64 with (meta plus 72),12345
+    Run mem write u32 with (dst minus 4),3735928559
+    Run mem write u8 with (dst plus 262144),165
+    Run mem write u32 with work,3735928559
+    Run mem write u32 with table,3735928559
+    Set rc to result of media decode extended with (src,46,dst,262144,table,meta,5,work)
+    Set ok to 1
+    If rc is not 2 or result of mem read u64 with (meta plus 0) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0 or result of mem read u64 with (meta plus 32) is not 0 or result of mem read u64 with (meta plus 40) is not 0 or result of mem read u64 with (meta plus 48) is not 0 or result of mem read u64 with (meta plus 56) is not 0 or result of mem read u64 with (meta plus 64) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (work) is not 3735928559 or result of mem read u32 with (table) is not 3735928559 or result of mem read u64 with (meta plus 24) is not 99 or result of mem read u64 with (meta plus 72) is not 12345
+        Set ok to 0
+    End if
+    Run wav check with "WAV_ADPCM_UNSUPPORTED",ok,1
+    If ok is 0
+        Run uart puts with " rc="
+        Run uart put dec with rc
+        Run uart putln with ""
+    End if
+    # WAV_FMT_LONG_UNSUPPORTED
+    Run mem write u64 with (src plus 0),181567637842
+    Run mem write u64 with (src plus 8),2338614392529502551
+    Run mem write u64 with (src plus 16),281479271677972
+    Run mem write u64 with (src plus 24),68719476744000
+    Run mem write u64 with (src plus 32),1048578
+    Run mem write u64 with (src plus 40),10224951652
+    Run mem write u8 with (src plus 48),0
+    Run mem write u8 with (src plus 49),0
+    Run mem write u64 with (meta plus 0),123
+    Run mem write u64 with (meta plus 8),123
+    Run mem write u64 with (meta plus 16),123
+    Run mem write u64 with (meta plus 32),123
+    Run mem write u64 with (meta plus 40),123
+    Run mem write u64 with (meta plus 48),123
+    Run mem write u64 with (meta plus 56),123
+    Run mem write u64 with (meta plus 64),123
+    Run mem write u64 with (meta plus 24),99
+    Run mem write u64 with (meta plus 72),12345
+    Run mem write u32 with (dst minus 4),3735928559
+    Run mem write u8 with (dst plus 262144),165
+    Run mem write u32 with work,3735928559
+    Run mem write u32 with table,3735928559
+    Set rc to result of media decode extended with (src,50,dst,262144,table,meta,5,work)
+    Set ok to 1
+    If rc is not 2 or result of mem read u64 with (meta plus 0) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0 or result of mem read u64 with (meta plus 32) is not 0 or result of mem read u64 with (meta plus 40) is not 0 or result of mem read u64 with (meta plus 48) is not 0 or result of mem read u64 with (meta plus 56) is not 0 or result of mem read u64 with (meta plus 64) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (work) is not 3735928559 or result of mem read u32 with (table) is not 3735928559 or result of mem read u64 with (meta plus 24) is not 99 or result of mem read u64 with (meta plus 72) is not 12345
+        Set ok to 0
+    End if
+    Run wav check with "WAV_FMT_LONG_UNSUPPORTED",ok,1
+    If ok is 0
+        Run uart puts with " rc="
+        Run uart put dec with rc
+        Run uart putln with ""
+    End if
+    # WAV_FMT18_NONZERO_EXTENSION
+    Run mem write u64 with (src plus 0),172977703250
+    Run mem write u64 with (src plus 8),2338614392529502551
+    Run mem write u64 with (src plus 16),281479271677970
+    Run mem write u64 with (src plus 24),68719476744000
+    Run mem write u64 with (src plus 32),7017734123646091266
+    Run mem write u64 with (src plus 40),156020
+    Run mem write u64 with (meta plus 0),123
+    Run mem write u64 with (meta plus 8),123
+    Run mem write u64 with (meta plus 16),123
+    Run mem write u64 with (meta plus 32),123
+    Run mem write u64 with (meta plus 40),123
+    Run mem write u64 with (meta plus 48),123
+    Run mem write u64 with (meta plus 56),123
+    Run mem write u64 with (meta plus 64),123
+    Run mem write u64 with (meta plus 24),99
+    Run mem write u64 with (meta plus 72),12345
+    Run mem write u32 with (dst minus 4),3735928559
+    Run mem write u8 with (dst plus 262144),165
+    Run mem write u32 with work,3735928559
+    Run mem write u32 with table,3735928559
+    Set rc to result of media decode extended with (src,48,dst,262144,table,meta,5,work)
+    Set ok to 1
+    If rc is not 2 or result of mem read u64 with (meta plus 0) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0 or result of mem read u64 with (meta plus 32) is not 0 or result of mem read u64 with (meta plus 40) is not 0 or result of mem read u64 with (meta plus 48) is not 0 or result of mem read u64 with (meta plus 56) is not 0 or result of mem read u64 with (meta plus 64) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (work) is not 3735928559 or result of mem read u32 with (table) is not 3735928559 or result of mem read u64 with (meta plus 24) is not 99 or result of mem read u64 with (meta plus 72) is not 12345
+        Set ok to 0
+    End if
+    Run wav check with "WAV_FMT18_NONZERO_EXTENSION",ok,1
+    If ok is 0
+        Run uart puts with " rc="
+        Run uart put dec with rc
+        Run uart putln with ""
+    End if
+    # WAV_ZERO_CHANNELS
+    Run mem write u64 with (src plus 0),164387768658
+    Run mem write u64 with (src plus 8),2338614392529502551
+    Run mem write u64 with (src plus 16),4294967312
+    Run mem write u64 with (src plus 24),8000
+    Run mem write u64 with (src plus 32),7022344801103118336
+    Run mem write u8 with (src plus 40),2
+    Run mem write u8 with (src plus 41),0
+    Run mem write u8 with (src plus 42),0
+    Run mem write u8 with (src plus 43),0
+    Run mem write u8 with (src plus 44),0
+    Run mem write u8 with (src plus 45),0
+    Run mem write u64 with (meta plus 0),123
+    Run mem write u64 with (meta plus 8),123
+    Run mem write u64 with (meta plus 16),123
+    Run mem write u64 with (meta plus 32),123
+    Run mem write u64 with (meta plus 40),123
+    Run mem write u64 with (meta plus 48),123
+    Run mem write u64 with (meta plus 56),123
+    Run mem write u64 with (meta plus 64),123
+    Run mem write u64 with (meta plus 24),99
+    Run mem write u64 with (meta plus 72),12345
+    Run mem write u32 with (dst minus 4),3735928559
+    Run mem write u8 with (dst plus 262144),165
+    Run mem write u32 with work,3735928559
+    Run mem write u32 with table,3735928559
+    Set rc to result of media decode extended with (src,46,dst,262144,table,meta,5,work)
+    Set ok to 1
+    If rc is not 2 or result of mem read u64 with (meta plus 0) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0 or result of mem read u64 with (meta plus 32) is not 0 or result of mem read u64 with (meta plus 40) is not 0 or result of mem read u64 with (meta plus 48) is not 0 or result of mem read u64 with (meta plus 56) is not 0 or result of mem read u64 with (meta plus 64) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (work) is not 3735928559 or result of mem read u32 with (table) is not 3735928559 or result of mem read u64 with (meta plus 24) is not 99 or result of mem read u64 with (meta plus 72) is not 12345
+        Set ok to 0
+    End if
+    Run wav check with "WAV_ZERO_CHANNELS",ok,1
+    If ok is 0
+        Run uart puts with " rc="
+        Run uart put dec with rc
+        Run uart putln with ""
+    End if
+    # WAV_3_CHANNELS
+    Run mem write u64 with (src plus 0),181567637842
+    Run mem write u64 with (src plus 8),2338614392529502551
+    Run mem write u64 with (src plus 16),844429225099280
+    Run mem write u64 with (src plus 24),206158430216000
+    Run mem write u64 with (src plus 32),7022344801103118342
+    Run mem write u64 with (src plus 40),6
+    Run mem write u8 with (src plus 48),0
+    Run mem write u8 with (src plus 49),0
+    Run mem write u64 with (meta plus 0),123
+    Run mem write u64 with (meta plus 8),123
+    Run mem write u64 with (meta plus 16),123
+    Run mem write u64 with (meta plus 32),123
+    Run mem write u64 with (meta plus 40),123
+    Run mem write u64 with (meta plus 48),123
+    Run mem write u64 with (meta plus 56),123
+    Run mem write u64 with (meta plus 64),123
+    Run mem write u64 with (meta plus 24),99
+    Run mem write u64 with (meta plus 72),12345
+    Run mem write u32 with (dst minus 4),3735928559
+    Run mem write u8 with (dst plus 262144),165
+    Run mem write u32 with work,3735928559
+    Run mem write u32 with table,3735928559
+    Set rc to result of media decode extended with (src,50,dst,262144,table,meta,5,work)
+    Set ok to 1
+    If rc is not 2 or result of mem read u64 with (meta plus 0) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0 or result of mem read u64 with (meta plus 32) is not 0 or result of mem read u64 with (meta plus 40) is not 0 or result of mem read u64 with (meta plus 48) is not 0 or result of mem read u64 with (meta plus 56) is not 0 or result of mem read u64 with (meta plus 64) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (work) is not 3735928559 or result of mem read u32 with (table) is not 3735928559 or result of mem read u64 with (meta plus 24) is not 99 or result of mem read u64 with (meta plus 72) is not 12345
+        Set ok to 0
+    End if
+    Run wav check with "WAV_3_CHANNELS",ok,1
+    If ok is 0
+        Run uart puts with " rc="
+        Run uart put dec with rc
+        Run uart putln with ""
+    End if
+    # WAV_RATE_LOW
+    Run mem write u64 with (src plus 0),164387768658
+    Run mem write u64 with (src plus 8),2338614392529502551
+    Run mem write u64 with (src plus 16),281479271677968
+    Run mem write u64 with (src plus 24),68710886809407
+    Run mem write u64 with (src plus 32),7022344801103118338
+    Run mem write u8 with (src plus 40),2
+    Run mem write u8 with (src plus 41),0
+    Run mem write u8 with (src plus 42),0
+    Run mem write u8 with (src plus 43),0
+    Run mem write u8 with (src plus 44),0
+    Run mem write u8 with (src plus 45),0
+    Run mem write u64 with (meta plus 0),123
+    Run mem write u64 with (meta plus 8),123
+    Run mem write u64 with (meta plus 16),123
+    Run mem write u64 with (meta plus 32),123
+    Run mem write u64 with (meta plus 40),123
+    Run mem write u64 with (meta plus 48),123
+    Run mem write u64 with (meta plus 56),123
+    Run mem write u64 with (meta plus 64),123
+    Run mem write u64 with (meta plus 24),99
+    Run mem write u64 with (meta plus 72),12345
+    Run mem write u32 with (dst minus 4),3735928559
+    Run mem write u8 with (dst plus 262144),165
+    Run mem write u32 with work,3735928559
+    Run mem write u32 with table,3735928559
+    Set rc to result of media decode extended with (src,46,dst,262144,table,meta,5,work)
+    Set ok to 1
+    If rc is not 2 or result of mem read u64 with (meta plus 0) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0 or result of mem read u64 with (meta plus 32) is not 0 or result of mem read u64 with (meta plus 40) is not 0 or result of mem read u64 with (meta plus 48) is not 0 or result of mem read u64 with (meta plus 56) is not 0 or result of mem read u64 with (meta plus 64) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (work) is not 3735928559 or result of mem read u32 with (table) is not 3735928559 or result of mem read u64 with (meta plus 24) is not 99 or result of mem read u64 with (meta plus 72) is not 12345
+        Set ok to 0
+    End if
+    Run wav check with "WAV_RATE_LOW",ok,1
+    If ok is 0
+        Run uart puts with " rc="
+        Run uart put dec with rc
+        Run uart putln with ""
+    End if
+    # WAV_RATE_HIGH
+    Run mem write u64 with (src plus 0),164387768658
+    Run mem write u64 with (src plus 8),2338614392529502551
+    Run mem write u64 with (src plus 16),281479271677968
+    Run mem write u64 with (src plus 24),412325450398593
+    Run mem write u64 with (src plus 32),7022344801103118338
+    Run mem write u8 with (src plus 40),2
+    Run mem write u8 with (src plus 41),0
+    Run mem write u8 with (src plus 42),0
+    Run mem write u8 with (src plus 43),0
+    Run mem write u8 with (src plus 44),0
+    Run mem write u8 with (src plus 45),0
+    Run mem write u64 with (meta plus 0),123
+    Run mem write u64 with (meta plus 8),123
+    Run mem write u64 with (meta plus 16),123
+    Run mem write u64 with (meta plus 32),123
+    Run mem write u64 with (meta plus 40),123
+    Run mem write u64 with (meta plus 48),123
+    Run mem write u64 with (meta plus 56),123
+    Run mem write u64 with (meta plus 64),123
+    Run mem write u64 with (meta plus 24),99
+    Run mem write u64 with (meta plus 72),12345
+    Run mem write u32 with (dst minus 4),3735928559
+    Run mem write u8 with (dst plus 262144),165
+    Run mem write u32 with work,3735928559
+    Run mem write u32 with table,3735928559
+    Set rc to result of media decode extended with (src,46,dst,262144,table,meta,5,work)
+    Set ok to 1
+    If rc is not 2 or result of mem read u64 with (meta plus 0) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0 or result of mem read u64 with (meta plus 32) is not 0 or result of mem read u64 with (meta plus 40) is not 0 or result of mem read u64 with (meta plus 48) is not 0 or result of mem read u64 with (meta plus 56) is not 0 or result of mem read u64 with (meta plus 64) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (work) is not 3735928559 or result of mem read u32 with (table) is not 3735928559 or result of mem read u64 with (meta plus 24) is not 99 or result of mem read u64 with (meta plus 72) is not 12345
+        Set ok to 0
+    End if
+    Run wav check with "WAV_RATE_HIGH",ok,1
+    If ok is 0
+        Run uart puts with " rc="
+        Run uart put dec with rc
+        Run uart putln with ""
+    End if
+    # WAV_BITS_UNSUPPORTED
+    Run mem write u64 with (src plus 0),164387768658
+    Run mem write u64 with (src plus 8),2338614392529502551
+    Run mem write u64 with (src plus 16),281479271677968
+    Run mem write u64 with (src plus 24),34359738376000
+    Run mem write u64 with (src plus 32),7022344801102856193
+    Run mem write u8 with (src plus 40),2
+    Run mem write u8 with (src plus 41),0
+    Run mem write u8 with (src plus 42),0
+    Run mem write u8 with (src plus 43),0
+    Run mem write u8 with (src plus 44),0
+    Run mem write u8 with (src plus 45),0
+    Run mem write u64 with (meta plus 0),123
+    Run mem write u64 with (meta plus 8),123
+    Run mem write u64 with (meta plus 16),123
+    Run mem write u64 with (meta plus 32),123
+    Run mem write u64 with (meta plus 40),123
+    Run mem write u64 with (meta plus 48),123
+    Run mem write u64 with (meta plus 56),123
+    Run mem write u64 with (meta plus 64),123
+    Run mem write u64 with (meta plus 24),99
+    Run mem write u64 with (meta plus 72),12345
+    Run mem write u32 with (dst minus 4),3735928559
+    Run mem write u8 with (dst plus 262144),165
+    Run mem write u32 with work,3735928559
+    Run mem write u32 with table,3735928559
+    Set rc to result of media decode extended with (src,46,dst,262144,table,meta,5,work)
+    Set ok to 1
+    If rc is not 2 or result of mem read u64 with (meta plus 0) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0 or result of mem read u64 with (meta plus 32) is not 0 or result of mem read u64 with (meta plus 40) is not 0 or result of mem read u64 with (meta plus 48) is not 0 or result of mem read u64 with (meta plus 56) is not 0 or result of mem read u64 with (meta plus 64) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (work) is not 3735928559 or result of mem read u32 with (table) is not 3735928559 or result of mem read u64 with (meta plus 24) is not 99 or result of mem read u64 with (meta plus 72) is not 12345
+        Set ok to 0
+    End if
+    Run wav check with "WAV_BITS_UNSUPPORTED",ok,1
+    If ok is 0
+        Run uart puts with " rc="
+        Run uart put dec with rc
+        Run uart putln with ""
+    End if
+    # WAV_BAD_ALIGN
+    Run mem write u64 with (src plus 0),172977703250
+    Run mem write u64 with (src plus 8),2338614392529502551
+    Run mem write u64 with (src plus 16),281479271677968
+    Run mem write u64 with (src plus 24),137438953480000
+    Run mem write u64 with (src plus 32),7022344801103118340
+    Run mem write u64 with (src plus 40),4
+    Run mem write u64 with (meta plus 0),123
+    Run mem write u64 with (meta plus 8),123
+    Run mem write u64 with (meta plus 16),123
+    Run mem write u64 with (meta plus 32),123
+    Run mem write u64 with (meta plus 40),123
+    Run mem write u64 with (meta plus 48),123
+    Run mem write u64 with (meta plus 56),123
+    Run mem write u64 with (meta plus 64),123
+    Run mem write u64 with (meta plus 24),99
+    Run mem write u64 with (meta plus 72),12345
+    Run mem write u32 with (dst minus 4),3735928559
+    Run mem write u8 with (dst plus 262144),165
+    Run mem write u32 with work,3735928559
+    Run mem write u32 with table,3735928559
+    Set rc to result of media decode extended with (src,48,dst,262144,table,meta,5,work)
+    Set ok to 1
+    If rc is not 3 or result of mem read u64 with (meta plus 0) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0 or result of mem read u64 with (meta plus 32) is not 0 or result of mem read u64 with (meta plus 40) is not 0 or result of mem read u64 with (meta plus 48) is not 0 or result of mem read u64 with (meta plus 56) is not 0 or result of mem read u64 with (meta plus 64) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (work) is not 3735928559 or result of mem read u32 with (table) is not 3735928559 or result of mem read u64 with (meta plus 24) is not 99 or result of mem read u64 with (meta plus 72) is not 12345
+        Set ok to 0
+    End if
+    Run wav check with "WAV_BAD_ALIGN",ok,1
+    If ok is 0
+        Run uart puts with " rc="
+        Run uart put dec with rc
+        Run uart putln with ""
+    End if
+    # WAV_BAD_BYTERATE
+    Run mem write u64 with (src plus 0),164387768658
+    Run mem write u64 with (src plus 8),2338614392529502551
+    Run mem write u64 with (src plus 16),281479271677968
+    Run mem write u64 with (src plus 24),4294975296
+    Run mem write u64 with (src plus 32),7022344801103118338
+    Run mem write u8 with (src plus 40),2
+    Run mem write u8 with (src plus 41),0
+    Run mem write u8 with (src plus 42),0
+    Run mem write u8 with (src plus 43),0
+    Run mem write u8 with (src plus 44),0
+    Run mem write u8 with (src plus 45),0
+    Run mem write u64 with (meta plus 0),123
+    Run mem write u64 with (meta plus 8),123
+    Run mem write u64 with (meta plus 16),123
+    Run mem write u64 with (meta plus 32),123
+    Run mem write u64 with (meta plus 40),123
+    Run mem write u64 with (meta plus 48),123
+    Run mem write u64 with (meta plus 56),123
+    Run mem write u64 with (meta plus 64),123
+    Run mem write u64 with (meta plus 24),99
+    Run mem write u64 with (meta plus 72),12345
+    Run mem write u32 with (dst minus 4),3735928559
+    Run mem write u8 with (dst plus 262144),165
+    Run mem write u32 with work,3735928559
+    Run mem write u32 with table,3735928559
+    Set rc to result of media decode extended with (src,46,dst,262144,table,meta,5,work)
+    Set ok to 1
+    If rc is not 3 or result of mem read u64 with (meta plus 0) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0 or result of mem read u64 with (meta plus 32) is not 0 or result of mem read u64 with (meta plus 40) is not 0 or result of mem read u64 with (meta plus 48) is not 0 or result of mem read u64 with (meta plus 56) is not 0 or result of mem read u64 with (meta plus 64) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (work) is not 3735928559 or result of mem read u32 with (table) is not 3735928559 or result of mem read u64 with (meta plus 24) is not 99 or result of mem read u64 with (meta plus 72) is not 12345
+        Set ok to 0
+    End if
+    Run wav check with "WAV_BAD_BYTERATE",ok,1
+    If ok is 0
+        Run uart puts with " rc="
+        Run uart put dec with rc
+        Run uart putln with ""
+    End if
+    # WAV_EMPTY_DATA
+    Run mem write u64 with (src plus 0),155797834066
+    Run mem write u64 with (src plus 8),2338614392529502551
+    Run mem write u64 with (src plus 16),281479271677968
+    Run mem write u64 with (src plus 24),68719476744000
+    Run mem write u64 with (src plus 32),7022344801103118338
+    Run mem write u8 with (src plus 40),0
+    Run mem write u8 with (src plus 41),0
+    Run mem write u8 with (src plus 42),0
+    Run mem write u8 with (src plus 43),0
+    Run mem write u64 with (meta plus 0),123
+    Run mem write u64 with (meta plus 8),123
+    Run mem write u64 with (meta plus 16),123
+    Run mem write u64 with (meta plus 32),123
+    Run mem write u64 with (meta plus 40),123
+    Run mem write u64 with (meta plus 48),123
+    Run mem write u64 with (meta plus 56),123
+    Run mem write u64 with (meta plus 64),123
+    Run mem write u64 with (meta plus 24),99
+    Run mem write u64 with (meta plus 72),12345
+    Run mem write u32 with (dst minus 4),3735928559
+    Run mem write u8 with (dst plus 262144),165
+    Run mem write u32 with work,3735928559
+    Run mem write u32 with table,3735928559
+    Set rc to result of media decode extended with (src,44,dst,262144,table,meta,5,work)
+    Set ok to 1
+    If rc is not 3 or result of mem read u64 with (meta plus 0) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0 or result of mem read u64 with (meta plus 32) is not 0 or result of mem read u64 with (meta plus 40) is not 0 or result of mem read u64 with (meta plus 48) is not 0 or result of mem read u64 with (meta plus 56) is not 0 or result of mem read u64 with (meta plus 64) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (work) is not 3735928559 or result of mem read u32 with (table) is not 3735928559 or result of mem read u64 with (meta plus 24) is not 99 or result of mem read u64 with (meta plus 72) is not 12345
+        Set ok to 0
+    End if
+    Run wav check with "WAV_EMPTY_DATA",ok,1
+    If ok is 0
+        Run uart puts with " rc="
+        Run uart put dec with rc
+        Run uart putln with ""
+    End if
+    # WAV_INCOMPLETE_FRAME
+    Run mem write u64 with (src plus 0),164387768658
+    Run mem write u64 with (src plus 8),2338614392529502551
+    Run mem write u64 with (src plus 16),562954248388624
+    Run mem write u64 with (src plus 24),137438953480000
+    Run mem write u64 with (src plus 32),7022344801103118340
+    Run mem write u8 with (src plus 40),2
+    Run mem write u8 with (src plus 41),0
+    Run mem write u8 with (src plus 42),0
+    Run mem write u8 with (src plus 43),0
+    Run mem write u8 with (src plus 44),0
+    Run mem write u8 with (src plus 45),0
+    Run mem write u64 with (meta plus 0),123
+    Run mem write u64 with (meta plus 8),123
+    Run mem write u64 with (meta plus 16),123
+    Run mem write u64 with (meta plus 32),123
+    Run mem write u64 with (meta plus 40),123
+    Run mem write u64 with (meta plus 48),123
+    Run mem write u64 with (meta plus 56),123
+    Run mem write u64 with (meta plus 64),123
+    Run mem write u64 with (meta plus 24),99
+    Run mem write u64 with (meta plus 72),12345
+    Run mem write u32 with (dst minus 4),3735928559
+    Run mem write u8 with (dst plus 262144),165
+    Run mem write u32 with work,3735928559
+    Run mem write u32 with table,3735928559
+    Set rc to result of media decode extended with (src,46,dst,262144,table,meta,5,work)
+    Set ok to 1
+    If rc is not 3 or result of mem read u64 with (meta plus 0) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0 or result of mem read u64 with (meta plus 32) is not 0 or result of mem read u64 with (meta plus 40) is not 0 or result of mem read u64 with (meta plus 48) is not 0 or result of mem read u64 with (meta plus 56) is not 0 or result of mem read u64 with (meta plus 64) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (work) is not 3735928559 or result of mem read u32 with (table) is not 3735928559 or result of mem read u64 with (meta plus 24) is not 99 or result of mem read u64 with (meta plus 72) is not 12345
+        Set ok to 0
+    End if
+    Run wav check with "WAV_INCOMPLETE_FRAME",ok,1
+    If ok is 0
+        Run uart puts with " rc="
+        Run uart put dec with rc
+        Run uart putln with ""
+    End if
+    # WAV_NONZERO_ODD_PAD
+    Run mem write u64 with (src plus 0),164387768658
+    Run mem write u64 with (src plus 8),2338614392529502551
+    Run mem write u64 with (src plus 16),281479271677968
+    Run mem write u64 with (src plus 24),34359738376000
+    Run mem write u64 with (src plus 32),7022344801102594049
+    Run mem write u8 with (src plus 40),1
+    Run mem write u8 with (src plus 41),0
+    Run mem write u8 with (src plus 42),0
+    Run mem write u8 with (src plus 43),0
+    Run mem write u8 with (src plus 44),0
+    Run mem write u8 with (src plus 45),255
+    Run mem write u64 with (meta plus 0),123
+    Run mem write u64 with (meta plus 8),123
+    Run mem write u64 with (meta plus 16),123
+    Run mem write u64 with (meta plus 32),123
+    Run mem write u64 with (meta plus 40),123
+    Run mem write u64 with (meta plus 48),123
+    Run mem write u64 with (meta plus 56),123
+    Run mem write u64 with (meta plus 64),123
+    Run mem write u64 with (meta plus 24),99
+    Run mem write u64 with (meta plus 72),12345
+    Run mem write u32 with (dst minus 4),3735928559
+    Run mem write u8 with (dst plus 262144),165
+    Run mem write u32 with work,3735928559
+    Run mem write u32 with table,3735928559
+    Set rc to result of media decode extended with (src,46,dst,262144,table,meta,5,work)
+    Set ok to 1
+    If rc is not 3 or result of mem read u64 with (meta plus 0) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0 or result of mem read u64 with (meta plus 32) is not 0 or result of mem read u64 with (meta plus 40) is not 0 or result of mem read u64 with (meta plus 48) is not 0 or result of mem read u64 with (meta plus 56) is not 0 or result of mem read u64 with (meta plus 64) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (work) is not 3735928559 or result of mem read u32 with (table) is not 3735928559 or result of mem read u64 with (meta plus 24) is not 99 or result of mem read u64 with (meta plus 72) is not 12345
+        Set ok to 0
+    End if
+    Run wav check with "WAV_NONZERO_ODD_PAD",ok,1
+    If ok is 0
+        Run uart puts with " rc="
+        Run uart put dec with rc
+        Run uart putln with ""
+    End if
+    # WAV_MISSING_ODD_PAD
+    Run mem write u64 with (src plus 0),168682735954
+    Run mem write u64 with (src plus 8),2338614392529502551
+    Run mem write u64 with (src plus 16),281479271677968
+    Run mem write u64 with (src plus 24),34359738376000
+    Run mem write u64 with (src plus 32),7022344801102594049
+    Run mem write u8 with (src plus 40),3
+    Run mem write u8 with (src plus 41),0
+    Run mem write u8 with (src plus 42),0
+    Run mem write u8 with (src plus 43),0
+    Run mem write u8 with (src plus 44),1
+    Run mem write u8 with (src plus 45),2
+    Run mem write u8 with (src plus 46),3
+    Run mem write u64 with (meta plus 0),123
+    Run mem write u64 with (meta plus 8),123
+    Run mem write u64 with (meta plus 16),123
+    Run mem write u64 with (meta plus 32),123
+    Run mem write u64 with (meta plus 40),123
+    Run mem write u64 with (meta plus 48),123
+    Run mem write u64 with (meta plus 56),123
+    Run mem write u64 with (meta plus 64),123
+    Run mem write u64 with (meta plus 24),99
+    Run mem write u64 with (meta plus 72),12345
+    Run mem write u32 with (dst minus 4),3735928559
+    Run mem write u8 with (dst plus 262144),165
+    Run mem write u32 with work,3735928559
+    Run mem write u32 with table,3735928559
+    Set rc to result of media decode extended with (src,47,dst,262144,table,meta,5,work)
+    Set ok to 1
+    If rc is not 3 or result of mem read u64 with (meta plus 0) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0 or result of mem read u64 with (meta plus 32) is not 0 or result of mem read u64 with (meta plus 40) is not 0 or result of mem read u64 with (meta plus 48) is not 0 or result of mem read u64 with (meta plus 56) is not 0 or result of mem read u64 with (meta plus 64) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (work) is not 3735928559 or result of mem read u32 with (table) is not 3735928559 or result of mem read u64 with (meta plus 24) is not 99 or result of mem read u64 with (meta plus 72) is not 12345
+        Set ok to 0
+    End if
+    Run wav check with "WAV_MISSING_ODD_PAD",ok,1
+    If ok is 0
+        Run uart puts with " rc="
+        Run uart put dec with rc
+        Run uart putln with ""
+    End if
+    # WAV_CHUNK_COUNT_BOUND
+    Run mem write u64 with (src plus 0),8960480790866
+    Run mem write u64 with (src plus 8),5426368378507247959
+    Set p to 16
+    While p is below 2056
+        Run mem write u64 with (src plus p),5426368377343967232
+        Increase p by 8
+    End while
+    Run mem write u64 with (src plus 2056),2338614391366221824
+    Run mem write u64 with (src plus 2064),281479271677968
+    Run mem write u64 with (src plus 2072),68719476744000
+    Run mem write u64 with (src plus 2080),7022344801103118338
+    Run mem write u8 with (src plus 2088),2
+    Run mem write u8 with (src plus 2089),0
+    Run mem write u8 with (src plus 2090),0
+    Run mem write u8 with (src plus 2091),0
+    Run mem write u8 with (src plus 2092),0
+    Run mem write u8 with (src plus 2093),0
+    Run mem write u64 with (meta plus 0),123
+    Run mem write u64 with (meta plus 8),123
+    Run mem write u64 with (meta plus 16),123
+    Run mem write u64 with (meta plus 32),123
+    Run mem write u64 with (meta plus 40),123
+    Run mem write u64 with (meta plus 48),123
+    Run mem write u64 with (meta plus 56),123
+    Run mem write u64 with (meta plus 64),123
+    Run mem write u64 with (meta plus 24),99
+    Run mem write u64 with (meta plus 72),12345
+    Run mem write u32 with (dst minus 4),3735928559
+    Run mem write u8 with (dst plus 262144),165
+    Run mem write u32 with work,3735928559
+    Run mem write u32 with table,3735928559
+    Set rc to result of media decode extended with (src,2094,dst,262144,table,meta,5,work)
+    Set ok to 1
+    If rc is not 4 or result of mem read u64 with (meta plus 0) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0 or result of mem read u64 with (meta plus 32) is not 0 or result of mem read u64 with (meta plus 40) is not 0 or result of mem read u64 with (meta plus 48) is not 0 or result of mem read u64 with (meta plus 56) is not 0 or result of mem read u64 with (meta plus 64) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (work) is not 3735928559 or result of mem read u32 with (table) is not 3735928559 or result of mem read u64 with (meta plus 24) is not 99 or result of mem read u64 with (meta plus 72) is not 12345
+        Set ok to 0
+    End if
+    Run wav check with "WAV_CHUNK_COUNT_BOUND",ok,1
+    If ok is 0
+        Run uart puts with " rc="
+        Run uart put dec with rc
+        Run uart putln with ""
+    End if
+    # WAV_OUTPUT_CAP
+    Run mem write u64 with (src plus 0),172977703250
+    Run mem write u64 with (src plus 8),2338614392529502551
+    Run mem write u64 with (src plus 16),281479271677968
+    Run mem write u64 with (src plus 24),68719476744000
+    Run mem write u64 with (src plus 32),7022344801103118338
+    Run mem write u64 with (src plus 40),562954248388612
+    Run mem write u64 with (meta plus 0),123
+    Run mem write u64 with (meta plus 8),123
+    Run mem write u64 with (meta plus 16),123
+    Run mem write u64 with (meta plus 32),123
+    Run mem write u64 with (meta plus 40),123
+    Run mem write u64 with (meta plus 48),123
+    Run mem write u64 with (meta plus 56),123
+    Run mem write u64 with (meta plus 64),123
+    Run mem write u64 with (meta plus 24),99
+    Run mem write u64 with (meta plus 72),12345
+    Run mem write u32 with (dst minus 4),3735928559
+    Run mem write u8 with (dst plus 3),165
+    Run mem write u32 with work,3735928559
+    Run mem write u32 with table,3735928559
+    Set rc to result of media decode extended with (src,48,dst,3,table,meta,5,work)
+    Set ok to 1
+    If rc is not 4 or result of mem read u64 with (meta plus 0) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0 or result of mem read u64 with (meta plus 32) is not 0 or result of mem read u64 with (meta plus 40) is not 0 or result of mem read u64 with (meta plus 48) is not 0 or result of mem read u64 with (meta plus 56) is not 0 or result of mem read u64 with (meta plus 64) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 3) is not 165 or result of mem read u32 with (work) is not 3735928559 or result of mem read u32 with (table) is not 3735928559 or result of mem read u64 with (meta plus 24) is not 99 or result of mem read u64 with (meta plus 72) is not 12345
+        Set ok to 0
+    End if
+    Run wav check with "WAV_OUTPUT_CAP",ok,1
+    If ok is 0
+        Run uart puts with " rc="
+        Run uart put dec with rc
+        Run uart putln with ""
+    End if
+    # WAV_INPUT_CAP
+    Run mem write u64 with (src plus 0),172977703250
+    Run mem write u64 with (src plus 8),2338614392529502551
+    Run mem write u64 with (src plus 16),281479271677968
+    Run mem write u64 with (src plus 24),68719476744000
+    Run mem write u64 with (src plus 32),7022344801103118338
+    Run mem write u64 with (src plus 40),562954248388612
+    Run mem write u64 with (meta plus 0),123
+    Run mem write u64 with (meta plus 8),123
+    Run mem write u64 with (meta plus 16),123
+    Run mem write u64 with (meta plus 32),123
+    Run mem write u64 with (meta plus 40),123
+    Run mem write u64 with (meta plus 48),123
+    Run mem write u64 with (meta plus 56),123
+    Run mem write u64 with (meta plus 64),123
+    Run mem write u64 with (meta plus 24),99
+    Run mem write u64 with (meta plus 72),12345
+    Run mem write u32 with (dst minus 4),3735928559
+    Run mem write u8 with (dst plus 262144),165
+    Run mem write u32 with work,3735928559
+    Run mem write u32 with table,3735928559
+    Set rc to result of media decode extended with (src,65537,dst,262144,table,meta,5,work)
+    Set ok to 1
+    If rc is not 4 or result of mem read u64 with (meta plus 0) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0 or result of mem read u64 with (meta plus 32) is not 0 or result of mem read u64 with (meta plus 40) is not 0 or result of mem read u64 with (meta plus 48) is not 0 or result of mem read u64 with (meta plus 56) is not 0 or result of mem read u64 with (meta plus 64) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (work) is not 3735928559 or result of mem read u32 with (table) is not 3735928559 or result of mem read u64 with (meta plus 24) is not 99 or result of mem read u64 with (meta plus 72) is not 12345
+        Set ok to 0
+    End if
+    Run wav check with "WAV_INPUT_CAP",ok,1
+    If ok is 0
+        Run uart puts with " rc="
+        Run uart put dec with rc
+        Run uart putln with ""
+    End if
+    # WAV_OUTPUT_CAP_HIGH
+    Run mem write u64 with (src plus 0),172977703250
+    Run mem write u64 with (src plus 8),2338614392529502551
+    Run mem write u64 with (src plus 16),281479271677968
+    Run mem write u64 with (src plus 24),68719476744000
+    Run mem write u64 with (src plus 32),7022344801103118338
+    Run mem write u64 with (src plus 40),562954248388612
+    Run mem write u64 with (meta plus 0),123
+    Run mem write u64 with (meta plus 8),123
+    Run mem write u64 with (meta plus 16),123
+    Run mem write u64 with (meta plus 32),123
+    Run mem write u64 with (meta plus 40),123
+    Run mem write u64 with (meta plus 48),123
+    Run mem write u64 with (meta plus 56),123
+    Run mem write u64 with (meta plus 64),123
+    Run mem write u64 with (meta plus 24),99
+    Run mem write u64 with (meta plus 72),12345
+    Run mem write u32 with (dst minus 4),3735928559
+    Run mem write u8 with (dst plus 262144),165
+    Run mem write u32 with work,3735928559
+    Run mem write u32 with table,3735928559
+    Set rc to result of media decode extended with (src,48,dst,262145,table,meta,5,work)
+    Set ok to 1
+    If rc is not 4 or result of mem read u64 with (meta plus 0) is not 0 or result of mem read u64 with (meta plus 8) is not 0 or result of mem read u64 with (meta plus 16) is not 0 or result of mem read u64 with (meta plus 32) is not 0 or result of mem read u64 with (meta plus 40) is not 0 or result of mem read u64 with (meta plus 48) is not 0 or result of mem read u64 with (meta plus 56) is not 0 or result of mem read u64 with (meta plus 64) is not 0
+        Set ok to 0
+    End if
+    If result of mem read u32 with (dst minus 4) is not 3735928559 or result of mem read u8 with (dst plus 262144) is not 165 or result of mem read u32 with (work) is not 3735928559 or result of mem read u32 with (table) is not 3735928559 or result of mem read u64 with (meta plus 24) is not 99 or result of mem read u64 with (meta plus 72) is not 12345
+        Set ok to 0
+    End if
+    Run wav check with "WAV_OUTPUT_CAP_HIGH",ok,1
+    If ok is 0
+        Run uart puts with " rc="
+        Run uart put dec with rc
+        Run uart putln with ""
+    End if
+    Run uart putln with "WAV_VECTOR_DONE"
+End definition

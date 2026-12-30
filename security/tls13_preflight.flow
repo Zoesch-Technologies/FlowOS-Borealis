@@ -1,0 +1,33 @@
+# Production preflight: secure entropy, trusted UTC and provisioned root.
+# Constant false production trust gate remains until qualifications complete.
+Define tls13 production preflight with entropy as whole number and policy as whole number and host as whole number and hn as whole number and random as whole number and scr as whole number returning whole number
+    Run pqc memzero with random, 72
+    If result of tls13 peer trust ready is not 1 or policy is 0 or entropy is 0
+        Return 0
+    End if
+    Set clock to result of mem read u64 with (policy plus 24)
+    Set now to result of idiv with (result of pi timer us, 1000)
+    Set tmp to scr plus 15000
+    If clock is 0 or result of utc clock tls validity with (clock, now, 0, 253402300799, tmp) is 0
+        Return 0
+    End if
+    Set pin to scr plus 15032
+    If result of x509 provisioned pin with (result of mem read u64 with (policy plus 16), host, hn, pin) is not 1
+        Return 0
+    End if
+    Set root to result of mem read u64 with (policy)
+    Set rn to result of mem read u64 with (policy plus 8)
+    If root is 0 or rn is below 1 or rn is greater than 16384
+        Return 0
+    End if
+    Run sha256 hash with root, rn, scr plus 15064, scr
+    If result of pqc ct eq with (pin, scr plus 15064, 32) is 0
+        Return 0
+    End if
+    If result of pi entropy generate with (entropy, random, 72) is not 1
+        Run pqc memzero with random, 72
+        Return 0
+    End if
+    Run mem write u64 with (policy plus 32), now
+    Return 1
+End definition

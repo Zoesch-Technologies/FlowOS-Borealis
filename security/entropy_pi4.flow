@@ -1,0 +1,215 @@
+# BCM2711 RNG200 hardware diagnostic and fail-closed cryptographic gate.
+# State: caller-owned 4096 bytes. +0 magic, +4 diagnostic status, +8 bits read.
+# Health scratch +64..+128. No entropy samples exported/logged.
+# Status 0 off; 1 running; 2 diagnostic passed (UNQUALIFIED); 10 opt-in absent;
+# 11 wrong board/witness/cache; 12 unsupported or configuration refused;
+# 20 hardware master/NIST failure; 21 timeout; 22 duplicate word;
+# 23 long bit repetition; 24 adaptive proportion failure; 25 restore uncertain.
+# Hardware failures latched until boot. No retries/resets to mask faults.
+Define pi entropy init with st as whole number
+    If result of entropy context valid with (st) is 1
+        Run entropy wipe with st, 4096
+        Run mem write u32 with st, 1162753104
+    End if
+End definition
+
+Define pi entropy status with st as whole number returning whole number
+    If result of entropy context valid with (st) is 0
+        Return 0
+    End if
+    If result of mem read u32 with (st) is not 1162753104
+        Return 0
+    End if
+    Return result of mem read u32 with (st plus 4)
+End definition
+
+# Strict 4GB Raspberry Pi 4 Model B scope, independent physical VL805
+# witness supplied by board driver (not attestation); explicit opt-in.
+# QEMU Pi4 rev 0xB03115 (2GB) rejected before reading hardware.
+Define pi entropy board eligible with board rev as whole number and witness as whole number returning whole number
+    If witness is not 1 or result of band with (board rev, 8388608) is 0
+        Return 0
+    End if
+    If result of band with (result of bshr with (board rev, 4), 255) is not 17 or result of band with (result of bshr with (board rev, 12), 15) is not 3 or result of band with (result of bshr with (board rev, 20), 7) is not 4
+        Return 0
+    End if
+    Return 1
+End definition
+
+# Streaming health checks on RNG200's already conditioned FIFO, NOT raw
+# noise assessment or 90B certification. No estimate of entropy per bit.
+# One prior word retained for consecutive identical 32-bit rejection.
+# Long bit run >=33; each non-overlapping 1024-bit window 384..640 ones.
+# Bits streamed LSB first; carry run across word/window boundary.
+Define pi entropy health word with hp as whole number and word as whole number returning whole number
+    Set failure to result of mem read u32 with (hp plus 28)
+    If failure is not 0
+        Return failure
+    End if
+    Set seen to result of mem read u32 with (hp)
+    If seen is not 0 and word is result of mem read u32 with (hp plus 4)
+        Run mem write u32 with (hp plus 28), 22
+        Return 22
+    End if
+    Run mem write u32 with hp, 1
+    Run mem write u32 with (hp plus 4), word
+    Set lastbit to result of mem read u32 with (hp plus 8)
+    Set runlen to result of mem read u32 with (hp plus 12)
+    Set winlen to result of mem read u32 with (hp plus 16)
+    Set ones to result of mem read u32 with (hp plus 20)
+    Set total to result of mem read u32 with (hp plus 24)
+    Set i to 0
+    While i is below 32
+        Set bitval to result of band with (result of bshr with (word, i), 1)
+        If runlen is 0 or bitval is not lastbit
+            Set runlen to 1
+            Set lastbit to bitval
+        Otherwise
+            Increase runlen by 1
+        End if
+        If runlen is at least 33
+            Run mem write u32 with (hp plus 28), 23
+            Return 23
+        End if
+        Increase winlen by 1
+        Increase ones by bitval
+        Increase total by 1
+        If winlen is 1024
+            If ones is below 384 or ones is greater than 640
+                Run mem write u32 with (hp plus 28), 24
+                Return 24
+            End if
+            Set winlen to 0
+            Set ones to 0
+        End if
+        Increase i by 1
+    End while
+    Run mem write u32 with (hp plus 8), lastbit
+    Run mem write u32 with (hp plus 12), runlen
+    Run mem write u32 with (hp plus 16), winlen
+    Run mem write u32 with (hp plus 20), ones
+    Run mem write u32 with (hp plus 24), total
+    Return 0
+End definition
+
+# Device-specific Raspberry Pi Linux driver uses 0xFE104000 RNG200,
+# startup bit-count threshold 0x40000, FIFO threshold 2, divider3 and mask0x1fff.
+# Do not issue a reset or clear hardware failure bits. Preserve firmware-
+# enabled peripheral as found; only initialize if disabled and no fault.
+Define pi entropy collect diagnostic with st as whole number returning whole number
+    Set base to 4262477824
+    Set ctrl to result of mem read u32 with (base)
+    Set irqstate to result of mem read u32 with (base plus 24)
+    If result of band with (irqstate, 2147483680) is not 0
+        Return 20
+    End if
+    If ctrl is 4294967295
+        Return 12
+    End if
+    Set owns to 0
+    Set threshold to 0
+    Set fifo threshold to 0
+    If result of band with (ctrl, 8191) is 0
+        Set threshold to result of mem read u32 with (base plus 16)
+        Set fifo threshold to result of band with (result of mem read u32 with (base plus 36), 65280)
+        Run mem write u32 with (base plus 16), 262144
+        Run mem write u32 with (base plus 36), 512
+        Run mem write u32 with base, 32767
+        Run arm dsb
+        Set owns to 1
+    End if
+    Set rc to 0
+    Set live ctrl to result of mem read u32 with (base)
+    If result of band with (live ctrl, 8191) is 0 or (owns is 1 and result of band with (live ctrl, 32767) is not 32767)
+        Set rc to 12
+    End if
+    # 1.5s total absolute timeout + bounded spin count protects stuck FIFO
+    # and non-advancing timer. Never use timing values as entropy.
+    Set deadline to (result of pi timer us) plus 1500000
+    Set spins to 0
+    Set got to 0
+    Set hp to st plus 64
+    Run entropy wipe with hp, 64
+    While rc is 0 and got is below 256 and spins is below 2000000
+        If result of pi timer us is at least deadline
+            Set rc to 21
+            Break
+        End if
+        Set irqstate to result of mem read u32 with (base plus 24)
+        If result of band with (irqstate, 2147483680) is not 0
+            Set rc to 20
+            Break
+        End if
+        Set bitcount to result of mem read u32 with (base plus 12)
+        Set fifo count to result of band with (result of mem read u32 with (base plus 36), 255)
+        If bitcount is greater than 16 and fifo count is greater than 0
+            Set word to result of mem read u32 with (base plus 32)
+            Set rc to result of pi entropy health word with (hp, word)
+            Set word to 0
+            If rc is 0
+                Increase got by 1
+            End if
+        End if
+        Increase spins by 1
+    End while
+    If rc is 0 and got is not 256
+        Set rc to 21
+    End if
+    If result of band with (result of mem read u32 with (base plus 24), 2147483680) is not 0
+        Set rc to 20
+    End if
+    If owns is 1
+        Run mem write u32 with base, ctrl
+        Run mem write u32 with (base plus 16), threshold
+        Run mem write u32 with (base plus 36), fifo threshold
+        Run arm dsb
+        If result of mem read u32 with (base) is not ctrl
+            Set rc to 25
+        End if
+    End if
+    Run mem write u32 with (st plus 8), (got multiplied by 32)
+    Run entropy wipe with hp, 64
+    If rc is 0
+        Return 2
+    End if
+    Return rc
+End definition
+
+Define pi entropy probe with st as whole number and board rev as whole number and witness as whole number and opt in as whole number returning whole number
+    If result of entropy context valid with (st) is 0 or result of mem read u32 with (st) is not 1162753104
+        Return 0
+    End if
+    Set prior to result of pi entropy status with (st)
+    If prior is at least 20 or prior is 1
+        Return prior
+    End if
+    If opt in is not 1
+        Run mem write u32 with (st plus 4), 10
+        Return 10
+    End if
+    If result of pi entropy board eligible with (board rev, witness) is 0 or result of band with (result of arm sctlr read, 5) is not 0
+        Run mem write u32 with (st plus 4), 11
+        Return 11
+    End if
+    Run mem write u32 with (st plus 4), 1
+    Set rc to result of pi entropy collect diagnostic with (st)
+    Run mem write u32 with (st plus 4), rc
+    Return rc
+End definition
+
+# Release intentionally has NO qualified entropy path. Diagnostic passing
+# does not grant trust. This gate must remain closed until a reviewed entropy
+# source qualification and physical test supply a justified min-entropy bound.
+# Valid output range is cleared; callers must check return value before use.
+Define pi entropy generate with st as whole number and out ptr as whole number and n as whole number returning whole number
+    If n is at least 1 and n is at most 256 and result of entropy outside context with (st, out ptr, n) is 1
+        Run entropy wipe with out ptr, n
+    End if
+    Return 0
+End definition
+
+Define pi entropy zeroize with st as whole number
+    If result of entropy context valid with (st) is 1
+        Run entropy wipe with st, 4096
+    End if
+End definition

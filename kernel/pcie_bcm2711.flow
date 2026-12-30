@@ -1,0 +1,76 @@
+# FlowOS-Pi BCM2711 PCIe Root Complex Driver (0xFD500000 -> VL805 USB 3.0 xHCI)
+# Base: 0xFD500000 (4249878528)
+#   +0x4068 PCIE_MISC_PCIE_STATUS (bits 5:4 = DL_ACTIVE | PHYLINKUP)
+#   +0x9000 PCIE_EXT_CFG_INDEX
+#   +0x8000 PCIE_EXT_CFG_DATA
+#   +0x4008 PCIE_MISC_MISC_CTRL
+#   +0x400C PCIE_MISC_CPU_2_PCIE_MEM_WIN0_LO / +0x4010 HI
+#   +0x4070 PCIE_MISC_CPU_2_PCIE_MEM_WIN0_BASE_LIMIT
+#   +0x4080 PCIE_MISC_CPU_2_PCIE_MEM_WIN0_BASE_HI / +0x4084 LIMIT_HI
+# Outbound PCIe MMIO window on Pi 4: 0x600000000 (mapped to VL805 BAR0)
+
+Define pcie rd32 with off as whole number returning whole number
+    Return result of mem read u32 with (4249878528 plus off)
+End definition
+
+Define pcie wr32 with off as whole number and val as whole number
+    Run mem write u32 with (4249878528 plus off), val
+    Run arm dsb
+End definition
+
+Define pcie cfg read32 with bus as whole number and dev as whole number and fn as whole number and reg as whole number returning whole number
+    Set idx to result of bor with (result of bshl with (bus, 20), result of bshl with (dev, 15))
+    Set idx to result of bor with (idx, result of bshl with (fn, 12))
+    Run pcie wr32 with 36864, idx
+    Return result of pcie rd32 with (32768 plus result of band with (reg, 4092))
+End definition
+
+Define pcie cfg write32 with bus as whole number and dev as whole number and fn as whole number and reg as whole number and val as whole number
+    Set idx to result of bor with (result of bshl with (bus, 20), result of bshl with (dev, 15))
+    Set idx to result of bor with (idx, result of bshl with (fn, 12))
+    Run pcie wr32 with 36864, idx
+    Run pcie wr32 with (32768 plus result of band with (reg, 4092)), val
+End definition
+
+# State block at pcie_st (48 bytes):
+#   +0  link_up (1/0)
+#   +8  vl805_vid_did (0x34831106 on physical Pi 4)
+#   +16 xhci_bar0 (MMIO base of VL805 xHCI)
+Define pcie bcm2711 init with st as whole number returning whole number
+    Run mem write u64 with (st plus 0), 0
+    Run mem write u64 with (st plus 8), 0
+    Run mem write u64 with (st plus 16), 0
+
+    # Check PCIe link status (PCIE_MISC_PCIE_STATUS = +0x4068 = 16488)
+    # Bit 4 = PHYLINKUP (16), Bit 5 = DL_ACTIVE (32)
+    Set pst to result of pcie rd32 with (16488)
+    If result of band with (pst, 48) is not 48
+        # Deassert fundamental reset (PCIE_RGR1_SW_INIT_1 = +0x9210 = 37392)
+        Set sw to result of pcie rd32 with (37392)
+        Run pcie wr32 with 37392, (result of band with (sw, result of bnot with (3)))
+        Run pi delay ms with 20
+        Set pst to result of pcie rd32 with (16488)
+        If result of band with (pst, 48) is not 48
+            # QEMU raspi4b does not emulate PCIe RC link training
+            Return 0
+        End if
+    End if
+
+    Run mem write u64 with (st plus 0), 1
+    # Configure CPU->PCIe outbound window 0 -> PCIe bus 0xF8000000 at CPU 0x600000000
+    Run pcie wr32 with 16396, 4160749568
+    Run pcie wr32 with 16400, 0
+    # Probe Bus 1 Dev 0 Fn 0 (VL805 USB 3.0 xHCI controller on Pi 4)
+    Set vd to result of pcie cfg read32 with (1, 0, 0, 0)
+    Run mem write u64 with (st plus 8), vd
+    If vd is 0 or vd is 4294967295
+        Return 0
+    End if
+    # Enable Memory Space + Bus Master in PCI Command register (+0x04)
+    Set cmd to result of pcie cfg read32 with (1, 0, 0, 4)
+    Run pcie cfg write32 with 1, 0, 0, 4, (result of bor with (cmd, 6))
+    # Program VL805 BAR0 to 0xF8000000 -> accessible at CPU 0x600000000
+    Run pcie cfg write32 with 1, 0, 0, 16, 4160749568
+    Run mem write u64 with (st plus 16), 25769803776
+    Return 1
+End definition

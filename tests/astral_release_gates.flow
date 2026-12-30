@@ -1,0 +1,54 @@
+Define gate check with label as text and actual as whole number and want as whole number
+    If actual is want
+        Run uart puts with "PASS "
+    Otherwise
+        Run uart puts with "FAIL "
+    End if
+    Run uart putln with label
+End definition
+
+Define kernel main
+    Run pi uart0 init
+    Set scr to 33554432
+    Run gate check with "full SHA3 and SHA256 KAT", (result of k pqc selftest with (scr)), 1
+    Set msg to scr plus 2048
+    Set out to scr plus 2112
+    Run sha3256 with msg, 3, out, scr
+    Run gate check with "full SHA3 expected", (result of k sha3 expected with (out)), 1
+    Run mem write u8 with (out plus 31), (result of bxor with ((result of mem read u8 with (out plus 31)),1))
+    Run gate check with "SHA3 rejects final byte corruption", (result of k sha3 expected with (out)), 0
+    Run sha256 hash with msg,3,out,scr
+    Run gate check with "full SHA256 expected", (result of k sha256 expected with (out)), 1
+    Run mem write u8 with (out plus 31), (result of bxor with ((result of mem read u8 with (out plus 31)),1))
+    Run gate check with "SHA256 rejects final byte corruption", (result of k sha256 expected with (out)), 0
+    Run gate check with "production package installs denied", (result of pkg production gate), 0
+    Run gate check with "production TLS trust denied", (result of tls13 peer trust ready), 0
+    Run gate check with "production auth transport denied", (result of auth transport trusted with (1,1)),0
+    Set work to 41943040
+    Set wifi to 44040192
+    Run net clear bytes with wifi,160
+    Set svc to result of brcm services base with (work)
+    Run net clear bytes with svc,16384
+    Run mem write u64 with (svc plus 512),123456
+    Run gate check with "HTTPS diagnostic does not start", (result of brcm services https diagnostic with (wifi,work)),0
+    Run gate check with "HTTPS reports trust required",(result of brcm services error with (work)),10
+    Run gate check with "HTTPS does not modify TCP state",(result of mem read u64 with (svc plus 512)),123456
+    Run gate check with "HTTPS no generated route",(result of mem read u64 with (svc plus 72)),0
+    Run mem write u64 with svc,4
+    Run mem write u64 with (svc plus 8),99
+    Run gate check with "HTTPS cannot interrupt active connection",(result of brcm services https diagnostic with (wifi,work)),0
+    Run gate check with "active phase remains",(result of mem read u64 with (svc)),4
+    Run gate check with "active status remains",(result of mem read u64 with (svc plus 8)),99
+    Run wifi recovery attach with work, 65011712
+    Run gate check with "DHCP radio renewal gate closed",(result of mem read u64 with (65011712 plus 584)),0
+    Run gate check with "no usable IP when offline",(result of wifi recovery usable with (wifi,work,0)),0
+    Run portal init with 66060288
+    Run gate check with "portal initially unavailable",(result of portal status with (66060288)),0
+    Run gate check with "portal does not start without validated link",(result of brcm portal check start with (wifi,work,66060288)),0
+    Run ui portal reset with 66064384
+    Run gate check with "no fabricated preview",(result of ui portal count with (66064384)),0
+    Run uart putln with "ASTRAL_GATES_DONE"
+    While 1 is 1
+        Run cpu pause
+    End while
+End definition

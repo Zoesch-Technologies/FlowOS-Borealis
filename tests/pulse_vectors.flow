@@ -1,0 +1,85 @@
+# Synthetic firmware ACK; the real boot tests verify VideoCore response.
+Define pi fb present offset with rawbuf as whole number and ypos as whole number returning whole number
+    Return 1
+End definition
+
+Define pulse eq with name as text and got as whole number and expected as whole number
+    If got is expected
+        Run uart puts with "PASS "
+    Otherwise
+        Run uart puts with "FAIL "
+    End if
+    Run uart putln with name
+End definition
+
+Define kernel main
+    Run pi uart0 init
+    Set ctx to 25165824
+    Set frontbuf to 33554432
+    Set drawbuf to 35651584
+    Set flag to 37748736
+    Set fontbuf to 39845888
+    Set meta to result of bss addr plus 25120
+    Run flow font init with fontbuf
+    Run mem write u64 with ctx, drawbuf
+    Run mem write u64 with (ctx plus 8), frontbuf
+    Run mem write u64 with (ctx plus 16), 320
+    Run mem write u64 with (ctx plus 24), 320
+    Run mem write u64 with (ctx plus 32), 1280
+    Run mem write u64 with (ctx plus 40), 1280
+    Run mem write u64 with (ctx plus 48), fontbuf
+    Run mem write u64 with (ctx plus 56), 0
+    Run mem write u64 with meta, 1
+    Run mem write u64 with (meta plus 16), 0
+    Run mem write u64 with (meta plus 24), 0
+    Set black to result of gfx rgb with (ctx, 0)
+    Run gfx fill rect with ctx, 0, 0, 320, 320, black
+    Run gfx flush with ctx
+    Set pzero to result of mem read u64 with (ctx)
+    Set pone to result of mem read u64 with (ctx plus 8)
+    # Protect an original-logo pixel, original tagline pixel and a row border.
+    Run mem write u32 with (pzero plus 227 multiplied by 1280 plus 640), 876
+    Run mem write u32 with (pone plus 227 multiplied by 1280 plus 640), 876
+    Run mem write u32 with (pzero plus 284 multiplied by 1280 plus 640), 987
+    Run mem write u32 with (pone plus 284 multiplied by 1280 plus 640), 987
+    Run mem write u64 with flag, 1
+    Run mem write u64 with (flag plus 8), 250
+    Run mem write u64 with (flag plus 16), 0
+    Run mem write u64 with (flag plus 24), 50
+    Run mem write u64 with (flag plus 32), 270
+    Run pi astral splash stage with ctx, "Real radio firmware checkpoint", flag
+    Run pulse eq with "stage advances one frame", (result of mem read u64 with (flag plus 16)), 1
+    Set page to result of mem read u64 with (ctx plus 8)
+    Set core to result of gfx rgb with (ctx, 11927551)
+    Run pulse eq with "moving light pixels drawn", (result of mem read u32 with (page plus 239 multiplied by 1280 plus 100 multiplied by 4)), core
+    Run pulse eq with "original logo preserved", (result of mem read u32 with (page plus 227 multiplied by 1280 plus 640)), 876
+    Run pulse eq with "original tagline preserved", (result of mem read u32 with (page plus 284 multiplied by 1280 plus 640)), 987
+    Set hidden to result of mem read u64 with (ctx)
+    Run pulse eq with "dirty flip mirrors moving light", (result of mem read u32 with (hidden plus 239 multiplied by 1280 plus 100 multiplied by 4)), core
+    Set oldphase to result of mem read u64 with (flag plus 16)
+    Run pi astral splash stage with ctx, "OK", flag
+    Run pulse eq with "next checkpoint moves phase", (result of mem read u64 with (flag plus 16)), (oldphase plus 1)
+    Set page to result of mem read u64 with (ctx plus 8)
+    Run pulse eq with "former glow core cleared", (result of mem read u32 with (page plus 239 multiplied by 1280 plus 100 multiplied by 4)), (result of gfx rgb with (ctx, 1056815))
+    Run pulse eq with "new glow core rendered", (result of mem read u32 with (page plus 239 multiplied by 1280 plus 124 multiplied by 4)), core
+    Set residual to 0
+    Set yy to 257
+    While yy is below 273
+        Set xx to 200
+        While xx is below 320
+            If result of mem read u32 with (page plus yy multiplied by 1280 plus xx multiplied by 4) is not black
+                Increase residual by 1
+            End if
+            Increase xx by 1
+        End while
+        Increase yy by 1
+    End while
+    Run pulse eq with "short message clears old long label", residual, 0
+    Run mem write u64 with (flag plus 16), 6
+    Run pi astral splash stage with ctx, "Next", flag
+    Run pulse eq with "pulse wraps without delay", (result of mem read u64 with (flag plus 16)), 0
+    Run mem write u64 with (flag plus 8), 0
+    Run pi astral splash stage with ctx, "Invalid bounds", flag
+    Run pulse eq with "invalid bounds do not draw or mutate", (result of mem read u64 with (flag plus 16)), 0
+    Run uart putln with "PULSE_VECTOR_DONE"
+End definition

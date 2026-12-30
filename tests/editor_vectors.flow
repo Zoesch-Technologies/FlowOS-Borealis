@@ -1,0 +1,140 @@
+Define pi fb present offset with rawbuf as whole number and ypos as whole number returning whole number
+    Return 0
+End definition
+Define editor eq with name as text and got as whole number and expected as whole number
+    If got is expected
+        Run uart puts with "PASS "
+    Otherwise
+        Run uart puts with "FAIL "
+    End if
+    Run uart putln with name
+End definition
+Define editor string match with ptr as whole number and value as text returning whole number
+    Set i to 1
+    While i is at most length of value
+        If result of mem read u8 with (ptr plus i minus 1) is not byte i of value
+            Return 0
+        End if
+        Increase i by 1
+    End while
+    Return 1
+End definition
+Define editor load test with st as whole number and doc as whole number and line as text
+    Run mem write u64 with (st plus 32 plus doc multiplied by 8), 0
+    Run mem write u64 with (st plus 64 plus doc multiplied by 8), 0
+    Run ed seed line with st, doc, line
+End definition
+Define kernel main
+    Run pi uart0 init
+    Set st to 33554432
+    Run ui editor init with st
+    Run ed vmexec with st
+    Run editor eq with "original arithmetic workspace executes", (result of mem read u64 with (st plus 160)), 1
+    Run editor eq with "computed result 100 (real repeat)", (result of editor string match with ((st plus 17408), "Computed result: 100")), 1
+    Run mem write u64 with st, 1
+    Run ed vmexec with st
+    Run editor eq with "second source workspace", (result of mem read u64 with (st plus 160)), 1
+    Run editor eq with "computed power 256", (result of editor string match with ((st plus 17408), "2^8 = 256")), 1
+    Run mem write u64 with st, 2
+    Run ed vmexec with st
+    Run editor eq with "unsupported native function fails honestly", (result of mem read u64 with (st plus 160)), 2
+    Run editor load test with st, 2, "Say 42"
+    Run ed vmexec with st
+    Run editor eq with "new user source executes", (result of editor string match with ((st plus 17408), "42")), 1
+    Run editor load test with st, 2, "Repeat 100 times"
+    Run ed seed line with st, 2, "Repeat 100 times"
+    Run ed seed line with st, 2, "End repeat"
+    Run ed vmexec with st
+    Run editor eq with "nested loop rejected", (result of mem read u64 with (st plus 160)), 2
+    Run editor load test with st, 2, "Set a to 10000000000"
+    Run ed vmexec with st
+    Run editor eq with "integer bounds rejected", (result of mem read u64 with (st plus 160)), 2
+    Run editor load test with st, 2, "Say \"unfinished"
+    Run ed vmexec with st
+    Run editor eq with "unterminated literal rejected", (result of mem read u64 with (st plus 160)), 2
+    Run editor load test with st, 2, "Repeat 100 times"
+    Set i to 0
+    While i is below 12
+        Run ed seed line with st, 2, "Say 1"
+        Increase i by 1
+    End while
+    Run ed seed line with st, 2, "End repeat"
+    Run ed vmexec with st
+    Run editor eq with "step budget stops long user program", (result of mem read u64 with (st plus 160)), 3
+    Set ignored to result of ui editor key with (st, 11, 65)
+    Set ignored to result of ui editor key with (st, 11, 67)
+    Set ignored to result of ui editor key with (st, 11, 17)
+    Set ignored to result of ui editor key with (st, 11, 66)
+    Run editor eq with "real insert at caret", (result of editor string match with ((result of ed buf with (st, 3)), "ABC")), 1
+    Set ignored to result of ui editor key with (st, 11, 8)
+    Run editor eq with "backspace edits in place", (result of editor string match with ((result of ed buf with (st, 3)), "AC")), 1
+    Run editor eq with "word count editing", (result of ed word count with ((result of ed buf with (st, 3)), (result of ed len with (st, 3)))), 1
+    Set ignored to result of ui editor key with (st, 11, 13)
+    Set ignored to result of ui editor key with (st, 11, 68)
+    Run editor eq with "newline insertion", (result of ed len with (st, 3)), 4
+    Set ignored to result of ui editor key with (st, 11, 19)
+    Run editor eq with "up arrow logical caret", (result of ed caret with (st, 3)), 1
+    Set ignored to result of ui editor click with (st, 11, 82, 103, 1024, 768)
+    Run editor eq with "format bold toolbar", (result of mem read u64 with (st plus 128)), 1
+    Set ignored to result of ui editor click with (st, 11, 170, 103, 1024, 768)
+    Run editor eq with "format underline toolbar", (result of mem read u64 with (st plus 136)), 1
+    Set ignored to result of ui editor click with (st, 11, 300, 103, 1024, 768)
+    Run editor eq with "format alignment toolbar", (result of mem read u64 with (st plus 144)), 1
+    Set ignored to result of ui editor click with (st, 11, 440, 103, 1024, 768)
+    Run editor eq with "format size toolbar", (result of mem read u64 with (st plus 152)), 1
+    # Independent app states; Word updates never overwrite source buffers.
+    Run editor eq with "source and Word buffers independent", (result of ed len with (st, 3)), 4
+    Run mem write u64 with (st plus 32 plus 24), 4095
+    Run ed caret move with st, 3, 4095
+    Set ignored to result of ui editor key with (st, 11, 65)
+    Run editor eq with "document capacity bounded", (result of ed len with (st, 3)), 4095
+    Run ui editor init with st
+    Set ctx to 28311552
+    Set fbuf to 50331648
+    Set dbuf to 58720256
+    Set fontbuf to 44040192
+    Run flow font init with fontbuf
+    Run mem write u64 with ctx, dbuf
+    Run mem write u64 with (ctx plus 8), fbuf
+    Run mem write u64 with (ctx plus 16), 1024
+    Run mem write u64 with (ctx plus 24), 768
+    Run mem write u64 with (ctx plus 32), 4096
+    Run mem write u64 with (ctx plus 40), 4096
+    Run mem write u64 with (ctx plus 48), fontbuf
+    Run mem write u64 with (ctx plus 56), 0
+    Run mem write u64 with (result of bss addr plus 25120), 0
+    Run mem write u64 with (fbuf plus 3145728), 112233
+    Run mem write u64 with (dbuf plus 3145728), 445566
+    Set ticks to result of arm cntpct
+    Run ui editor draw with ctx, st, 8
+    Set elapsed to result of arm cntpct minus ticks
+    Run uart puts with "Code full render ticks "
+    Run uart put dec with elapsed
+    Run uart putln with ""
+    Run editor eq with "FlowCode dark editor paints framebuffer", (result of mem read u32 with (fbuf plus 400 multiplied by 4096 plus 800 multiplied by 4)), (result of gfx rgb with (ctx, 986910))
+    Run editor eq with "FlowCode known keyword recognized", (result of ed keyword with ((result of ed buf with (st, 0)) plus 27, 3)), 1
+    Set ignored to result of ui editor click with (st, 8, 45, 175, 1024, 768)
+    Run editor eq with "mouse switches source tab", (result of mem read u64 with (st)), 1
+    Set ignored to result of ui editor key with (st, 8, 65)
+    Set ticks to result of arm cntpct
+    Run ui editor update with ctx, st, 8
+    Set elapsed to result of arm cntpct minus ticks
+    Run uart puts with "Code tab update ticks "
+    Run uart put dec with elapsed
+    Run uart putln with ""
+    Run editor eq with "editor update restores backing pointer", (result of mem read u64 with (ctx)), dbuf
+    Run ui editor draw with ctx, st, 11
+    Run editor eq with "FlowWord white paper renders", (result of mem read u32 with (fbuf plus 400 multiplied by 4096 plus 512 multiplied by 4)), (result of gfx rgb with (ctx, 16777215))
+    Set ignored to result of ui editor key with (st, 11, 72)
+    Set ignored to result of ui editor key with (st, 11, 105)
+    Set ignored to result of ui editor click with (st, 11, 170, 103, 1024, 768)
+    Run ui editor update with ctx, st, 11
+    Set px to result of ed body x with (11, 1024)
+    Set py to result of ed body y with (11)
+    Run editor eq with "real underline glyph paint", (result of mem read u32 with (fbuf plus (py plus 17) multiplied by 4096 plus px multiplied by 4)), (result of gfx rgb with (ctx, 1842208))
+    Set ignored to result of ui editor click with (st, 11, px, py, 1024, 768)
+    Run editor eq with "mouse sets proportional Word caret", (result of ed caret with (st, 3)), 0
+    Run editor eq with "editor visible frame stays in bounds", (result of mem read u64 with (fbuf plus 3145728)), 112233
+    Run editor eq with "editor back frame stays in bounds", (result of mem read u64 with (dbuf plus 3145728)), 445566
+    Run uart putln with "EDITOR_VECTOR_DONE"
+End definition

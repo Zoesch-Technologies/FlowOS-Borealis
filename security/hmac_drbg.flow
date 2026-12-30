@@ -1,0 +1,161 @@
+# HMAC-SHA256 DRBG mechanism (SP 800-90A Rev 1, section 10.1.2).
+# Internal mechanism only, never expose as a random source without a
+# qualified entropy input. No deterministic test seed in this module.
+# 4096 bytes caller-owned 16-byte aligned context below 128 MiB.
+# Magic+0; call counter+8; Key+64; V+96; message+256; temp+512; HMAC scratch+1024.
+Define entropy range valid with ptr as whole number and n as whole number returning whole number
+    If ptr is below 1048576 or ptr is greater than 134217728 or n is below 0 or n is greater than 4096
+        Return 0
+    End if
+    If n is greater than (134217728 minus ptr)
+        Return 0
+    End if
+    Return 1
+End definition
+
+Define entropy context valid with st as whole number returning whole number
+    If result of band with (st, 15) is not 0
+        Return 0
+    End if
+    Return result of entropy range valid with (st, 4096)
+End definition
+
+Define entropy outside context with st as whole number and ptr as whole number and n as whole number returning whole number
+    If result of entropy context valid with (st) is 0 or result of entropy range valid with (ptr, n) is 0
+        Return 0
+    End if
+    If ptr is below (st plus 4096) and (ptr plus n) is greater than st
+        Return 0
+    End if
+    Return 1
+End definition
+
+Define entropy wipe with ptr as whole number and n as whole number
+    If result of entropy range valid with (ptr, n) is 0
+        Return
+    End if
+    Set i to 0
+    While i is below n
+        Run mem write u8 with (ptr plus i), 0
+        Increase i by 1
+    End while
+    Run arm dsb
+End definition
+
+# ARM MMU-off mode treats memory as Device; arbitrary byte offsets must
+# never use the existing pqc memcpy's unaligned 64-bit loads/stores.
+Define entropy bytecpy with dst as whole number and src as whole number and n as whole number
+    Set i to 0
+    While i is below n
+        Run mem write u8 with (dst plus i), (result of mem read u8 with (src plus i))
+        Increase i by 1
+    End while
+End definition
+
+Define drbg core wipe with st as whole number
+    If result of entropy context valid with (st) is 1
+        Run entropy wipe with st, 4096
+    End if
+End definition
+
+# No defined output aliasing with Key/V or scratch; use temporary output.
+Define drbg core update with st as whole number and data ptr as whole number and n as whole number
+    Set kptr to st plus 64
+    Set vptr to st plus 96
+    Set msg to st plus 256
+    Set tmp to st plus 512
+    Set scr to st plus 1024
+    Run entropy bytecpy with msg, vptr, 32
+    Run mem write u8 with (msg plus 32), 0
+    If n is greater than 0
+        Run entropy bytecpy with (msg plus 33), data ptr, n
+    End if
+    Run hmac sha256 with kptr, 32, msg, (33 plus n), tmp, scr
+    Run entropy bytecpy with kptr, tmp, 32
+    Run hmac sha256 with kptr, 32, vptr, 32, tmp, scr
+    Run entropy bytecpy with vptr, tmp, 32
+    If n is greater than 0
+        Run entropy bytecpy with msg, vptr, 32
+        Run mem write u8 with (msg plus 32), 1
+        Run hmac sha256 with kptr, 32, msg, (33 plus n), tmp, scr
+        Run entropy bytecpy with kptr, tmp, 32
+        Run hmac sha256 with kptr, 32, vptr, 32, tmp, scr
+        Run entropy bytecpy with vptr, tmp, 32
+    End if
+    Run entropy wipe with (st plus 256), 3840
+End definition
+
+# seed_material is externally provided entropy || nonce || personalization.
+# Length boundary is not an entropy estimate. Secure callers must supply
+# independently qualified entropy and nonce; this core does not certify them.
+Define drbg core instantiate with st as whole number and seed ptr as whole number and n as whole number returning whole number
+    If result of entropy context valid with (st) is 0
+        Return 0
+    End if
+    If n is below 48 or n is greater than 128 or result of entropy outside context with (st, seed ptr, n) is 0
+        Run drbg core wipe with st
+        Return 0
+    End if
+    Run drbg core wipe with st
+    Set i to 0
+    While i is below 32
+        Run mem write u8 with (st plus 96 plus i), 1
+        Increase i by 1
+    End while
+    Run drbg core update with st, seed ptr, n
+    Run mem write u64 with (st plus 8), 1
+    Run mem write u32 with st, 1146241607
+    Return 1
+End definition
+
+Define drbg core reseed with st as whole number and seed ptr as whole number and n as whole number returning whole number
+    If result of entropy context valid with (st) is 0
+        Return 0
+    End if
+    If result of mem read u32 with (st) is not 1146241607 or n is below 32 or n is greater than 128 or result of entropy outside context with (st, seed ptr, n) is 0
+        Run drbg core wipe with st
+        Return 0
+    End if
+    Run drbg core update with st, seed ptr, n
+    Run mem write u64 with (st plus 8), 1
+    Return 1
+End definition
+
+Define drbg core generate with st as whole number and out ptr as whole number and n as whole number and extra ptr as whole number and extra len as whole number returning whole number
+    If n is below 1 or n is greater than 256 or result of entropy outside context with (st, out ptr, n) is 0
+        Return 0
+    End if
+    If result of mem read u32 with (st) is not 1146241607 or result of mem read u64 with (st plus 8) is below 1 or result of mem read u64 with (st plus 8) is greater than 1024
+        Run entropy wipe with out ptr, n
+        Return 0
+    End if
+    If extra len is below 0 or extra len is greater than 64
+        Run entropy wipe with out ptr, n
+        Return 0
+    End if
+    If extra len is greater than 0
+        If result of entropy outside context with (st, extra ptr, extra len) is 0 or (out ptr is below (extra ptr plus extra len) and (out ptr plus n) is greater than extra ptr)
+            Run entropy wipe with out ptr, n
+            Return 0
+        End if
+        Run drbg core update with st, extra ptr, extra len
+    End if
+    Set pos to 0
+    Set kptr to st plus 64
+    Set vptr to st plus 96
+    Set tmp to st plus 512
+    Set scr to st plus 1024
+    While pos is below n
+        Run hmac sha256 with kptr, 32, vptr, 32, tmp, scr
+        Run entropy bytecpy with vptr, tmp, 32
+        Set take to n minus pos
+        If take is greater than 32
+            Set take to 32
+        End if
+        Run entropy bytecpy with (out ptr plus pos), vptr, take
+        Increase pos by take
+    End while
+    Run drbg core update with st, extra ptr, extra len
+    Run mem write u64 with (st plus 8), ((result of mem read u64 with (st plus 8)) plus 1)
+    Return 1
+End definition

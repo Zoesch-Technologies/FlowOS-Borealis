@@ -1,0 +1,64 @@
+Define pi fb present offset with rawbuf as whole number and ypos as whole number returning whole number
+    Return 0
+End definition
+Define gfx test eq with name as text and got as whole number and expected as whole number
+    If got is expected
+        Run uart puts with "PASS "
+    Otherwise
+        Run uart puts with "FAIL "
+    End if
+    Run uart putln with name
+End definition
+
+Define kernel main
+    Run pi uart0 init
+    Set ctx to 33554432
+    Set front to 35651584
+    Set backbuf to 37748736
+    Set cs to 39845888
+    Run mem write u64 with ctx, backbuf
+    Run mem write u64 with (ctx plus 8), front
+    Run mem write u64 with (ctx plus 16), 40
+    Run mem write u64 with (ctx plus 24), 32
+    Run mem write u64 with (ctx plus 32), 164
+    Run mem write u64 with (ctx plus 40), 164
+    Run mem write u64 with (ctx plus 56), 1
+    Run gfx fill rect with ctx, 0, 0, 40, 32, 123
+    Run gfx fill rect with ctx, 1, 1, 38, 30, 257
+    Set failed to 0
+    Set y to 0
+    While y is below 32
+        Set x to 0
+        While x is below 40
+            Set expected to 123
+            If x is at least 1 and x is below 39 and y is at least 1 and y is below 31
+                Set expected to 257
+            End if
+            If result of mem read u32 with (backbuf plus y multiplied by 164 plus x multiplied by 4) is not expected
+                Increase failed by 1
+            End if
+            Increase x by 1
+        End while
+        Increase y by 1
+    End while
+    Run gfx test eq with "fill rect odd stride and clipped boundary", failed, 0
+    Run gfx copy region with backbuf, front, 164, 164, 1, 1, 38, 30
+    Run gfx test eq with "copy aligned region", (result of mem read u32 with (front plus 168)), 257
+    Run gfx test eq with "copy respects outside", (result of mem read u32 with (front plus 164)), 0
+    Run gfx copy region with backbuf, (front plus 4), 164, 164, 1, 1, 38, 30
+    Run gfx test eq with "copy misaligned row", (result of mem read u32 with (front plus 172)), 257
+    Run mem write u64 with cs, 0
+    Set seen to result of mem read u32 with (front plus 164 plus 12)
+    Run ui cursor move with ctx, cs, 3, 1
+    Run gfx test eq with "cursor draws on visible page", (result of mem read u32 with (front plus 164 plus 12)), 4278190080
+    Run gfx test eq with "cursor leaves offscreen unchanged", (result of mem read u32 with (backbuf plus 164 plus 12)), 257
+    Run ui cursor move with ctx, cs, 39, 31
+    Run gfx test eq with "cursor restores prior visible pixels", (result of mem read u32 with (front plus 164 plus 12)), seen
+    Run gfx test eq with "cursor clipped at bottom right", (result of mem read u32 with (front plus 31 multiplied by 164 plus 156)), 4278190080
+    # A copy-path present must update the full visible page.
+    Set meta to result of bss addr plus 25120
+    Run mem write u64 with meta, 0
+    Run gfx present view with ctx
+    Run gfx test eq with "single-buffer full view fallback", (result of mem read u32 with (front plus 31 multiplied by 164 plus 156)), 123
+    Run uart putln with "GFX_VECTOR_DONE"
+End definition

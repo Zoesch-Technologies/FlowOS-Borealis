@@ -1,0 +1,506 @@
+{
+  "schema": "flow-marketplace-idea-batch/1",
+  "label": "50 additional non-game and professional concepts; proposed only",
+  "entries": [
+    {
+      "number": 1,
+      "id": "com.zoesch.flowmenu",
+      "name": "FlowMenu",
+      "category": "Business & operations",
+      "description": "restaurant menu management",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 2,
+      "id": "com.zoesch.flowkitchen",
+      "name": "FlowKitchen",
+      "category": "Business & operations",
+      "description": "recipe scaling and food-cost calculator",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 3,
+      "id": "com.zoesch.flowservicedesk",
+      "name": "FlowServiceDesk",
+      "category": "Business & operations",
+      "description": "support tickets",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 4,
+      "id": "com.zoesch.flowmaintenance",
+      "name": "FlowMaintenance",
+      "category": "Business & operations",
+      "description": "equipment maintenance records",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 5,
+      "id": "com.zoesch.flowworkorders",
+      "name": "FlowWorkOrders",
+      "category": "Business & operations",
+      "description": "repair and service jobs",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 6,
+      "id": "com.zoesch.flowpos",
+      "name": "FlowPOS",
+      "category": "Business & operations",
+      "description": "point-of-sale management",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 7,
+      "id": "com.zoesch.flowbarcode",
+      "name": "FlowBarcode",
+      "category": "Business & operations",
+      "description": "barcode and QR creation",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 8,
+      "id": "com.zoesch.flowcontracts",
+      "name": "FlowContracts",
+      "category": "Business & operations",
+      "description": "document templates",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 9,
+      "id": "com.zoesch.flowcrm",
+      "name": "FlowCRM",
+      "category": "Business & operations",
+      "description": "customer relationship management",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 10,
+      "id": "com.zoesch.flowreservations",
+      "name": "FlowReservations",
+      "category": "Business & operations",
+      "description": "appointments and bookings",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 11,
+      "id": "com.zoesch.flowpublishing",
+      "name": "FlowPublishing",
+      "category": "Creative professionals",
+      "description": "page layout and publishing",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 12,
+      "id": "com.zoesch.flowprint",
+      "name": "FlowPrint",
+      "category": "Creative professionals",
+      "description": "print layout and job control",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 13,
+      "id": "com.zoesch.flowlighting",
+      "name": "FlowLighting",
+      "category": "Creative professionals",
+      "description": "studio lighting diagrams",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 14,
+      "id": "com.zoesch.flowshotlist",
+      "name": "FlowShotList",
+      "category": "Creative professionals",
+      "description": "photography and video shot lists",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 15,
+      "id": "com.zoesch.flowteleprompter",
+      "name": "FlowTeleprompter",
+      "category": "Creative professionals",
+      "description": "scrolling script reader",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 16,
+      "id": "com.zoesch.flowportfolio",
+      "name": "FlowPortfolio",
+      "category": "Creative professionals",
+      "description": "personal project portfolio",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 17,
+      "id": "com.zoesch.flowbrandkit",
+      "name": "FlowBrandKit",
+      "category": "Creative professionals",
+      "description": "brand assets and guidelines",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 18,
+      "id": "com.zoesch.flowcaption",
+      "name": "FlowCaption",
+      "category": "Creative professionals",
+      "description": "captions and transcription editing",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 19,
+      "id": "com.zoesch.flowaudiobook",
+      "name": "FlowAudiobook",
+      "category": "Creative professionals",
+      "description": "audiobook organizer and player",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 20,
+      "id": "com.zoesch.flowtypography",
+      "name": "FlowTypography",
+      "category": "Creative professionals",
+      "description": "layout and type specimen tools",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 21,
+      "id": "com.zoesch.flowresearch",
+      "name": "FlowResearch",
+      "category": "Research & knowledge",
+      "description": "research project organizer",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 22,
+      "id": "com.zoesch.flowcite",
+      "name": "FlowCite",
+      "category": "Research & knowledge",
+      "description": "citation and bibliography manager",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 23,
+      "id": "com.zoesch.flowindex",
+      "name": "FlowIndex",
+      "category": "Research & knowledge",
+      "description": "local knowledge indexing",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 24,
+      "id": "com.zoesch.flowannotation",
+      "name": "FlowAnnotation",
+      "category": "Research & knowledge",
+      "description": "highlight and annotate documents",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 25,
+      "id": "com.zoesch.flowdataset",
+      "name": "FlowDataset",
+      "category": "Research & knowledge",
+      "description": "inspect and clean tabular data",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 26,
+      "id": "com.zoesch.flowsurveyanalysis",
+      "name": "FlowSurveyAnalysis",
+      "category": "Research & knowledge",
+      "description": "survey result summaries",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 27,
+      "id": "com.zoesch.flownotebook",
+      "name": "FlowNotebook",
+      "category": "Research & knowledge",
+      "description": "computational notebooks",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 28,
+      "id": "com.zoesch.flowthesaurus",
+      "name": "FlowThesaurus",
+      "category": "Research & knowledge",
+      "description": "synonyms and writing reference",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 29,
+      "id": "com.zoesch.flowglossary",
+      "name": "FlowGlossary",
+      "category": "Research & knowledge",
+      "description": "custom terminology databases",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 30,
+      "id": "com.zoesch.flowfieldwork",
+      "name": "FlowFieldwork",
+      "category": "Research & knowledge",
+      "description": "field observation records",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 31,
+      "id": "com.zoesch.flowmealplan",
+      "name": "FlowMealPlan",
+      "category": "Personal & household",
+      "description": "weekly meal plans",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 32,
+      "id": "com.zoesch.flowcloset",
+      "name": "FlowCloset",
+      "category": "Personal & household",
+      "description": "wardrobe organizer",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 33,
+      "id": "com.zoesch.flowrepair",
+      "name": "FlowRepair",
+      "category": "Personal & household",
+      "description": "home repair tracker",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 34,
+      "id": "com.zoesch.flowvehiclecare",
+      "name": "FlowVehicleCare",
+      "category": "Personal & household",
+      "description": "maintenance and service history",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 35,
+      "id": "com.zoesch.flowmedicationlog",
+      "name": "FlowMedicationLog",
+      "category": "Personal & household",
+      "description": "private medication reminders",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 36,
+      "id": "com.zoesch.flowsleeplog",
+      "name": "FlowSleepLog",
+      "category": "Personal & household",
+      "description": "sleep tracking journal",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 37,
+      "id": "com.zoesch.flowlaundry",
+      "name": "FlowLaundry",
+      "category": "Personal & household",
+      "description": "clothing care and scheduling",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 38,
+      "id": "com.zoesch.flowtripbudget",
+      "name": "FlowTripBudget",
+      "category": "Personal & household",
+      "description": "travel expense planning",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 39,
+      "id": "com.zoesch.flowgiving",
+      "name": "FlowGiving",
+      "category": "Personal & household",
+      "description": "charity contribution records",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 40,
+      "id": "com.zoesch.flowemergencykit",
+      "name": "FlowEmergencyKit",
+      "category": "Personal & household",
+      "description": "preparedness checklist",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 41,
+      "id": "com.zoesch.flowvirtuallab",
+      "name": "FlowVirtualLab",
+      "category": "Technology & power users",
+      "description": "virtual machine management",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 42,
+      "id": "com.zoesch.flowdiskinspector",
+      "name": "FlowDiskInspector",
+      "category": "Technology & power users",
+      "description": "disk and partition inspection",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 43,
+      "id": "com.zoesch.flowimagewriter",
+      "name": "FlowImageWriter",
+      "category": "Technology & power users",
+      "description": "USB image flashing with safeguards",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 44,
+      "id": "com.zoesch.flowprotocol",
+      "name": "FlowProtocol",
+      "category": "Technology & power users",
+      "description": "packet/protocol inspection",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 45,
+      "id": "com.zoesch.flowkeys",
+      "name": "FlowKeys",
+      "category": "Technology & power users",
+      "description": "developer key management",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 46,
+      "id": "com.zoesch.flowcert",
+      "name": "FlowCert",
+      "category": "Technology & power users",
+      "description": "certificate inspection and expiry checks",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 47,
+      "id": "com.zoesch.flowpower",
+      "name": "FlowPower",
+      "category": "Technology & power users",
+      "description": "UPS and power monitoring",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 48,
+      "id": "com.zoesch.flowfleet",
+      "name": "FlowFleet",
+      "category": "Technology & power users",
+      "description": "device fleet updates",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 49,
+      "id": "com.zoesch.flowautomation",
+      "name": "FlowAutomation",
+      "category": "Technology & power users",
+      "description": "rule-based automation workflows",
+      "status": "planned",
+      "available": false,
+      "package": null
+    },
+    {
+      "number": 50,
+      "id": "com.zoesch.flowprintserver",
+      "name": "FlowPrintServer",
+      "category": "Technology & power users",
+      "description": "printer and queue management",
+      "status": "planned",
+      "available": false,
+      "package": null
+    }
+  ]
+}

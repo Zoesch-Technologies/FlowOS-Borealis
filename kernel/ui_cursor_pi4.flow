@@ -1,0 +1,87 @@
+# Small saved-under software cursor. The cursor uses the currently visible framebuffer, so
+# motion updates only the saved-under old/new tiny blocks with no mailbox flip
+# and no screen-sized copy. No hardware cursor dependency.
+Define ui cursor move with ctx as whole number and cs as whole number and mx as whole number and my as whole number
+    Set width to result of mem read u64 with (ctx plus 16)
+    Set height to result of mem read u64 with (ctx plus 24)
+    If width is below 16 or height is below 18 or mx is below 0 or my is below 0 or mx is at least width or my is at least height
+        Return
+    End if
+    Set buf to result of mem read u64 with (ctx plus 8)
+    Set pitch to result of mem read u64 with (ctx plus 40)
+    Set savebuf to cs plus 2048
+    If result of mem read u64 with (cs) is 1
+        Set ox to result of mem read u64 with (cs plus 8)
+        Set oy to result of mem read u64 with (cs plus 16)
+        If mx is ox and my is oy
+            Return
+        End if
+        Set ry to 0
+        While ry is below 18 and oy plus ry is below height
+            Set rx to 0
+            While rx is below 12 and ox plus rx is below width
+                Run mem write u32 with (buf plus (oy plus ry) multiplied by pitch plus (ox plus rx) multiplied by 4), (result of mem read u32 with (savebuf plus (ry multiplied by 12 plus rx) multiplied by 4))
+                Increase rx by 1
+            End while
+            Increase ry by 1
+        End while
+    End if
+    Set white to result of gfx rgb with (ctx, 16777215)
+    Set black to result of gfx rgb with (ctx, 0)
+    Set ry to 0
+    While ry is below 18 and my plus ry is below height
+        Set rx to 0
+        While rx is below 12 and mx plus rx is below width
+            Set addr to buf plus (my plus ry) multiplied by pitch plus (mx plus rx) multiplied by 4
+            Run mem write u32 with (savebuf plus (ry multiplied by 12 plus rx) multiplied by 4), (result of mem read u32 with (addr))
+            Set edge to result of idiv with (ry, 2)
+            If ry is below 14 and rx is at most edge
+                If rx is 0 or rx is edge or ry is 13
+                    Run mem write u32 with addr, black
+                Otherwise
+                    Run mem write u32 with addr, white
+                End if
+            Otherwise if ry is at least 12 and rx is at least 3 and rx is at most 5
+                If rx is 4 and ry is below 17
+                    Run mem write u32 with addr, white
+                Otherwise
+                    Run mem write u32 with addr, black
+                End if
+            End if
+            Increase rx by 1
+        End while
+        Increase ry by 1
+    End while
+    Run mem write u64 with cs, 1
+    Run mem write u64 with (cs plus 8), mx
+    Run mem write u64 with (cs plus 16), my
+    Run arm dsb
+End definition
+
+# Restore the visible page's saved-under pixels before a cached view flip.
+# This leaves the old (soon hidden) framebuffer pristine for future reuse.
+Define ui cursor hide with ctx as whole number and cs as whole number
+    If result of mem read u64 with (cs) is not 1
+        Return
+    End if
+    Set width to result of mem read u64 with (ctx plus 16)
+    Set height to result of mem read u64 with (ctx plus 24)
+    Set buf to result of mem read u64 with (ctx plus 8)
+    Set pitch to result of mem read u64 with (ctx plus 40)
+    Set savebuf to cs plus 2048
+    Set ox to result of mem read u64 with (cs plus 8)
+    Set oy to result of mem read u64 with (cs plus 16)
+    If ox is at least 0 and oy is at least 0 and ox is below width and oy is below height
+        Set ry to 0
+        While ry is below 18 and oy plus ry is below height
+            Set rx to 0
+            While rx is below 12 and ox plus rx is below width
+                Run mem write u32 with (buf plus (oy plus ry) multiplied by pitch plus (ox plus rx) multiplied by 4), (result of mem read u32 with (savebuf plus (ry multiplied by 12 plus rx) multiplied by 4))
+                Increase rx by 1
+            End while
+            Increase ry by 1
+        End while
+        Run arm dsb
+    End if
+    Run mem write u64 with cs, 0
+End definition

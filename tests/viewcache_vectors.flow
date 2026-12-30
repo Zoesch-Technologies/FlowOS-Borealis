@@ -1,0 +1,77 @@
+# Synthetic mailbox ACK tests exercise generic view IDs and exact signatures,
+# not the VideoCore hardware. Physical flip remains covered by boot tests.
+Define pi fb present offset with rawbuf as whole number and ypos as whole number returning whole number
+    Return result of mem read u64 with (50331648)
+End definition
+
+Define cache test eq with name as text and got as whole number and expected as whole number
+    If got is expected
+        Run uart puts with "PASS "
+    Otherwise
+        Run uart puts with "FAIL "
+    End if
+    Run uart putln with name
+End definition
+
+Define kernel main
+    Run pi uart0 init
+    Set ctx to 22020096
+    Set pagezero to 25165824
+    Set pageone to 26214400
+    Set cacheptr to 27262976
+    Set sigptr to 28311552
+    Set cs to 29360128
+    Set meta to result of bss addr plus 25120
+    Run mem write u64 with ctx, pageone
+    Run mem write u64 with (ctx plus 8), pagezero
+    Run mem write u64 with (ctx plus 16), 40
+    Run mem write u64 with (ctx plus 24), 32
+    Run mem write u64 with (ctx plus 32), 160
+    Run mem write u64 with (ctx plus 40), 160
+    Run mem write u64 with (ctx plus 56), 1
+    Run mem write u64 with meta, 1
+    Run mem write u64 with (meta plus 16), 0
+    Run mem write u64 with (meta plus 24), 0
+    Run mem write u64 with (50331648), 1
+    Run mem write u64 with cacheptr, 0
+    Run mem write u64 with (cacheptr plus 576), 0
+    Run mem write u64 with (cacheptr plus 1152), 9876543
+    Run mem write u64 with sigptr, 123
+    Run mem write u64 with (sigptr plus 8), 456
+    Run gfx view cache remember with ctx, cacheptr, 0, sigptr, 2
+    Run cache test eq with "remember initial visible page", (result of mem read u64 with (cacheptr)), 1
+    Run gfx view cache invalidate with ctx, cacheptr
+    Run gfx fill rect with ctx, 0, 0, 40, 32, 999
+    Run gfx present view with ctx
+    Run gfx view cache remember with ctx, cacheptr, 7, sigptr, 2
+    Run cache test eq with "arbitrary app id remembered", (result of mem read u64 with (cacheptr plus 584)), 7
+    Run mem write u64 with (sigptr plus 8), 457
+    Set ok to result of gfx view cache present with (ctx, cacheptr, 0, sigptr, 2)
+    Run cache test eq with "changed diagnostic rejected", ok, 0
+    Run cache test eq with "miss keeps current page", (result of mem read u64 with (meta plus 16)), 1
+    Run mem write u64 with (sigptr plus 8), 456
+    Set ok to result of gfx view cache present with (ctx, cacheptr, 0, sigptr, 2)
+    Run cache test eq with "same visual state instant cached flip", ok, 1
+    Run cache test eq with "visible pointer restored", (result of mem read u64 with (ctx plus 8)), pagezero
+    Run cache test eq with "no framebuffer copies", (result of mem read u32 with (pageone)), 999
+    Run mem write u64 with cs, 0
+    Run mem write u32 with (pagezero plus 164), 321
+    Run ui cursor move with ctx, cs, 1, 1
+    Run ui cursor hide with ctx, cs
+    Run cache test eq with "cursor hide restores pristine page", (result of mem read u32 with (pagezero plus 164)), 321
+    Run cache test eq with "cursor state reset", (result of mem read u64 with (cs)), 0
+    Run gfx view cache invalidate with ctx, cacheptr
+    Set ok to result of gfx view cache present with (ctx, cacheptr, 7, sigptr, 2)
+    Run cache test eq with "redraw invalidates target page", ok, 0
+    Run gfx present view with ctx
+    Run gfx view cache remember with ctx, cacheptr, 7, sigptr, 2
+    Run mem write u64 with (50331648), 0
+    Set ok to result of gfx view cache present with (ctx, cacheptr, 0, sigptr, 2)
+    Run cache test eq with "failed mailbox ack returns miss", ok, 0
+    Run cache test eq with "fallback retains confirmed visible page", (result of mem read u64 with (ctx plus 8)), pageone
+    Run cache test eq with "failed ack disables hardware cache", (result of mem read u64 with (meta)), 0
+    Run cache test eq with "failed ack invalidates first page", (result of mem read u64 with (cacheptr)), 0
+    Run cache test eq with "failed ack invalidates second page", (result of mem read u64 with (cacheptr plus 576)), 0
+    Run cache test eq with "cache metadata bounds", (result of mem read u64 with (cacheptr plus 1152)), 9876543
+    Run uart putln with "VIEWCACHE_VECTOR_DONE"
+End definition

@@ -1,0 +1,295 @@
+# Offline Flow Marketplace owner-preview inventory, not a package installer.
+# Root owns Home/Escape routing; st is a zeroed caller-owned state region.
+# st+0 category: 0 Built-in, 1 Projects, 2 Pending ports.
+# Click return contract: 0 no action, 99 redraw catalog, 1..8, 10, or 11 launch included app.
+# No external package is a verified native install offer. No URL/download action.
+Define ui marketplace tab with st as whole number returning whole number
+    Set t to result of mem read u64 with (st)
+    If t is at least 0 and t is at most 2
+        Return t
+    End if
+    Return 0
+End definition
+
+Define ui marketplace panel width with w as whole number returning whole number
+    If w is below 960
+        Return w minus 40
+    End if
+    Return 920
+End definition
+
+Define ui marketplace row count with t as whole number returning whole number
+    If t is 0
+        Return 10
+    Otherwise if t is 2
+        Return 2
+    End if
+    Return 7
+End definition
+
+Define ui marketplace tab label with t as whole number returning text
+    If t is 0
+        Return "Built-in"
+    Otherwise if t is 1
+        Return "Projects"
+    End if
+    Return "Pending ports"
+End definition
+
+# Labels from the owner-only catalog seed; no repository URLs embedded.
+Define ui marketplace title with t as whole number and row as whole number returning text
+    If t is 0
+        If row is 0
+            Return "Settings"
+        Otherwise if row is 1
+            Return "Calculator"
+        Otherwise if row is 2
+            Return "Notes"
+        Otherwise if row is 3
+            Return "Terminal"
+        Otherwise if row is 4
+            Return "FlowBench"
+        Otherwise if row is 5
+            Return "Files"
+        Otherwise if row is 6
+            Return "FlowBrowser diagnostics"
+        Otherwise if row is 7
+            Return "FlowCode"
+        Otherwise if row is 8
+            Return "FlowWord"
+        Otherwise if row is 9
+            Return "FlowMedia"
+        End if
+    Otherwise if t is 1
+        If row is 0
+            Return "Flow"
+        Otherwise if row is 1
+            Return "FlowDev"
+        Otherwise if row is 2
+            Return "FlowOS"
+        Otherwise if row is 3
+            Return "FlowOS-Pi"
+        Otherwise if row is 4
+            Return "FlowServer"
+        Otherwise if row is 5
+            Return "FlowCar"
+        Otherwise if row is 6
+            Return "FlowEngine"
+        End if
+    Otherwise if t is 2
+        If row is 0
+            Return "FlowGuard"
+        Otherwise if row is 1
+            Return "Trash"
+        End if
+    End if
+    Return ""
+End definition
+
+Define ui marketplace detail with t as whole number and row as whole number returning text
+    If t is 0
+        If row is 0
+            Return "Wi-Fi and hardware diagnostics"
+        Otherwise if row is 1
+            Return "Fixed-point arithmetic and keypad"
+        Otherwise if row is 2
+            Return "Editable notes; VaultFS Save/Load when available"
+        Otherwise if row is 3
+            Return "Native diagnostic commands, not a general shell"
+        Otherwise if row is 4
+            Return "Measured integer-workload timing"
+        Otherwise if row is 5
+            Return "Native storage reader candidate"
+        Otherwise if row is 6
+            Return "Connectivity diagnostics; full browser and HTTPS pending"
+        Otherwise if row is 7
+            Return "Session source editor and limited runner; not full compiler"
+        Otherwise if row is 8
+            Return "Session document editor; no Office formats or persistence"
+        Otherwise if row is 9
+            Return "Image/WAV/MJPEG AVI preview; playback pending"
+        End if
+    Otherwise if t is 1
+        If row is 0
+            Return "Programming language, compiler and SDK source"
+        Otherwise if row is 1
+            Return "Historical Rust bootstrap and development tools"
+        Otherwise if row is 2
+            Return "Separate x86-64 UEFI operating system"
+        Otherwise if row is 3
+            Return "Astral's native Pi 4 operating system image"
+        Otherwise if row is 4
+            Return "Server OS and networking tools; different platform"
+        Otherwise if row is 5
+            Return "Automotive dashboard requires Raspberry Pi OS Lite"
+        Otherwise if row is 6
+            Return "Repository exists; no source content verified"
+        End if
+    Otherwise if t is 2
+        If row is 0
+            Return "Security policy and management services pending"
+        Otherwise if row is 1
+            Return "File deletion and recovery services not enabled"
+        End if
+    End if
+    Return ""
+End definition
+
+Define ui marketplace status with t as whole number and row as whole number returning text
+    If t is 0
+        If row is 0
+            Return "Included"
+        Otherwise if row is 1
+            Return "Included"
+        Otherwise if row is 2
+            Return "Candidate"
+        Otherwise if row is 3
+            Return "Included"
+        Otherwise if row is 4
+            Return "Included"
+        Otherwise if row is 5
+            Return "Candidate"
+        Otherwise if row is 6
+            Return "Limited"
+        Otherwise if row is 7 or row is 8
+            Return "Candidate"
+        Otherwise if row is 9
+            Return "Limited"
+        End if
+    Otherwise if t is 1
+        If row is 0
+            Return "Source only"
+        Otherwise if row is 1
+            Return "Historical source"
+        Otherwise if row is 2
+            Return "System image"
+        Otherwise if row is 3
+            Return "System image"
+        Otherwise if row is 4
+            Return "System image"
+        Otherwise if row is 5
+            Return "Other runtime"
+        Otherwise if row is 6
+            Return "Empty repository"
+        End if
+    Otherwise if t is 2
+        If row is 0
+            Return "Port required"
+        Otherwise if row is 1
+            Return "Port required"
+        Otherwise if row is 2
+            Return "Port required"
+        
+        End if
+    End if
+    Return ""
+End definition
+
+Define ui marketplace click with st as whole number and mx as whole number and my as whole number and w as whole number and h as whole number returning whole number
+    Set pw to result of ui marketplace panel width with (w)
+    Set x to result of idiv with (w minus pw, 2)
+    Set tw to result of idiv with (pw, 3)
+    Set t to result of ui marketplace tab with (st)
+    If my is at least 108 and my is below 146 and mx is at least x and mx is below x plus tw multiplied by 3
+        Set selected to result of idiv with (mx minus x, tw)
+        Set offset to mx minus x minus selected multiplied by tw
+        If offset is below tw minus 8 and selected is not t
+            Run mem write u64 with st, selected
+            Return 99
+        End if
+        Return 0
+    End if
+    # Only built-in rows have Open controls. Source repos and port placeholders
+    # are non-interactive; never report a download/install was performed.
+    If t is 0 and mx is at least x plus pw minus 108 and mx is below x plus pw minus 16 and my is at least 186 and my is below 186 plus 10 multiplied by 44
+        Set row to result of idiv with (my minus 186, 44)
+        Set dy to my minus 186 minus row multiplied by 44
+        If dy is below 30
+            If row is 8
+                Return 11
+            Otherwise if row is 9
+                Return 10
+            End if
+            Return row plus 1
+        End if
+    End if
+    Return 0
+End definition
+
+Define ui marketplace button with ctx as whole number and x as whole number and y as whole number and w as whole number and h as whole number and label as text and active as whole number
+    Set color to 1915224
+    If active is 1
+        Set color to 2195140
+    End if
+    Run gfx fill rect with ctx, x, y, w, h, (result of gfx rgb with (ctx, color))
+    Run gfx stroke rect with ctx, x, y, w, h, (result of gfx rgb with (ctx, 3762580))
+    Set n to length of label
+    Set tx to x plus result of idiv with (w minus n multiplied by 8, 2)
+    Run gfx draw str with ctx, tx, (y plus result of idiv with (h minus 16, 2)), label, (result of gfx rgb with (ctx, 15660543))
+End definition
+
+Define ui marketplace draw with ctx as whole number and st as whole number
+    Set w to result of mem read u64 with (ctx plus 16)
+    Set h to result of mem read u64 with (ctx plus 24)
+    Set pw to result of ui marketplace panel width with (w)
+    Set x to result of idiv with (w minus pw, 2)
+    Set tw to result of idiv with (pw, 3)
+    Set t to result of ui marketplace tab with (st)
+    Set white to result of gfx rgb with (ctx, 15660543)
+    Set cyan to result of gfx rgb with (ctx, 8248791)
+    Set muted to result of gfx rgb with (ctx, 10995919)
+    Set mint to result of gfx rgb with (ctx, 4911780)
+    Set amber to result of gfx rgb with (ctx, 16763218)
+    Run gfx fill rect with ctx, 0, 0, w, h, (result of gfx rgb with (ctx, 399392))
+    Run gfx fill rect with ctx, 0, 0, w, 44, (result of gfx rgb with (ctx, 1385517))
+    Run ui marketplace button with ctx, 8, 7, 96, 30, "< Home", 1
+    Run gfx draw str2x with ctx, 126, 12, "Flow Marketplace", white
+    Run gfx draw str2x with ctx, x, 62, "Borealis application catalog", white
+    Run gfx draw str with ctx, (x plus 440), 68, "Owner preview / Offline inventory", cyan
+    Set idx to 0
+    While idx is below 3
+        Set active to 0
+        If idx is t
+            Set active to 1
+        End if
+        Set label to result of ui marketplace tab label with (idx)
+        Run ui marketplace button with ctx, (x plus idx multiplied by tw), 108, (tw minus 8), 38, label, active
+        Increase idx by 1
+    End while
+    If t is 0
+        Run gfx draw str with ctx, x, 158, "These views ship in this candidate; hardware-dependent features remain subject to testing.", muted
+    Otherwise if t is 1
+        Run gfx draw str with ctx, x, 158, "Actual Zoesch Technologies repositories. Source availability is not install compatibility.", muted
+    Otherwise
+        Run gfx draw str with ctx, x, 158, "These Borealis applications still require native platform services.", muted
+    End if
+    Set row to 0
+    Set count to result of ui marketplace row count with (t)
+    While row is below count
+        Set y to 181 plus row multiplied by 44
+        Run gfx fill rect with ctx, x, y, pw, 40, (result of gfx rgb with (ctx, 1059894))
+        Run gfx stroke rect with ctx, x, y, pw, 40, (result of gfx rgb with (ctx, 3762580))
+        Set label to result of ui marketplace title with (t, row)
+        Set detail to result of ui marketplace detail with (t, row)
+        Set status to result of ui marketplace status with (t, row)
+        Run gfx draw str with ctx, (x plus 16), (y plus 3), label, white
+        Run gfx draw str with ctx, (x plus 16), (y plus 21), detail, muted
+        If t is 0
+            Set status color to amber
+            If row is 0 or row is 1 or row is 3 or row is 4
+                Set status color to mint
+            End if
+            Run gfx draw str with ctx, (x plus pw minus 224), (y plus 12), status, status color
+            Run ui marketplace button with ctx, (x plus pw minus 108), (y plus 5), 92, 30, "Open", 1
+        Otherwise
+            Run gfx draw str with ctx, (x plus pw minus 192), (y plus 12), status, amber
+        End if
+        Increase row by 1
+    End while
+    Run gfx fill rect with ctx, x, 634, pw, 84, (result of gfx rgb with (ctx, 1059894))
+    Run gfx stroke rect with ctx, x, 634, pw, 84, (result of gfx rgb with (ctx, 3762580))
+    Run gfx draw str2x with ctx, (x plus 16), 647, "External downloads unavailable", amber
+    Run gfx draw str with ctx, (x plus 16), 676, "Signed native packages, secure HTTPS and a verified package manager are not shipped.", white
+    Run gfx draw str with ctx, (x plus 16), 696, "No package offers have been authenticated. No installation is performed.", muted
+    Run gfx present view with ctx
+End definition

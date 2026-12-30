@@ -1,0 +1,799 @@
+# Native read-only USB Mass Storage: USB-IF Bulk-Only Transport 1.0.
+# https://www.usb.org/sites/default/files/usbmassbulk_10.pdf
+# One BOT device, one LUN, 512-byte blocks, 32-bit LBA. No SCSI writes.
+# xHCI state +3072..3327 storage (below DCBAA), +3328..3583 FAT32,
+# +3584..4095 sector scratch. DMA rings/buffer allocated only via 32-48MiB arena.
+# Storage state relative to +3072:
+# 0 configured;8 slot;16 interface;24 in DCI;32 out DCI;40/48 ring;
+# 56/64 idx/cycle;72 DMA page;80 tag;88 capacity ready;96 last LBA;
+# 104 block size;112 last status;120 last xHCI CC;128 actual transfer bytes;
+# 136 recovery attempts;144 in address;152 out address;160 last CSW status;
+# 168 transport blocked;176 speed;184 sectors read;192 observed BOT count;
+# 200 root port;208 direct-attached flag;216 sticky topology stale;
+# 224 configuration uncertainty;232 boot root-port connectivity mask;
+# 240 topology snapshot sealed.
+# Status: 1 bound,2 ready,3 read OK,10 TUR failed,11 capacity,
+# 12 unsupported blocks,20 CBW transfer,21 data,22 CSW,23 invalid CSW,
+# 24 SCSI rejected command,25 timeout/recovery failed,26 unsupported opcode.
+
+# Count every observed alternate-zero matching MSC BOT interface, even
+# when a different device has already been bound. Malformed descriptors
+# return -1; callers latch uncertainty rather than allowing Notes writes.
+Define pi usb msc count with desc as whole number and total as whole number returning whole number
+    If total is below 9 or total is greater than 1024
+        Return 0 minus 1
+    End if
+    Set cnt to 0
+    Set off to 0
+    While off plus 2 is at most total
+        Set n to result of mem read u8 with (desc plus off)
+        Set typ to result of mem read u8 with (desc plus off plus 1)
+        If n is below 2 or off plus n is greater than total
+            Return 0 minus 1
+        End if
+        If typ is 4
+            If n is below 9
+                Return 0 minus 1
+            End if
+            If result of mem read u8 with (desc plus off plus 3) is 0 and result of mem read u8 with (desc plus off plus 5) is 8 and result of mem read u8 with (desc plus off plus 6) is 6 and result of mem read u8 with (desc plus off plus 7) is 80
+                Increase cnt by 1
+            End if
+        End if
+        Increase off by n
+    End while
+    If off is not total
+        Return 0 minus 1
+    End if
+    Return cnt
+End definition
+
+Define pi usb msc observe with xst as whole number and cnt as whole number
+    Set st to xst plus 3072
+    If cnt is below 0
+        Run mem write u64 with (st plus 224), 1
+        Run mem write u64 with (xst plus 2816), 0
+        Run mem write u64 with (xst plus 2848), 0
+        Return
+    End if
+    Set observed to result of mem read u64 with (st plus 192) plus cnt
+    If observed is greater than 1
+        # Saturating ambiguity; do not clear on removal, force reboot.
+        Set observed to 2
+        Run mem write u64 with (xst plus 2816), 0
+        Run mem write u64 with (xst plus 2848), 0
+    End if
+    Run mem write u64 with (st plus 192), observed
+End definition
+
+Define pi usb storage stale with xst as whole number
+    Set st to xst plus 3072
+    Run mem write u64 with (st plus 216), 1
+    Run mem write u64 with (st plus 88), 0
+    Run mem write u64 with (xst plus 3328), 0
+    Run mem write u64 with (xst plus 2816), 0
+    Run mem write u64 with (xst plus 2848), 0
+End definition
+
+# Never access a stale slot after known root-port change/disconnect. An
+# attached hub's child cannot be monitored by this root-only driver, so
+# Notes additionally requires direct attachment and a configured slot.
+Define pi usb storage link present with xst as whole number returning whole number
+    Set st to xst plus 3072
+    If result of mem read u64 with (st) is not 1 or result of mem read u64 with (st plus 216) is not 0 or result of mem read u64 with (xst) is not 1
+        Return 0
+    End if
+    Set port to result of mem read u64 with (st plus 200)
+    Set op to result of mem read u64 with (xst plus 16)
+    If op is 0 or port is below 1 or port is greater than result of mem read u64 with (xst plus 48)
+        Return 0
+    End if
+    Set psc to result of mem read u32 with (op plus 1024 plus (port minus 1) multiplied by 16)
+    # CCS/PED must be set; CSC means a connection transition since bind.
+    If psc is 4294967295 or result of band with (psc, 3) is not 3 or result of band with (psc, 131072) is not 0
+        Run pi usb storage stale with xst
+        Return 0
+    End if
+    Return 1
+End definition
+
+# Capture root-port connectivity after initial enumeration. If any port's
+# connection changed while enumeration ran, latch uncertainty and leave
+# the new change event untouched. Acknowledged initial CSC bits cannot
+# cause false post-boot topology-change alarms.
+Define pi usb storage seal topology with xst as whole number and scanmask as whole number
+    Set st to xst plus 3072
+    Set n to result of mem read u64 with (xst plus 48)
+    Set op to result of mem read u64 with (xst plus 16)
+    Set nowmask to 0
+    Set i to 0
+    If n is below 1 or n is greater than 32 or op is 0
+        Run pi usb msc observe with xst, (0 minus 1)
+        Return
+    End if
+    While i is below n
+        Set pa to op plus 1024 plus i multiplied by 16
+        Set ps to result of mem read u32 with (pa)
+        If ps is 4294967295
+            Run pi usb msc observe with xst, (0 minus 1)
+            Return
+        End if
+        If result of band with (ps, 1) is 1
+            Set nowmask to result of bor with (nowmask, result of bshl with (1, i))
+        End if
+        Increase i by 1
+    End while
+    If nowmask is not scanmask
+        Run pi usb msc observe with xst, (0 minus 1)
+        Return
+    End if
+    Run mem write u64 with (st plus 232), nowmask
+    Set i to 0
+    While i is below n
+        Set pa to op plus 1024 plus i multiplied by 16
+        Set ps to result of mem read u32 with (pa)
+        If result of band with (ps, 131072) is not 0
+            # Old CSC was acknowledged before scanning each port. A later
+            # change is genuinely uncertain; preserve event for HID hotplug.
+            Run pi usb msc observe with xst, (0 minus 1)
+            If i plus 1 is result of mem read u64 with (st plus 200)
+                Run pi usb storage stale with xst
+            End if
+            Return
+        End if
+        Increase i by 1
+    End while
+    Run mem write u64 with (st plus 240), 1
+End definition
+
+# Root topology may have changed even when SS hotplug did not enumerate
+# another device. Fail closed when any root port differs from sealed boot.
+Define pi usb storage topology stable with xst as whole number returning whole number
+    Set st to xst plus 3072
+    If result of mem read u64 with (st plus 240) is not 1
+        Return 0
+    End if
+    Set n to result of mem read u64 with (xst plus 48)
+    Set op to result of mem read u64 with (xst plus 16)
+    Set nowmask to 0
+    Set i to 0
+    If n is below 1 or n is greater than 32 or op is 0
+        Run pi usb msc observe with xst, (0 minus 1)
+        Return 0
+    End if
+    While i is below n
+        Set ps to result of mem read u32 with (op plus 1024 plus i multiplied by 16)
+        If ps is 4294967295 or result of band with (ps, 131072) is not 0
+            Run pi usb msc observe with xst, (0 minus 1)
+            Return 0
+        End if
+        If result of band with (ps, 1) is 1
+            Set nowmask to result of bor with (nowmask, result of bshl with (1, i))
+        End if
+        Increase i by 1
+    End while
+    If nowmask is not result of mem read u64 with (st plus 232)
+        Run pi usb msc observe with xst, (0 minus 1)
+        Return 0
+    End if
+    Return 1
+End definition
+
+Define pi usb notes media exclusive with xst as whole number returning whole number
+    Set st to xst plus 3072
+    If result of mem read u64 with (st plus 192) is not 1 or result of mem read u64 with (st plus 208) is not 1 or result of mem read u64 with (st plus 224) is not 0 or result of pi usb storage link present with (xst) is 0 or result of pi usb storage topology stable with (xst) is 0
+        Return 0
+    End if
+    Set sid to result of mem read u64 with (st plus 8)
+    If sid is below 1 or sid is greater than 31
+        Return 0
+    End if
+    Set dc to result of mem read u64 with (xst plus 1024 plus sid multiplied by 32 plus 24)
+    If dc is 0
+        Return 0
+    End if
+    Run arm dsb
+    Set route to result of band with (result of mem read u32 with (dc), 1048575)
+    Set rootport to result of band with (result of bshr with (result of mem read u32 with (dc plus 4), 16), 255)
+    Set slotstate to result of bshr with (result of mem read u32 with (dc plus 12), 27)
+    If route is not 0 or rootport is not result of mem read u64 with (st plus 200) or slotstate is not 3
+        Run pi usb storage stale with xst
+        Return 0
+    End if
+    Return 1
+End definition
+
+# Scan alternate-zero USB MSC/SCSI transparent/BOT only. Scratch 7 words:
+# iface, bulk-IN address/MPS/burst, bulk-OUT address/MPS/burst.
+Define pi usb msc match with desc as whole number and total as whole number and match as whole number returning whole number
+    Run k clear mem with match, 64
+    If total is below 9 or total is greater than 1024
+        Return 0
+    End if
+    Set cur to 0
+    Set last ep to 0
+    Set off to 0
+    While off plus 2 is at most total
+        Set n to result of mem read u8 with (desc plus off)
+        Set typ to result of mem read u8 with (desc plus off plus 1)
+        If n is below 2 or off plus n is greater than total
+            Return 0
+        End if
+        If typ is 4 and n is at least 9
+            If cur is 1 and result of mem read u64 with (match plus 8) is not 0 and result of mem read u64 with (match plus 32) is not 0
+                Return 1
+            End if
+            Set cur to 0
+            Set last ep to 0
+            If result of mem read u8 with (desc plus off plus 3) is 0 and result of mem read u8 with (desc plus off plus 5) is 8 and result of mem read u8 with (desc plus off plus 6) is 6 and result of mem read u8 with (desc plus off plus 7) is 80
+                Run k clear mem with match, 64
+                Run mem write u64 with match, (result of mem read u8 with (desc plus off plus 2))
+                Set cur to 1
+            End if
+        Otherwise if cur is 1 and typ is 5 and n is at least 7
+            Set last ep to 0
+            Set ea to result of mem read u8 with (desc plus off plus 2)
+            Set attr to result of band with (result of mem read u8 with (desc plus off plus 3), 3)
+            Set mps to result of mem read u8 with (desc plus off plus 4) plus (result of mem read u8 with (desc plus off plus 5)) multiplied by 256
+            If attr is 2 and result of band with (ea, 15) is not 0 and result of band with (ea, 112) is 0 and (mps is 8 or mps is 16 or mps is 32 or mps is 64 or mps is 512 or mps is 1024)
+                If result of band with (ea, 128) is not 0 and result of mem read u64 with (match plus 8) is 0
+                    Run mem write u64 with (match plus 8), ea
+                    Run mem write u64 with (match plus 16), mps
+                    Set last ep to 1
+                Otherwise if result of band with (ea, 128) is 0 and result of mem read u64 with (match plus 32) is 0
+                    Run mem write u64 with (match plus 32), ea
+                    Run mem write u64 with (match plus 40), mps
+                    Set last ep to 2
+                End if
+            End if
+        Otherwise if cur is 1 and typ is 48 and n is at least 6 and last ep is not 0
+            Set burst to result of mem read u8 with (desc plus off plus 2)
+            If burst is greater than 15
+                Return 0
+            End if
+            If last ep is 1
+                Run mem write u64 with (match plus 24), burst
+            Otherwise
+                Run mem write u64 with (match plus 48), burst
+            End if
+            Set last ep to 0
+        End if
+        Increase off by n
+    End while
+    If cur is 1 and result of mem read u64 with (match plus 8) is not 0 and result of mem read u64 with (match plus 32) is not 0
+        Return 1
+    End if
+    Return 0
+End definition
+
+Define pi usb bulk context with ctx as whole number and ring as whole number and mps as whole number and burst as whole number and inputflag as whole number
+    # Bulk OUT EP Type=2, Bulk IN=6. CErr=3; no streams.
+    Set etype to 22
+    If inputflag is 1
+        Set etype to 54
+    End if
+    Run mem write u32 with (ctx plus 4), (etype plus burst multiplied by 256 plus mps multiplied by 65536)
+    Run xhci write64 with (ctx plus 8), (ring plus 1)
+    Run mem write u32 with (ctx plus 16), mps
+End definition
+
+Define pi usb msc bind with xst as whole number and arena as whole number and sid as whole number and spd as whole number and inctx as whole number and match as whole number returning whole number
+    Set st to xst plus 3072
+    If result of mem read u64 with (st) is not 0
+        Return 0
+    End if
+    Set csz to result of mem read u64 with (xst plus 184)
+    Set dc to result of mem read u64 with (xst plus 1024 plus sid multiplied by 32 plus 24)
+    Set inaddr to result of mem read u64 with (match plus 8)
+    Set outaddr to result of mem read u64 with (match plus 32)
+    Set indci to (result of band with (inaddr, 15)) multiplied by 2 plus 1
+    Set outdci to (result of band with (outaddr, 15)) multiplied by 2
+    Set inmps to result of mem read u64 with (match plus 16)
+    Set outmps to result of mem read u64 with (match plus 40)
+    Set inburst to result of mem read u64 with (match plus 24)
+    Set outburst to result of mem read u64 with (match plus 48)
+    If dc is 0 or indci is below 3 or indci is greater than 31 or outdci is below 2 or outdci is greater than 30 or spd is 2
+        Return 0
+    End if
+    If spd is 3 and (inmps is not 512 or outmps is not 512)
+        Return 0
+    End if
+    If spd is at least 4 and (inmps is not 1024 or outmps is not 1024)
+        Return 0
+    End if
+    If spd is below 4
+        Set inburst to 0
+        Set outburst to 0
+    End if
+    Set space to result of pi usb alloc pages with (arena, 3)
+    If space is 0
+        Return 0
+    End if
+    Set inring to space
+    Set outring to space plus 4096
+    Set databuf to space plus 8192
+    Run xhci ring init64 with inring
+    Run xhci ring init64 with outring
+    Run k clear mem with inctx, 4096
+    Set aflags to result of bor with (1, result of bor with (result of bshl with (1, indci), result of bshl with (1, outdci)))
+    Run mem write u32 with (inctx plus 4), aflags
+    Run pi usb copy with (inctx plus csz), dc, csz
+    Set sdw to result of mem read u32 with (inctx plus csz)
+    Set maxdci to result of band with (result of bshr with (sdw, 27), 31)
+    If indci is greater than maxdci
+        Set maxdci to indci
+    End if
+    If outdci is greater than maxdci
+        Set maxdci to outdci
+    End if
+    Run mem write u32 with (inctx plus csz), (result of bor with (result of band with (sdw, 134217727), result of bshl with (maxdci, 27)))
+    Run pi usb bulk context with (inctx plus (indci plus 1) multiplied by csz), inring, inmps, inburst, 1
+    Run pi usb bulk context with (inctx plus (outdci plus 1) multiplied by csz), outring, outmps, outburst, 0
+    Set cc to result of xhci submit cmd with (xst, inctx, 0, 0, 12288 plus sid multiplied by 16777216)
+    If result of bshr with (cc, 8) is not 1
+        Return 0
+    End if
+    Run mem write u64 with st, 1
+    Run mem write u64 with (st plus 8), sid
+    Run mem write u64 with (st plus 16), (result of mem read u64 with (match))
+    Run mem write u64 with (st plus 24), indci
+    Run mem write u64 with (st plus 32), outdci
+    Run mem write u64 with (st plus 40), inring
+    Run mem write u64 with (st plus 48), outring
+    Run mem write u64 with (st plus 56), 4294967296
+    Run mem write u64 with (st plus 64), 4294967296
+    Run mem write u64 with (st plus 72), databuf
+    Run mem write u64 with (st plus 112), 1
+    Run mem write u64 with (st plus 144), inaddr
+    Run mem write u64 with (st plus 152), outaddr
+    Run mem write u64 with (st plus 176), spd
+    # Capture bound slot's physical root-port identity and route string.
+    Run arm dsb
+    Set rootport to result of band with (result of bshr with (result of mem read u32 with (dc plus 4), 16), 255)
+    Run mem write u64 with (st plus 200), rootport
+    If result of band with (result of mem read u32 with (dc), 1048575) is 0
+        Run mem write u64 with (st plus 208), 1
+    End if
+    # A successful initial configuration may leave an old connect-change
+    # event pending. Acknowledge that single initial CSC; later changes latch stale.
+    If rootport is at least 1 and rootport is at most result of mem read u64 with (xst plus 48)
+        Set pa to (result of mem read u64 with (xst plus 16)) plus 1024 plus (rootport minus 1) multiplied by 16
+        Set ps to result of mem read u32 with (pa)
+        If result of band with (ps, 3) is 3 and result of band with (ps, 131072) is not 0
+            Run mem write u32 with pa, (result of bor with (result of band with (ps, 234931168), 131072))
+        End if
+    End if
+    Run uart putln with "[FLOW-USB] BOT_STORAGE_BOUND_RO"
+    Return 1
+End definition
+
+# One data TD in flight on a specific bulk endpoint. Data buffer is strictly
+# within the allocated 4KiB DMA page; transfer length 1..2048.
+Define pi usb bulk poll with xst as whole number and sid as whole number and dci as whole number and trb as whole number and nbytes as whole number returning whole number
+    Set st to xst plus 3072
+    Set rt to result of mem read u64 with (xst plus 24)
+    Set endtime to result of pi timer us plus 750000
+    Set spins to 0
+    Run mem write u64 with (st plus 120), 0
+    Run mem write u64 with (st plus 128), 0
+    While spins is below 4000000 and result of pi timer us is below endtime
+        Set idx to result of mem read u64 with (xst plus 72)
+        Set cyc to result of mem read u64 with (xst plus 80)
+        Set ev to xst plus 12288 plus idx multiplied by 16
+        Set ctrl to result of mem read u32 with (ev plus 12)
+        If result of band with (ctrl, 1) is cyc
+            Run arm dsb
+            Set typ to result of band with (result of bshr with (ctrl, 10), 63)
+            Set esid to result of bshr with (ctrl, 24)
+            Set edci to result of band with (result of bshr with (ctrl, 16), 31)
+            Set ptr to result of mem read u64 with (ev)
+            Set stat to result of mem read u32 with (ev plus 8)
+            Set ours to 0
+            If typ is 32 and esid is sid and edci is dci and ptr is trb
+                Set ours to 1
+            Otherwise
+                Run xhci defer hid event with xst, ev, ctrl
+            End if
+            Increase idx by 1
+            If idx is at least 256
+                Set idx to 0
+                Set cyc to result of bxor with (cyc, 1)
+            End if
+            Run mem write u64 with (xst plus 72), idx
+            Run mem write u64 with (xst plus 80), cyc
+            Run xhci write64 with (rt plus 56), (xst plus 12288 plus idx multiplied by 16 plus 8)
+            If ours is 1
+                Set cc to result of bshr with (stat, 24)
+                Set resid to result of band with (stat, 16777215)
+                Run mem write u64 with (st plus 120), cc
+                If resid is greater than nbytes
+                    Return 0
+                End if
+                Run mem write u64 with (st plus 128), (nbytes minus resid)
+                If cc is 1 or cc is 13
+                    Return 1
+                End if
+                Return 0
+            End if
+        End if
+        Increase spins by 1
+        Run cpu pause
+    End while
+    Return 0
+End definition
+
+Define pi usb bulk transfer with xst as whole number and inputflag as whole number and buf as whole number and nbytes as whole number returning whole number
+    Set st to xst plus 3072
+    Set page to result of mem read u64 with (st plus 72)
+    If result of mem read u64 with (st) is 0 or result of mem read u64 with (st plus 168) is not 0 or page is below 33554432 or page plus 4096 is greater than 50331648 or buf is below page or nbytes is below 1 or nbytes is greater than 2048 or buf plus nbytes is greater than page plus 4096
+        Return 0
+    End if
+    Set sid to result of mem read u64 with (st plus 8)
+    Set dci to result of mem read u64 with (st plus 32)
+    Set ring to result of mem read u64 with (st plus 48)
+    Set reg to st plus 64
+    If inputflag is 1
+        Set dci to result of mem read u64 with (st plus 24)
+        Set ring to result of mem read u64 with (st plus 40)
+        Set reg to st plus 56
+    End if
+    Set ic to result of mem read u64 with (reg)
+    Set idx to result of band with (ic, 4294967295)
+    Set cyc to result of bshr with (ic, 32)
+    If idx is greater than 62 or ring is below 33554432 or ring plus 4096 is greater than 50331648
+        Return 0
+    End if
+    Set trb to ring plus idx multiplied by 16
+    Run xhci write64 with trb, buf
+    Run mem write u32 with (trb plus 8), nbytes
+    Run arm dsb
+    Run mem write u32 with (trb plus 12), (1060 plus cyc)
+    Increase idx by 1
+    If idx is at least 63
+        Run mem write u32 with (ring plus 1020), (6146 plus cyc)
+        Set idx to 0
+        Set cyc to result of bxor with (cyc, 1)
+    End if
+    Run mem write u64 with reg, (idx plus cyc multiplied by 4294967296)
+    Run xhci ring doorbell with xst, sid, dci
+    Return result of pi usb bulk poll with (xst, sid, dci, trb, nbytes)
+End definition
+
+# CDB is an explicit read-only allowlist, never arbitrary callers' commands.
+# CBW signature 0x43425355 and LUN0; no data-out phase except command wrapper.
+Define pi usb bot cbw with buf as whole number and tag as whole number and opcode as whole number and lba as whole number and nbytes as whole number returning whole number
+    If tag is below 1 or tag is greater than 4294967295 or lba is below 0 or lba is greater than 4294967295
+        Return 0
+    End if
+    Set clen to 6
+    If opcode is 0 and nbytes is 0
+        Set clen to 6
+    Otherwise if opcode is 3 and nbytes is 18
+        Set clen to 6
+    Otherwise if opcode is 18 and nbytes is 36
+        Set clen to 6
+    Otherwise if opcode is 37 and nbytes is 8
+        Set clen to 10
+    Otherwise if opcode is 40 and nbytes is 512
+        Set clen to 10
+    Otherwise
+        Return 0
+    End if
+    Run k clear mem with buf, 32
+    Run mem write u32 with buf, 1128420181
+    Run mem write u32 with (buf plus 4), tag
+    Run mem write u32 with (buf plus 8), nbytes
+    If nbytes is greater than 0
+        Run mem write u8 with (buf plus 12), 128
+    End if
+    Run mem write u8 with (buf plus 14), clen
+    Run mem write u8 with (buf plus 15), opcode
+    If opcode is 3 or opcode is 18
+        Run mem write u8 with (buf plus 19), nbytes
+    End if
+    If opcode is 40
+        Run mem write u8 with (buf plus 17), (result of band with (result of bshr with (lba, 24), 255))
+        Run mem write u8 with (buf plus 18), (result of band with (result of bshr with (lba, 16), 255))
+        Run mem write u8 with (buf plus 19), (result of band with (result of bshr with (lba, 8), 255))
+        Run mem write u8 with (buf plus 20), (result of band with (lba, 255))
+        Run mem write u8 with (buf plus 23), 1
+    End if
+    Return 1
+End definition
+
+# Return 1=passed, 2=command failed (valid CSW), 0=invalid/phase error.
+Define pi usb bot csw with buf as whole number and tag as whole number and nbytes as whole number and actual as whole number returning whole number
+    If result of mem read u32 with (buf) is not 1396855637 or result of mem read u32 with (buf plus 4) is not tag
+        Return 0
+    End if
+    Set residue to result of mem read u32 with (buf plus 8)
+    Set status to result of mem read u8 with (buf plus 12)
+    If residue is greater than nbytes or actual is greater than nbytes or status is greater than 1
+        Return 0
+    End if
+    If status is 1
+        Return 2
+    End if
+    If residue is not 0 or actual is not nbytes
+        Return 0
+    End if
+    Return 1
+End definition
+
+# A failed transfer must not reuse an active DMA buffer or ring. Stop or
+# reset endpoints according to their context state, set next free dequeue.
+Define pi usb bot ring recover with xst as whole number and inputflag as whole number returning whole number
+    Set st to xst plus 3072
+    Set sid to result of mem read u64 with (st plus 8)
+    Set dci to result of mem read u64 with (st plus 32)
+    Set ring to result of mem read u64 with (st plus 48)
+    Set ic to result of mem read u64 with (st plus 64)
+    If inputflag is 1
+        Set dci to result of mem read u64 with (st plus 24)
+        Set ring to result of mem read u64 with (st plus 40)
+        Set ic to result of mem read u64 with (st plus 56)
+    End if
+    Set dc to result of mem read u64 with (xst plus 1024 plus sid multiplied by 32 plus 24)
+    Set csz to result of mem read u64 with (xst plus 184)
+    Run arm dsb
+    Set es to result of band with (result of mem read u32 with (dc plus dci multiplied by csz), 7)
+    Set typ to 0
+    If es is 2
+        Set typ to 14336
+    Otherwise if es is 1
+        Set typ to 15360
+    Otherwise if es is not 3
+        Return 0
+    End if
+    If typ is not 0
+        Set c to result of xhci submit cmd with (xst, 0, 0, 0, typ plus dci multiplied by 65536 plus sid multiplied by 16777216)
+        If result of bshr with (c, 8) is not 1
+            Return 0
+        End if
+    End if
+    Set dq to ring plus (result of band with (ic, 4294967295)) multiplied by 16 plus (result of bshr with (ic, 32))
+    Set c to result of xhci submit cmd with (xst, dq, 0, 0, 16384 plus dci multiplied by 65536 plus sid multiplied by 16777216)
+    If result of bshr with (c, 8) is 1
+        Return 1
+    End if
+    Return 0
+End definition
+
+# USB-IF BOT reset recovery: class reset, CLEAR_FEATURE(HALT) on IN/OUT.
+# Never assume recovery succeeded. On failure permanently block storage
+# until reboot; HID endpoints and controller are not reset.
+Define pi usb bot recover with xst as whole number returning whole number
+    Set st to xst plus 3072
+    Set attempts to result of mem read u64 with (st plus 136)
+    Run mem write u64 with (st plus 168), 1
+    Run mem write u64 with (st plus 88), 0
+    Run mem write u64 with (xst plus 3328), 0
+    Run mem write u64 with (xst plus 2816), 0
+    Run mem write u64 with (xst plus 2848), 0
+    If attempts is at least 2
+        Return 0
+    End if
+    Run mem write u64 with (st plus 136), (attempts plus 1)
+    Set sid to result of mem read u64 with (st plus 8)
+    Set iface to result of mem read u64 with (st plus 16)
+    Set resetok to result of xhci ep0 ctrl with (xst, sid, 33, 255, 0, iface, 0, 0, 0)
+    If resetok is not 1
+        Return 0
+    End if
+    Set ci to result of xhci ep0 ctrl with (xst, sid, 2, 1, 0, result of mem read u64 with (st plus 144), 0, 0, 0)
+    Set co to result of xhci ep0 ctrl with (xst, sid, 2, 1, 0, result of mem read u64 with (st plus 152), 0, 0, 0)
+    If ci is not 1 or co is not 1
+        Return 0
+    End if
+    If result of pi usb bot ring recover with (xst, 1) is 0 or result of pi usb bot ring recover with (xst, 0) is 0
+        Return 0
+    End if
+    Run mem write u64 with (st plus 168), 0
+    Return 1
+End definition
+
+Define pi usb bot command with xst as whole number and opcode as whole number and lba as whole number and nbytes as whole number returning whole number
+    Set st to xst plus 3072
+    If result of mem read u64 with (st) is 0 or result of mem read u64 with (st plus 168) is not 0
+        Return 0
+    End if
+    Set page to result of mem read u64 with (st plus 72)
+    Set tag to result of mem read u64 with (st plus 80) plus 1
+    If tag is greater than 4294967295
+        Set tag to 1
+    End if
+    If result of pi usb bot cbw with (page, tag, opcode, lba, nbytes) is 0
+        Run mem write u64 with (st plus 112), 26
+        Return 0
+    End if
+    Run mem write u64 with (st plus 80), tag
+    Run k clear mem with (page plus 64), 16
+    Run k clear mem with (page plus 512), 512
+    Run mem write u64 with (st plus 112), 20
+    If result of pi usb bulk transfer with (xst, 0, page, 31) is 0 or result of mem read u64 with (st plus 128) is not 31
+        Set ign to result of pi usb bot recover with (xst)
+        Return 0
+    End if
+    Set dataactual to 0
+    If nbytes is greater than 0
+        Run mem write u64 with (st plus 112), 21
+        If result of pi usb bulk transfer with (xst, 1, page plus 512, nbytes) is 0
+            Set ign to result of pi usb bot recover with (xst)
+            Return 0
+        End if
+        Set dataactual to result of mem read u64 with (st plus 128)
+    End if
+    Run mem write u64 with (st plus 112), 22
+    If result of pi usb bulk transfer with (xst, 1, page plus 64, 13) is 0 or result of mem read u64 with (st plus 128) is not 13
+        Set ign to result of pi usb bot recover with (xst)
+        Return 0
+    End if
+    Run mem write u64 with (st plus 160), (result of mem read u8 with (page plus 76))
+    Set verdict to result of pi usb bot csw with (page plus 64, tag, nbytes, dataactual)
+    If verdict is 2
+        Run mem write u64 with (st plus 112), 24
+        Return 0
+    End if
+    If verdict is not 1
+        Run mem write u64 with (st plus 112), 23
+        Set ign to result of pi usb bot recover with (xst)
+        Return 0
+    End if
+    Return 1
+End definition
+
+Define pi usb be32 with p as whole number returning whole number
+    Return (result of mem read u8 with (p)) multiplied by 16777216 plus (result of mem read u8 with (p plus 1)) multiplied by 65536 plus (result of mem read u8 with (p plus 2)) multiplied by 256 plus (result of mem read u8 with (p plus 3))
+End definition
+
+Define pi usb disk open with xst as whole number returning whole number
+    Set st to xst plus 3072
+    If result of pi usb storage link present with (xst) is 0 or result of mem read u64 with (st plus 168) is not 0
+        Return 0
+    End if
+    If result of mem read u64 with (st plus 88) is 1
+        Return 1
+    End if
+    Set ready to 0
+    Set i to 0
+    While i is below 3
+        If result of pi usb bot command with (xst, 0, 0, 0) is 1
+            Set ready to 1
+            Break
+        End if
+        If result of mem read u64 with (st plus 112) is not 24
+            Return 0
+        End if
+        Set senseok to result of pi usb bot command with (xst, 3, 0, 18)
+        Run pi delay ms with 50
+        Increase i by 1
+    End while
+    If ready is 0
+        Run mem write u64 with (st plus 112), 10
+        Return 0
+    End if
+    If result of pi usb bot command with (xst, 37, 0, 8) is 0
+        Return 0
+    End if
+    Set page to result of mem read u64 with (st plus 72)
+    Set lastlba to result of pi usb be32 with (page plus 512)
+    Set bsize to result of pi usb be32 with (page plus 516)
+    Run mem write u64 with (st plus 96), lastlba
+    Run mem write u64 with (st plus 104), bsize
+    If bsize is not 512 or lastlba is 4294967295 or lastlba is below 4096
+        Run mem write u64 with (st plus 112), 12
+        Return 0
+    End if
+    Run mem write u64 with (st plus 88), 1
+    Run mem write u64 with (st plus 112), 2
+    Run uart putln with "[FLOW-USB] BOT_CAPACITY_RO_READY"
+    Return 1
+End definition
+
+Define pi usb disk read sector with xst as whole number and lba as whole number and dst as whole number returning whole number
+    Set st to xst plus 3072
+    If result of pi usb storage link present with (xst) is 0 or result of mem read u64 with (st plus 88) is not 1 or lba is below 0 or lba is greater than result of mem read u64 with (st plus 96) or dst is 0
+        Return 0
+    End if
+    If result of pi usb bot command with (xst, 40, lba, 512) is 0
+        Return 0
+    End if
+    Set page to result of mem read u64 with (st plus 72)
+    Run pi usb copy with dst, (page plus 512), 512
+    Run mem write u64 with (st plus 184), ((result of mem read u64 with (st plus 184)) plus 1)
+    Run mem write u64 with (st plus 112), 3
+    Return 1
+End definition
+
+# Dedicated Notes write path. This is not part of the generic read-only
+# command allowlist. Build only WRITE(10) for one reserved Notes sector or
+# SYNCHRONIZE CACHE(10) for a verified four-sector inactive Notes slot.
+Define pi usb bot note cbw with buf as whole number and tag as whole number and lba as whole number and mode as whole number returning whole number
+    If lba is below 133121 or lba is greater than 133128
+        Return 0
+    End if
+    If mode is 1
+        If result of pi usb bot cbw with (buf, tag, 40, lba, 512) is 0
+            Return 0
+        End if
+        Run mem write u8 with (buf plus 12), 0
+        Run mem write u8 with (buf plus 15), 42
+        Return 1
+    End if
+    If mode is not 2 or (lba is not 133121 and lba is not 133125)
+        Return 0
+    End if
+    If result of pi usb bot cbw with (buf, tag, 0, 0, 0) is 0
+        Return 0
+    End if
+    Run mem write u8 with (buf plus 14), 10
+    Run mem write u8 with (buf plus 15), 53
+    Run mem write u8 with (buf plus 17), (result of band with (result of bshr with (lba, 24), 255))
+    Run mem write u8 with (buf plus 18), (result of band with (result of bshr with (lba, 16), 255))
+    Run mem write u8 with (buf plus 19), (result of band with (result of bshr with (lba, 8), 255))
+    Run mem write u8 with (buf plus 20), (result of band with (lba, 255))
+    Run mem write u8 with (buf plus 23), 4
+    Return 1
+End definition
+
+# Notes validation sets the intent and inactive-slot base only after an
+# explicit save. A monolithic kernel cannot enforce privilege boundaries,
+# but this low-level path refuses arbitrary LBA writes and unvalidated media.
+Define pi usb bot note packet with xst as whole number and lba as whole number and src as whole number and mode as whole number returning whole number
+    Set st to xst plus 3072
+    Set ns to xst plus 2816
+    Set slotbase to result of mem read u64 with (ns plus 40)
+    If result of pi usb notes media exclusive with (xst) is 0 or result of mem read u64 with (ns) is not 1 or result of mem read u64 with (ns plus 32) is not 1 or (slotbase is not 133121 and slotbase is not 133125) or lba is below slotbase or lba is greater than slotbase plus 3 or result of mem read u64 with (st plus 88) is not 1 or result of mem read u64 with (st plus 96) is below 262143 or result of mem read u64 with (st plus 168) is not 0
+        Return 0
+    End if
+    Set page to result of mem read u64 with (st plus 72)
+    Set tag to result of mem read u64 with (st plus 80) plus 1
+    If tag is greater than 4294967295
+        Set tag to 1
+    End if
+    If result of pi usb bot note cbw with (page, tag, lba, mode) is 0
+        Return 0
+    End if
+    Run mem write u64 with (st plus 80), tag
+    Run k clear mem with (page plus 64), 16
+    Set nbytes to 0
+    If mode is 1
+        Set np to result of mem read u64 with (ns plus 48)
+        If src is below np or src plus 512 is greater than np plus 4096
+            Return 0
+        End if
+        Run pi usb copy with (page plus 512), src, 512
+        Set nbytes to 512
+    End if
+    If result of pi usb bulk transfer with (xst, 0, page, 31) is 0 or result of mem read u64 with (st plus 128) is not 31
+        Set ign to result of pi usb bot recover with (xst)
+        Return 0
+    End if
+    Set actual to 0
+    If nbytes is 512
+        If result of pi usb bulk transfer with (xst, 0, page plus 512, 512) is 0
+            Set ign to result of pi usb bot recover with (xst)
+            Return 0
+        End if
+        Set actual to result of mem read u64 with (st plus 128)
+    End if
+    If result of pi usb bulk transfer with (xst, 1, page plus 64, 13) is 0 or result of mem read u64 with (st plus 128) is not 13
+        Set ign to result of pi usb bot recover with (xst)
+        Return 0
+    End if
+    Set verdict to result of pi usb bot csw with (page plus 64, tag, nbytes, actual)
+    If verdict is 1
+        Return 1
+    End if
+    If verdict is not 2
+        Set ign to result of pi usb bot recover with (xst)
+    End if
+    Return 0
+End definition
+
+Define pi usb bot note write with xst as whole number and lba as whole number and src as whole number returning whole number
+    Return result of pi usb bot note packet with (xst, lba, src, 1)
+End definition
+
+Define pi usb bot note sync with xst as whole number and base lba as whole number returning whole number
+    Return result of pi usb bot note packet with (xst, base lba, 0, 2)
+End definition

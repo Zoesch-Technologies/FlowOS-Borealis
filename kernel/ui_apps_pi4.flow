@@ -1,0 +1,857 @@
+# Native Astral elementary apps. All mutable state is in caller-owned 4096 bytes.
+# IDs: 2 Calculator, 3 Notes (volatile), 4 diagnostic Terminal, 5 FlowBench.
+# Calculator uses signed thousandths, bounded to 999999.999. Division truncates.
+# No networking/storage mutations, shell execution, or fabricated diagnostics.
+# Layout: calc 0..56; notes length +128, text +256..1791; terminal input
+# len +136, result +144, last len +152, buffer +2048, last +2112;
+# bench +176..200; desktop startup timer +208; Notes persistence status +216:
+# 0 RAM-only/dirty, 1 saved+verified, 2 loaded, 3 unavailable/I/O error.
+# Save (2) and Load (3) click actions are handled by the caller, which owns storage.
+
+Define ui calc clear with st as whole number
+    Run mem write u64 with st, 0
+    Run mem write u64 with (st plus 8), 0
+    Run mem write u64 with (st plus 16), 0
+    Run mem write u64 with (st plus 24), 0
+    Run mem write u64 with (st plus 32), 0
+    Run mem write u64 with (st plus 40), (0 minus 1)
+    Run mem write u64 with (st plus 48), 1
+End definition
+
+Define ui app init with st as whole number
+    Set idx to 0
+    While idx is below 4096
+        Run mem write u64 with (st plus idx), 0
+        Increase idx by 8
+    End while
+    Run ui calc clear with st
+    Run mem write u64 with (st plus 208), (result of pi timer us)
+End definition
+
+Define ui calc magnitude with magval as whole number returning whole number
+    If magval is below 0
+        Return 0 minus magval
+    End if
+    Return magval
+End definition
+
+Define ui calc fail with st as whole number and err as whole number
+    Run mem write u64 with (st plus 32), err
+    Run mem write u64 with (st plus 16), 0
+    Run mem write u64 with (st plus 24), 0
+End definition
+
+Define ui calc eval with st as whole number returning whole number
+    Set lhs to result of mem read u64 with (st plus 8)
+    Set rhs to result of mem read u64 with (st)
+    Set op to result of mem read u64 with (st plus 16)
+    Set v to rhs
+    If op is 43
+        Set v to lhs plus rhs
+    Otherwise if op is 45
+        Set v to lhs minus rhs
+    Otherwise if op is 42
+        Set v to result of idiv with (lhs multiplied by rhs, 1000)
+    Otherwise if op is 47
+        If rhs is 0
+            Run ui calc fail with st, 1
+            Return 0
+        End if
+        Set v to result of idiv with (lhs multiplied by 1000, rhs)
+    End if
+    If result of ui calc magnitude with (v) is greater than 999999999
+        Run ui calc fail with st, 2
+        Return 0
+    End if
+    Run mem write u64 with st, v
+    Run mem write u64 with (st plus 16), 0
+    Run mem write u64 with (st plus 24), 0
+    Run mem write u64 with (st plus 40), (0 minus 1)
+    Run mem write u64 with (st plus 48), 1
+    Return 1
+End definition
+
+Define ui calc key with st as whole number and ch as whole number returning whole number
+    If ch is 67 or ch is 99
+        Run ui calc clear with st
+        Return 1
+    End if
+    If result of mem read u64 with (st plus 32) is not 0
+        Return 0
+    End if
+    Set v to result of mem read u64 with (st)
+    Set active to result of mem read u64 with (st plus 24)
+    Set op to result of mem read u64 with (st plus 16)
+    Set frac to result of mem read u64 with (st plus 40)
+    Set sg to result of mem read u64 with (st plus 48)
+    If ch is at least 48 and ch is at most 57
+        If active is 0
+            Set v to 0
+            Set frac to 0 minus 1
+            Set sg to 1
+        End if
+        Set magval to result of ui calc magnitude with (v)
+        Set digit to ch minus 48
+        If frac is below 0
+            Set magval to magval multiplied by 10 plus digit multiplied by 1000
+        Otherwise
+            If frac is 3
+                Return 0
+            End if
+            Set place to 100
+            If frac is 1
+                Set place to 10
+            Otherwise if frac is 2
+                Set place to 1
+            End if
+            Increase magval by digit multiplied by place
+            Increase frac by 1
+        End if
+        If magval is greater than 999999999
+            Run ui calc fail with st, 2
+            Return 1
+        End if
+        Run mem write u64 with st, (magval multiplied by sg)
+        Run mem write u64 with (st plus 24), 1
+        Run mem write u64 with (st plus 40), frac
+        Run mem write u64 with (st plus 48), sg
+        Return 1
+    End if
+    If ch is 46
+        If active is 0
+            Run mem write u64 with st, 0
+            Run mem write u64 with (st plus 48), 1
+            Set frac to 0 minus 1
+        End if
+        If frac is below 0
+            Run mem write u64 with (st plus 24), 1
+            Run mem write u64 with (st plus 40), 0
+            Return 1
+        End if
+        Return 0
+    End if
+    If ch is 126
+        If active is 0 and op is not 0
+            Run mem write u64 with st, 0
+            Run mem write u64 with (st plus 24), 1
+            Run mem write u64 with (st plus 40), (0 minus 1)
+            Run mem write u64 with (st plus 48), (0 minus 1)
+        Otherwise
+            Run mem write u64 with st, (0 minus v)
+            Run mem write u64 with (st plus 48), (0 minus sg)
+        End if
+        Return 1
+    End if
+    If ch is 8 or ch is 127
+        If active is 0
+            Return 0
+        End if
+        Set magval to result of ui calc magnitude with (v)
+        If frac is 0
+            Set frac to 0 minus 1
+        Otherwise if frac is greater than 0
+            Set place to 1
+            If frac is 1
+                Set place to 1000
+            Otherwise if frac is 2
+                Set place to 100
+            Otherwise
+                Set place to 10
+            End if
+            Set magval to (result of idiv with (magval, place)) multiplied by place
+            Decrease frac by 1
+        Otherwise
+            Set magval to (result of idiv with (magval, 10000)) multiplied by 1000
+        End if
+        Run mem write u64 with st, (magval multiplied by sg)
+        Run mem write u64 with (st plus 40), frac
+        Return 1
+    End if
+    If ch is 43 or ch is 45 or ch is 42 or ch is 47
+        If op is not 0 and active is 1
+            If result of ui calc eval with (st) is 0
+                Return 1
+            End if
+        End if
+        Run mem write u64 with (st plus 8), (result of mem read u64 with (st))
+        Run mem write u64 with (st plus 16), ch
+        Run mem write u64 with (st plus 24), 0
+        Run mem write u64 with (st plus 40), (0 minus 1)
+        Run mem write u64 with (st plus 48), 1
+        Return 1
+    End if
+    If ch is 61 or ch is 13 or ch is 10
+        If active is 1 and op is not 0
+            Set ignored to result of ui calc eval with (st)
+            Return 1
+        End if
+    End if
+    Return 0
+End definition
+
+Define ui note key with st as whole number and ch as whole number returning whole number
+    Set n to result of mem read u64 with (st plus 128)
+    If ch is 8 or ch is 127
+        If n is greater than 0
+            Decrease n by 1
+            Run mem write u8 with (st plus 256 plus n), 0
+            Run mem write u64 with (st plus 128), n
+            Run mem write u64 with (st plus 216), 0
+            Return 1
+        End if
+        Return 0
+    End if
+    If ch is 13
+        Set ch to 10
+    End if
+    If n is below 1536 and (ch is 10 or (ch is at least 32 and ch is at most 126))
+        Run mem write u8 with (st plus 256 plus n), ch
+        Run mem write u64 with (st plus 128), (n plus 1)
+        Run mem write u64 with (st plus 216), 0
+        Return 1
+    End if
+    Return 0
+End definition
+
+Define ui term match with st as whole number and s as text returning whole number
+    Set n to result of mem read u64 with (st plus 136)
+    If n is not length of s
+        Return 0
+    End if
+    Set idx to 0
+    While idx is below n
+        Set ch to result of mem read u8 with (st plus 2048 plus idx)
+        If ch is at least 65 and ch is at most 90
+            Increase ch by 32
+        End if
+        If ch is not byte (idx plus 1) of s
+            Return 0
+        End if
+        Increase idx by 1
+    End while
+    Return 1
+End definition
+
+Define ui term key with st as whole number and ch as whole number returning whole number
+    Set n to result of mem read u64 with (st plus 136)
+    If ch is 8 or ch is 127
+        If n is greater than 0
+            Decrease n by 1
+            Run mem write u8 with (st plus 2048 plus n), 0
+            Run mem write u64 with (st plus 136), n
+            Return 1
+        End if
+        Return 0
+    End if
+    If ch is 13 or ch is 10
+        If n is 0
+            Return 0
+        End if
+        Set res to 7
+        If result of ui term match with (st, "help") is 1
+            Set res to 1
+        Otherwise if result of ui term match with (st, "uname") is 1
+            Set res to 2
+        Otherwise if result of ui term match with (st, "ip") is 1
+            Set res to 3
+        Otherwise if result of ui term match with (st, "uptime") is 1
+            Set res to 4
+        Otherwise if result of ui term match with (st, "memory") is 1
+            Set res to 5
+        Otherwise if result of ui term match with (st, "clear") is 1
+            Set res to 0
+        End if
+        Set idx to 0
+        While idx is below 64
+            Set c to result of mem read u8 with (st plus 2048 plus idx)
+            If res is 0
+                Set c to 0
+            End if
+            Run mem write u8 with (st plus 2112 plus idx), c
+            Run mem write u8 with (st plus 2048 plus idx), 0
+            Increase idx by 1
+        End while
+        Run mem write u64 with (st plus 136), 0
+        Run mem write u64 with (st plus 144), res
+        If res is 0
+            Set n to 0
+        End if
+        Run mem write u64 with (st plus 152), n
+        Return 1
+    End if
+    If ch is at least 32 and ch is at most 126 and n is below 63
+        Run mem write u8 with (st plus 2048 plus n), ch
+        Run mem write u64 with (st plus 136), (n plus 1)
+        Return 1
+    End if
+    Return 0
+End definition
+
+Define ui bench sample with st as whole number
+    Set cycles to 100000
+    Set idx to 0
+    Set v to 1
+    Set start to result of arm cntpct
+    While idx is below cycles
+        Set v to result of band with (v multiplied by 153 plus idx, 65535)
+        Increase idx by 1
+    End while
+    Set elapsed to (result of arm cntpct) minus start
+    Set frequency to result of arm cntfrq
+    Run mem write u64 with (st plus 176), 1
+    Run mem write u64 with (st plus 184), elapsed
+    Run mem write u64 with (st plus 192), frequency
+    Run mem write u64 with (st plus 200), v
+End definition
+
+Define ui app key with st as whole number and appid as whole number and ch as whole number returning whole number
+    If appid is 2
+        Return result of ui calc key with (st, ch)
+    Otherwise if appid is 3
+        Return result of ui note key with (st, ch)
+    Otherwise if appid is 4
+        Return result of ui term key with (st, ch)
+    Otherwise if appid is 5
+        If ch is 13 or ch is 10 or ch is 32 or ch is 114
+            Run ui bench sample with st
+            Return 1
+        End if
+    End if
+    Return 0
+End definition
+
+# Common app geometry; close glyph is handled by the caller's router.
+Define ui app panel width with appid as whole number and screenw as whole number returning whole number
+    Set pw to 900
+    If appid is 2
+        Set pw to 392
+    Otherwise if appid is 5
+        Set pw to 640
+    End if
+    If screenw minus 32 is below pw
+        Set pw to screenw minus 32
+    End if
+    Return pw
+End definition
+
+Define ui app panel height with appid as whole number and screenh as whole number returning whole number
+    Set ph to 570
+    If appid is 2
+        Set ph to 442
+    Otherwise if appid is 5
+        Set ph to 360
+    End if
+    If screenh minus 90 is below ph
+        Set ph to screenh minus 90
+    End if
+    Return ph
+End definition
+
+Define ui app close hit with appid as whole number and mx as whole number and my as whole number and w as whole number and h as whole number returning whole number
+    If mx is at least 0 and mx is below 100 and my is at least 0 and my is below 40
+        Return 1
+    End if
+    Set pw to result of ui app panel width with (appid, w)
+    Set ph to result of ui app panel height with (appid, h)
+    Set x to result of idiv with (w minus pw, 2)
+    Set y to result of idiv with (h minus ph, 2)
+    If mx is at least x plus pw minus 102 and mx is below x plus pw minus 10 and my is at least y plus 10 and my is below y plus 40
+        Return 1
+    End if
+    Return 0
+End definition
+
+Define ui calc button code with row as whole number and col as whole number returning whole number
+    If row is 0
+        If col is 0
+            Return 67
+        Otherwise if col is 1
+            Return 126
+        Otherwise if col is 2
+            Return 8
+        Otherwise
+            Return 47
+        End if
+    Otherwise if row is 1
+        If col is 3
+            Return 42
+        End if
+        Return 55 plus col
+    Otherwise if row is 2
+        If col is 3
+            Return 45
+        End if
+        Return 52 plus col
+    Otherwise if row is 3
+        If col is 3
+            Return 43
+        End if
+        Return 49 plus col
+    Otherwise
+        If col is 0
+            Return 48
+        Otherwise if col is 1
+            Return 46
+        Otherwise
+            Return 61
+        End if
+    End if
+End definition
+
+Define ui app click with st as whole number and appid as whole number and mx as whole number and my as whole number and w as whole number and h as whole number returning whole number
+    Set pw to result of ui app panel width with (appid, w)
+    Set ph to result of ui app panel height with (appid, h)
+    Set x to result of idiv with (w minus pw, 2)
+    Set y to result of idiv with (h minus ph, 2)
+    If appid is 2
+        Set kx to x plus 20
+        Set ky to y plus 134
+        Set cw to result of idiv with (pw minus 40, 4)
+        If mx is at least kx and mx is below kx plus cw multiplied by 4 and my is at least ky and my is below ky plus 260
+            Set row to result of idiv with (my minus ky, 52)
+            Set col to result of idiv with (mx minus kx, cw)
+            Set dx to mx minus kx minus col multiplied by cw
+            Set dy to my minus ky minus row multiplied by 52
+            If (dx is below cw minus 7 or (row is 4 and col is 2)) and dy is below 45
+                Return result of ui calc key with (st, result of ui calc button code with (row, col))
+            End if
+        End if
+    Otherwise if appid is 3
+        If my is at least y plus 56 and my is below y plus 82
+            If mx is at least x plus pw minus 332 and mx is below x plus pw minus 232
+                Return 2
+            Otherwise if mx is at least x plus pw minus 228 and mx is below x plus pw minus 128
+                Return 3
+            Otherwise if mx is at least x plus pw minus 124 and mx is below x plus pw minus 20
+                Set i to 0
+                While i is below 1536
+                    Run mem write u64 with (st plus 256 plus i), 0
+                    Increase i by 8
+                End while
+                Run mem write u64 with (st plus 128), 0
+                Run mem write u64 with (st plus 216), 0
+                Return 1
+            End if
+        End if
+    Otherwise if appid is 5
+        If mx is at least x plus 24 and mx is below x plus 170 and my is at least y plus 76 and my is below y plus 112
+            Run ui bench sample with st
+            Return 1
+        End if
+    End if
+    Return 0
+End definition
+
+# ---------- App rendering ----------
+# Use a full frame for first entry; edits update only the panel contents on
+# the visible buffer, after the caller has restored the saved-under cursor.
+# No dirty-page flips on edits. The caller must invalidate any cached page tag.
+
+Define ui app button with ctx as whole number and x as whole number and y as whole number and w as whole number and h as whole number and label as text and highlight as whole number
+    Set fill to 1915224
+    If highlight is 1
+        Set fill to 2195140
+    End if
+    Run gfx fill rect with ctx, x, y, w, h, (result of gfx rgb with (ctx, fill))
+    Run gfx stroke rect with ctx, x, y, w, h, (result of gfx rgb with (ctx, 3762580))
+    Set n to length of label
+    Set tx to x plus result of idiv with (w minus n multiplied by 8, 2)
+    Run gfx draw str with ctx, tx, (y plus result of idiv with (h minus 16, 2)), label, (result of gfx rgb with (ctx, 15660543))
+End definition
+
+Define ui calc draw key with ctx as whole number and x as whole number and y as whole number and cw as whole number and ch as whole number
+    If ch is 67
+        Run ui app button with ctx, x, y, cw, 45, "C", 0
+    Otherwise if ch is 126
+        Run ui app button with ctx, x, y, cw, 45, "+/-", 0
+    Otherwise if ch is 8
+        Run ui app button with ctx, x, y, cw, 45, "DEL", 0
+    Otherwise if ch is 47
+        Run ui app button with ctx, x, y, cw, 45, "/", 1
+    Otherwise if ch is 42
+        Run ui app button with ctx, x, y, cw, 45, "*", 1
+    Otherwise if ch is 45
+        Run ui app button with ctx, x, y, cw, 45, "-", 1
+    Otherwise if ch is 43
+        Run ui app button with ctx, x, y, cw, 45, "+", 1
+    Otherwise if ch is 61
+        Run ui app button with ctx, x, y, cw, 45, "=", 1
+    Otherwise
+        Run gfx fill rect with ctx, x, y, cw, 45, (result of gfx rgb with (ctx, 1915224))
+        Run gfx stroke rect with ctx, x, y, cw, 45, (result of gfx rgb with (ctx, 3762580))
+        Set ignored to result of gfx draw glyph with (ctx, x plus result of idiv with (cw minus 9, 2), y plus 13, ch, result of gfx rgb with (ctx, 15660543), 1)
+    End if
+End definition
+
+Define ui calc render with ctx as whole number and st as whole number and x as whole number and y as whole number and pw as whole number
+    Set white to result of gfx rgb with (ctx, 15660543)
+    Set mint to result of gfx rgb with (ctx, 4911780)
+    Set amber to result of gfx rgb with (ctx, 16763218)
+    Set muted to result of gfx rgb with (ctx, 10995919)
+    Run gfx fill rect with ctx, (x plus 20), (y plus 54), (pw minus 40), 68, (result of gfx rgb with (ctx, 665648))
+    Run gfx stroke rect with ctx, (x plus 20), (y plus 54), (pw minus 40), 68, (result of gfx rgb with (ctx, 3762580))
+    Set err to result of mem read u64 with (st plus 32)
+    If err is 1
+        Run gfx draw str2x with ctx, (x plus 32), (y plus 68), "Division by zero", amber
+        Run gfx draw str with ctx, (x plus 32), (y plus 99), "Press C to clear", muted
+        Return
+    Otherwise if err is 2
+        Run gfx draw str2x with ctx, (x plus 32), (y plus 68), "Out of range", amber
+        Run gfx draw str with ctx, (x plus 32), (y plus 99), "Press C to clear", muted
+        Return
+    End if
+    Set v to result of mem read u64 with (st)
+    Set active to result of mem read u64 with (st plus 24)
+    Set op to result of mem read u64 with (st plus 16)
+    Set frac to result of mem read u64 with (st plus 40)
+    Set sg to result of mem read u64 with (st plus 48)
+    Set magval to result of ui calc magnitude with (v)
+    Set integerpart to result of idiv with (magval, 1000)
+    Set f to magval minus integerpart multiplied by 1000
+    Set px to x plus 32
+    If v is below 0 or (v is 0 and active is 1 and sg is below 0)
+        Increase px by result of gfx draw glyph with (ctx, px, y plus 70, 45, white, 1)
+    End if
+    # Large digits drawn in the same antialiased heading face.
+    Set div to 1
+    While div multiplied by 10 is at most integerpart
+        Set div to div multiplied by 10
+    End while
+    Set val to integerpart
+    While div is at least 1
+        Set digit to result of idiv with (val, div)
+        Increase px by result of gfx draw glyph with (ctx, px, y plus 70, 48 plus digit, white, 1)
+        Decrease val by digit multiplied by div
+        Set div to result of idiv with (div, 10)
+    End while
+    Set count to 0
+    If active is 1 and frac is at least 0
+        Set count to frac
+    Otherwise if f is not 0
+        Set count to 3
+        If f is (result of idiv with (f, 10)) multiplied by 10
+            Set count to 2
+            If f is (result of idiv with (f, 100)) multiplied by 100
+                Set count to 1
+            End if
+        End if
+    End if
+    If count is greater than 0 or (active is 1 and frac is 0)
+        Increase px by result of gfx draw glyph with (ctx, px, y plus 70, 46, white, 1)
+        Set place to 100
+        Set j to 0
+        While j is below count
+            Set digit to result of idiv with (f, place)
+            Increase px by result of gfx draw glyph with (ctx, px, y plus 70, 48 plus digit, white, 1)
+            Decrease f by digit multiplied by place
+            Set place to result of idiv with (place, 10)
+            Increase j by 1
+        End while
+    End if
+    If op is not 0
+        Run gfx draw str with ctx, (x plus 32), (y plus 99), "Pending:", muted
+        Set ignored to result of gfx draw glyph with (ctx, x plus 98, y plus 99, op, mint, 0)
+    End if
+End definition
+
+# Query the real font metrics without painting. Notes/Terminal use the
+# proportional anti-aliased UI atlas rather than fake fixed-width spacing.
+Define ui app glyph adv with ctx as whole number and ch as whole number returning whole number
+    If ch is below 32 or ch is greater than 126
+        Return 0
+    End if
+    Set font to result of mem read u64 with (ctx plus 48)
+    Return result of mem read u16 with (font plus (ch minus 32) multiplied by 16 plus 12)
+End definition
+
+Define ui note render with ctx as whole number and st as whole number and x as whole number and y as whole number and pw as whole number and ph as whole number
+    Set n to result of mem read u64 with (st plus 128)
+    Set linew to pw minus 68
+    Set rows to result of idiv with (ph minus 163, 19)
+    If linew is below 16 or rows is below 1
+        Return
+    End if
+    Set white to result of gfx rgb with (ctx, 15660543)
+    Set muted to result of gfx rgb with (ctx, 10995919)
+    Set amber to result of gfx rgb with (ctx, 16763218)
+    Run gfx fill rect with ctx, (x plus 20), (y plus 91), (pw minus 40), (ph minus 125), (result of gfx rgb with (ctx, 665648))
+    Run gfx stroke rect with ctx, (x plus 20), (y plus 91), (pw minus 40), (ph minus 125), (result of gfx rgb with (ctx, 3762580))
+    # Determine number of wrapped rows to keep insertion visible.
+    Set row to 0
+    Set dx to 0
+    Set idx to 0
+    While idx is below n
+        Set ch to result of mem read u8 with (st plus 256 plus idx)
+        If ch is 10
+            Increase row by 1
+            Set dx to 0
+        Otherwise
+            Set adv to result of ui app glyph adv with (ctx, ch)
+            If dx plus adv is greater than linew
+                Increase row by 1
+                Set dx to 0
+            End if
+            Increase dx by adv
+        End if
+        Increase idx by 1
+    End while
+    If dx plus 2 is greater than linew
+        Increase row by 1
+    End if
+    Set first to row minus rows plus 1
+    If first is below 0
+        Set first to 0
+    End if
+    Set row to 0
+    Set dx to 0
+    Set idx to 0
+    While idx is below n
+        Set ch to result of mem read u8 with (st plus 256 plus idx)
+        If ch is 10
+            Increase row by 1
+            Set dx to 0
+        Otherwise
+            Set adv to result of ui app glyph adv with (ctx, ch)
+            If dx plus adv is greater than linew
+                Increase row by 1
+                Set dx to 0
+            End if
+            If row is at least first and row is below first plus rows
+                Set ignored to result of gfx draw glyph with (ctx, x plus 32 plus dx, y plus 104 plus (row minus first) multiplied by 19, ch, white, 0)
+            End if
+            Increase dx by adv
+        End if
+        Increase idx by 1
+    End while
+    If dx plus 2 is greater than linew
+        Increase row by 1
+        Set dx to 0
+    End if
+    If row is at least first and row is below first plus rows
+        Run gfx fill rect with ctx, (x plus 32 plus dx), (y plus 104 plus (row minus first) multiplied by 19), 2, 14, (result of gfx rgb with (ctx, 8248791))
+    End if
+    Run gfx fill rect with ctx, (x plus 20), (y plus ph minus 28), (pw minus 40), 20, (result of gfx rgb with (ctx, 1059894))
+    Set dx to result of gfx draw dec with (ctx, x plus 24, y plus ph minus 26, n, muted)
+    Run gfx draw str with ctx, dx, (y plus ph minus 26), " / 1536 characters", muted
+    Set status to result of mem read u64 with (st plus 216)
+    If status is 1
+        Run gfx draw str with ctx, (x plus 220), (y plus ph minus 26), "Saved to VaultFS (verified)", (result of gfx rgb with (ctx, 4911780))
+    Otherwise if status is 2
+        Run gfx draw str with ctx, (x plus 220), (y plus ph minus 26), "Loaded from VaultFS", (result of gfx rgb with (ctx, 4911780))
+    Otherwise if status is 3
+        Run gfx draw str with ctx, (x plus 220), (y plus ph minus 26), "Storage unavailable or I/O error", amber
+    Otherwise
+        Run gfx draw str with ctx, (x plus 220), (y plus ph minus 26), "RAM only - not saved", muted
+    End if
+    If n is 1536
+        Run gfx draw str with ctx, (x plus pw minus 116), (y plus ph minus 26), "Buffer full", amber
+    End if
+End definition
+
+Define ui app draw bytes with ctx as whole number and x as whole number and y as whole number and ptr as whole number and n as whole number and right as whole number and col as whole number
+    Set idx to 0
+    Set px to x
+    Set capacity to right minus x
+    Set total to 0
+    If capacity is below 1
+        Return
+    End if
+    While idx is below n
+        Increase total by result of ui app glyph adv with (ctx, result of mem read u8 with (ptr plus idx))
+        Increase idx by 1
+    End while
+    Set idx to 0
+    While total is greater than capacity and idx is below n
+        Decrease total by result of ui app glyph adv with (ctx, result of mem read u8 with (ptr plus idx))
+        Increase idx by 1
+    End while
+    While idx is below n
+        Set ch to result of mem read u8 with (ptr plus idx)
+        Increase px by result of gfx draw glyph with (ctx, px, y, ch, col, 0)
+        Increase idx by 1
+    End while
+End definition
+
+Define ui app draw ip with ctx as whole number and x as whole number and y as whole number and ipaddr as whole number and col as whole number
+    Set px to x
+    Set shift to 24
+    While shift is at least 0
+        Set b to result of band with (result of bshr with (ipaddr, shift), 255)
+        Set px to result of gfx draw dec with (ctx, px, y, b, col)
+        If shift is greater than 0
+            Increase px by result of gfx draw glyph with (ctx, px, y, 46, col, 0)
+        End if
+        Decrease shift by 8
+    End while
+End definition
+
+Define ui term render with ctx as whole number and st as whole number and wifi st as whole number and arm mem as whole number and x as whole number and y as whole number and pw as whole number and ph as whole number
+    Set white to result of gfx rgb with (ctx, 15660543)
+    Set cyan to result of gfx rgb with (ctx, 8248791)
+    Set mint to result of gfx rgb with (ctx, 4911780)
+    Set muted to result of gfx rgb with (ctx, 10995919)
+    Set amber to result of gfx rgb with (ctx, 16763218)
+    Run gfx fill rect with ctx, (x plus 20), (y plus 92), (pw minus 40), (ph minus 125), (result of gfx rgb with (ctx, 665648))
+    Run gfx stroke rect with ctx, (x plus 20), (y plus 92), (pw minus 40), (ph minus 125), (result of gfx rgb with (ctx, 3762580))
+    Set res to result of mem read u64 with (st plus 144)
+    Set nlast to result of mem read u64 with (st plus 152)
+    If res is 0
+        Run gfx draw str with ctx, (x plus 32), (y plus 112), "Type help for supported built-in commands.", muted
+    Otherwise
+        Run gfx draw str with ctx, (x plus 32), (y plus 112), ">", cyan
+        Run ui app draw bytes with ctx, (x plus 56), (y plus 112), (st plus 2112), nlast, (x plus pw minus 32), white
+        If res is 1
+            Run gfx draw str with ctx, (x plus 32), (y plus 146), "help   uname   ip   uptime   memory   clear", mint
+            Run gfx draw str with ctx, (x plus 32), (y plus 170), "Built-ins only. No external programs or shell execution.", muted
+        Otherwise if res is 2
+            Run gfx draw str with ctx, (x plus 32), (y plus 146), "FlowOS 2 Borealis / AArch64 / BCM2711", mint
+        Otherwise if res is 3
+            Set ipaddr to result of mem read u64 with (wifi st plus 96)
+            Set linkstate to result of mem read u64 with (wifi st plus 56)
+            Set probe to result of mem read u64 with (wifi st plus 128)
+            If linkstate is 3 and ipaddr is not 0
+                Run gfx draw str with ctx, (x plus 32), (y plus 146), "IPv4 lease:", mint
+                Run ui app draw ip with ctx, (x plus 132), (y plus 146), ipaddr, mint
+                If probe is 2
+                    Run gfx draw str with ctx, (x plus 32), (y plus 170), "Boot probe: WPA2, DHCP, DNS and TCP 443 succeeded", muted
+                Otherwise
+                    Run gfx draw str with ctx, (x plus 32), (y plus 170), "Internet probe not verified.", amber
+                End if
+            Otherwise
+                Run gfx draw str with ctx, (x plus 32), (y plus 146), "No verified Wi-Fi IPv4 lease.", amber
+            End if
+        Otherwise if res is 4
+            Set elapsed to (result of pi timer us) minus (result of mem read u64 with (st plus 208))
+            If elapsed is below 0
+                Set elapsed to 0
+            End if
+            Set seconds to result of idiv with (elapsed, 1000000)
+            Run gfx draw str with ctx, (x plus 32), (y plus 146), "Desktop session:", mint
+            Set dx to result of gfx draw dec with (ctx, x plus 170, y plus 146, seconds, white)
+            Run gfx draw str with ctx, (dx plus 6), (y plus 146), "seconds", muted
+        Otherwise if res is 5
+            Run gfx draw str with ctx, (x plus 32), (y plus 146), "ARM memory reported by firmware:", mint
+            Set mb to result of idiv with (arm mem, 1048576)
+            Set dx to result of gfx draw dec with (ctx, x plus 32, y plus 170, mb, white)
+            Run gfx draw str with ctx, (dx plus 6), (y plus 170), "MiB (not a free-memory reading)", muted
+        Otherwise
+            Run gfx draw str with ctx, (x plus 32), (y plus 146), "Unknown built-in. Type help.", amber
+        End if
+    End if
+    Run gfx draw str with ctx, (x plus 32), (y plus ph minus 70), ">", cyan
+    Set n to result of mem read u64 with (st plus 136)
+    Run ui app draw bytes with ctx, (x plus 56), (y plus ph minus 70), (st plus 2048), n, (x plus pw minus 32), white
+End definition
+
+Define ui bench render with ctx as whole number and st as whole number and x as whole number and y as whole number and pw as whole number and ph as whole number
+    Set muted to result of gfx rgb with (ctx, 10995919)
+    Set white to result of gfx rgb with (ctx, 15660543)
+    Set mint to result of gfx rgb with (ctx, 4911780)
+    Run gfx fill rect with ctx, (x plus 24), (y plus 130), (pw minus 48), (ph minus 160), (result of gfx rgb with (ctx, 665648))
+    Run gfx stroke rect with ctx, (x plus 24), (y plus 130), (pw minus 48), (ph minus 160), (result of gfx rgb with (ctx, 3762580))
+    If result of mem read u64 with (st plus 176) is 0
+        Run gfx draw str with ctx, (x plus 38), (y plus 146), "Run to measure 100,000 integer iterations.", muted
+    Otherwise
+        Set ticks to result of mem read u64 with (st plus 184)
+        Set hz to result of mem read u64 with (st plus 192)
+        Set checksum to result of mem read u64 with (st plus 200)
+        Run gfx draw str with ctx, (x plus 38), (y plus 146), "Iterations: 100000", mint
+        Run gfx draw str with ctx, (x plus 38), (y plus 172), "Timer ticks:", muted
+        Set dx to result of gfx draw dec with (ctx, x plus 150, y plus 172, ticks, white)
+        If hz is greater than 0 and ticks is below 9223372036854
+            Set micros to result of idiv with (ticks multiplied by 1000000, hz)
+            Run gfx draw str with ctx, (x plus 38), (y plus 198), "Microseconds:", muted
+            Set dx to result of gfx draw dec with (ctx, x plus 150, y plus 198, micros, white)
+        End if
+        Run gfx draw str with ctx, (x plus 38), (y plus 224), "Result checksum:", muted
+        Set dx to result of gfx draw dec with (ctx, x plus 180, y plus 224, checksum, white)
+        Run gfx draw str with ctx, (x plus 38), (y plus 250), "Local timing only. Not a comparative score.", muted
+    End if
+End definition
+
+Define ui app body with ctx as whole number and st as whole number and appid as whole number and wifi st as whole number and arm mem as whole number
+    Set w to result of mem read u64 with (ctx plus 16)
+    Set h to result of mem read u64 with (ctx plus 24)
+    Set pw to result of ui app panel width with (appid, w)
+    Set ph to result of ui app panel height with (appid, h)
+    Set x to result of idiv with (w minus pw, 2)
+    Set y to result of idiv with (h minus ph, 2)
+    If appid is 2
+        Run ui calc render with ctx, st, x, y, pw
+    Otherwise if appid is 3
+        Run ui note render with ctx, st, x, y, pw, ph
+    Otherwise if appid is 4
+        Run ui term render with ctx, st, wifi st, arm mem, x, y, pw, ph
+    Otherwise if appid is 5
+        Run ui bench render with ctx, st, x, y, pw, ph
+    End if
+End definition
+
+Define ui app draw with ctx as whole number and st as whole number and appid as whole number and wifi st as whole number and arm mem as whole number
+    Set w to result of mem read u64 with (ctx plus 16)
+    Set h to result of mem read u64 with (ctx plus 24)
+    Set pw to result of ui app panel width with (appid, w)
+    Set ph to result of ui app panel height with (appid, h)
+    Set x to result of idiv with (w minus pw, 2)
+    Set y to result of idiv with (h minus ph, 2)
+    Set bg to result of gfx rgb with (ctx, 662566)
+    Set panel to result of gfx rgb with (ctx, 1059894)
+    Set heading to result of gfx rgb with (ctx, 1784140)
+    Set rim to result of gfx rgb with (ctx, 3762580)
+    Set white to result of gfx rgb with (ctx, 15660543)
+    Set muted to result of gfx rgb with (ctx, 10995919)
+    Run gfx fill rect with ctx, 0, 0, w, h, bg
+    Run gfx fill rect with ctx, 0, 0, w, 36, (result of gfx rgb with (ctx, 665648))
+    Run ui app button with ctx, 12, 4, 88, 28, "< Home", 1
+    Run gfx draw str with ctx, 118, 10, "FlowOS Borealis", muted
+    Run gfx fill rect with ctx, x, y, pw, ph, panel
+    Run gfx fill rect with ctx, x, y, pw, 48, heading
+    Run gfx stroke rect with ctx, x, y, pw, ph, rim
+    Run ui app button with ctx, (x plus pw minus 102), (y plus 10), 92, 30, "Close", 0
+    If appid is 2
+        Run gfx draw str2x with ctx, (x plus 20), (y plus 13), "Calculator", white
+        Set cw to result of idiv with (pw minus 40, 4)
+        Set r to 0
+        While r is below 5
+            Set c to 0
+            While c is below 4
+                Set key to result of ui calc button code with (r, c)
+                # A wide equals button spans the final two cells.
+                If r is 4 and c is 2
+                    Run ui calc draw key with ctx, (x plus 20 plus c multiplied by cw), (y plus 134 plus r multiplied by 52), (cw multiplied by 2 minus 7), key
+                Otherwise if r is not 4 or c is not 3
+                    Run ui calc draw key with ctx, (x plus 20 plus c multiplied by cw), (y plus 134 plus r multiplied by 52), (cw minus 7), key
+                End if
+                Increase c by 1
+            End while
+            Increase r by 1
+        End while
+        Run gfx draw str with ctx, (x plus 20), (y plus ph minus 32), "3 decimals; division truncates. Esc: Home", muted
+    Otherwise if appid is 3
+        Run gfx draw str2x with ctx, (x plus 20), (y plus 13), "Notes", white
+        Run gfx draw str with ctx, (x plus 24), (y plus 61), "Edits stay in RAM until saved.", muted
+        Run ui app button with ctx, (x plus pw minus 332), (y plus 56), 100, 26, "Save", 1
+        Run ui app button with ctx, (x plus pw minus 228), (y plus 56), 100, 26, "Load", 0
+        Run ui app button with ctx, (x plus pw minus 124), (y plus 56), 104, 26, "Clear", 0
+    Otherwise if appid is 4
+        Run gfx draw str2x with ctx, (x plus 20), (y plus 13), "Terminal", white
+        Run gfx draw str with ctx, (x plus 24), (y plus 61), "Diagnostic commands only. Enter submits; Esc returns Home.", muted
+    Otherwise if appid is 5
+        Run gfx draw str2x with ctx, (x plus 20), (y plus 13), "FlowBench", white
+        Run ui app button with ctx, (x plus 24), (y plus 76), 146, 36, "Run benchmark", 1
+        Run gfx draw str with ctx, (x plus 188), (y plus 84), "Enter / Space: repeat", muted
+    End if
+    Run ui app body with ctx, st, appid, wifi st, arm mem
+    Run gfx present view with ctx
+End definition
+
+Define ui app update with ctx as whole number and st as whole number and appid as whole number and wifi st as whole number and arm mem as whole number
+    Set oldbase to result of mem read u64 with (ctx)
+    Set oldpitch to result of mem read u64 with (ctx plus 32)
+    Run mem write u64 with ctx, (result of mem read u64 with (ctx plus 8))
+    Run mem write u64 with (ctx plus 32), (result of mem read u64 with (ctx plus 40))
+    Run ui app body with ctx, st, appid, wifi st, arm mem
+    Run arm dsb
+    Run mem write u64 with ctx, oldbase
+    Run mem write u64 with (ctx plus 32), oldpitch
+End definition

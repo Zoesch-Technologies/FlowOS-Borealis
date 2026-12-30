@@ -1,0 +1,10 @@
+# Real production source disabled, no authenticated time source is implemented.
+# Provider MUST derive proof from trusted device challenge, verified signature,
+# nonce, authority trust key, freshness and bounded uncertainty, not caller flags.
+# Returns output UTC milliseconds, uncertainty ms, referenced monotonic ms: 24 bytes.
+Define utc authority read with proof as whole number and out as whole number and now as whole number returning whole number
+    Return 0
+End definition
+Define utc authority active returning whole number
+    Return 0
+End definition

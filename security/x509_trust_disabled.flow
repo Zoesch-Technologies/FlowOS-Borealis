@@ -1,0 +1,6 @@
+# Production remains disabled. Future private provisioned registry binds an
+# expected service, exact to-be-authenticated DNS name, and exact root DER pin.
+# Pin never derived from peer-supplied root or untrusted app request.
+Define x509 provisioned pin with service as whole number and host as whole number and hn as whole number and out as whole number returning whole number
+    Return 0
+End definition
