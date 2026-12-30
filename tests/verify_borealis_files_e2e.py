@@ -348,6 +348,17 @@ def main() -> None:
         sess.click(cx + cw - 180, cy + 102)
         sess.screenshot(SHOTS / "files_grid.png")
 
+        # The first grid tile is Invoices; right-clicking it must select that tile.
+        sess.click(cx + 181 + 10 + 55, cy + 136 + 45, btn=2)
+        selected, _ = sess.selected_file()
+        assert selected == "Invoices", f"Grid right-click selected wrong item: {selected!r}"
+        sess.key(b"\x1b")
+        # The second tile is Letters.
+        sess.click(cx + 181 + 10 + 128 + 110, cy + 136 + 45)
+        selected, _ = sess.selected_file()
+        assert selected == "Letters", f"Grid click selected wrong item: {selected!r}"
+        print("PASS GRID_CLICKS_SELECT_VISIBLE_TILES")
+
         # Back to List view: rx = cw - 126 + 25, ry = 80
         sess.click(cx + cw - 110, cy + 102)
 
@@ -368,9 +379,11 @@ def main() -> None:
         assert selected == "BigReport (copy).txt", f"Duplicate did not select the new copy: {selected!r}"
         sess.screenshot(SHOTS / "files_duplicate_selected.png")
 
-        # Duplicating again through the context menu must select the second copy.
-        # The first copy is one row below the original file.
+        # Right-clicking the original file must select it, rather than the first copy.
+        # Copies sort before the original file.
         sess.click(cx + 300, cy + 330, btn=2)
+        selected, _ = sess.selected_file()
+        assert selected == "BigReport.txt", f"Right-click did not select the target: {selected!r}"
         sess.click(cx + 340, cy + 410)
         sess.drain(1.5)
         selected, _ = sess.selected_file()

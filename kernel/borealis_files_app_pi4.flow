@@ -1826,7 +1826,7 @@ Define bapp files draw with ctx as whole number and slot as whole number and x a
         If cmy plus cmh is greater than (y plus h minus 30)
             Set cmy to y plus h minus cmh minus 30
         End if
-        Run bui fill alpha rect clip with ctx, cmx, cmy, cmw, cmh, csb, 245, cx0, cy0, cx1, cy1
+        Run bui fill alpha rect clip with ctx, cmx, cmy, cmw, cmh, csb, 255, cx0, cy0, cx1, cy1
         Run bui comp rect border with ctx, cmx, cmy, cmw, cmh, 7905490, 110, cx0, cy0, cx1, cy1
         # Top quick row: Cut | Copy | Paste | Ren | Del
         Set dcm0 to result of bui draw str clip with (ctx, (cmx plus 10), (cmy plus 10), 0, "Cut  Copy  Paste  Ren", ct2, cx0, cy0, (cmx plus cmw minus 6), cy1)
@@ -1918,6 +1918,59 @@ Define bapp files draw with ctx as whole number and slot as whole number and x a
 End definition
 
 # ==================== MOUSE & KEYBOARD ROUTING (Stages B & C) ====================
+
+Define bfiles context select with tab as whole number and rx as whole number and ry as whole number and w as whole number and h as whole number
+    Set sbw to 180
+    If w is below 620
+        Set sbw to 168
+    End if
+    Set pw det to 0
+    If result of mem read u64 with (tab plus 160) is 1 and w is at least 720
+        Set pw det to 220
+    End if
+    Set mx0 to sbw plus 1
+    Set mw to w minus sbw minus 1 minus pw det
+    If rx is below mx0 or rx is at least (mx0 plus mw) or ry is at least (h minus 28)
+        Return
+    End if
+    If result of mem read u64 with ((result of bfiles base) plus 5120) is 1
+        Return
+    End if
+    Set cnt to result of mem read u64 with (tab plus 144)
+    Set scrow to result of mem read u64 with (tab plus 72)
+    Set idx to 0 minus 1
+    If result of mem read u64 with (tab plus 48) is 0
+        If ry is at least 154
+            Set idx to scrow plus (result of idiv with (ry minus 154, 32))
+        End if
+    Otherwise
+        Set cols to result of idiv with (mw minus 16, 128)
+        If cols is below 1
+            Set cols to 1
+        End if
+        If rx is at least (mx0 plus 10) and ry is at least 136
+            Set gc to result of idiv with (rx minus mx0 minus 10, 128)
+            Set gr to result of idiv with (ry minus 136, 112)
+            If gc is below cols
+                Set idx to (scrow plus gr) multiplied by cols plus gc
+            End if
+        End if
+    End if
+    If idx is at least 0 and idx is below cnt and idx is below 512
+        Set sp to (result of bfiles sel ptr) plus idx
+        If result of mem read u8 with (sp) is 0
+            Run bfiles clear sel
+            Run mem write u8 with ((result of bfiles sel ptr) plus idx), 1
+            Run mem write u64 with (tab plus 80), idx
+            Run mem write u64 with (tab plus 88), idx
+            Run bfiles load preview with tab
+        Otherwise if result of mem read u64 with (tab plus 80) is not idx
+            Run mem write u64 with (tab plus 80), idx
+            Run mem write u64 with (tab plus 88), idx
+            Run bfiles load preview with tab
+        End if
+    End if
+End definition
 
 Define bapp files click with slot as whole number and rx as whole number and ry as whole number and w as whole number and h as whole number returning whole number
     Run bfiles ensure init
@@ -2041,6 +2094,7 @@ Define bapp files click with slot as whole number and rx as whole number and ry 
     # Right-click (buttons & 2) inside file area opens Context Menu!
     If result of band with (buttons, 2) is not 0
         If ry is at least 126 and ry is below (h minus 28)
+            Run bfiles context select with tab, rx, ry, w, h
             Run mem write u64 with (b plus 64), 1
             Run mem write u64 with (b plus 72), rx
             Run mem write u64 with (b plus 80), ry
@@ -2360,17 +2414,17 @@ Define bapp files click with slot as whole number and rx as whole number and ry 
         End if
     Otherwise
         # Grid click
-        Set tilew to 116
-        Set tileh to 98
+        Set tilew to 128
+        Set tileh to 112
         Set cols to result of idiv with (mw minus 16, tilew)
         If cols is below 1
             Set cols to 1
         End if
         Set gc to result of idiv with (rx minus mx0 minus 10, tilew)
-        Set gr to result of idiv with (ry minus 114, tileh)
+        Set gr to result of idiv with (ry minus 126, tileh)
         If gc is at least 0 and gc is below cols and gr is at least 0
             Set idx2 to (scrow plus gr) multiplied by cols plus gc
-            If idx2 is below cnt
+            If gc is at least 0 and idx2 is below cnt and rx is below (mx0 plus mw) and ry is below (h minus 28)
                 Set prev sel2 to result of mem read u64 with (tab plus 80)
                 If idx2 is prev sel2
                     Run bfiles action open with tab
