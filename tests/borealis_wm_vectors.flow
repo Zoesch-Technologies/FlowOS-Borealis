@@ -1,0 +1,155 @@
+# Native ARM64 verification vectors for FlowOS 2 Borealis Stage C/D Window Manager
+
+Define bwm draw app content with ctx as whole number and slot as whole number and appid as whole number and x as whole number and y as whole number and w as whole number and h as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
+    # Test stub: fill with a distinct color per appid and draw a string that extends past w to verify clipping
+    Set col to 1118774
+    If appid is 3
+        Set col to 1317436
+    Otherwise if appid is 4
+        Set col to 857128
+    End if
+    Run bui fill alpha rect clip with ctx, x, y, w, h, col, 255, cx0, cy0, cx1, cy1
+    Set d0 to result of bui draw str clip with (ctx, (x plus 12), (y plus 12), 1, "Window clipping verification text that must never bleed outside", 15923199, cx0, cy0, cx1, cy1)
+End definition
+
+Define wm chk with ok as whole number and label as text
+    If ok is 1
+        Run uart puts with "PASS "
+        Run uart putln with label
+    Otherwise
+        Run uart puts with "FAIL "
+        Run uart putln with label
+    End if
+End definition
+
+Define wm eq with a1 as whole number and b1 as whole number and label as text
+    If a1 is b1
+        Run wm chk with 1, label
+    Otherwise
+        Run wm chk with 0, label
+    End if
+End definition
+
+Define kernel main
+    Run pi uart0 init
+
+    # Offscreen 1280x720 ctx at 64 MiB (0x04000000) and wallpaper at 80 MiB (0x05000000)
+    Set fb to 67108864
+    Set wall to 83886080
+    Set ctx to 67000000
+    Run mem write u64 with (ctx plus 0), fb
+    Run mem write u64 with (ctx plus 8), fb
+    Run mem write u64 with (ctx plus 16), 1280
+    Run mem write u64 with (ctx plus 24), 720
+    Run mem write u64 with (ctx plus 32), 5120
+    Run mem write u64 with (ctx plus 40), 5120
+    Run mem write u64 with (ctx plus 56), 0
+
+    # Fill wallpaper buffer with solid aurora blue #0A2044
+    Set wcol to result of gfx rgb with (ctx, 663620)
+    Set py to 0
+    While py is below 720
+        Run arm gfx fill span with (wall plus py multiplied by 5120), 1280, wcol
+        Increase py by 1
+    End while
+
+    # 1. Init & bounds check
+    Run wm eq with (result of bwm init with (1280, 720, wall, 67108864)), 0, "wm init rejects low RAM"
+    Run wm eq with (result of bwm init with (1280, 720, wall, 268435456)), 1, "wm init succeeds at 256MiB"
+
+    # 2. Open 3 overlapping windows (Settings, Notes, Terminal)
+    Set s1 to result of bwm open window with (1, 100, 80, 620, 440)
+    Set s2 to result of bwm open window with (3, 300, 120, 520, 380)
+    Set s3 to result of bwm open window with (4, 500, 160, 480, 340)
+    Run wm eq with s1, 1, "open window 1"
+    Run wm eq with s2, 2, "open window 2"
+    Run wm eq with s3, 3, "open window 3"
+    Set st to result of bwm base
+    Run wm eq with (result of mem read u64 with (st plus 24)), 3, "z_count is 3"
+    Run wm eq with (result of mem read u64 with (st plus 32)), 3, "top window focused"
+
+    # 3. Hit test & click-to-focus z-order raise
+    Run wm eq with (result of bwm hit test window with (520, 200)), 3, "hit test returns topmost overlapping window"
+    Run wm eq with (result of bwm hit test window with (120, 100)), 1, "hit test returns uncovered window 1"
+    Run bwm focus with 1
+    Run wm eq with (result of mem read u64 with (st plus 32)), 1, "click-to-focus raises window 1"
+    Run wm eq with (result of bwm hit test window with (350, 200)), 1, "raised window 1 now wins overlap hit test"
+
+    # 4. Drag by title bar + screen bounds clamp + damage regions
+    Run bwm damage clear
+    Run bwm begin drag with 1, 1, 0, 200, 90
+    Set dm to result of bwm step drag with (260, 10)
+    Run wm eq with dm, 1, "drag step returned 1"
+    Set wp1 to result of bwm slot ptr with (1)
+    Run wm eq with (result of mem read u64 with (wp1 plus 32)), 160, "drag moved x by +60"
+    Run wm eq with (result of mem read u64 with (wp1 plus 40)), 32, "drag clamped y to topbar (32)"
+    Run wm eq with (result of mem read u64 with (st plus 136)), 2, "drag emitted 2 damage rects (old + new)"
+    Run bwm finish drag
+
+    # 5. Resize from bottom-right corner & minimum size clamp
+    Run bwm damage clear
+    Set mask to result of bwm hit resize edges with (2, 820, 500)
+    Run wm eq with mask, 10, "bottom-right corner mask = 2|8 = 10"
+    Run bwm begin drag with 2, 2, 10, 820, 500
+    Set rm to result of bwm step drag with (500, 200)
+    Set wp2 to result of bwm slot ptr with (2)
+    Run wm eq with (result of mem read u64 with (wp2 plus 48)), 420, "resize clamped width to min_w (420)"
+    Run wm eq with (result of mem read u64 with (wp2 plus 56)), 300, "resize clamped height to min_h (300)"
+    Run bwm finish drag
+
+    # 6. Minimize to tray & restore on focus
+    Run bwm minimize with 1
+    Run wm eq with (result of mem read u64 with (wp1 plus 24)), 2, "window 1 minimized"
+    Run wm eq with (result of mem read u64 with (st plus 32)), 3, "focus moved to next top visible window (3)"
+    Run wm eq with (result of bwm hit test window with (180, 50)), 0, "minimized window not hit-tested"
+    Run bwm focus with 1
+    Run wm eq with (result of mem read u64 with (wp1 plus 24)), 1, "window 1 restored from tray"
+    Run wm eq with (result of mem read u64 with (st plus 32)), 1, "restored window 1 focused"
+
+    # 7. Maximize & restore toggle
+    Run bwm toggle maximize with 1
+    Run wm eq with (result of mem read u64 with (wp1 plus 24)), 3, "window 1 maximized"
+    Run wm eq with (result of mem read u64 with (wp1 plus 48)), 1280, "maximized width = screen width"
+    Run bwm toggle maximize with 1
+    Run wm eq with (result of mem read u64 with (wp1 plus 24)), 1, "window 1 unmaximized"
+    Run wm eq with (result of mem read u64 with (wp1 plus 32)), 160, "unmaximized restored x"
+
+    # 8. Alt+Tab cycle focus
+    Run bwm cycle focus
+    Run wm eq with (result of mem read u64 with (st plus 32)), 2, "Alt+Tab cycled to bottom window (2)"
+
+    # 9. Render frame & verify clipping + wallpaper intact outside windows
+    Run bwm damage full
+    Set rf to result of bwm render frame with (ctx, 0)
+    Run wm eq with rf, 1, "render frame drew full frame"
+    # Pixel at (10, 40) is below topbar and outside all windows -> must be exact wallpaper color
+    Set bgpx to result of mem read u32 with (fb plus 40 multiplied by 5120 plus 10 multiplied by 4)
+    Run wm eq with bgpx, wcol, "wallpaper intact outside windows"
+    # Pixel inside window 2 client area must not be wallpaper color
+    Set inpx to result of mem read u32 with (fb plus 200 multiplied by 5120 plus 350 multiplied by 4)
+    If inpx is not wcol
+        Run wm chk with 1, "window interior rendered"
+    Otherwise
+        Run wm chk with 0, "window interior rendered"
+    End if
+
+    # 10. Bounded window limit (max 8) & clean failure on 9th + close
+    Set s4 to result of bwm open window with (2, 120, 100, 440, 320)
+    Set s5 to result of bwm open window with (1, 140, 120, 440, 320)
+    Set s6 to result of bwm open window with (3, 160, 140, 440, 320)
+    Set s7 to result of bwm open window with (4, 180, 160, 440, 320)
+    Set s8 to result of bwm open window with (2, 200, 180, 440, 320)
+    Set s9 to result of bwm open window with (1, 220, 200, 440, 320)
+    Run wm eq with s8, 8, "8th window opened cleanly"
+    Run wm eq with s9, 0, "9th window fails cleanly at limit"
+    Run wm eq with (result of mem read u64 with (st plus 24)), 8, "z_count bounded at 8"
+    Run bwm close with 8
+    Run wm eq with (result of mem read u64 with (st plus 24)), 7, "close decrements z_count to 7"
+    Set s8b to result of bwm open window with (1, 220, 200, 440, 320)
+    Run wm eq with s8b, 8, "freed slot 8 cleanly reused"
+
+    Run uart putln with "BOREALIS_WM_DONE"
+    While 1 is 1
+        Run arm wfi
+    End while
+End definition
