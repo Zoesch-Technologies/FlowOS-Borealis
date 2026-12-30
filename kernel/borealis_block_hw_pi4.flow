@@ -3,7 +3,7 @@
 # Provides verified USB BOT WRITE(10) and SYNCHRONIZE CACHE(10) for validated
 # user partitions, while keeping the existing VaultFS Notes write path intact.
 
-Define bblk usb write sector with xst as whole number and lba as whole number and src as whole number returning whole number
+Define bblk usb write sector body with xst as whole number and lba as whole number and src as whole number returning whole number
     Set st to xst plus 3072
     If result of pi usb storage link present with (xst) is 0 or result of mem read u64 with (st plus 88) is not 1 or result of mem read u64 with (st plus 168) is not 0
         Return 0
@@ -93,7 +93,7 @@ Define bblk usb sense sync unsupported with xst as whole number returning whole 
     Return 0
 End definition
 
-Define bblk usb sync with xst as whole number returning whole number
+Define bblk usb sync body with xst as whole number returning whole number
     Set st to xst plus 3072
     If result of pi usb storage link present with (xst) is 0 or result of mem read u64 with (st plus 88) is not 1 or result of mem read u64 with (st plus 168) is not 0
         Return 0
@@ -171,4 +171,22 @@ Define bblk hw flush with kind as whole number and handle as whole number return
         Return result of bblk usb sync with (handle)
     End if
     Return 1
+End definition
+
+Define bblk usb write sector with xst as whole number and lba as whole number and src as whole number returning whole number
+    If result of pi usb msc try lock with (xst) is 0
+        Return 0
+    End if
+    Set r to result of bblk usb write sector body with (xst, lba, src)
+    Run pi usb msc unlock with xst
+    Return r
+End definition
+
+Define bblk usb sync with xst as whole number returning whole number
+    If result of pi usb msc try lock with (xst) is 0
+        Return 0
+    End if
+    Set r to result of bblk usb sync body with (xst)
+    Run pi usb msc unlock with xst
+    Return r
 End definition

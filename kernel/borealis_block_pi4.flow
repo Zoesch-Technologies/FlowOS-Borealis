@@ -588,3 +588,29 @@ Define bblk scan drive with dev as whole number returning whole number
     End while
     Return nparts
 End definition
+
+# Drop the most recently registered drive and every partition it contributed.
+# Used to leave a non-legacy SD boot drive unregistered.
+Define bblk forget drive with dev as whole number
+    Set b to result of bblk base
+    Set cnt to result of mem read u64 with (b plus 8)
+    If dev is below 0 or dev plus 1 is not cnt
+        Return
+    End if
+    Set pcnt to result of mem read u64 with (b plus 16)
+    Set keep to 0
+    Set i to 0
+    While i is below pcnt
+        Set pp to result of bblk part ptr with (i)
+        If result of mem read u64 with (pp plus 8) is not dev
+            If keep is not i
+                Run bblk copy with (result of bblk part ptr with (keep)), pp, 128
+            End if
+            Increase keep by 1
+        End if
+        Increase i by 1
+    End while
+    Run mem write u64 with (b plus 16), keep
+    Run bblk clear with (result of bblk drv ptr with (dev)), 128
+    Run mem write u64 with (b plus 8), dev
+End definition

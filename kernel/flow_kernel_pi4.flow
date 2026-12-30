@@ -392,6 +392,7 @@ Define kernel main
     # touch the absent SD card or reset the controller used by boot media.
     # Preserve explicit QEMU SD regression path with its existing marker.
     Set full probe to 0
+    Set sd ok to 0
     If result of mem read u32 with (15728640) is 1431127377 and result of mem read u32 with (15728644) is 1414743380
         Set full probe to 1
     End if
@@ -554,11 +555,16 @@ Define kernel main
                         Set udev to result of bblk register drive with (1, fullusb st, ((result of mem read u64 with (fullusb st plus 3072 plus 96)) plus 1), 0, 1, "USB Drive")
                         Set unp to result of bblk scan drive with (udev)
                     End if
-                    # SD boot drive (read-only): lets Files recognise an older two-partition FlowOS drive.
+                    # SD boot drive (read-only), registered ONLY when it is an older two-partition
+                    # FlowOS drive, so Files can say it has no My Files space. A Borealis
+                    # four-partition SD drive is left unregistered, exactly as before.
                     If sd ok is 1
                         Set sdev to result of bblk register drive with (2, emmc st, 4294967295, 1, 0, "SD card")
                         If sdev is at least 0
                             Set snp to result of bblk scan drive with (sdev)
+                            If result of mem read u64 with ((result of bblk drv ptr with (sdev)) plus 120) is not 1
+                                Run bblk forget drive with (sdev)
+                            End if
                         End if
                     End if
                 End if
