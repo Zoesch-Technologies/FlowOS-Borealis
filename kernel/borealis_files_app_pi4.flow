@@ -1481,10 +1481,10 @@ Define bapp files draw with ctx as whole number and slot as whole number and x a
         Return
     End if
 
-    # Left Sidebar (180px wide, 132px in small windows)
+    # Left Sidebar (180px wide, 168px in small windows)
     Set sbw to 180
     If w is below 620
-        Set sbw to 132
+        Set sbw to 168
     End if
     Run bui fill alpha rect clip with ctx, x, by0, sbw, bh, csb, 255, cx0, cy0, cx1, cy1
     Run bui fill alpha rect clip with ctx, (x plus sbw), by0, 1, bh, 7905490, 48, cx0, cy0, cx1, cy1
@@ -1522,11 +1522,11 @@ Define bapp files draw with ctx as whole number and slot as whole number and x a
         Increase sy by 28
         # Free space text + usage bar
         Set freex to x plus 14
-        Set freeend to result of bfiles draw size str with (ctx, freex, (sy plus 2), fre b, ct3, cx0, cy0, (x plus sbw minus 6), cy1)
-        Set df2 to result of bui draw str clip with (ctx, freeend, (sy plus 2), 0, " free", ct3, cx0, cy0, (x plus sbw minus 6), cy1)
+        Set freeend to result of bfiles draw size str with (ctx, freex, (sy), fre b, ct3, cx0, cy0, (x plus sbw minus 6), cy1)
+        Set df2 to result of bui draw str clip with (ctx, freeend, sy, 0, " free", ct3, cx0, cy0, (x plus sbw minus 6), cy1)
         Increase sy by 16
         Set barw to sbw minus 24
-        Set bar line to sy plus 4
+        Set bar line to sy plus 6
         Run bui fill alpha rect clip with ctx, (x plus 12), bar line, barw, 4, ccard, 255, cx0, cy0, cx1, cy1
         If tot c is greater than 0
             Set usedw to result of idiv with ((tot c minus fre c) multiplied by barw, tot c)
@@ -1767,14 +1767,14 @@ Define bapp files draw with ctx as whole number and slot as whole number and x a
                 If result of mem read u64 with (srec plus 16) is greater than plen
                     Set pmore to 1
                 End if
-                If pmore is 1 and by0 plus 280 is at most (by0 plus bh)
-                    Set dmore to result of bui draw str clip with (ctx, (dx0 plus 22), (by0 plus 258), 0, "... More in file", ct3, cx0, cy0, (dx0 plus pw det minus 10), cy1)
+                If pmore is 1 and by0 plus 284 is at most (by0 plus bh)
+                    Set dmore to result of bui draw str clip with (ctx, (dx0 plus 22), (by0 plus 262), 0, "... More in file", ct3, cx0, cy0, (dx0 plus pw det minus 10), cy1)
                 End if
             End if
             # Metadata & Open button
             Set my meta to by0 plus 262
             If sic is 32 and plen is greater than 0
-                Set my meta to by0 plus 284
+                Set my meta to by0 plus 292
             End if
             If my meta plus 70 is at most (by0 plus bh)
                 Set dms to result of bui draw str clip with (ctx, (dx0 plus 14), my meta, 0, "Size", ct3, cx0, cy0, (dx0 plus pw det), cy1)
@@ -2237,7 +2237,7 @@ Define bapp files click with slot as whole number and rx as whole number and ry 
     # 4. Left Sidebar clicks
     Set sbw to 180
     If w is below 620
-        Set sbw to 132
+        Set sbw to 168
     End if
     If rx is below sbw and ry is at least 116 and ry is below (h minus 28)
         Set sly to ry minus 144
@@ -2282,7 +2282,7 @@ Define bapp files click with slot as whole number and rx as whole number and ry 
         Set oprec to result of bfiles selected rec with (tab)
         If oprec is not 0
             If result of bfiles icon rec with (oprec) is 32 and result of mem read u64 with (b plus 200) is greater than 0
-                Set openry to openry plus 22
+                Set openry to openry plus 30
             End if
         End if
         If ry is at least openry and ry is below (openry plus 28)

@@ -237,7 +237,7 @@ Define bapp settings storage draw with ctx as whole number and px as whole numbe
             Set pdesc to result of bapp storage part desc with (i plus 1)
             Set ig to result of bui draw str clip with (ctx, (px plus 18), (rowy plus 14), f2, pname, (result of bwm col with (0)), cx0, cy0, inneredge, bottomedge)
             Set ig to result of bui draw str clip with (ctx, (px plus 18), (rowy plus 46), f1, pdesc, (result of bwm col with (1)), cx0, cy0, inneredge, bottomedge)
-            Set sizex to px plus pw minus 150
+            Set sizex to px plus pw minus 168
             If pw is below 480
                 Set sizex to px plus pw minus 110
             End if
