@@ -2,10 +2,10 @@
 # Uses borealis_block_pi4.flow partition I/O. Always read-only for Boot,
 # Recovery, and FAT32 volumes. Supports full UCS-2/UTF-16LE LFN reconstruction
 # with SFN checksum verification, 8.3 fallback, multi-cluster dirs & paging.
-# State arena: 0x03908000 (59801600), 32 KiB (4 volumes x 8 KiB).
+# State arena: 0x039D0000 (60620800), 32 KiB (4 volumes x 8 KiB).
 
 Define fat32l base returning whole number
-    Return 59801600
+    Return 60620800
 End definition
 
 Define fat32l vol ptr with fid as whole number returning whole number

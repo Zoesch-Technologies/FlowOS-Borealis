@@ -545,13 +545,8 @@ Define kernel main
                 Run exfat init
                 Run fat32l init
                 Run fops init
-                # Test-only RAM disk descriptor at 0x039F0000 (magic 0x4246545354303031 = "BFTST001", off in release)
-                If result of mem read u32 with (60751872) is 1111905364
-                    Set tdev to result of bblk register drive with (3, (result of mem read u64 with (60751880)), (result of mem read u64 with (60751888)), 0, 0, "TestDisk")
-                    Set tnp to result of bblk scan drive with (tdev)
-                    Run uart puts with "[FLOW-PI4] BFILES_TEST_DISK_PARTS="
-                    Run uart put dec with tnp
-                    Run uart putln with ""
+                If result of bblk attach test disk is 1
+                    Set tnp to 1
                 Otherwise
                     If result of pi usb storage link present with (fullusb st) is 1 and result of mem read u64 with (fullusb st plus 3072 plus 88) is 1
                         Set udev to result of bblk register drive with (1, fullusb st, ((result of mem read u64 with (fullusb st plus 3072 plus 96)) plus 1), 0, 1, "USB Drive")

@@ -1,0 +1,4 @@
+# Release build stub: no RAM test drive or simulated storage in release kernels.
+Define bblk attach test disk returning whole number
+    Return 0
+End definition

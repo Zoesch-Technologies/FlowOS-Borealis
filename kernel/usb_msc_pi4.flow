@@ -687,6 +687,26 @@ Define pi usb disk open with xst as whole number returning whole number
     Return 1
 End definition
 
+# Single USB MSC transaction serialization guard (shared by Notes, Files, expansion, overview)
+Define pi usb msc try lock with xst as whole number returning whole number
+    If xst is 0
+        Return 0
+    End if
+    Set lk to xst plus 3072 plus 120
+    If result of mem read u64 with (lk) is not 0
+        Return 0
+    End if
+    Run mem write u64 with lk, 1
+    Return 1
+End definition
+
+Define pi usb msc unlock with xst as whole number
+    If xst is 0
+        Return
+    End if
+    Run mem write u64 with (xst plus 3072 plus 120), 0
+End definition
+
 Define pi usb disk read sector with xst as whole number and lba as whole number and dst as whole number returning whole number
     Set st to xst plus 3072
     If result of pi usb storage link present with (xst) is 0 or result of mem read u64 with (st plus 88) is not 1 or lba is below 0 or lba is greater than result of mem read u64 with (st plus 96) or dst is 0

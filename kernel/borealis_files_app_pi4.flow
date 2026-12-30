@@ -48,12 +48,7 @@ End definition
 # --- Shared Theme Colours (Dark & Light mode aware) ---
 
 Define bfiles theme light returning whole number
-    # Reads theme flag at bwm_base + 248 (0=dark, 1=light) if UI worker sets it
-    Set st to result of bwm base
-    If result of mem read u64 with (st plus 248) is 1
-        Return 1
-    End if
-    Return 0
+    Return result of bwm theme get
 End definition
 
 Define bfiles col with token as whole number returning whole number
@@ -2276,7 +2271,7 @@ Define bapp files key with slot as whole number and ch as whole number returning
     # Navigation & shortcuts
     Set cnt to result of mem read u64 with (tab plus 144)
     Set sel to result of mem read u64 with (tab plus 80)
-    If ch is 243
+    If ch is 243 or ch is 17
         # Arrow Up
         If sel is greater than 0
             Run bfiles clear sel
@@ -2289,7 +2284,7 @@ Define bapp files key with slot as whole number and ch as whole number returning
             Run bfiles load preview with tab
             Return 1
         End if
-    Otherwise if ch is 244
+    Otherwise if ch is 244 or ch is 20
         # Arrow Down
         If sel plus 1 is below cnt
             Run bfiles clear sel

@@ -1,0 +1,151 @@
+# FlowOS 2 Borealis Shared Theme Colour Table & Text Scale (Stage 2)
+# Single source of truth for Dark (0) and Light (1) mode tokens per design-spec.md.
+# Theme and text size live in WM header (st+336, st+344) and last until restart.
+
+Define bwm theme get returning whole number
+    Return result of mem read u64 with ((result of bwm base) plus 336)
+End definition
+
+Define bwm theme apply with mode as whole number
+    Set m to 0
+    If mode is not 0
+        Set m to 1
+    End if
+    Run mem write u64 with ((result of bwm base) plus 336), m
+    Run bwm damage full
+End definition
+
+Define bwm font scale get returning whole number
+    Return result of mem read u64 with ((result of bwm base) plus 344)
+End definition
+
+Define bwm font scale apply with sc as whole number
+    Set v to 0
+    If sc is not 0
+        Set v to 1
+    End if
+    Run mem write u64 with ((result of bwm base) plus 344), v
+    Run bwm damage full
+End definition
+
+Define bwm font face with base face as whole number returning whole number
+    If result of bwm font scale get is 0
+        Return base face
+    End if
+    # Large text size scales body/caption/heading up one clean packed face step
+    If base face is 0
+        Return 1
+    Otherwise if base face is 1
+        Return 2
+    Otherwise if base face is 2
+        Return 3
+    Otherwise if base face is 5
+        Return 6
+    End if
+    Return base face
+End definition
+
+# Shared colour tokens (0..19) for Dark (0) and Light (1) mode
+Define bwm col with tok as whole number returning whole number
+    Set lt to result of bwm theme get
+    If lt is 0
+        If tok is 0
+            Return 15923199
+        Otherwise if tok is 1
+            Return 11913181
+        Otherwise if tok is 2
+            Return 9414340
+        Otherwise if tok is 3
+            Return 528936
+        Otherwise if tok is 4
+            Return 925242
+        Otherwise if tok is 5
+            Return 726574
+        Otherwise if tok is 6
+            Return 793398
+        Otherwise if tok is 7
+            Return 1057860
+        Otherwise if tok is 8
+            Return 7905490
+        Otherwise if tok is 9
+            Return 4182254
+        Otherwise if tok is 10
+            Return 1405082
+        Otherwise if tok is 11
+            Return 5028060
+        Otherwise if tok is 12
+            Return 1321290
+        Otherwise if tok is 13
+            Return 3822452
+        Otherwise if tok is 14
+            Return 6024129
+        Otherwise if tok is 15
+            Return 16761963
+        Otherwise if tok is 16
+            Return 16739194
+        Otherwise if tok is 17
+            Return 265004
+        Otherwise if tok is 18
+            Return 792626
+        Otherwise if tok is 19
+            Return 594987
+        End if
+        Return 15923199
+    End if
+    # Light mode tokens (design-spec.md)
+    If tok is 0
+        Return 924464
+    Otherwise if tok is 1
+        Return 4084336
+    Otherwise if tok is 2
+        Return 5926540
+    Otherwise if tok is 3
+        Return 16317439
+    Otherwise if tok is 4
+        Return 15660283
+    Otherwise if tok is 5
+        Return 15265526
+    Otherwise if tok is 6
+        Return 16777215
+    Otherwise if tok is 7
+        Return 15725818
+    Otherwise if tok is 8
+        Return 9151428
+    Otherwise if tok is 9
+        Return 688035
+    Otherwise if tok is 10
+        Return 949926
+    Otherwise if tok is 11
+        Return 682378
+    Otherwise if tok is 12
+        Return 15266040
+    Otherwise if tok is 13
+        Return 11847388
+    Otherwise if tok is 14
+        Return 952934
+    Otherwise if tok is 15
+        Return 11035914
+    Otherwise if tok is 16
+        Return 13120074
+    Otherwise if tok is 17
+        Return 16054527
+    Otherwise if tok is 18
+        Return 16186111
+    Otherwise if tok is 19
+        Return 15594490
+    End if
+    Return 924464
+End definition
+
+# Icon helper: adds a subtle dark contrast edge behind white/silver icons (FlowWord=11, Trash=12) in Light mode
+Define bwm draw icon themed clip with ctx as whole number and x as whole number and y as whole number and icon id as whole number and sz as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number returning whole number
+    If result of bwm theme get is 1 and (icon id is 11 or icon id is 12)
+        Set rad to 8
+        If sz is at least 40
+            Set rad to 12
+        End if
+        Run bwm fill rrect clip with ctx, (x minus 2), (y minus 2), (sz plus 4), (sz plus 4), rad, 1978960, 48, cx0, cy0, cx1, cy1
+        Run bwm border rrect clip with ctx, (x minus 2), (y minus 2), (sz plus 4), (sz plus 4), rad, 1978960, 96, cx0, cy0, cx1, cy1
+    End if
+    Return result of bui draw icon clip with (ctx, x, y, icon id, sz, cx0, cy0, cx1, cy1)
+End definition

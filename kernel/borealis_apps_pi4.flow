@@ -17,9 +17,9 @@ Define bapp settings draw with ctx as whole number and slot as whole number and 
         Set sbw to 176
     End if
     # Left sidebar (#0A1730) + 1px divider
-    Run bui fill alpha rect clip with ctx, x, y, sbw, h, 661296, 255, cx0, cy0, cx1, cy1
+    Run bui fill alpha rect clip with ctx, x, y, sbw, h, (result of bwm col with (19)), 255, cx0, cy0, cx1, cy1
     Run bui fill alpha rect clip with ctx, (x plus sbw), y, 1, h, 7905490, 48, cx0, cy0, cx1, cy1
-    Set d0 to result of bui draw str clip with (ctx, (x plus 18), (y plus 16), 3, "Settings", 15923199, cx0, cy0, (x plus sbw minus 8), cy1)
+    Set d0 to result of bui draw str clip with (ctx, (x plus 18), (y plus 16), 3, "Settings", (result of bwm col with (0)), cx0, cy0, (result of bui comp min2 with ((x plus sbw minus 8), cx1)), cy1)
 
     Set iy to y plus 60
     Run bui comp sidebar row with ctx, (x plus 8), iy, (sbw minus 16), 38, 20, "Wi-Fi", (result of bapp eq with (tab, 0)), cx0, cy0, cx1, cy1
@@ -40,8 +40,8 @@ Define bapp settings draw with ctx as whole number and slot as whole number and 
 
     If tab is 0
         # --- Wi-Fi ---
-        Set d1 to result of bui draw str clip with (ctx, px, (y plus 18), 3, "Wi-Fi", 15923199, cx0, cy0, cx1, cy1)
-        Set d2 to result of bui draw str clip with (ctx, px, (y plus 50), 0, "Choose a wireless network or run a scan.", 9414340, cx0, cy0, cx1, cy1)
+        Set d1 to result of bui draw str clip with (ctx, px, (y plus 18), 3, "Wi-Fi", (result of bwm col with (0)), cx0, cy0, cx1, cy1)
+        Set d2 to result of bui draw str clip with (ctx, px, (y plus 50), 0, "Choose a wireless network or run a scan.", (result of bwm col with (2)), cx0, cy0, cx1, cy1)
         Run bui comp card with ctx, px, (y plus 82), pw, 128, "Wireless status", cx0, cy0, cx1, cy1
         Set wlink to 0
         Set wstage to 0
@@ -49,7 +49,7 @@ Define bapp settings draw with ctx as whole number and slot as whole number and 
             Set wlink to result of mem read u64 with (wifi st plus 56)
             Set wstage to result of mem read u64 with (wifi st plus 104)
         End if
-        Set wlbl to "Radio not detected"
+        Set wlbl to "Wi-Fi is not ready yet"
         Set wbadge to "Unavailable"
         Set wbcol to 9414340
         If wlink is 3
@@ -65,7 +65,7 @@ Define bapp settings draw with ctx as whole number and slot as whole number and 
             Set wbadge to "Not ready"
             Set wbcol to 16761963
         End if
-        Run bui comp listrow with ctx, (px plus 16), (y plus 130), (pw minus 32), 62, wlbl, "Details in Advanced > Diagnostics", wbadge, wbcol, 0, cx0, cy0, cx1, cy1
+        Run bui comp listrow with ctx, (px plus 16), (y plus 130), (pw minus 32), 62, wlbl, "Check Advanced > Diagnostics or use Ethernet.", wbadge, wbcol, 0, cx0, cy0, cx1, cy1
 
         # Networks card
         Run bui comp card with ctx, px, (y plus 226), pw, (h minus 246), "Available networks", cx0, cy0, cx1, cy1
@@ -84,27 +84,27 @@ Define bapp settings draw with ctx as whole number and slot as whole number and 
             Set scount to result of mem read u64 with (scan st plus 8)
         End if
         If scount is at most 0
-            Set d3 to result of bui draw str clip with (ctx, (px plus 18), (y plus 286), 1, "No networks scanned yet.", 9414340, cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
+            Set d3 to result of bui draw str clip with (ctx, (px plus 18), (y plus 286), 1, "Click Scan to look for nearby wireless networks, or connect with Ethernet.", (result of bwm col with (2)), cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
         Otherwise
-            Set d4 to result of bui draw str clip with (ctx, (px plus 18), (y plus 286), 1, "Networks found: ", 11913181, cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
-            Set d5 to result of bui draw dec clip with (ctx, d4, (y plus 286), 1, scount, 15923199, cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
+            Set d4 to result of bui draw str clip with (ctx, (px plus 18), (y plus 286), 1, "Networks found: ", (result of bwm col with (1)), cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
+            Set d5 to result of bui draw dec clip with (ctx, d4, (y plus 286), 1, scount, (result of bwm col with (0)), cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
         End if
     Otherwise if tab is 1
         # --- Ethernet ---
-        Set d1 to result of bui draw str clip with (ctx, px, (y plus 18), 3, "Ethernet", 15923199, cx0, cy0, cx1, cy1)
+        Set d1 to result of bui draw str clip with (ctx, px, (y plus 18), 3, "Ethernet", (result of bwm col with (0)), cx0, cy0, cx1, cy1)
         Run bui comp card with ctx, px, (y plus 72), pw, 150, "Wired adapter (GENET v5)", cx0, cy0, cx1, cy1
         Set elink to 0
         If eth st is not 0
             Set elink to result of mem read u64 with (eth st)
         End if
         If elink is 1
-            Run bui comp listrow with ctx, (px plus 16), (y plus 122), (pw minus 32), 62, "Wired Ethernet", "Broadcom GENET v5 detected", "Active", 6024129, 0, cx0, cy0, cx1, cy1
+            Run bui comp listrow with ctx, (px plus 16), (y plus 122), (pw minus 32), 62, "Wired Ethernet", "Broadcom GENET v5 detected", "Active", (result of bwm col with (14)), 0, cx0, cy0, cx1, cy1
         Otherwise
             Run bui comp listrow with ctx, (px plus 16), (y plus 122), (pw minus 32), 62, "Wired Ethernet", "No wired link detected", "Disconnected", 9414340, 0, cx0, cy0, cx1, cy1
         End if
     Otherwise if tab is 2
         # --- Sound ---
-        Set d1 to result of bui draw str clip with (ctx, px, (y plus 18), 3, "Sound", 15923199, cx0, cy0, cx1, cy1)
+        Set d1 to result of bui draw str clip with (ctx, px, (y plus 18), 3, "Sound", (result of bwm col with (0)), cx0, cy0, cx1, cy1)
         Run bui comp card with ctx, px, (y plus 72), pw, 176, "HDMI Output", cx0, cy0, cx1, cy1
         Set ast to result of pi audio status with (arm mem)
         Set albl to "HDMI audio idle"
@@ -115,27 +115,45 @@ Define bapp settings draw with ctx as whole number and slot as whole number and 
         Otherwise if ast is 17
             Set albl to "Audio unavailable on this display"
         End if
-        Set d2 to result of bui draw str clip with (ctx, (px plus 18), (y plus 124), 1, albl, 11913181, cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
+        Set d2 to result of bui draw str clip with (ctx, (px plus 18), (y plus 124), 1, albl, (result of bwm col with (1)), cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
         Run bui comp button with ctx, (px plus 18), (y plus 162), 230, 38, "Test startup sound", 1, cx0, cy0, cx1, cy1
         # Volume card (honestly disabled: no hardware gain control yet)
         Run bui comp card with ctx, px, (y plus 264), pw, 116, "Output volume (unavailable)", cx0, cy0, cx1, cy1
         Run bui comp slider with ctx, (px plus 18), (y plus 314), (pw minus 100), 62, 0, cx0, cy0, cx1, cy1
-        Set d3 to result of bui draw str clip with (ctx, (px plus pw minus 68), (y plus 312), 0, "N/A", 9414340, cx0, cy0, (result of bui comp min2 with ((px plus pw minus 12), cx1)), cy1)
+        Set d3 to result of bui draw str clip with (ctx, (px plus pw minus 68), (y plus 312), 0, "N/A", (result of bwm col with (2)), cx0, cy0, (result of bui comp min2 with ((px plus pw minus 12), cx1)), cy1)
     Otherwise if tab is 3
-        # --- Display ---
-        Set d1 to result of bui draw str clip with (ctx, px, (y plus 18), 3, "Display", 15923199, cx0, cy0, cx1, cy1)
-        Run bui comp card with ctx, px, (y plus 72), pw, 180, "Active monitor", cx0, cy0, cx1, cy1
+        Set d0 to result of bui draw str clip with (ctx, px, (y plus 20), 4, "Display", (result of bwm col with (0)), cx0, cy0, (result of bui comp min2 with ((px plus pw), cx1)), cy1)
+        Set d1 to result of bui draw str clip with (ctx, px, (y plus 60), 0, "Resolution, appearance, and text size.", (result of bwm col with (2)), cx0, cy0, (result of bui comp min2 with ((px plus pw), cx1)), cy1)
+        Run bui comp card with ctx, px, (y plus 96), pw, 120, "Active display", cx0, cy0, cx1, cy1
         Set sw to result of mem read u64 with (ctx plus 16)
         Set sh to result of mem read u64 with (ctx plus 24)
-        Set nx to result of bui draw str clip with (ctx, (px plus 18), (y plus 124), 1, "Resolution: ", 11913181, cx0, cy0, cx1, cy1)
-        Set nx to result of bui draw dec clip with (ctx, nx, (y plus 124), 2, sw, 15923199, cx0, cy0, cx1, cy1)
-        Set nx to result of bui draw str clip with (ctx, nx, (y plus 124), 1, " x ", 11913181, cx0, cy0, cx1, cy1)
-        Set nx to result of bui draw dec clip with (ctx, nx, (y plus 124), 2, sh, 15923199, cx0, cy0, cx1, cy1)
-        Set d2 to result of bui draw str clip with (ctx, (px plus 18), (y plus 160), 1, "Color depth: 32-bit native framebuffer", 11913181, cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
-        Set d3 to result of bui draw str clip with (ctx, (px plus 18), (y plus 196), 0, "Theme: Dark Aurora (Borealis Sans)", 9414340, cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
+        Set nx to result of bui draw str clip with (ctx, (px plus 18), (y plus 146), 1, "Resolution: ", (result of bwm col with (1)), cx0, cy0, (result of bui comp min2 with ((px plus pw), cx1)), cy1)
+        Set nx to result of bui draw dec clip with (ctx, nx, (y plus 146), 2, sw, (result of bwm col with (0)), cx0, cy0, (result of bui comp min2 with ((px plus pw), cx1)), cy1)
+        Set nx to result of bui draw str clip with (ctx, nx, (y plus 146), 2, " x ", (result of bwm col with (0)), cx0, cy0, (result of bui comp min2 with ((px plus pw), cx1)), cy1)
+        Set nx to result of bui draw dec clip with (ctx, nx, (y plus 146), 2, sh, (result of bwm col with (0)), cx0, cy0, (result of bui comp min2 with ((px plus pw), cx1)), cy1)
+        Run bui comp card with ctx, px, (y plus 232), pw, 198, "Appearance and text size", cx0, cy0, cx1, cy1
+        Set d2 to result of bui draw str clip with (ctx, (px plus 18), (y plus 282), 1, "Theme", (result of bwm col with (0)), cx0, cy0, (result of bui comp min2 with ((px plus pw), cx1)), cy1)
+        Set dks to 1
+        Set lts to 0
+        If result of bwm theme get is 1
+            Set dks to 0
+            Set lts to 1
+        End if
+        Run bui comp button with ctx, (px plus pw minus 236), (y plus 276), 104, 34, "Dark", dks, cx0, cy0, cx1, cy1
+        Run bui comp button with ctx, (px plus pw minus 122), (y plus 276), 104, 34, "Light", lts, cx0, cy0, cx1, cy1
+        Set d3 to result of bui draw str clip with (ctx, (px plus 18), (y plus 336), 1, "Text size", (result of bwm col with (0)), cx0, cy0, (result of bui comp min2 with ((px plus pw), cx1)), cy1)
+        Set ts0 to 1
+        Set ts1 to 0
+        If result of bwm font scale get is 1
+            Set ts0 to 0
+            Set ts1 to 1
+        End if
+        Run bui comp button with ctx, (px plus pw minus 236), (y plus 330), 104, 34, "Default", ts0, cx0, cy0, cx1, cy1
+        Run bui comp button with ctx, (px plus pw minus 122), (y plus 330), 104, 34, "Large", ts1, cx0, cy0, cx1, cy1
+        Set d4 to result of bui draw str clip with (ctx, (px plus 18), (y plus 388), 0, "Theme and text size apply immediately and last until restart.", (result of bwm col with (2)), cx0, cy0, (result of bui comp min2 with ((px plus pw minus 16), cx1)), cy1)
     Otherwise if tab is 4
         # --- USB devices ---
-        Set d1 to result of bui draw str clip with (ctx, px, (y plus 18), 3, "USB devices", 15923199, cx0, cy0, cx1, cy1)
+        Set d1 to result of bui draw str clip with (ctx, px, (y plus 18), 3, "USB devices", (result of bwm col with (0)), cx0, cy0, cx1, cy1)
         Run bui comp card with ctx, px, (y plus 72), pw, 184, "Connected peripherals", cx0, cy0, cx1, cy1
         Set usbst to result of bss addr plus 24992
         Set uready to result of mem read u64 with (usbst)
@@ -145,53 +163,53 @@ Define bapp settings draw with ctx as whole number and slot as whole number and 
         If uready is 1
             Set ulbl to "VL805 xHCI USB controller active"
         End if
-        Set d2 to result of bui draw str clip with (ctx, (px plus 18), (y plus 124), 1, ulbl, 15923199, cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
-        Set nx to result of bui draw str clip with (ctx, (px plus 18), (y plus 162), 1, "Keyboards detected: ", 11913181, cx0, cy0, cx1, cy1)
-        Set nx to result of bui draw dec clip with (ctx, nx, (y plus 162), 2, kbds, 15923199, cx0, cy0, cx1, cy1)
-        Set nx to result of bui draw str clip with (ctx, (px plus 18), (y plus 196), 1, "Mice detected: ", 11913181, cx0, cy0, cx1, cy1)
-        Set nx to result of bui draw dec clip with (ctx, nx, (y plus 196), 2, mice, 15923199, cx0, cy0, cx1, cy1)
+        Set d2 to result of bui draw str clip with (ctx, (px plus 18), (y plus 124), 1, ulbl, (result of bwm col with (0)), cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
+        Set nx to result of bui draw str clip with (ctx, (px plus 18), (y plus 162), 1, "Keyboards detected: ", (result of bwm col with (1)), cx0, cy0, cx1, cy1)
+        Set nx to result of bui draw dec clip with (ctx, nx, (y plus 162), 2, kbds, (result of bwm col with (0)), cx0, cy0, cx1, cy1)
+        Set nx to result of bui draw str clip with (ctx, (px plus 18), (y plus 196), 1, "Mice detected: ", (result of bwm col with (1)), cx0, cy0, cx1, cy1)
+        Set nx to result of bui draw dec clip with (ctx, nx, (y plus 196), 2, mice, (result of bwm col with (0)), cx0, cy0, cx1, cy1)
     Otherwise if tab is 5
         # --- About (everyday user-facing info only, NO technical stats) ---
-        Set d1 to result of bui draw str clip with (ctx, px, (y plus 18), 3, "About FlowOS", 15923199, cx0, cy0, cx1, cy1)
+        Set d1 to result of bui draw str clip with (ctx, px, (y plus 18), 3, "About FlowOS", (result of bwm col with (0)), cx0, cy0, cx1, cy1)
         Run bui comp card with ctx, px, (y plus 72), pw, 224, "FlowOS 2 Borealis", cx0, cy0, cx1, cy1
-        Set d2 to result of bui draw str clip with (ctx, (px plus 18), (y plus 124), 1, "Device: Raspberry Pi 4 Model B", 15923199, cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
-        Set nx to result of bui draw str clip with (ctx, (px plus 18), (y plus 160), 1, "Memory: ", 11913181, cx0, cy0, cx1, cy1)
-        Set nx to result of bui draw dec clip with (ctx, nx, (y plus 160), 2, (result of idiv with (arm mem, 1048576)), 15923199, cx0, cy0, cx1, cy1)
-        Set nx to result of bui draw str clip with (ctx, nx, (y plus 160), 1, " MiB ARM RAM", 11913181, cx0, cy0, cx1, cy1)
-        Set d3 to result of bui draw str clip with (ctx, (px plus 18), (y plus 196), 1, "Stage 1 UI development build", 11913181, cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
-        Set d4 to result of bui draw str clip with (ctx, (px plus 18), (y plus 234), 0, "MIT License - Lucas John Zoesch", 9414340, cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
+        Set d2 to result of bui draw str clip with (ctx, (px plus 18), (y plus 124), 1, "Device: Raspberry Pi 4 Model B", (result of bwm col with (0)), cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
+        Set nx to result of bui draw str clip with (ctx, (px plus 18), (y plus 160), 1, "Memory: ", (result of bwm col with (1)), cx0, cy0, cx1, cy1)
+        Set nx to result of bui draw dec clip with (ctx, nx, (y plus 160), 2, (result of idiv with (arm mem, 1048576)), (result of bwm col with (0)), cx0, cy0, cx1, cy1)
+        Set nx to result of bui draw str clip with (ctx, nx, (y plus 160), 1, " MiB ARM RAM", (result of bwm col with (1)), cx0, cy0, cx1, cy1)
+        Set d3 to result of bui draw str clip with (ctx, (px plus 18), (y plus 196), 1, "Stage 1 UI development build", (result of bwm col with (1)), cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
+        Set d4 to result of bui draw str clip with (ctx, (px plus 18), (y plus 234), 0, "MIT License - Lucas John Zoesch", (result of bwm col with (2)), cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
     Otherwise
         # --- Advanced > Diagnostics (ALL technical details & live WM timings live ONLY here) ---
-        Set d1 to result of bui draw str clip with (ctx, px, (y plus 18), 3, "Advanced > Diagnostics", 15923199, cx0, cy0, cx1, cy1)
+        Set d1 to result of bui draw str clip with (ctx, px, (y plus 18), 3, "Advanced > Diagnostics", (result of bwm col with (0)), cx0, cy0, cx1, cy1)
         Run bui comp card with ctx, px, (y plus 72), pw, 168, "Window Manager & Compositor Timing", cx0, cy0, cx1, cy1
-        Set nx to result of bui draw str clip with (ctx, (px plus 18), (y plus 120), 6, "Last frame (us): ", 11913181, cx0, cy0, cx1, cy1)
-        Set nx to result of bui draw dec clip with (ctx, nx, (y plus 120), 6, (result of mem read u64 with (st plus 152)), 6024129, cx0, cy0, cx1, cy1)
-        Set nx to result of bui draw str clip with (ctx, (px plus 18), (y plus 148), 6, "Last drag  (us): ", 11913181, cx0, cy0, cx1, cy1)
-        Set nx to result of bui draw dec clip with (ctx, nx, (y plus 148), 6, (result of mem read u64 with (st plus 160)), 6024129, cx0, cy0, cx1, cy1)
-        Set nx to result of bui draw str clip with (ctx, (px plus 18), (y plus 176), 6, "Max frame  (us): ", 11913181, cx0, cy0, cx1, cy1)
-        Set nx to result of bui draw dec clip with (ctx, nx, (y plus 176), 6, (result of mem read u64 with (st plus 168)), 15923199, cx0, cy0, cx1, cy1)
-        Set nx to result of bui draw str clip with (ctx, (px plus 18), (y plus 204), 6, "Frames / Drags / Open: ", 11913181, cx0, cy0, cx1, cy1)
-        Set nx to result of bui draw dec clip with (ctx, nx, (y plus 204), 6, (result of mem read u64 with (st plus 176)), 15923199, cx0, cy0, cx1, cy1)
-        Set nx to result of bui draw str clip with (ctx, nx, (y plus 204), 6, " / ", 9414340, cx0, cy0, cx1, cy1)
-        Set nx to result of bui draw dec clip with (ctx, nx, (y plus 204), 6, (result of mem read u64 with (st plus 184)), 15923199, cx0, cy0, cx1, cy1)
-        Set nx to result of bui draw str clip with (ctx, nx, (y plus 204), 6, " / ", 9414340, cx0, cy0, cx1, cy1)
+        Set nx to result of bui draw str clip with (ctx, (px plus 18), (y plus 120), 6, "Last frame (us): ", (result of bwm col with (1)), cx0, cy0, cx1, cy1)
+        Set nx to result of bui draw dec clip with (ctx, nx, (y plus 120), 6, (result of mem read u64 with (st plus 152)), (result of bwm col with (14)), cx0, cy0, cx1, cy1)
+        Set nx to result of bui draw str clip with (ctx, (px plus 18), (y plus 148), 6, "Last drag  (us): ", (result of bwm col with (1)), cx0, cy0, cx1, cy1)
+        Set nx to result of bui draw dec clip with (ctx, nx, (y plus 148), 6, (result of mem read u64 with (st plus 160)), (result of bwm col with (14)), cx0, cy0, cx1, cy1)
+        Set nx to result of bui draw str clip with (ctx, (px plus 18), (y plus 176), 6, "Max frame  (us): ", (result of bwm col with (1)), cx0, cy0, cx1, cy1)
+        Set nx to result of bui draw dec clip with (ctx, nx, (y plus 176), 6, (result of mem read u64 with (st plus 168)), (result of bwm col with (0)), cx0, cy0, cx1, cy1)
+        Set nx to result of bui draw str clip with (ctx, (px plus 18), (y plus 204), 6, "Frames / Drags / Open: ", (result of bwm col with (1)), cx0, cy0, cx1, cy1)
+        Set nx to result of bui draw dec clip with (ctx, nx, (y plus 204), 6, (result of mem read u64 with (st plus 176)), (result of bwm col with (0)), cx0, cy0, cx1, cy1)
+        Set nx to result of bui draw str clip with (ctx, nx, (y plus 204), 6, " / ", (result of bwm col with (2)), cx0, cy0, cx1, cy1)
+        Set nx to result of bui draw dec clip with (ctx, nx, (y plus 204), 6, (result of mem read u64 with (st plus 184)), (result of bwm col with (0)), cx0, cy0, cx1, cy1)
+        Set nx to result of bui draw str clip with (ctx, nx, (y plus 204), 6, " / ", (result of bwm col with (2)), cx0, cy0, cx1, cy1)
         Set nx to result of bui draw dec clip with (ctx, nx, (y plus 204), 6, (result of mem read u64 with (st plus 24)), 4182254, cx0, cy0, cx1, cy1)
 
         Run bui comp card with ctx, px, (y plus 254), pw, 152, "Hardware & Subsystem Telemetry", cx0, cy0, cx1, cy1
         Set sctlr to result of arm sctlr read
         Set mmuon to result of band with (sctlr, 1)
-        Set nx to result of bui draw str clip with (ctx, (px plus 18), (y plus 302), 6, "MMU/Cache enabled: ", 11913181, cx0, cy0, cx1, cy1)
-        Set nx to result of bui draw dec clip with (ctx, nx, (y plus 302), 6, mmuon, 15923199, cx0, cy0, cx1, cy1)
+        Set nx to result of bui draw str clip with (ctx, (px plus 18), (y plus 302), 6, "MMU/Cache enabled: ", (result of bwm col with (1)), cx0, cy0, cx1, cy1)
+        Set nx to result of bui draw dec clip with (ctx, nx, (y plus 302), 6, mmuon, (result of bwm col with (0)), cx0, cy0, cx1, cy1)
         Set wstage to 0
         If wifi st is not 0
             Set wstage to result of mem read u64 with (wifi st plus 104)
         End if
-        Set nx to result of bui draw str clip with (ctx, (px plus 18), (y plus 330), 6, "Wi-Fi ctrl_stage: ", 11913181, cx0, cy0, cx1, cy1)
-        Set nx to result of bui draw dec clip with (ctx, nx, (y plus 330), 6, wstage, 15923199, cx0, cy0, cx1, cy1)
-        Set nx to result of bui draw str clip with (ctx, (px plus 18), (y plus 358), 6, "HDMI audio status / detail: ", 11913181, cx0, cy0, cx1, cy1)
-        Set nx to result of bui draw dec clip with (ctx, nx, (y plus 358), 6, (result of pi audio status with (arm mem)), 15923199, cx0, cy0, cx1, cy1)
-        Set nx to result of bui draw str clip with (ctx, nx, (y plus 358), 6, " / D", 9414340, cx0, cy0, cx1, cy1)
-        Set nx to result of bui draw dec clip with (ctx, nx, (y plus 358), 6, (result of mem read u32 with (17825972)), 16761963, cx0, cy0, cx1, cy1)
+        Set nx to result of bui draw str clip with (ctx, (px plus 18), (y plus 330), 6, "Wi-Fi ctrl_stage: ", (result of bwm col with (1)), cx0, cy0, cx1, cy1)
+        Set nx to result of bui draw dec clip with (ctx, nx, (y plus 330), 6, wstage, (result of bwm col with (0)), cx0, cy0, cx1, cy1)
+        Set nx to result of bui draw str clip with (ctx, (px plus 18), (y plus 358), 6, "HDMI audio status / detail: ", (result of bwm col with (1)), cx0, cy0, cx1, cy1)
+        Set nx to result of bui draw dec clip with (ctx, nx, (y plus 358), 6, (result of pi audio status with (arm mem)), (result of bwm col with (0)), cx0, cy0, cx1, cy1)
+        Set nx to result of bui draw str clip with (ctx, nx, (y plus 358), 6, " / D", (result of bwm col with (2)), cx0, cy0, cx1, cy1)
+        Set nx to result of bui draw dec clip with (ctx, nx, (y plus 358), 6, (result of mem read u32 with (17825972)), (result of bwm col with (15)), cx0, cy0, cx1, cy1)
     End if
 End definition
 
@@ -232,6 +250,27 @@ Define bapp settings click with slot as whole number and rx as whole number and 
         Set ign to result of pi audio replay with (arm mem, (result of mem read u64 with (st plus 232)))
         Return 1
     End if
+    # Display tab (3) -> live Dark/Light theme and Default/Large text size
+    If tab is 3
+        If ry is at least 276 and ry is below 310
+            If rx is at least px plus pw minus 236 and rx is below px plus pw minus 132
+                Run bwm theme apply with 0
+                Return 1
+            Otherwise if rx is at least px plus pw minus 122 and rx is below px plus pw minus 18
+                Run bwm theme apply with 1
+                Return 1
+            End if
+        End if
+        If ry is at least 330 and ry is below 364
+            If rx is at least px plus pw minus 236 and rx is below px plus pw minus 132
+                Run bwm font scale apply with 0
+                Return 1
+            Otherwise if rx is at least px plus pw minus 122 and rx is below px plus pw minus 18
+                Run bwm font scale apply with 1
+                Return 1
+            End if
+        End if
+    End if
     Return 0
 End definition
 
@@ -244,7 +283,7 @@ Define bapp notes draw with ctx as whole number and slot as whole number and x a
         Return
     End if
     # Toolbar row
-    Run bui fill alpha rect clip with ctx, x, y, w, 52, 661296, 255, cx0, cy0, cx1, cy1
+    Run bui fill alpha rect clip with ctx, x, y, w, 52, (result of bwm col with (4)), 255, cx0, cy0, cx1, cy1
     Run bui fill alpha rect clip with ctx, x, (y plus 51), w, 1, 7905490, 48, cx0, cy0, cx1, cy1
     Run bui comp button with ctx, (x plus 16), (y plus 9), 92, 34, "Save", 1, cx0, cy0, cx1, cy1
     Run bui comp button with ctx, (x plus 116), (y plus 9), 92, 34, "Load", 0, cx0, cy0, cx1, cy1
@@ -253,16 +292,16 @@ Define bapp notes draw with ctx as whole number and slot as whole number and x a
     # Real VaultFS status readout
     Set vstat to result of mem read u64 with (appbase plus 216)
     Set slbl to "Unsaved"
-    Set scol to 9414340
+    Set scol to result of bwm col with (2)
     If vstat is 1
         Set slbl to "Saved & verified"
-        Set scol to 6024129
+        Set scol to result of bwm col with (14)
     Otherwise if vstat is 2
         Set slbl to "Loaded & verified"
-        Set scol to 6024129
+        Set scol to result of bwm col with (14)
     Otherwise if vstat is 3
         Set slbl to "USB VaultFS not attached"
-        Set scol to 16761963
+        Set scol to result of bwm col with (15)
     End if
     Set d0 to result of bui draw str clip with (ctx, (x plus 324), (y plus 16), 0, slbl, scol, cx0, cy0, (result of bui comp min2 with ((x plus w minus 16), cx1)), cy1)
 
@@ -284,9 +323,10 @@ Define bapp notes draw with ctx as whole number and slot as whole number and x a
     Set maxy to ey plus eh minus 26
     Set cx to tx
     Set cy to ty
-    Set sr to 242
-    Set sg to 247
-    Set sb to 255
+    Set tcol to result of bwm col with (0)
+    Set sr to result of band with (result of bshr with (tcol, 16), 255)
+    Set sg to result of band with (result of bshr with (tcol, 8), 255)
+    Set sb to result of band with (tcol, 255)
     Set idx to 0
     While idx is below n
         Set ch to result of mem read u8 with (appbase plus 256 plus idx)
@@ -310,9 +350,9 @@ Define bapp notes draw with ctx as whole number and slot as whole number and x a
     End if
 
     # Status footer (character count)
-    Set nx to result of bui draw str clip with (ctx, (x plus 18), (y plus h minus 24), 0, "Characters: ", 9414340, cx0, cy0, cx1, cy1)
-    Set nx to result of bui draw dec clip with (ctx, nx, (y plus h minus 24), 0, n, 11913181, cx0, cy0, cx1, cy1)
-    Set nx to result of bui draw str clip with (ctx, nx, (y plus h minus 24), 0, " / 1536", 9414340, cx0, cy0, cx1, cy1)
+    Set nx to result of bui draw str clip with (ctx, (x plus 18), (y plus h minus 24), 0, "Characters: ", (result of bwm col with (2)), cx0, cy0, cx1, cy1)
+    Set nx to result of bui draw dec clip with (ctx, nx, (y plus h minus 24), 0, n, (result of bwm col with (1)), cx0, cy0, cx1, cy1)
+    Set nx to result of bui draw str clip with (ctx, nx, (y plus h minus 24), 0, " / 1536", (result of bwm col with (2)), cx0, cy0, cx1, cy1)
 End definition
 
 Define bapp notes click with rx as whole number and ry as whole number returning whole number
@@ -353,7 +393,7 @@ Define bapp term draw with ctx as whole number and x as whole number and y as wh
         Return
     End if
     Run bui comp card with ctx, (x plus 14), (y plus 14), (w minus 28), (h minus 28), "", cx0, cy0, cx1, cy1
-    Set d0 to result of bui draw str clip with (ctx, (x plus 28), (y plus 28), 6, "FlowOS 2 Borealis Terminal  (help, uname, uptime, memory, clear)", 9414340, cx0, cy0, (x plus w minus 24), cy1)
+    Set d0 to result of bui draw str clip with (ctx, (x plus 28), (y plus 28), 6, "FlowOS 2 Borealis Terminal  (help, uname, uptime, memory, clear)", (result of bwm col with (2)), cx0, cy0, (x plus w minus 24), cy1)
     Set d1 to result of bui draw str clip with (ctx, (x plus 28), (y plus 62), 6, "flowos@pi4:~$ ", 4182254, cx0, cy0, (x plus w minus 24), cy1)
     # Current command line at appbase+2048 (len at appbase+136)
     Set n to result of mem read u64 with (appbase plus 136)
@@ -369,20 +409,20 @@ Define bapp term draw with ctx as whole number and x as whole number and y as wh
     # Last command output (result code at appbase+144)
     Set res to result of mem read u64 with (appbase plus 144)
     If res is 1
-        Set d2 to result of bui draw str clip with (ctx, (x plus 28), (y plus 102), 6, "help   uname   ip   uptime   memory   clear", 6024129, cx0, cy0, (x plus w minus 24), cy1)
+        Set d2 to result of bui draw str clip with (ctx, (x plus 28), (y plus 102), 6, "help   uname   ip   uptime   memory   clear", (result of bwm col with (14)), cx0, cy0, (x plus w minus 24), cy1)
     Otherwise if res is 2
-        Set d2 to result of bui draw str clip with (ctx, (x plus 28), (y plus 102), 6, "FlowOS 2 Borealis / AArch64 / BCM2711", 6024129, cx0, cy0, (x plus w minus 24), cy1)
+        Set d2 to result of bui draw str clip with (ctx, (x plus 28), (y plus 102), 6, "FlowOS 2 Borealis / AArch64 / BCM2711", (result of bwm col with (14)), cx0, cy0, (x plus w minus 24), cy1)
     Otherwise if res is 4
         Set secs to result of idiv with (result of pi timer us, 1000000)
-        Set nx to result of bui draw str clip with (ctx, (x plus 28), (y plus 102), 6, "Uptime: ", 11913181, cx0, cy0, cx1, cy1)
-        Set nx to result of bui draw dec clip with (ctx, nx, (y plus 102), 6, secs, 6024129, cx0, cy0, cx1, cy1)
-        Set nx to result of bui draw str clip with (ctx, nx, (y plus 102), 6, " s", 11913181, cx0, cy0, cx1, cy1)
+        Set nx to result of bui draw str clip with (ctx, (x plus 28), (y plus 102), 6, "Uptime: ", (result of bwm col with (1)), cx0, cy0, cx1, cy1)
+        Set nx to result of bui draw dec clip with (ctx, nx, (y plus 102), 6, secs, (result of bwm col with (14)), cx0, cy0, cx1, cy1)
+        Set nx to result of bui draw str clip with (ctx, nx, (y plus 102), 6, " s", (result of bwm col with (1)), cx0, cy0, cx1, cy1)
     Otherwise if res is 5
-        Set nx to result of bui draw str clip with (ctx, (x plus 28), (y plus 102), 6, "ARM RAM: ", 11913181, cx0, cy0, cx1, cy1)
-        Set nx to result of bui draw dec clip with (ctx, nx, (y plus 102), 6, (result of idiv with (arm mem, 1048576)), 6024129, cx0, cy0, cx1, cy1)
-        Set nx to result of bui draw str clip with (ctx, nx, (y plus 102), 6, " MiB", 11913181, cx0, cy0, cx1, cy1)
+        Set nx to result of bui draw str clip with (ctx, (x plus 28), (y plus 102), 6, "ARM RAM: ", (result of bwm col with (1)), cx0, cy0, cx1, cy1)
+        Set nx to result of bui draw dec clip with (ctx, nx, (y plus 102), 6, (result of idiv with (arm mem, 1048576)), (result of bwm col with (14)), cx0, cy0, cx1, cy1)
+        Set nx to result of bui draw str clip with (ctx, nx, (y plus 102), 6, " MiB", (result of bwm col with (1)), cx0, cy0, cx1, cy1)
     Otherwise if res is 7
-        Set d2 to result of bui draw str clip with (ctx, (x plus 28), (y plus 102), 6, "Unknown built-in command (type 'help')", 16761963, cx0, cy0, (x plus w minus 24), cy1)
+        Set d2 to result of bui draw str clip with (ctx, (x plus 28), (y plus 102), 6, "Unknown built-in command (type 'help')", (result of bwm col with (15)), cx0, cy0, (x plus w minus 24), cy1)
     End if
 End definition
 
@@ -391,7 +431,7 @@ End definition
 Define bapp calc label with code as whole number returning text
     If code is 67
         Return "C"
-    Otherwise if code is 110
+    Otherwise if code is 126 or code is 110
         Return "+/-"
     Otherwise if code is 8
         Return "<-"
@@ -443,7 +483,7 @@ Define bapp calc draw with ctx as whole number and x as whole number and y as wh
         Set d0 to result of bui draw str clip with (ctx, (x plus 32), (y plus 34), 4, "Error", 16739194, cx0, cy0, (x plus w minus 32), cy1)
     Otherwise
         Set ival to result of idiv with (v, 1000)
-        Set d0 to result of bui draw dec clip with (ctx, (x plus 32), (y plus 34), 4, ival, 15923199, cx0, cy0, (x plus w minus 32), cy1)
+        Set d0 to result of bui draw dec clip with (ctx, (x plus 32), (y plus 34), 4, ival, (result of bwm col with (0)), cx0, cy0, (x plus w minus 32), cy1)
     End if
     # 5x4 keypad
     Set cw to result of idiv with (w minus 32, 4)
@@ -497,38 +537,91 @@ Define bwm draw app content with ctx as whole number and slot as whole number an
         Run bapp term draw with ctx, x, y, w, h, cx0, cy0, cx1, cy1
     Otherwise if appid is 2
         Run bapp calc draw with ctx, x, y, w, h, cx0, cy0, cx1, cy1
+    Otherwise if appid is 5
+        Run bapp2 browser draw with ctx, slot, x, y, w, h, cx0, cy0, cx1, cy1
     Otherwise if appid is 6
         Run bapp files draw with ctx, slot, x, y, w, h, cx0, cy0, cx1, cy1
+    Otherwise if appid is 7
+        Run bapp2 bench draw with ctx, x, y, w, h, cx0, cy0, cx1, cy1
+    Otherwise if appid is 8
+        Run bapp2 flowcode draw with ctx, slot, x, y, w, h, cx0, cy0, cx1, cy1
+    Otherwise if appid is 9
+        Run bapp2 guard draw with ctx, x, y, w, h, cx0, cy0, cx1, cy1
+    Otherwise if appid is 10
+        Run bapp2 media draw with ctx, x, y, w, h, cx0, cy0, cx1, cy1
+    Otherwise if appid is 11
+        Run bapp2 flowword draw with ctx, slot, x, y, w, h, cx0, cy0, cx1, cy1
+    Otherwise if appid is 18
+        Run bapp2 market draw with ctx, slot, x, y, w, h, cx0, cy0, cx1, cy1
+    Otherwise if appid is 21
+        Run bapp2 help draw with ctx, x, y, w, h, cx0, cy0, cx1, cy1
     End if
+    Run bapp2 draw close modal clip with ctx, slot, appid, x, y, w, h, cx0, cy0, cx1, cy1
 End definition
 
 Define bwm app click with slot as whole number and appid as whole number and rx as whole number and ry as whole number and w as whole number and h as whole number returning whole number
+    If result of mem read u64 with ((result of bwm base) plus 416) is slot
+        Return result of bapp2 close modal click with (slot, appid, rx, ry, w, h)
+    End if
     If appid is 1
         Return result of bapp settings click with (slot, rx, ry, w, h)
     Otherwise if appid is 3
-        Return result of bapp notes click with (rx, ry)
+        Set nr to result of bapp notes click with (rx, ry)
+        If nr is 1
+            Set appbase to result of mem read u64 with ((result of bwm base) plus 216)
+            Set vst to result of mem read u64 with (appbase plus 216)
+            If vst is 1 or vst is 2 or result of mem read u64 with (appbase plus 128) is 0
+                Run mem write u64 with ((result of bwm slot ptr with (slot)) plus 120), 0
+            End if
+        End if
+        Return nr
     Otherwise if appid is 2
         Return result of bapp calc click with (rx, ry, w)
+    Otherwise if appid is 5
+        Return result of bapp2 browser click with (rx, ry, w)
     Otherwise if appid is 6
         Return result of bapp files click with (slot, rx, ry, w, h)
+    Otherwise if appid is 7
+        Return result of bapp2 bench click with (rx, ry)
+    Otherwise if appid is 8
+        Return result of bapp2 flowcode click with (slot, rx, ry)
+    Otherwise if appid is 10
+        Return result of bapp2 media click with (rx, ry)
+    Otherwise if appid is 11
+        Return result of bapp2 flowword click with (slot, rx, ry)
+    Otherwise if appid is 18
+        Return result of bapp2 market click with (rx, ry)
     End if
     Return 0
 End definition
 
 Define bwm app key with slot as whole number and appid as whole number and ch as whole number returning whole number
-    Set st to result of bwm base
-    Set appbase to result of mem read u64 with (st plus 216)
+    Set appbase to result of mem read u64 with ((result of bwm base) plus 216)
     If appbase is 0
         Return 0
     End if
-    If appid is 3
-        Return result of ui note key with (appbase, ch)
-    Otherwise if appid is 4
-        Return result of ui term key with (appbase, ch)
-    Otherwise if appid is 2
-        Return result of ui calc key with (appbase, ch)
-    Otherwise if appid is 6
+    If result of mem read u64 with ((result of bwm base) plus 416) is slot
+        Return 0
+    End if
+    If appid is 6
         Return result of bapp files key with (slot, ch)
+    Otherwise if appid is 2 or appid is 3 or appid is 4
+        Set r to result of ui app key with (appbase, appid, ch)
+        If appid is 3 and r is 1
+            Run mem write u64 with ((result of bwm slot ptr with (slot)) plus 120), 1
+        End if
+        Return r
+    Otherwise if appid is 8 or appid is 11
+        Set r2 to result of ui editor key with ((appbase plus 32768), appid, ch)
+        If r2 is 1
+            Run mem write u64 with ((result of bwm slot ptr with (slot)) plus 120), 1
+        End if
+        Return r2
+    Otherwise if appid is 7
+        If ch is 13 or ch is 10 or ch is 32 or ch is 114
+            Run ui bench sample with appbase
+            Return 1
+        End if
     End if
     Return 0
 End definition

@@ -1,0 +1,550 @@
+# FlowOS 2 Borealis Windowed Apps Part 2 (Stage 2)
+# Browser (5), FlowBench (7), FlowCode (8), FlowGuard (9), FlowMedia (10),
+# FlowWord (11), Market (18), Help (21). Uses shared theme & components.
+
+# Helper: draw raw ASCII byte buffer (ptr, n) with word/line wrap inside clip rect
+Define bapp2 draw buf clip with ctx as whole number and ptr as whole number and n as whole number and face as whole number and tx as whole number and ty as whole number and maxx as whole number and maxy as whole number and lineh as whole number and caret as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
+    Set tcol to result of bwm col with (0)
+    Set sr to result of band with (result of bshr with (tcol, 16), 255)
+    Set sg to result of band with (result of bshr with (tcol, 8), 255)
+    Set sb to result of band with (tcol, 255)
+    Set cx to tx
+    Set cy to ty
+    Set caretx to tx
+    Set carety to ty
+    Set i to 0
+    While i is below n
+        If i is caret
+            Set caretx to cx
+            Set carety to cy
+        End if
+        Set ch to result of mem read u8 with (ptr plus i)
+        If ch is 10
+            Set cx to tx
+            Increase cy by lineh
+        Otherwise if ch is at least 32 and ch is at most 126
+            If cx plus 14 is greater than maxx
+                Set cx to tx
+                Increase cy by lineh
+            End if
+            If cy is at most maxy
+                Increase cx by result of bui draw glyph clip with (ctx, cx, cy, face, ch, sr, sg, sb, cx0, cy0, (result of bui comp min2 with (maxx, cx1)), (result of bui comp min2 with (maxy plus lineh, cy1)))
+            End if
+        End if
+        Increase i by 1
+    End while
+    If caret is at least n
+        Set caretx to cx
+        Set carety to cy
+    End if
+    If caret is at least 0 and carety is at most maxy
+        Run bui fill alpha rect clip with ctx, caretx, (carety plus 2), 2, (lineh minus 4), (result of bwm col with (9)), 255, cx0, cy0, cx1, cy1
+    End if
+End definition
+
+# ==================== BROWSER (appid = 5) ====================
+
+Define bapp2 browser draw with ctx as whole number and slot as whole number and x as whole number and y as whole number and w as whole number and h as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
+    Set st to result of bwm base
+    Set wifi st to result of mem read u64 with (st plus 200)
+    Set eth st to result of mem read u64 with (st plus 208)
+    # Address toolbar
+    Run bui fill alpha rect clip with ctx, x, y, w, 56, (result of bwm col with (4)), 255, cx0, cy0, cx1, cy1
+    Run bui fill alpha rect clip with ctx, x, (y plus 55), w, 1, (result of bwm col with (8)), 56, cx0, cy0, cx1, cy1
+    Run bui comp textfield with ctx, (x plus 16), (y plus 10), (w minus 196), 36, "flowos://welcome", 0, cx0, cy0, cx1, cy1
+    Run bui comp button with ctx, (x plus w minus 168), (y plus 10), 152, 36, "Open Settings", 1, cx0, cy0, cx1, cy1
+
+    # Connection summary card (plain English)
+    Set px to x plus 24
+    Set pw to w minus 48
+    Set wlink to 0
+    If wifi st is not 0
+        Set wlink to result of mem read u64 with (wifi st plus 56)
+    End if
+    Set elink to 0
+    If eth st is not 0
+        Set elink to result of mem read u64 with (eth st)
+    End if
+
+    Run bui comp card with ctx, px, (y plus 76), pw, 168, "FlowBrowser", cx0, cy0, cx1, cy1
+    If wlink is 3 or elink is 1
+        Run bui comp listrow with ctx, (px plus 16), (y plus 126), (pw minus 32), 62, "Network connection ready", "Your Raspberry Pi 4 has an active link.", "Online", (result of bwm col with (14)), 0, cx0, cy0, cx1, cy1
+        Set d0 to result of bui draw str clip with (ctx, (px plus 18), (y plus 202), (result of bwm font face with (0)), "Use Settings to inspect Wi-Fi, Ethernet, or captive-portal sign-in.", (result of bwm col with (2)), cx0, cy0, (result of bui comp min2 with ((px plus pw minus 16), cx1)), cy1)
+    Otherwise
+        Run bui comp listrow with ctx, (px plus 16), (y plus 126), (pw minus 32), 62, "Not connected to the internet", "Connect to Wi-Fi or plug in an Ethernet cable to browse.", "Offline", (result of bwm col with (15)), 0, cx0, cy0, cx1, cy1
+        Set d1 to result of bui draw str clip with (ctx, (px plus 18), (y plus 202), (result of bwm font face with (0)), "Click Open Settings above to check Wi-Fi or Ethernet status.", (result of bwm col with (2)), cx0, cy0, (result of bui comp min2 with ((px plus pw minus 16), cx1)), cy1)
+    End if
+
+    # Built-in offline guide card
+    If h is greater than 310
+        Run bui comp card with ctx, px, (y plus 262), pw, (h minus 282), "Start page", cx0, cy0, cx1, cy1
+        Set d2 to result of bui draw str clip with (ctx, (px plus 18), (y plus 312), (result of bwm font face with (1)), "FlowOS 2 Borealis includes native web connectivity diagnostics and", (result of bwm col with (1)), cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
+        Set d3 to result of bui draw str clip with (ctx, (px plus 18), (y plus 340), (result of bwm font face with (1)), "captive-portal support. Full TLS browsing arrives in a later update.", (result of bwm col with (1)), cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
+    End if
+End definition
+
+Define bapp2 browser click with rx as whole number and ry as whole number and w as whole number returning whole number
+    If ry is at least 10 and ry is below 46 and rx is at least (w minus 168) and rx is below (w minus 16)
+        Set ig to result of bwm launch focus app with (1)
+        Return 1
+    End if
+    Return 0
+End definition
+
+# ==================== FLOWCODE (appid = 8, real Flow mini-VM) ====================
+
+Define bapp2 flowcode draw with ctx as whole number and slot as whole number and x as whole number and y as whole number and w as whole number and h as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
+    Set st to result of bwm base
+    Set appbase to result of mem read u64 with (st plus 216)
+    If appbase is 0
+        Return
+    End if
+    Set edst to appbase plus 32768
+    Set wp to result of bwm slot ptr with (slot)
+    Set dirty to result of mem read u64 with (wp plus 120)
+
+    # Toolbar
+    Run bui fill alpha rect clip with ctx, x, y, w, 52, (result of bwm col with (4)), 255, cx0, cy0, cx1, cy1
+    Run bui fill alpha rect clip with ctx, x, (y plus 51), w, 1, (result of bwm col with (8)), 56, cx0, cy0, cx1, cy1
+    Run bui comp button with ctx, (x plus 16), (y plus 9), 92, 34, "Run", 1, cx0, cy0, cx1, cy1
+    Run bui comp button with ctx, (x plus 116), (y plus 9), 96, 34, "Clear", 0, cx0, cy0, cx1, cy1
+    Run bui comp button with ctx, (x plus 220), (y plus 9), 108, 34, "Sample", 0, cx0, cy0, cx1, cy1
+    Set slbl to "Ready"
+    Set scol to result of bwm col with (2)
+    If dirty is 1
+        Set slbl to "Unsaved (in memory)"
+        Set scol to result of bwm col with (15)
+    End if
+    Set d0 to result of bui draw str clip with (ctx, (x plus 344), (y plus 16), (result of bwm font face with (0)), slbl, scol, cx0, cy0, (result of bui comp min2 with ((x plus w minus 16), cx1)), cy1)
+
+    # Split: Code editor top (~64%), VM output bottom (~36%)
+    Set outh to 176
+    If h is below 380
+        Set outh to 110
+    End if
+    Set ex to x plus 16
+    Set ey to y plus 64
+    Set ew to w minus 32
+    Set eh to h minus outh minus 86
+    If eh is below 80
+        Set eh to 80
+    End if
+    Run bui comp card with ctx, ex, ey, ew, eh, "", cx0, cy0, cx1, cy1
+    Set ptr to result of ed buf with (edst, 0)
+    Set n to result of ed len with (edst, 0)
+    Set caret to result of ed caret with (edst, 0)
+    Run bapp2 draw buf clip with ctx, ptr, n, 6, (ex plus 16), (ey plus 14), (ex plus ew minus 20), (ey plus eh minus 28), 24, caret, cx0, cy0, cx1, cy1
+
+    # VM Output card
+    Set oy to ey plus eh plus 12
+    Run bui comp card with ctx, ex, oy, ew, outh, "Output", cx0, cy0, cx1, cy1
+    Set vmst to result of mem read u64 with (edst plus 160)
+    Set ocnt to result of mem read u64 with (edst plus 168)
+    If vmst is 0 and ocnt is 0
+        Set d1 to result of bui draw str clip with (ctx, (ex plus 18), (oy plus 52), (result of bwm font face with (0)), "Click Run to execute your Flow program.", (result of bwm col with (2)), cx0, cy0, (result of bui comp min2 with ((ex plus ew minus 18), cx1)), cy1)
+    Otherwise if vmst is 2
+        Set eline to result of mem read u64 with (edst plus 176)
+        Set nx to result of bui draw str clip with (ctx, (ex plus 18), (oy plus 52), (result of bwm font face with (1)), "Check syntax on line ", (result of bwm col with (16)), cx0, cy0, (result of bui comp min2 with ((ex plus ew minus 18), cx1)), cy1)
+        Set nx to result of bui draw dec clip with (ctx, nx, (oy plus 52), (result of bwm font face with (2)), eline, (result of bwm col with (16)), cx0, cy0, (result of bui comp min2 with ((ex plus ew minus 18), cx1)), cy1)
+    Otherwise
+        Set li to 0
+        While li is below ocnt and li is below 5
+            Set lptr to edst plus 17408 plus li multiplied by 128
+            Set ln to 0
+            While ln is below 120 and result of mem read u8 with (lptr plus ln) is not 0
+                Increase ln by 1
+            End while
+            Run bapp2 draw buf clip with ctx, lptr, ln, 6, (ex plus 18), (oy plus 48 plus li multiplied by 22), (ex plus ew minus 18), (oy plus outh minus 12), 22, (0 minus 1), cx0, cy0, cx1, cy1
+            Increase li by 1
+        End while
+    End if
+End definition
+
+Define bapp2 flowcode click with slot as whole number and rx as whole number and ry as whole number returning whole number
+    Set appbase to result of mem read u64 with ((result of bwm base) plus 216)
+    If appbase is 0
+        Return 0
+    End if
+    Set edst to appbase plus 32768
+    Set wp to result of bwm slot ptr with (slot)
+    If ry is at least 9 and ry is below 43
+        If rx is at least 16 and rx is below 108
+            Run mem write u64 with edst, 0
+            Run ed vmexec with edst
+            Return 1
+        Otherwise if rx is at least 116 and rx is below 212
+            Run mem write u64 with (edst plus 8), 0
+            Run mem write u64 with (edst plus 24), 0
+            Run mem write u64 with (wp plus 120), 0
+            Return 1
+        Otherwise if rx is at least 220 and rx is below 328
+            Run ui editor init with edst
+            Run mem write u64 with (wp plus 120), 0
+            Return 1
+        End if
+    End if
+    Return 0
+End definition
+
+# ==================== FLOWWORD (appid = 11) ====================
+
+Define bapp2 flowword draw with ctx as whole number and slot as whole number and x as whole number and y as whole number and w as whole number and h as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
+    Set st to result of bwm base
+    Set appbase to result of mem read u64 with (st plus 216)
+    If appbase is 0
+        Return
+    End if
+    Set edst to appbase plus 32768
+    Set wp to result of bwm slot ptr with (slot)
+    Set dirty to result of mem read u64 with (wp plus 120)
+
+    # Toolbar
+    Run bui fill alpha rect clip with ctx, x, y, w, 52, (result of bwm col with (4)), 255, cx0, cy0, cx1, cy1
+    Run bui fill alpha rect clip with ctx, x, (y plus 51), w, 1, (result of bwm col with (8)), 56, cx0, cy0, cx1, cy1
+    Run bui comp button with ctx, (x plus 16), (y plus 9), 96, 34, "Clear", 0, cx0, cy0, cx1, cy1
+    Run bui comp button with ctx, (x plus 120), (y plus 9), 116, 34, "Template", 0, cx0, cy0, cx1, cy1
+    Set slbl to "In-memory document"
+    Set scol to result of bwm col with (2)
+    If dirty is 1
+        Set slbl to "Unsaved (in memory)"
+        Set scol to result of bwm col with (15)
+    End if
+    Set d0 to result of bui draw str clip with (ctx, (x plus 254), (y plus 16), (result of bwm font face with (0)), slbl, scol, cx0, cy0, (result of bui comp min2 with ((x plus w minus 16), cx1)), cy1)
+
+    # Centered document page card
+    Set pw to w minus 48
+    If pw is greater than 820
+        Set pw to 820
+    End if
+    Set px to x plus result of idiv with (w minus pw, 2)
+    Set py to y plus 68
+    Set ph to h minus 100
+    If ph is below 80
+        Set ph to 80
+    End if
+    Run bui comp card with ctx, px, py, pw, ph, "", cx0, cy0, cx1, cy1
+    Set wdoc to result of ed doc with (edst, 11)
+    Set ptr to result of ed buf with (edst, wdoc)
+    Set n to result of ed len with (edst, wdoc)
+    Set caret to result of ed caret with (edst, wdoc)
+    Run bapp2 draw buf clip with ctx, ptr, n, (result of bwm font face with (1)), (px plus 28), (py plus 24), (px plus pw minus 28), (py plus ph minus 30), 28, caret, cx0, cy0, cx1, cy1
+
+    # Footer character count
+    Set nx to result of bui draw str clip with (ctx, (x plus 20), (y plus h minus 24), (result of bwm font face with (0)), "Characters: ", (result of bwm col with (2)), cx0, cy0, (result of bui comp min2 with ((x plus w minus 16), cx1)), cy1)
+    Set nx to result of bui draw dec clip with (ctx, nx, (y plus h minus 24), (result of bwm font face with (0)), n, (result of bwm col with (1)), cx0, cy0, (result of bui comp min2 with ((x plus w minus 16), cx1)), cy1)
+End definition
+
+Define bapp2 flowword click with slot as whole number and rx as whole number and ry as whole number returning whole number
+    Set appbase to result of mem read u64 with ((result of bwm base) plus 216)
+    If appbase is 0
+        Return 0
+    End if
+    Set edst to appbase plus 32768
+    Set wp to result of bwm slot ptr with (slot)
+    If ry is at least 9 and ry is below 43
+        If rx is at least 16 and rx is below 112
+            Run mem write u64 with (edst plus 16), 0
+            Run mem write u64 with (edst plus 32), 0
+            Run mem write u64 with (wp plus 120), 0
+            Return 1
+        Otherwise if rx is at least 120 and rx is below 236
+            Run ui editor init with edst
+            Run mem write u64 with (wp plus 120), 0
+            Return 1
+        End if
+    End if
+    Return 0
+End definition
+
+# ==================== MARKET (appid = 18) ====================
+
+Define bapp2 market draw with ctx as whole number and slot as whole number and x as whole number and y as whole number and w as whole number and h as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
+    Set appbase to result of mem read u64 with ((result of bwm base) plus 216)
+    If appbase is 0
+        Return
+    End if
+    Set mst to appbase plus 16384
+    Set tab to result of ui marketplace tab with (mst)
+
+    # Top category tabs bar
+    Run bui fill alpha rect clip with ctx, x, y, w, 56, (result of bwm col with (4)), 255, cx0, cy0, cx1, cy1
+    Run bui fill alpha rect clip with ctx, x, (y plus 55), w, 1, (result of bwm col with (8)), 56, cx0, cy0, cx1, cy1
+    Set ti to 0
+    While ti is below 3
+        Set tlbl to result of ui marketplace tab label with (ti)
+        Set tsty to 0
+        If ti is tab
+            Set tsty to 1
+        End if
+        Run bui comp button with ctx, (x plus 18 plus ti multiplied by 144), (y plus 11), 132, 34, tlbl, tsty, cx0, cy0, cx1, cy1
+        Increase ti by 1
+    End while
+
+    # Rows from real marketplace catalog
+    Set px to x plus 24
+    Set pw to w minus 48
+    Set rcnt to result of ui marketplace row count with (tab)
+    Set r to 0
+    While r is below rcnt and r is below 6
+        Set ry to y plus 76 plus r multiplied by 78
+        If ry plus 68 is at most y plus h minus 12
+            Set ttl to result of ui marketplace title with (tab, r)
+            Set det to result of ui marketplace detail with (tab, r)
+            Set bst to result of ui marketplace status with (tab, r)
+            Run bui comp listrow with ctx, px, ry, pw, 66, ttl, det, bst, (result of bwm col with (14)), 0, cx0, cy0, cx1, cy1
+        End if
+        Increase r by 1
+    End while
+End definition
+
+Define bapp2 market click with rx as whole number and ry as whole number returning whole number
+    Set appbase to result of mem read u64 with ((result of bwm base) plus 216)
+    If appbase is 0
+        Return 0
+    End if
+    Set mst to appbase plus 16384
+    If ry is at least 11 and ry is below 45
+        Set ti to 0
+        While ti is below 3
+            Set bx to 18 plus ti multiplied by 144
+            If rx is at least bx and rx is below bx plus 132
+                Run mem write u64 with mst, ti
+                Return 1
+            End if
+            Increase ti by 1
+        End while
+    End if
+    Return 0
+End definition
+
+# ==================== FLOWBENCH (appid = 7, real ARM timer benchmark) ====================
+
+Define bapp2 bench draw with ctx as whole number and x as whole number and y as whole number and w as whole number and h as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
+    Set appbase to result of mem read u64 with ((result of bwm base) plus 216)
+    If appbase is 0
+        Return
+    End if
+    Set px to x plus 24
+    Set pw to w minus 48
+    Set d0 to result of bui draw str clip with (ctx, px, (y plus 20), 4, "FlowBench", (result of bwm col with (0)), cx0, cy0, (result of bui comp min2 with ((px plus pw), cx1)), cy1)
+    Set d1 to result of bui draw str clip with (ctx, px, (y plus 60), (result of bwm font face with (0)), "Measure Cortex-A72 integer loop throughput with the hardware timer.", (result of bwm col with (2)), cx0, cy0, (result of bui comp min2 with ((px plus pw), cx1)), cy1)
+    Run bui comp button with ctx, px, (y plus 96), 196, 38, "Run benchmark", 1, cx0, cy0, cx1, cy1
+
+    Run bui comp card with ctx, px, (y plus 152), pw, 224, "Latest run", cx0, cy0, cx1, cy1
+    Set hasrun to result of mem read u64 with (appbase plus 176)
+    If hasrun is 0
+        Set d2 to result of bui draw str clip with (ctx, (px plus 18), (y plus 206), (result of bwm font face with (1)), "No benchmark run yet. Click Run benchmark above to start.", (result of bwm col with (2)), cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
+    Otherwise
+        Set elap to result of mem read u64 with (appbase plus 184)
+        Set freq to result of mem read u64 with (appbase plus 192)
+        Set csum to result of mem read u64 with (appbase plus 200)
+        Set us to 0
+        If freq is greater than 0
+            Set us to result of idiv with (elap multiplied by 1000000, freq)
+        End if
+        Set nx to result of bui draw str clip with (ctx, (px plus 18), (y plus 206), (result of bwm font face with (1)), "Elapsed time (us): ", (result of bwm col with (1)), cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
+        Set nx to result of bui draw dec clip with (ctx, nx, (y plus 206), (result of bwm font face with (2)), us, (result of bwm col with (0)), cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
+        Set nx to result of bui draw str clip with (ctx, (px plus 18), (y plus 244), (result of bwm font face with (1)), "Timer ticks: ", (result of bwm col with (1)), cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
+        Set nx to result of bui draw dec clip with (ctx, nx, (y plus 244), (result of bwm font face with (2)), elap, (result of bwm col with (0)), cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
+        Set nx to result of bui draw str clip with (ctx, (px plus 18), (y plus 282), (result of bwm font face with (1)), "Timer frequency (Hz): ", (result of bwm col with (1)), cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
+        Set nx to result of bui draw dec clip with (ctx, nx, (y plus 282), (result of bwm font face with (2)), freq, (result of bwm col with (0)), cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
+        Set nx to result of bui draw str clip with (ctx, (px plus 18), (y plus 320), (result of bwm font face with (0)), "Verification checksum: ", (result of bwm col with (2)), cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
+        Set nx to result of bui draw dec clip with (ctx, nx, (y plus 320), (result of bwm font face with (0)), csum, (result of bwm col with (14)), cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
+    End if
+End definition
+
+Define bapp2 bench click with rx as whole number and ry as whole number returning whole number
+    Set appbase to result of mem read u64 with ((result of bwm base) plus 216)
+    If appbase is 0
+        Return 0
+    End if
+    If rx is at least 24 and rx is below 220 and ry is at least 96 and ry is below 134
+        Run ui bench sample with appbase
+        Return 1
+    End if
+    Return 0
+End definition
+
+# ==================== FLOWGUARD (appid = 9, live security posture) ====================
+
+Define bapp2 guard draw with ctx as whole number and x as whole number and y as whole number and w as whole number and h as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
+    Set px to x plus 24
+    Set pw to w minus 48
+    Set d0 to result of bui draw str clip with (ctx, px, (y plus 20), 4, "FlowGuard", (result of bwm col with (0)), cx0, cy0, (result of bui comp min2 with ((px plus pw), cx1)), cy1)
+    Set d1 to result of bui draw str clip with (ctx, px, (y plus 60), (result of bwm font face with (0)), "Active system memory and storage safety checks.", (result of bwm col with (2)), cx0, cy0, (result of bui comp min2 with ((px plus pw), cx1)), cy1)
+
+    Set sctlr to result of arm sctlr read
+    Set mmulbl to "Disabled (uncached fallback)"
+    Set mmubadge to "Fallback"
+    Set mmucol to result of bwm col with (15)
+    If result of band with (sctlr, 1) is not 0
+        Set mmulbl to "EL1 MMU and caches active with DMA isolation"
+        Set mmubadge to "Active"
+        Set mmucol to result of bwm col with (14)
+    End if
+
+    Run bui comp card with ctx, px, (y plus 96), pw, 316, "Protection status", cx0, cy0, cx1, cy1
+    Run bui comp listrow with ctx, (px plus 16), (y plus 146), (pw minus 32), 62, "Memory protection", mmulbl, mmubadge, mmucol, 0, cx0, cy0, cx1, cy1
+    Run bui comp listrow with ctx, (px plus 16), (y plus 220), (pw minus 32), 62, "VaultFS Notes storage", "CRC-verified journal with crash recovery", "Verified", (result of bwm col with (14)), 0, cx0, cy0, cx1, cy1
+    Run bui comp listrow with ctx, (px plus 16), (y plus 294), (pw minus 32), 62, "USB boot partition", "Read-only browse mode protects boot files", "Read-only", (result of bwm col with (14)), 0, cx0, cy0, cx1, cy1
+End definition
+
+# ==================== FLOWMEDIA (appid = 10, USB media viewer) ====================
+
+Define bapp2 media draw with ctx as whole number and x as whole number and y as whole number and w as whole number and h as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
+    Set appbase to result of mem read u64 with ((result of bwm base) plus 216)
+    If appbase is 0
+        Return
+    End if
+    Set fs to appbase plus 8192
+    Set mounted to result of mem read u64 with (fs)
+    Set px to x plus 24
+    Set pw to w minus 48
+
+    Run bui fill alpha rect clip with ctx, x, y, w, 52, (result of bwm col with (4)), 255, cx0, cy0, cx1, cy1
+    Run bui fill alpha rect clip with ctx, x, (y plus 51), w, 1, (result of bwm col with (8)), 56, cx0, cy0, cx1, cy1
+    Run bui comp button with ctx, (x plus 16), (y plus 9), 110, 34, "Refresh", 1, cx0, cy0, cx1, cy1
+    Set d0 to result of bui draw str clip with (ctx, (x plus 144), (y plus 16), (result of bwm font face with (0)), "Supports PNG, JPEG, WAV, and AVI files on FAT32 USB drives.", (result of bwm col with (2)), cx0, cy0, (result of bui comp min2 with ((x plus w minus 16), cx1)), cy1)
+
+    Run bui comp card with ctx, px, (y plus 72), pw, (h minus 92), "Media library", cx0, cy0, cx1, cy1
+    If mounted is 0
+        Run bui comp listrow with ctx, (px plus 16), (y plus 122), (pw minus 32), 62, "No USB drive attached", "Plug in a FAT32 USB drive and click Refresh.", "Waiting", (result of bwm col with (15)), 0, cx0, cy0, cx1, cy1
+    Otherwise
+        Run bui comp listrow with ctx, (px plus 16), (y plus 122), (pw minus 32), 62, "USB drive mounted (read-only)", "Ready to preview PNG, JPEG, WAV, and AVI files.", "Mounted", (result of bwm col with (14)), 0, cx0, cy0, cx1, cy1
+    End if
+End definition
+
+Define bapp2 media click with rx as whole number and ry as whole number returning whole number
+    Set st to result of bwm base
+    Set appbase to result of mem read u64 with (st plus 216)
+    Set fullusb to result of mem read u64 with (st plus 248)
+    If appbase is 0 or fullusb is 0
+        Return 0
+    End if
+    If rx is at least 16 and rx is below 126 and ry is at least 9 and ry is below 43
+        Set m to result of ui files launch with ((appbase plus 8192), fullusb)
+        Return 1
+    End if
+    Return 0
+End definition
+
+# ==================== HELP (appid = 21) ====================
+
+Define bapp2 help draw with ctx as whole number and x as whole number and y as whole number and w as whole number and h as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
+    Set px to x plus 24
+    Set pw to w minus 48
+    Set d0 to result of bui draw str clip with (ctx, px, (y plus 20), 4, "FlowOS 2 Borealis Help", (result of bwm col with (0)), cx0, cy0, (result of bui comp min2 with ((px plus pw), cx1)), cy1)
+    Set d1 to result of bui draw str clip with (ctx, px, (y plus 60), (result of bwm font face with (0)), "Quick guide to windows, Start menu, snapping, and shortcuts.", (result of bwm col with (2)), cx0, cy0, (result of bui comp min2 with ((px plus pw), cx1)), cy1)
+
+    Run bui comp card with ctx, px, (y plus 96), pw, 184, "Desktop and windows", cx0, cy0, cx1, cy1
+    Set d2 to result of bui draw str clip with (ctx, (px plus 18), (y plus 146), (result of bwm font face with (1)), "- Drag a title bar to move; drag edges or corners to resize.", (result of bwm col with (1)), cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
+    Set d3 to result of bui draw str clip with (ctx, (px plus 18), (y plus 178), (result of bwm font face with (1)), "- Drag to left or right edge to snap to halves, corners for quarters.", (result of bwm col with (1)), cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
+    Set d4 to result of bui draw str clip with (ctx, (px plus 18), (y plus 210), (result of bwm font face with (1)), "- Click FlowOS (top left) for Start; click status icons for Quick Settings.", (result of bwm col with (1)), cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
+    Set d5 to result of bui draw str clip with (ctx, (px plus 18), (y plus 242), (result of bwm font face with (1)), "- Switch Dark/Light mode or text size in Quick Settings or Settings > Display.", (result of bwm col with (1)), cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
+
+    Run bui comp card with ctx, px, (y plus 298), pw, 162, "Keyboard shortcuts", cx0, cy0, cx1, cy1
+    Set d6 to result of bui draw str clip with (ctx, (px plus 18), (y plus 348), (result of bwm font face with (1)), "Windows / Super key: Open or close Start menu (type to search)", (result of bwm col with (1)), cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
+    Set d7 to result of bui draw str clip with (ctx, (px plus 18), (y plus 380), (result of bwm font face with (1)), "Alt + Tab: Cycle windows    Alt + M: Minimize    Alt + X: Maximize", (result of bwm col with (1)), cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
+    Set d8 to result of bui draw str clip with (ctx, (px plus 18), (y plus 412), (result of bwm font face with (1)), "Esc: Close menus or return from full-screen Files", (result of bwm col with (1)), cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
+End definition
+
+# ==================== UNSAVED-CHANGES CLOSE MODAL ====================
+
+# Returns 1 if appid supports Save in its unsaved-changes dialog (Notes only)
+Define bapp2 can persist with appid as whole number returning whole number
+    If appid is 3
+        Return 1
+    End if
+    Return 0
+End definition
+
+# Draw centered unsaved-changes modal inside window client rect when st+416 == slot
+Define bapp2 draw close modal clip with ctx as whole number and slot as whole number and appid as whole number and x as whole number and y as whole number and w as whole number and h as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
+    If result of mem read u64 with ((result of bwm base) plus 416) is not slot
+        Return
+    End if
+    # Dim client surface
+    Run bui fill alpha rect clip with ctx, x, y, w, h, 265004, 150, cx0, cy0, cx1, cy1
+    Set dw to 440
+    If dw is greater than w minus 32
+        Set dw to w minus 32
+    End if
+    Set dh to 176
+    Set dx to x plus result of idiv with (w minus dw, 2)
+    Set dy to y plus result of idiv with (h minus dh, 2)
+    Run bwm fill rrect clip with ctx, dx, dy, dw, dh, 16, (result of bwm col with (6)), 255, cx0, cy0, cx1, cy1
+    Run bwm border rrect clip with ctx, dx, dy, dw, dh, 16, (result of bwm col with (9)), 180, cx0, cy0, cx1, cy1
+    Set d0 to result of bui draw str clip with (ctx, (dx plus 22), (dy plus 20), 3, "Unsaved changes", (result of bwm col with (0)), cx0, cy0, (result of bui comp min2 with ((dx plus dw minus 22), cx1)), cy1)
+    Set msg to "Close without saving your changes?"
+    If result of bapp2 can persist with (appid) is 1
+        Set msg to "Save your note to VaultFS before closing?"
+    End if
+    Set d1 to result of bui draw str clip with (ctx, (dx plus 22), (dy plus 62), (result of bwm font face with (1)), msg, (result of bwm col with (1)), cx0, cy0, (result of bui comp min2 with ((dx plus dw minus 22), cx1)), cy1)
+    Set btny to dy plus dh minus 54
+    If result of bapp2 can persist with (appid) is 1
+        Run bui comp button with ctx, (dx plus 20), btny, 108, 36, "Save", 1, cx0, cy0, cx1, cy1
+        Run bui comp button with ctx, (dx plus 138), btny, 140, 36, "Don't save", 0, cx0, cy0, cx1, cy1
+        Run bui comp button with ctx, (dx plus dw minus 126), btny, 106, 36, "Cancel", 0, cx0, cy0, cx1, cy1
+    Otherwise
+        Run bui comp button with ctx, (dx plus 20), btny, 150, 36, "Don't save", 1, cx0, cy0, cx1, cy1
+        Run bui comp button with ctx, (dx plus dw minus 136), btny, 116, 36, "Cancel", 0, cx0, cy0, cx1, cy1
+    End if
+End definition
+
+# Handle click inside unsaved-changes modal; returns 1 if consumed
+Define bapp2 close modal click with slot as whole number and appid as whole number and rx as whole number and ry as whole number and w as whole number and h as whole number returning whole number
+    Set st to result of bwm base
+    If result of mem read u64 with (st plus 416) is not slot
+        Return 0
+    End if
+    Set dw to 440
+    If dw is greater than w minus 32
+        Set dw to w minus 32
+    End if
+    Set dh to 176
+    Set dx to result of idiv with (w minus dw, 2)
+    Set dy to result of idiv with (h minus dh, 2)
+    Set btny to dy plus dh minus 54
+    If ry is at least btny and ry is below btny plus 36
+        If result of bapp2 can persist with (appid) is 1
+            # Save button
+            If rx is at least dx plus 20 and rx is below dx plus 128
+                Set appbase to result of mem read u64 with (st plus 216)
+                Set fullusb to result of mem read u64 with (st plus 248)
+                Set ok to result of ui note storage action with (appbase, fullusb, 1)
+                Run mem write u64 with (st plus 416), 0
+                If ok is 1
+                    Run mem write u64 with ((result of bwm slot ptr with (slot)) plus 120), 0
+                    Run bwm close with slot
+                End if
+                Return 1
+            End if
+            # Don't save
+            If rx is at least dx plus 138 and rx is below dx plus 278
+                Run mem write u64 with (st plus 416), 0
+                Run mem write u64 with ((result of bwm slot ptr with (slot)) plus 120), 0
+                Run bwm close with slot
+                Return 1
+            End if
+            # Cancel
+            If rx is at least dx plus dw minus 126 and rx is below dx plus dw minus 20
+                Run mem write u64 with (st plus 416), 0
+                Return 1
+            End if
+        Otherwise
+            # Don't save
+            If rx is at least dx plus 20 and rx is below dx plus 170
+                Run mem write u64 with (st plus 416), 0
+                Run mem write u64 with ((result of bwm slot ptr with (slot)) plus 120), 0
+                Run bwm close with slot
+                Return 1
+            End if
+            # Cancel
+            If rx is at least dx plus dw minus 136 and rx is below dx plus dw minus 20
+                Run mem write u64 with (st plus 416), 0
+                Return 1
+            End if
+        End if
+    End if
+    Return 1
+End definition

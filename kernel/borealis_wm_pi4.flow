@@ -51,22 +51,32 @@ Define bwm app title with appid as whole number returning text
         Return "Browser"
     Otherwise if appid is 6
         Return "Files"
+    Otherwise if appid is 7
+        Return "FlowBench"
     Otherwise if appid is 8
         Return "FlowCode"
+    Otherwise if appid is 9
+        Return "FlowGuard"
+    Otherwise if appid is 10
+        Return "FlowMedia"
     Otherwise if appid is 11
         Return "FlowWord"
+    Otherwise if appid is 12
+        Return "Trash"
     Otherwise if appid is 18
         Return "Market"
+    Otherwise if appid is 21
+        Return "Help"
     End if
     Return "FlowOS"
 End definition
 
 Define bwm windowed app with appid as whole number returning whole number
-    # Stage 1 windowed apps: Settings (1), Notes (3), Terminal (4), Calculator (2)
-    If appid is 1 or appid is 3 or appid is 4 or appid is 2 or appid is 6
-        Return 1
+    # Combined Borealis: EVERY built-in app (including Files appid=6) is a Borealis window!
+    If appid is 0
+        Return 0
     End if
-    Return 0
+    Return 1
 End definition
 
 Define bwm tray app with idx as whole number returning whole number
@@ -673,6 +683,25 @@ Define bwm close with slot as whole number
     Run bwm damage tray
 End definition
 
+# Request close: if dirty flag (wp+120) is set, show unsaved-changes modal (st+416) instead of closing
+Define bwm request close with slot as whole number returning whole number
+    If slot is below 1 or slot is greater than result of bwm max windows
+        Return 0
+    End if
+    Set st to result of bwm base
+    Set wp to result of bwm slot ptr with (slot)
+    If result of mem read u64 with (wp) is 0
+        Return 0
+    End if
+    If result of mem read u64 with (wp plus 120) is 1
+        Run mem write u64 with (st plus 416), slot
+        Run bwm damage window with slot
+        Return 0
+    End if
+    Run bwm close with slot
+    Return 1
+End definition
+
 Define bwm cycle focus
     Set st to result of bwm base
     Set zc to result of mem read u64 with (st plus 24)
@@ -994,9 +1023,56 @@ End definition
 
 # --- Stage C Desktop & Stage D Compositor (Clipped + Damage Regions + Cached Shadows) ---
 
+Define bwm ensure light wallpaper with ctx as whole number
+    Set st to result of bwm base
+    If result of mem read u64 with (st plus 456) is 1
+        Return
+    End if
+    Set darkbuf to result of mem read u64 with (st plus 192)
+    If darkbuf is not 83886080
+        Return
+    End if
+    Set sw to result of mem read u64 with (ctx plus 16)
+    Set sh to result of mem read u64 with (ctx plus 24)
+    Set total to sw multiplied by sh
+    If total is at most 0 or total is greater than 2073600
+        Return
+    End if
+    Set lbuf to 92274688
+    # Blend each native pixel 66% toward soft aurora-ice (#E8F3FF), byte-order agnostic per channel
+    Set pord to result of mem read u64 with (ctx plus 56)
+    Set c0t to 232
+    Set c1t to 243
+    Set c2t to 255
+    If pord is 0
+        Set c0t to 255
+        Set c2t to 232
+    End if
+    Set i to 0
+    While i is below total
+        Set px to result of mem read u32 with (darkbuf plus i multiplied by 4)
+        Set b0 to result of band with (px, 255)
+        Set b1 to result of band with (result of bshr with (px, 8), 255)
+        Set b2 to result of band with (result of bshr with (px, 16), 255)
+        Set n0 to result of bshr with (b0 multiplied by 86 plus c0t multiplied by 170, 8)
+        Set n1 to result of bshr with (b1 multiplied by 86 plus c1t multiplied by 170, 8)
+        Set n2 to result of bshr with (b2 multiplied by 86 plus c2t multiplied by 170, 8)
+        Set outpx to result of bor with (n0, result of bor with (result of bshl with (n1, 8), result of bshl with (n2, 16)))
+        Run mem write u32 with (lbuf plus i multiplied by 4), outpx
+        Increase i by 1
+    End while
+    Run mem write u64 with (st plus 456), 1
+End definition
+
 Define bwm blit wallpaper clip with ctx as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
     Set st to result of bwm base
     Set wallbuf to result of mem read u64 with (st plus 192)
+    If result of bwm theme get is 1
+        Run bwm ensure light wallpaper with ctx
+        If result of mem read u64 with (st plus 456) is 1
+            Set wallbuf to 92274688
+        End if
+    End if
     Set sw to result of mem read u64 with (ctx plus 16)
     Set buf to result of mem read u64 with (ctx)
     Set pitch to result of mem read u64 with (ctx plus 32)
@@ -1025,26 +1101,36 @@ Define bwm draw topbar clip with ctx as whole number and cx0 as whole number and
     End if
     Set sw to result of mem read u64 with (ctx plus 16)
     Set st to result of bwm base
-    # Frosted pre-blurred aurora top bar (rgba(4,11,28,0.46)) + 1px divider
-    Run bui fill frosted rect clip with ctx, 0, 0, sw, tbh, 265004, 117, cx0, cy0, cx1, cy1
-    Run bui fill alpha rect clip with ctx, 0, (tbh minus 1), sw, 1, 7905490, 46, cx0, cy0, cx1, cy1
-    # Real FlowOS wave logo (20x20) + "FlowOS" label centered in 44 px top bar
+    # Frosted pre-blurred aurora top bar (theme-aware) + 1px divider
+    Set tbal to 117
+    If result of bwm theme get is 1
+        Set tbal to 192
+    End if
+    Run bui fill frosted rect clip with ctx, 0, 0, sw, tbh, (result of bwm col with (17)), tbal, cx0, cy0, cx1, cy1
+    Run bui fill alpha rect clip with ctx, 0, (tbh minus 1), sw, 1, (result of bwm col with (8)), 56, cx0, cy0, cx1, cy1
+    # FlowOS Start button highlight when Start menu is open
+    If result of mem read u64 with (st plus 352) is 1
+        Run bwm fill rrect clip with ctx, 8, 6, 116, 32, 8, (result of bwm col with (9)), 56, cx0, cy0, cx1, cy1
+    End if
     Set d0 to result of bui draw icon clip with (ctx, 16, 12, 0, 20, cx0, cy0, cx1, cy1)
-    Set nx to result of bui draw str clip with (ctx, 44, 10, 2, "FlowOS", 15923199, cx0, cy0, cx1, cy1)
+    Set nx to result of bui draw str clip with (ctx, 44, 10, 2, "FlowOS", (result of bwm col with (0)), cx0, cy0, cx1, cy1)
     # Active app name in top bar when a window is focused
     Set foc to result of mem read u64 with (st plus 32)
     If foc is not 0
         Set wp to result of bwm slot ptr with (foc)
         Set appid to result of mem read u64 with (wp plus 16)
         Set title to result of bwm app title with (appid)
-        Set d1 to result of bui draw str clip with (ctx, (nx plus 22), 10, 1, title, 11913181, cx0, cy0, cx1, cy1)
+        Set d1 to result of bui draw str clip with (ctx, (nx plus 22), 10, 1, title, (result of bwm col with (1)), cx0, cy0, cx1, cy1)
     End if
-    # Right-side real status icons (Wi-Fi + Sound). No fake clock (Pi 4 has no RTC).
+    # Right-side status area (opens Quick Settings). No fake clock (Pi 4 has no RTC).
+    If result of mem read u64 with (st plus 360) is 1
+        Run bwm fill rrect clip with ctx, (sw minus 92), 6, 80, 32, 8, (result of bwm col with (9)), 56, cx0, cy0, cx1, cy1
+    End if
     Set wifi st to result of mem read u64 with (st plus 200)
-    Set wdot to 9414340
+    Set wdot to result of bwm col with (2)
     If wifi st is not 0
         If result of mem read u64 with (wifi st plus 56) is 3
-            Set wdot to 6024129
+            Set wdot to result of bwm col with (14)
         End if
     End if
     Set d2 to result of bui draw icon clip with (ctx, (sw minus 76), 12, 20, 20, cx0, cy0, cx1, cy1)
@@ -1074,18 +1160,23 @@ Define bwm draw tray clip with ctx as whole number and cx0 as whole number and c
         Set appid to result of bwm tray app with (i)
         Set sx to tx0 plus i multiplied by pitch
         Set ix to sx plus result of idiv with (pitch minus 48, 2)
-        Set d0 to result of bui draw icon clip with (ctx, ix, iy, appid, 48, cx0, cy0, cx1, cy1)
+        Set d0 to result of bwm draw icon themed clip with (ctx, ix, iy, appid, 48, cx0, cy0, cx1, cy1)
         Set label to result of bwm app title with (appid)
         Set lw to result of bui measure str with (0, label)
         Set lx to sx plus result of idiv with (pitch minus lw, 2)
-        Set d1 to result of bui draw str shadow clip with (ctx, lx, ly, 0, label, 15923199, cx0, cy0, cx1, cy1)
+        If result of bwm theme get is 1
+            Run bwm fill rrect clip with ctx, (lx minus 6), (ly minus 1), (lw plus 12), 20, 8, 16186111, 180, cx0, cy0, cx1, cy1
+            Set d1 to result of bui draw str clip with (ctx, lx, ly, 0, label, (result of bwm col with (0)), cx0, cy0, cx1, cy1)
+        Otherwise
+            Set d1 to result of bui draw str shadow clip with (ctx, lx, ly, 0, label, 15923199, cx0, cy0, cx1, cy1)
+        End if
         # Open / focused app indicator line (20x4 open, 30x4 focused; no tray panel)
         Set oslot to result of bwm find app slot with (appid)
         If oslot is not 0
             If appid is foc app
-                Run bui fill alpha rect clip with ctx, (sx plus result of idiv with (pitch minus 30, 2)), indy, 30, 4, 4182254, 255, cx0, cy0, cx1, cy1
+                Run bui fill alpha rect clip with ctx, (sx plus result of idiv with (pitch minus 30, 2)), indy, 30, 4, (result of bwm col with (9)), 255, cx0, cy0, cx1, cy1
             Otherwise
-                Run bui fill alpha rect clip with ctx, (sx plus result of idiv with (pitch minus 20, 2)), indy, 20, 4, 4182254, 175, cx0, cy0, cx1, cy1
+                Run bui fill alpha rect clip with ctx, (sx plus result of idiv with (pitch minus 20, 2)), indy, 20, 4, (result of bwm col with (9)), 185, cx0, cy0, cx1, cy1
             End if
         End if
         Increase i by 1
@@ -1094,17 +1185,34 @@ End definition
 
 Define bwm draw cached shadow clip with ctx as whole number and wx as whole number and wy as whole number and ww as whole number and wh as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
     Set lut to result of bwm shadow lut
+    Set lm to result of bwm theme get
+    Set scol to 132116
+    If lm is 1
+        Set scol to 1716304
+    End if
     Set k to 0
     While k is below 12
         Set sa to result of mem read u32 with (lut plus k multiplied by 4)
+        If lm is 1
+            Set sa to result of idiv with (sa, 3)
+        End if
         If sa is greater than 0
-            # Bottom shadow strip
-            Run bui fill alpha rect clip with ctx, (wx plus 4), (wy plus wh plus k), (ww plus k), 1, 132116, sa, cx0, cy0, cx1, cy1
-            # Right shadow strip
-            Run bui fill alpha rect clip with ctx, (wx plus ww plus k), (wy plus 6), 1, (wh minus 6), 132116, sa, cx0, cy0, cx1, cy1
-            # Left subtle shadow strip (half strength)
-            If k is below 6
-                Run bui fill alpha rect clip with ctx, (wx minus 1 minus k), (wy plus 6), 1, (wh minus 6), 132116, (result of bshr with (sa, 1)), cx0, cy0, cx1, cy1
+            If lm is 1
+                # Soft inset ambient elevation in light mode (no harsh grey corner edges)
+                Run bui fill alpha rect clip with ctx, (wx plus 10), (wy plus wh plus k), (ww minus 12 plus k), 1, scol, sa, cx0, cy0, cx1, cy1
+                Run bui fill alpha rect clip with ctx, (wx plus ww plus k), (wy plus 12), 1, (wh minus 14), scol, (result of idiv with (sa multiplied by 2, 3)), cx0, cy0, cx1, cy1
+                If k is below 5
+                    Run bui fill alpha rect clip with ctx, (wx minus 1 minus k), (wy plus 12), 1, (wh minus 14), scol, (result of bshr with (sa, 1)), cx0, cy0, cx1, cy1
+                End if
+            Otherwise
+                # Bottom shadow strip
+                Run bui fill alpha rect clip with ctx, (wx plus 4), (wy plus wh plus k), (ww plus k), 1, scol, sa, cx0, cy0, cx1, cy1
+                # Right shadow strip
+                Run bui fill alpha rect clip with ctx, (wx plus ww plus k), (wy plus 6), 1, (wh minus 6), scol, sa, cx0, cy0, cx1, cy1
+                # Left subtle shadow strip (half strength)
+                If k is below 6
+                    Run bui fill alpha rect clip with ctx, (wx minus 1 minus k), (wy plus 6), 1, (wh minus 6), scol, (result of bshr with (sa, 1)), cx0, cy0, cx1, cy1
+                End if
             End if
         End if
         Increase k by 1
@@ -1145,28 +1253,27 @@ Define bwm draw window chrome clip with ctx as whole number and slot as whole nu
         Return
     End if
 
-    # Title bar fill (#0E1E3A active / #0B162E inactive) & opaque body (#081228)
-    Set tbhex to 726574
-    Set ttlcol to 9414340
-    Set bdrcol to 7905490
-    Set bdralpha to 76
+    # Theme-aware title bar & opaque body (dark or light from shared table)
+    Set tbhex to result of bwm col with (5)
+    Set ttlcol to result of bwm col with (2)
+    Set bdrcol to result of bwm col with (8)
+    Set bdralpha to 84
     If active is 1
-        Set tbhex to 925242
-        Set ttlcol to 15923199
-        Set bdrcol to 7908060
-        Set bdralpha to 112
+        Set tbhex to result of bwm col with (4)
+        Set ttlcol to result of bwm col with (0)
+        Set bdralpha to 136
     End if
     Set rad to 16
     If result of mem read u64 with (wp plus 24) is 3
         Set rad to 0
     End if
     Run bwm fill rrect top clip with ctx, wx, wy, ww, th, rad, tbhex, 255, icx0, icy0, icx1, icy1
-    Run bwm fill rrect bot clip with ctx, wx, (wy plus th), ww, (wh minus th), rad, 528936, 255, icx0, icy0, icx1, icy1
+    Run bwm fill rrect bot clip with ctx, wx, (wy plus th), ww, (wh minus th), rad, (result of bwm col with (3)), 255, icx0, icy0, icx1, icy1
     # Title bar bottom divider
-    Run bui fill alpha rect clip with ctx, wx, (wy plus th minus 1), ww, 1, 7905490, 46, icx0, icy0, icx1, icy1
+    Run bui fill alpha rect clip with ctx, wx, (wy plus th minus 1), ww, 1, bdrcol, 60, icx0, icy0, icx1, icy1
 
     # Title bar icon + app name (centered in 48 px title bar)
-    Set d0 to result of bui draw icon clip with (ctx, (wx plus 16), (wy plus 14), appid, 20, icx0, icy0, icx1, icy1)
+    Set d0 to result of bwm draw icon themed clip with (ctx, (wx plus 16), (wy plus 14), appid, 20, icx0, icy0, icx1, icy1)
     Set title to result of bwm app title with (appid)
     Set ttlx1 to wx plus ww minus 152
     If ttlx1 is greater than icx1
@@ -1268,6 +1375,9 @@ Define bwm composite rect with ctx as whole number and cx0 as whole number and c
     Run bwm draw snap preview clip with ctx, cx0, cy0, cx1, cy1
     # 5. Floating bottom tray (if damage intersects bottom 104 px)
     Run bwm draw tray clip with ctx, cx0, cy0, cx1, cy1
+    # 6. Start menu & Quick Settings overlays (topmost)
+    Run bwm draw start menu clip with ctx, cx0, cy0, cx1, cy1
+    Run bwm draw quick settings clip with ctx, cx0, cy0, cx1, cy1
 End definition
 
 Define bwm render frame with ctx as whole number and dragf as whole number returning whole number
@@ -1516,6 +1626,46 @@ Define bwm handle mouse with ctx as whole number and mx as whole number and my a
 
     # Press edge (mouse button 1 just pressed)
     If down is 1 and pdown is 0
+        Set sw to result of mem read u64 with (st plus 8)
+        Set tbh to result of bwm topbar h
+        # 0a. Top bar FlowOS Start button & top-right Quick Settings icons
+        If my is below tbh
+            If mx is below 140
+                Run bwm start toggle
+                Set d0s to result of bwm render frame with (ctx, 0)
+                Return 0
+            Otherwise if mx is at least sw minus 110
+                Run bwm quick toggle
+                Set d0q to result of bwm render frame with (ctx, 0)
+                Return 0
+            End if
+        End if
+        # 0b. Active Start menu overlay
+        If result of mem read u64 with (st plus 352) is 1
+            Set sr to result of bwm start handle click with (mx, my)
+            If sr is greater than 0
+                Set leg0 to result of bwm launch focus app with (sr)
+                If leg0 is 0
+                    Set d0a to result of bwm render frame with (ctx, 0)
+                End if
+                Return leg0
+            End if
+            Set d0c to result of bwm render frame with (ctx, 0)
+            Return 0
+        End if
+        # 0c. Active Quick Settings overlay
+        If result of mem read u64 with (st plus 360) is 1
+            Set qr to result of bwm quick handle click with (mx, my)
+            If qr is greater than 0
+                Set leg1 to result of bwm launch focus app with (qr)
+                If leg1 is 0
+                    Set d0d to result of bwm render frame with (ctx, 0)
+                End if
+                Return leg1
+            End if
+            Set d0e to result of bwm render frame with (ctx, 0)
+            Return 0
+        End if
         # 1. Check floating bottom tray first (always accessible)
         Set tapp to result of bwm hit tray with (mx, my)
         If tapp is not 0
@@ -1541,7 +1691,7 @@ Define bwm handle mouse with ctx as whole number and mx as whole number and my a
                 Set d4 to result of bwm render frame with (ctx, 0)
                 Return 0
             Otherwise if cbtn is 3
-                Run bwm close with hit
+                Set cr to result of bwm request close with (hit)
                 Set d5 to result of bwm render frame with (ctx, 0)
                 Return 0
             End if
@@ -1589,6 +1739,39 @@ Define bwm handle key with ctx as whole number and ch as whole number returning 
     Set st to result of bwm base
     If result of mem read u64 with (st) is 0
         Return 0 minus 1
+    End if
+    # Start menu active -> all keys route to search / navigation / Enter launch / Esc close
+    If result of mem read u64 with (st plus 352) is 1
+        Set sk to result of bwm start handle key with (ch)
+        If sk is greater than 0
+            Set legk to result of bwm launch focus app with (sk)
+            If legk is 0
+                Set dks to result of bwm render frame with (ctx, 0)
+            End if
+            Return legk
+        End if
+        Set dks2 to result of bwm render frame with (ctx, 0)
+        Return 0
+    End if
+    # Active unsaved-changes modal: Esc cancels
+    If result of mem read u64 with (st plus 416) is not 0 and ch is 27
+        Set ms to result of mem read u64 with (st plus 416)
+        Run mem write u64 with (st plus 416), 0
+        Run bwm damage window with ms
+        Set dkm to result of bwm render frame with (ctx, 0)
+        Return 0
+    End if
+    # Quick Settings Esc closes overlay
+    If result of mem read u64 with (st plus 360) is 1 and ch is 27
+        Run bwm close overlays
+        Set dkq to result of bwm render frame with (ctx, 0)
+        Return 0
+    End if
+    # Windows / Super key (252) toggles Start menu
+    If ch is 252
+        Run bwm start toggle
+        Set dkw to result of bwm render frame with (ctx, 0)
+        Return 0
     End if
     Set foc to result of mem read u64 with (st plus 32)
     # Global WM keyboard shortcuts:
@@ -1695,16 +1878,23 @@ Define bwm uart decode esc with ctx as whole number and mstate as whole number r
     End if
     Set c2 to result of bwm uart wait ch with (20000)
     If c2 is 65
-        Return 243
+        Return 17
     Otherwise if c2 is 66
-        Return 244
+        Return 20
     Otherwise if c2 is 67
-        Return 245
+        Return 19
     Otherwise if c2 is 68
-        Return 246
+        Return 18
     Otherwise if c2 is 51
         Set c3 to result of bwm uart wait ch with (20000)
         Return 247
+    Otherwise if c2 is 50
+        Set c3 to result of bwm uart wait ch with (20000)
+        Set c4 to result of bwm uart wait ch with (20000)
+        If c3 is 57 and c4 is 126
+            Return 252
+        End if
+        Return 0
     End if
     If c2 is not 60
         Return 27

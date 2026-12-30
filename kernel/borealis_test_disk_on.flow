@@ -1,0 +1,13 @@
+# Test-only RAM disk hook (linked ONLY when BOREALIS_TEST_DISK_MOD=kernel/borealis_test_disk_on.flow; NEVER in release builds).
+# Descriptor at 0x039F0000: u32 magic 0x42465454 (1111905364), u64 addr, u64 sectors.
+Define bblk attach test disk returning whole number
+    If result of mem read u32 with (60751872) is 1111905364
+        Set tdev to result of bblk register drive with (3, (result of mem read u64 with (60751880)), (result of mem read u64 with (60751888)), 0, 0, "TestDisk")
+        Set tnp to result of bblk scan drive with (tdev)
+        Run uart puts with "[FLOW-PI4] BFILES_TEST_DISK_PARTS="
+        Run uart put dec with tnp
+        Run uart putln with ""
+        Return 1
+    End if
+    Return 0
+End definition

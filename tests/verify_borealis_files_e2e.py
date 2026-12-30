@@ -29,7 +29,7 @@ from PIL import Image
 from verify_borealis_storage import make_borealis_mbr_disk, read_exfat_tree, run_cmd, exfat_ror16
 
 QEMU = os.environ.get("QEMU_PI4", "qemu-system-aarch64")
-KERNEL = Path("build/kernel8.img").resolve()
+KERNEL = Path(os.environ.get("KERNEL_IMG", "build/pi4/kernel8-testdisk.img")).resolve()
 WORK = Path("build/pi4/files-e2e").resolve()
 SHOTS = Path("artifacts/files-screenshots").resolve()
 CTL_ADDR = 0x039F0000
@@ -341,7 +341,21 @@ def main() -> None:
         sess.click(cx + 80, cy + 439)
         sess.screenshot(SHOTS / "files_trash.png")
 
-        # Return to Documents and resize window via bottom-right corner (320+1060=1380, 82+720=802) -> (860, 520) for small window (540x438)!
+        # Return to Documents, toggle Light Mode via Quick Settings + open Calculator via Start Menu to verify Light Aurora, soft shadows, and Calc "+/-"!
+        sess.click(cx + 80, cy + 186)
+        # Open Quick Settings (top-right status icons), click Appearance tile (1614, 182), dismiss Quick Settings
+        sess.click(1860, 22)
+        sess.click(1614, 182)
+        sess.click(960, 22)
+        # Open Start Menu (Super key ESC[29~), search "calc", press Enter -> opens Calculator alongside Files in Light Mode!
+        sess.key(b"\x1b[29~")
+        sess.key(b"calc")
+        sess.key(b"\r")
+        sess.screenshot(SHOTS / "files_light.png")
+        # Close Calculator (Alt/click? Switch back to Dark Mode via Quick Settings & focus Files for small window test)
+        sess.click(1860, 22)
+        sess.click(1614, 182)
+        sess.click(960, 22)
         sess.click(cx + 80, cy + 186)
         sess.drag(1378, 800, 860, 520)
         sess.screenshot(SHOTS / "files_small.png")
