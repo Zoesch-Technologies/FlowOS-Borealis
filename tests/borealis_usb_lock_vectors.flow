@@ -29,6 +29,10 @@ Define blk setup with xst as whole number
     Run mem write u64 with (xst plus 1024 plus 32), 49299456
     Run mem write u64 with (xst plus 1024 plus 32 plus 8), 0
     Run mem write u64 with (xst plus 1024 plus 32 plus 16), 1
+    # model: EP0 starts at index 0, cycle 1; controller commands start at 0, cycle 0
+    Run mem write u64 with (xst plus 16384), 1
+    Run mem write u64 with (xst plus 16392), 64
+    Run mem write u64 with (xst plus 16400), 0
     Run k clear mem with 49299456, 1024
     Run mem write u64 with (st plus 144), 129
     Run mem write u64 with (st plus 152), 2
@@ -208,17 +212,25 @@ Define kernel main returning whole number
             Run mem write u64 with (xst plus 2816), 1
             Run mem write u64 with (xst plus 2816 plus 32), 1
             Run blk report with "NREVAL", 1, xst
+        Otherwise if cmd is 76
+            Set lp to result of blk dec
+            Set ld to result of blk dec
+            Set lw to result of blk dec
+            Run mem write u64 with (xst plus 16416), lp
+            Run mem write u64 with (xst plus 16424), ld
+            Run mem write u64 with (xst plus 16408), lw
+            Run blk report with "LATE", lw, xst
+        Otherwise if cmd is 90
+            Set mv to result of blk dec
+            Run mem write u64 with (xst plus 16384), mv
+            Run blk report with "MODEL", mv, xst
+        Otherwise if cmd is 66
+            Set pv to result of blk dec
+            Run mem write u32 with 50332672, pv
+            Run blk report with "PORT", pv, xst
         Otherwise if cmd is 80
-            Run mem write u64 with (xst plus 72), 0
-            Run mem write u64 with (xst plus 80), 1
-            Run k clear mem with (xst plus 12288), 4096
-            Run mem write u64 with (xst plus 3072 plus 168), 0
-            Run mem write u64 with (xst plus 3072 plus 88), 1
-            Run mem write u64 with (xst plus 3072 plus 56), 1
-            Run mem write u64 with (xst plus 3072 plus 64), 1
-            Run mem write u64 with (xst plus 3072 plus 136), 0
-            Run mem write u64 with (xst plus 2816), 1
-            Run mem write u64 with (xst plus 2816 plus 32), 1
+            Run k clear mem with xst, 20480
+            Run blk setup with xst
             Run blk report with "RESET", 1, xst
         End if
     End while
