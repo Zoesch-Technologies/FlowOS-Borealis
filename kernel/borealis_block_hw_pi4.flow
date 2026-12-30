@@ -48,6 +48,51 @@ Define bblk usb write sector with xst as whole number and lba as whole number an
     Return 0
 End definition
 
+Define bblk usb sense sync unsupported with xst as whole number returning whole number
+    Set st to xst plus 3072
+    Set page to result of mem read u64 with (st plus 72)
+    Set tag to result of mem read u64 with (st plus 80) plus 1
+    If tag is greater than 4294967295
+        Set tag to 1
+    End if
+    # REQUEST SENSE (0x03), direction IN (0x80), allocation length 18 bytes
+    If result of pi usb bot cbw with (page, tag, 0, 0, 18) is 0
+        Return 0
+    End if
+    Run mem write u8 with (page plus 12), 128
+    Run mem write u8 with (page plus 14), 6
+    Run mem write u8 with (page plus 15), 3
+    Run mem write u8 with (page plus 19), 18
+    Run mem write u64 with (st plus 80), tag
+    Run k clear mem with (page plus 64), 16
+    Run k clear mem with (page plus 512), 32
+    If result of pi usb bulk transfer with (xst, 0, page, 31) is 0 or result of mem read u64 with (st plus 128) is not 31
+        Set r0 to result of pi usb bot recover with (xst)
+        Return 0
+    End if
+    If result of pi usb bulk transfer with (xst, 1, (page plus 512), 18) is 0
+        Set r1 to result of pi usb bot recover with (xst)
+        Return 0
+    End if
+    Set actual to result of mem read u64 with (st plus 128)
+    If result of pi usb bulk transfer with (xst, 1, (page plus 64), 13) is 0 or result of mem read u64 with (st plus 128) is not 13
+        Set r2 to result of pi usb bot recover with (xst)
+        Return 0
+    End if
+    Set v to result of pi usb bot csw with ((page plus 64), tag, 18, actual)
+    If v is not 1 or actual is below 14
+        Return 0
+    End if
+    # Fixed-format sense: byte 0 = 0x70/0x71, byte 2 & 0x0F = Sense Key, byte 12 = ASC
+    Set rcode to result of band with ((result of mem read u8 with (page plus 512)), 127)
+    Set skey to result of band with ((result of mem read u8 with (page plus 514)), 15)
+    Set asc to result of mem read u8 with (page plus 524)
+    If (rcode is 112 or rcode is 113) and skey is 5 and (asc is 32 or asc is 36)
+        Return 1
+    End if
+    Return 0
+End definition
+
 Define bblk usb sync with xst as whole number returning whole number
     Set st to xst plus 3072
     If result of pi usb storage link present with (xst) is 0 or result of mem read u64 with (st plus 88) is not 1 or result of mem read u64 with (st plus 168) is not 0
@@ -78,10 +123,15 @@ Define bblk usb sync with xst as whole number returning whole number
     If verdict is 1
         Return 1
     End if
-    # Some USB flash drives return CHECK CONDITION (verdict 2) for SYNCHRONIZE CACHE(10)
-    # when they have no volatile write cache; do not stall transport in that case.
+    # On CHECK CONDITION (verdict 2), issue SCSI REQUEST SENSE (0x03, 18 bytes) to
+    # distinguish "SYNCHRONIZE CACHE not supported" (SK=0x05 ILLEGAL REQUEST,
+    # ASC=0x20 Invalid Command or 0x24 Invalid Field) from a real media/write error.
     If verdict is 2
-        Return 1
+        Set sk to result of bblk usb sense sync unsupported with (xst)
+        If sk is 1
+            Return 1
+        End if
+        Return 0
     End if
     Set r2 to result of pi usb bot recover with (xst)
     Return 0

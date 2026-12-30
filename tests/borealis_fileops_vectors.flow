@@ -176,6 +176,28 @@ Define kernel main
             Run ftst res with 0, "PERM_DELETE_CONFIRM_AND_RECURSIVE"
         End if
 
+        # 9. Trash from subfolder -> simulate full reboot (wipe RAM state & remount) -> Restore to subfolder!
+        Set lsub2 to result of fops put cstr with (nb1, "New folder (2)")
+        Set fsub2 to result of exfat find dir with (0, root, 0, nb1, lsub2, recbuf)
+        Set sub2c to result of mem read u64 with (recbuf plus 8)
+        Set ldoc to result of fops put cstr with (nb2, "KeepAfterReboot.txt")
+        Set cdoc to result of exfat create file with (0, sub2c, 0, nb2, ldoc, databuf, 4096)
+        Set tr3 to result of fops trash with (0, sub2c, 0, nb2, ldoc)
+        # Wipe all RAM state (simulating power-off / reboot!)
+        Run bblk init
+        Run exfat init
+        Run fops init
+        Set dev2 to result of bblk register drive with (3, daddr, dsecs, 0, 0, "FopsDisk")
+        Set np2 to result of bblk scan drive with (dev2)
+        Set em2 to result of exfat mount with (0, 0)
+        Set rs3 to result of fops restore trash with (0, nb2, ldoc, 0)
+        Set backsub to result of exfat find dir with (0, sub2c, 0, nb2, ldoc, recbuf)
+        If fsub2 is 1 and cdoc is 1 and tr3 is 1 and em2 is 1 and rs3 is 1 and backsub is 1
+            Run ftst res with 1, "TRASH_REBOOT_RESTORE"
+        Otherwise
+            Run ftst res with 0, "TRASH_REBOOT_RESTORE"
+        End if
+
         Run uart putln with "FOPS_VECTOR_DONE"
     Otherwise
         # Mode 1: Power-cut crash test during cooperative Copy!

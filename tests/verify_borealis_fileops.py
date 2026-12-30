@@ -74,7 +74,7 @@ def main() -> None:
     log0 = run_fops(0, disk_in, disk_out)
     print(log0.strip())
     assert "FAIL " not in log0
-    assert log0.count("PASS ") == 10
+    assert log0.count("PASS ") == 11
 
     r = run_cmd(["fsck.exfat", "-n", str(disk_out)], check=False)
     assert r.returncode == 0, f"fsck.exfat failed: {r.stdout} {r.stderr}"

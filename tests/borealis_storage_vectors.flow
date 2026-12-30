@@ -353,7 +353,10 @@ Define kernel main
         End if
 
         Set ok to 0
-        If mode is 1
+        If mode is 5
+            # Mode 5: Remount dirty crashed volume -> auto-recover duplicates & orphans -> verify clean!
+            Set ok to em
+        Otherwise if mode is 1
             Set ln to result of tst put cstr with (namebuf, "CrashCreateTest.txt")
             Set ok to result of exfat create file with (0, eroot, 0, namebuf, ln, databuf, 2048)
         Otherwise if mode is 2

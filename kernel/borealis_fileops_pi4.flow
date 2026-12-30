@@ -211,6 +211,48 @@ Define fops trash meta store with vid as whole number and odir as whole number a
     Run bblk copy with (ep2 plus 288), optr, olen
 End definition
 
+
+Define fops trash meta sync disk with vid as whole number returning whole number
+    Set tclus to result of fops ensure trash dir with (vid)
+    If tclus is 0
+        Return 0
+    End if
+    Set b to result of fops base
+    Set mname to b plus 2560
+    Set mlen to result of fops put cstr with (mname, ".meta")
+    Set rec to b plus 1536
+    If result of exfat find dir with (vid, tclus, 0, mname, mlen, rec) is 1
+        Set ign to result of exfat delete ent with (vid, tclus, 0, mname, mlen)
+    End if
+    # Write 16 KiB metadata table (32 x 512B) to /.Trash/.meta
+    Return result of exfat create file with (vid, tclus, 0, mname, mlen, (b plus 102400), 16384)
+End definition
+
+Define fops trash meta load disk with vid as whole number returning whole number
+    Set tclus to result of fops ensure trash dir with (vid)
+    If tclus is 0
+        Return 0
+    End if
+    Set b to result of fops base
+    Set mname to b plus 2560
+    Set mlen to result of fops put cstr with (mname, ".meta")
+    Set rec to b plus 1536
+    If result of exfat find dir with (vid, tclus, 0, mname, mlen, rec) is 0
+        Return 0
+    End if
+    Set fclus to result of mem read u64 with (rec plus 8)
+    Set fsize to result of mem read u64 with (rec plus 16)
+    Set fnfc to result of mem read u64 with (rec plus 32)
+    If fsize is greater than 16384
+        Set fsize to 16384
+    End if
+    Set got to result of exfat read range with (vid, fclus, fnfc, fsize, 0, fsize, (b plus 102400))
+    If got is fsize
+        Return 1
+    End if
+    Return 0
+End definition
+
 Define fops trash meta find with vid as whole number and tptr as whole number and tlen as whole number returning whole number
     Set b to result of fops base
     Set base t to b plus 102400
@@ -403,6 +445,7 @@ Define fops trash with vid as whole number and dir clus as whole number and dir 
         Return 0
     End if
     Run fops trash meta store with vid, dir clus, dir nfc, dst buf, dst len, name ptr, name len
+    Set igntm to result of fops trash meta sync disk with (vid)
     Run fops undo push with 3, vid, dir clus, dir nfc, tclus, 0, name ptr, name len, dst buf, dst len
     Return 1
 End definition
@@ -421,6 +464,10 @@ Define fops restore trash with vid as whole number and tname ptr as whole number
     Set oname len to tname len
 
     Set ep to result of fops trash meta find with (vid, tname ptr, tname len)
+    If ep is 0
+        Set ignld to result of fops trash meta load disk with (vid)
+        Set ep to result of fops trash meta find with (vid, tname ptr, tname len)
+    End if
     If ep is not 0
         Set dst dir to result of mem read u64 with (ep plus 16)
         Set dst nfc to result of mem read u64 with (ep plus 24)
@@ -454,6 +501,7 @@ Define fops restore trash with vid as whole number and tname ptr as whole number
     End if
     If ep is not 0
         Run mem write u64 with ep, 0
+        Set igntm2 to result of fops trash meta sync disk with (vid)
     End if
     Return 1
 End definition

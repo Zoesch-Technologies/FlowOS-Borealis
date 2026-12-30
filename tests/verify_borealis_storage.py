@@ -512,23 +512,27 @@ def main() -> None:
         rf = run_cmd(["fsck.exfat", "-n", str(full_out)], check=False)
         assert rf.returncode == 0, f"Full {opname} fsck failed: {rf.stdout} {rf.stderr}"
 
-        # Now cut power at EVERY SINGLE write step 1 .. total_w - 1!
+        # Now cut power at EVERY SINGLE write step 1 .. total_w - 1, then REMOUNT & RECOVER (Mode 5),
+        # and prove: 0 data loss, no duplicate clusters, exact SHA-256, and fsck.exfat -n CLEAN (exit 0)!
         for cut in range(1, total_w):
             cut_out = WORK / f"crash_{opname}_w{cut}.img"
+            rec_out = WORK / f"crash_{opname}_w{cut}_rec.img"
             _ = run_qemu_and_dump(mode, seed, cut_out, fault_limit=cut)
-            # Verify Sentinel Keep Me.txt is 100% intact with exact SHA-256!
-            t = read_exfat_tree(cut_out.read_bytes())
+            # Remount & auto-recover dirty volume
+            _ = run_qemu_and_dump(5, cut_out, rec_out, fault_limit=0)
+            rr = run_cmd(["fsck.exfat", "-n", str(rec_out)], check=False)
+            assert rr.returncode == 0, f"Recovered {opname} cut {cut} failed fsck.exfat: {rr.stdout} {rr.stderr}"
+            t = read_exfat_tree(rec_out.read_bytes())
             assert "Sentinel Keep Me.txt" in t, f"Sentinel lost at {opname} cut {cut}!"
             assert hashlib.sha256(t["Sentinel Keep Me.txt"]).hexdigest() == sentinel_sha, f"Sentinel corrupted at {opname} cut {cut}!"
-            # For rename & move: TargetFile.txt OR its new name/location MUST exist with exact SHA-256 (ZERO file loss!)
             if opname == "rename":
                 has_old = "TargetFile.txt" in t and hashlib.sha256(t["TargetFile.txt"]).hexdigest() == target_sha
                 has_new = "RenamedTarget.txt" in t and hashlib.sha256(t["RenamedTarget.txt"]).hexdigest() == target_sha
-                assert has_old or has_new, f"TargetFile lost during rename power-cut at write {cut}! keys={list(t.keys())}"
+                assert (has_old ^ has_new), f"After recovery, rename cut {cut} must have exactly one surviving name! keys={list(t.keys())}"
             elif opname == "move":
                 has_old = "TargetFile.txt" in t and hashlib.sha256(t["TargetFile.txt"]).hexdigest() == target_sha
                 has_new = "SubDir/TargetFile.txt" in t and hashlib.sha256(t["SubDir/TargetFile.txt"]).hexdigest() == target_sha
-                assert has_old or has_new, f"TargetFile lost during move power-cut at write {cut}! keys={list(t.keys())}"
+                assert (has_old ^ has_new), f"After recovery, move cut {cut} must have exactly one surviving name! keys={list(t.keys())}"
             total_cuts += 1
         print(f"PASS CRASH_{opname.upper()}: clean full ({total_w} writes) + all {total_w - 1} power-cut points verified (0 data loss)")
 
