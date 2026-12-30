@@ -114,6 +114,7 @@ cat \
     kernel/ui_service_apps.flow \
     kernel/ui_marketplace_pi4.flow \
     kernel/borealis_scheduler.flow \
+    kernel/borealis_assets_pi4.flow \
     kernel/mmu_mode_cached.flow \
     kernel/flow_kernel_pi4.flow \
     > build/pi4/kernel_pi4_all.flow
@@ -125,6 +126,7 @@ grep -q '^FLOW_ARM64_HEX_BEGIN$' build/pi4/kernel_pi4.hex || { grep -v '^$' buil
 python3 scripts/pack_wifi_firmware.py build/pi4/kernel8.raw "$WIFI_FW" build/kernel8.img
 python3 scripts/pack_astral_audio.py build/kernel8.img assets/audio/Astral-Celestial-Hum-3.5s.wav
 python3 scripts/pack_astral_art.py build/kernel8.img assets/borealis
+python3 scripts/pack_borealis_ui.py build/kernel8.img assets/borealis-ui assets/licenses
 
 # Build matching uncached fallback kernel (one-line config.txt swap to opt out)
 python3 - << 'PYUNCACHED'
@@ -142,6 +144,7 @@ grep -q '^FLOW_ARM64_HEX_BEGIN$' build/pi4/kernel_pi4_uncached.hex || { grep -v 
 python3 scripts/pack_wifi_firmware.py build/pi4/kernel8-uncached.raw "$WIFI_FW" build/kernel8-uncached.img
 python3 scripts/pack_astral_audio.py build/kernel8-uncached.img assets/audio/Astral-Celestial-Hum-3.5s.wav
 python3 scripts/pack_astral_art.py build/kernel8-uncached.img assets/borealis
+python3 scripts/pack_borealis_ui.py build/kernel8-uncached.img assets/borealis-ui assets/licenses
 ls -lh build/kernel8.img build/kernel8-uncached.img
 
 echo "=== [3/4] Writing Raspberry Pi 4 config.txt ==="

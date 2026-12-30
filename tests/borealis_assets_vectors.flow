@@ -1,0 +1,120 @@
+# Native ARM64 verification vectors for FlowOS 2 Borealis Stage B Asset Pipeline
+
+Define ba check with ok as whole number and label as text
+    If ok is 1
+        Run uart puts with "PASS "
+        Run uart putln with label
+    Otherwise
+        Run uart puts with "FAIL "
+        Run uart putln with label
+    End if
+End definition
+
+Define ba eq with a1 as whole number and b1 as whole number and label as text
+    If a1 is b1
+        Run ba check with 1, label
+    Otherwise
+        Run ba check with 0, label
+    End if
+End definition
+
+Define ba neq with a1 as whole number and b1 as whole number and label as text
+    If a1 is not b1
+        Run ba check with 1, label
+    Otherwise
+        Run ba check with 0, label
+    End if
+End definition
+
+Define kernel main
+    Run pi uart0 init
+
+    # 1. Memory map overlap checks
+    Run ba check with (result of bui memmap valid with (268435456)), "memmap valid 256MiB"
+    Run ba check with (result of bui memmap valid with (134217728)), "memmap valid 128MiB"
+    Run ba eq with (result of bui memmap valid with (67108864)), 0, "memmap rejects 64MiB"
+    Run ba check with (result of bui memmap check pair with (100, 200, 200, 300)), "adjacent regions disjoint"
+    Run ba eq with (result of bui memmap check pair with (100, 201, 200, 300)), 0, "overlapping regions rejected"
+    Run ba eq with (result of bui memmap check pair with (200, 100, 300, 400)), 0, "inverted region rejected"
+
+    # 2. Bundle header validation
+    Run ba check with (result of bui assets ready), "BOREUI01 bundle header valid"
+
+    # 3. Font metrics across faces
+    Run ba eq with (result of bui face line height with (0)), 22, "face 0 caption lh=22"
+    Run ba eq with (result of bui face line height with (1)), 26, "face 1 body lh=26"
+    Run ba eq with (result of bui face line height with (3)), 32, "face 3 heading lh=32"
+    Run ba eq with (result of bui face line height with (6)), 26, "face 6 mono lh=26"
+    Set wbody to result of bui measure str with (1, "FlowOS 2 Borealis")
+    Set wmono to result of bui measure str with (6, "ABCDEF")
+    If wbody is greater than 100 and wbody is below 300
+        Run ba check with 1, "body text width sensible"
+    Otherwise
+        Run ba check with 0, "body text width sensible"
+    End if
+    Run ba eq with wmono, 54, "mono 6 chars = 54px (9px/char)"
+
+    # 4. Synthetic 256x128 offscreen ctx at 0x04000000 (64 MiB)
+    Set fb to 67108864
+    Set ctx to 67240000
+    Run mem write u64 with (ctx plus 0), fb
+    Run mem write u64 with (ctx plus 8), fb
+    Run mem write u64 with (ctx plus 16), 256
+    Run mem write u64 with (ctx plus 24), 128
+    Run mem write u64 with (ctx plus 32), 1024
+    Run mem write u64 with (ctx plus 40), 1024
+    Run mem write u64 with (ctx plus 56), 0
+
+    Set bgcol to result of gfx rgb with (ctx, 1065056)
+    Run gfx fill rect with ctx, 0, 0, 256, 128, bgcol
+
+    # 5. Font per-pixel alpha blending + clip rect protection
+    Set ex to result of bui draw str clip with (ctx, 10, 10, 1, "FlowOS", 15923199, 10, 10, 40, 36)
+    If ex is greater than 35
+        Run ba check with 1, "font clip advanced"
+    Otherwise
+        Run ba check with 0, "font clip advanced"
+    End if
+    Set outpx to result of mem read u32 with (fb plus 18 multiplied by 1024 plus 42 multiplied by 4)
+    Run ba eq with outpx, bgcol, "font respects clip x1"
+    Set changed to 0
+    Set py to 10
+    While py is below 36
+        Set px to 10
+        While px is below 40
+            If result of mem read u32 with (fb plus py multiplied by 1024 plus px multiplied by 4) is not bgcol
+                Set changed to 1
+            End if
+            Increase px by 1
+        End while
+        Increase py by 1
+    End while
+    Run ba check with changed, "font drew blended pixels over wallpaper"
+
+    # 6. Icon per-pixel RGBA alpha blending (Settings 48x48 + FlowOS wave logo 20x20)
+    Run gfx fill rect with ctx, 0, 0, 256, 128, bgcol
+    Set iok1 to result of bui draw icon clip with (ctx, 60, 20, 1, 48, 60, 20, 108, 68)
+    Set iok2 to result of bui draw icon clip with (ctx, 120, 20, 0, 20, 120, 20, 140, 40)
+    Run ba check with iok1, "settings 48x48 icon found and drawn"
+    Run ba check with iok2, "flowos wave logo 20x20 found and drawn"
+    Set cornerpx to result of mem read u32 with (fb plus 20 multiplied by 1024 plus 60 multiplied by 4)
+    Run ba eq with cornerpx, bgcol, "icon transparent corner preserves wallpaper"
+    Set centerpx to result of mem read u32 with (fb plus 44 multiplied by 1024 plus 84 multiplied by 4)
+    Run ba neq with centerpx, bgcol, "icon center blends over wallpaper"
+    Set ioutpx to result of mem read u32 with (fb plus 44 multiplied by 1024 plus 109 multiplied by 4)
+    Run ba eq with ioutpx, bgcol, "icon respects clip boundary"
+
+    # 7. Pre-blurred aurora frosted rect
+    Run bui fill frosted rect clip with ctx, 0, 0, 256, 32, 265004, 117, 0, 0, 256, 32
+    Set fpx to result of mem read u32 with (fb plus 16 multiplied by 1024 plus 128 multiplied by 4)
+    If fpx is not bgcol and fpx is not 0
+        Run ba check with 1, "frosted topbar samples BOREBLR1 and blends tint"
+    Otherwise
+        Run ba check with 0, "frosted topbar samples BOREBLR1 and blends tint"
+    End if
+
+    Run uart putln with "BOREALIS_ASSETS_DONE"
+    While 1 is 1
+        Run arm wfi
+    End while
+End definition

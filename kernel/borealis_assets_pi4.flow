@@ -1,0 +1,537 @@
+# FlowOS 2 Borealis UI Asset Runtime (BOREUI01 @ physical 0x00D00000)
+# Loads Borealis Sans / Borealis Mono bitmap font atlas (BOREFNT1), pre-sized
+# RGBA8888 icons (BOREICO1), and pre-blurred aurora wallpaper (BOREBLR1).
+# Provides bounded memory-map overlap checks and per-pixel alpha blending
+# with strict clip rectangles over real framebuffer pixels.
+
+Define bui bundle addr returning whole number
+    # Physical 0x00D00000 (13 MiB), bounded before 0x00EE0000.
+    Return 13631488
+End definition
+
+Define bui bundle max bytes returning whole number
+    # 0x00EE0000 - 0x00D00000 = 1,966,080 bytes (128 KiB guard before 0xF00000)
+    Return 1966080
+End definition
+
+Define bui memmap check pair with r1lo as whole number and r1hi as whole number and r2lo as whole number and r2hi as whole number returning whole number
+    If r1lo is below 0 or r1hi is at most r1lo
+        Return 0
+    End if
+    If r2lo is below 0 or r2hi is at most r2lo
+        Return 0
+    End if
+    If r1hi is at most r2lo or r2hi is at most r1lo
+        Return 1
+    End if
+    Return 0
+End definition
+
+Define bui memmap valid with arm mem as whole number returning whole number
+    # Verify canonical physical regions are strictly ordered and disjoint:
+    #   0x00080000..0x00800000 kernel + BSS
+    #   0x00800000..0x008B0000 Wi-Fi firmware
+    #   0x008B0000..0x00A00000 audio
+    #   0x00A00000..0x00D00000 Borealis art
+    #   0x00D00000..0x00EE0000 Borealis UI asset bundle (BOREUI01)
+    #   0x00F00000..0x01000000 emulator marker guard
+    #   0x01000000..0x01200000 boot config & audio DMA
+    #   0x02000000..0x03000000 xHCI DMA arena
+    #   0x05000000..0x07000000 desktop/wallpaper/viewcache buffers
+    #   0x07000000..0x07200000 appbase & Wi-Fi/Notes scratch
+    #   0x07800000..0x07C00000 Borealis Window Manager & cached shadow arena
+    If arm mem is below 134217728
+        Return 0
+    End if
+    If result of bui memmap check pair with (524288, 8388608, 8388608, 9109504) is 0
+        Return 0
+    End if
+    If result of bui memmap check pair with (9109504, 10485760, 10485760, 13631488) is 0
+        Return 0
+    End if
+    If result of bui memmap check pair with (10485760, 13631488, 13631488, 15597568) is 0
+        Return 0
+    End if
+    If result of bui memmap check pair with (13631488, 15597568, 15728640, 16777216) is 0
+        Return 0
+    End if
+    If result of bui memmap check pair with (83886080, 117440512, 117440512, 119537664) is 0
+        Return 0
+    End if
+    If result of bui memmap check pair with (117440512, 119537664, 125829120, 130023424) is 0
+        Return 0
+    End if
+    If 130023424 is greater than arm mem
+        Return 0
+    End if
+    Return 1
+End definition
+
+Define bui assets ready returning whole number
+    Set base to result of bui bundle addr
+    # "BORE" = 0x45524F42 = 1163022146, "UI01" = 0x31304955 = 825248085
+    If result of mem read u32 with (base) is not 1163022146
+        Return 0
+    End if
+    If result of mem read u32 with (base plus 4) is not 825248085
+        Return 0
+    End if
+    If result of mem read u32 with (base plus 8) is not 1
+        Return 0
+    End if
+    Set total to result of mem read u32 with (base plus 12)
+    If total is below 128 or total is greater than result of bui bundle max bytes
+        Return 0
+    End if
+    Set foff to result of mem read u32 with (base plus 16)
+    Set flen to result of mem read u32 with (base plus 20)
+    Set ioff to result of mem read u32 with (base plus 24)
+    Set ilen to result of mem read u32 with (base plus 28)
+    Set boff to result of mem read u32 with (base plus 32)
+    Set blen to result of mem read u32 with (base plus 36)
+    If foff is below 64 or foff plus flen is greater than total
+        Return 0
+    End if
+    If ioff is below 64 or ioff plus ilen is greater than total
+        Return 0
+    End if
+    If boff is below 64 or boff plus blen is greater than total
+        Return 0
+    End if
+    # Verify sub-headers: BOREFNT1, BOREICO1, BOREBLR1
+    # "FNT1"=0x31544E46=827608646, "ICO1"=0x314F4349=827278153, "BLR1"=0x31524C42=827477058
+    If result of mem read u32 with (base plus foff) is not 1163022146 or result of mem read u32 with (base plus foff plus 4) is not 827608646
+        Return 0
+    End if
+    If result of mem read u32 with (base plus ioff) is not 1163022146 or result of mem read u32 with (base plus ioff plus 4) is not 827278153
+        Return 0
+    End if
+    If result of mem read u32 with (base plus boff) is not 1163022146 or result of mem read u32 with (base plus boff plus 4) is not 827477058
+        Return 0
+    End if
+    Return 1
+End definition
+
+Define bui font base returning whole number
+    Set base to result of bui bundle addr
+    Return base plus result of mem read u32 with (base plus 16)
+End definition
+
+Define bui icon base returning whole number
+    Set base to result of bui bundle addr
+    Return base plus result of mem read u32 with (base plus 24)
+End definition
+
+Define bui blur base returning whole number
+    Set base to result of bui bundle addr
+    Return base plus result of mem read u32 with (base plus 32)
+End definition
+
+# Blend (sr, sg, sb) with alpha sa (0..255) over destination pixel at (x, y) in ctx.
+Define bui blend pixel with ctx as whole number and x as whole number and y as whole number and sr as whole number and sg as whole number and sb as whole number and sa as whole number
+    If sa is at most 0
+        Return
+    End if
+    Set buf to result of mem read u64 with (ctx)
+    Set pitch to result of mem read u64 with (ctx plus 32)
+    Set pord to result of mem read u64 with (ctx plus 56)
+    Set addr to buf plus y multiplied by pitch plus x multiplied by 4
+    If sa is at least 255
+        Run mem write u32 with addr, (result of gfx color with (ctx, sr, sg, sb))
+        Return
+    End if
+    Set dst to result of mem read u32 with (addr)
+    Set dr to 0
+    Set dg to result of band with (result of bshr with (dst, 8), 255)
+    Set db to 0
+    If pord is 1
+        Set dr to result of band with (dst, 255)
+        Set db to result of band with (result of bshr with (dst, 16), 255)
+    Otherwise
+        Set db to result of band with (dst, 255)
+        Set dr to result of band with (result of bshr with (dst, 16), 255)
+    End if
+    Set inv to 255 minus sa
+    Set rr to result of bshr with (sr multiplied by sa plus dr multiplied by inv plus 128, 8)
+    Set rg to result of bshr with (sg multiplied by sa plus dg multiplied by inv plus 128, 8)
+    Set rb to result of bshr with (sb multiplied by sa plus db multiplied by inv plus 128, 8)
+    Run mem write u32 with addr, (result of gfx color with (ctx, rr, rg, rb))
+End definition
+
+Define bui fill alpha rect clip with ctx as whole number and x as whole number and y as whole number and rw as whole number and rh as whole number and hex24 as whole number and alpha as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
+    If alpha is at most 0 or rw is at most 0 or rh is at most 0
+        Return
+    End if
+    Set sw to result of mem read u64 with (ctx plus 16)
+    Set sh to result of mem read u64 with (ctx plus 24)
+    Set x0 to x
+    Set y0 to y
+    Set x1 to x plus rw
+    Set y1 to y plus rh
+    If x0 is below cx0
+        Set x0 to cx0
+    End if
+    If y0 is below cy0
+        Set y0 to cy0
+    End if
+    If x1 is greater than cx1
+        Set x1 to cx1
+    End if
+    If y1 is greater than cy1
+        Set y1 to cy1
+    End if
+    If x0 is below 0
+        Set x0 to 0
+    End if
+    If y0 is below 0
+        Set y0 to 0
+    End if
+    If x1 is greater than sw
+        Set x1 to sw
+    End if
+    If y1 is greater than sh
+        Set y1 to sh
+    End if
+    If x0 is at least x1 or y0 is at least y1
+        Return
+    End if
+    If alpha is at least 255
+        Run gfx fill rect with ctx, x0, y0, (x1 minus x0), (y1 minus y0), (result of gfx rgb with (ctx, hex24))
+        Return
+    End if
+    Set buf to result of mem read u64 with (ctx)
+    Set pitch to result of mem read u64 with (ctx plus 32)
+    Set col to result of gfx rgb with (ctx, hex24)
+    Set span to x1 minus x0
+    Set py to y0
+    While py is below y1
+        Set addr to buf plus py multiplied by pitch plus x0 multiplied by 4
+        Run arm gfx blend span with addr, span, col, alpha
+        Increase py by 1
+    End while
+End definition
+
+# --- Borealis Sans / Borealis Mono Font Renderer (BOREFNT1) ---
+# Faces: 0=caption(16), 1=body(18), 2=body-strong(18), 3=heading(24), 4=title(32), 5=display(56), 6=mono(18)
+
+Define bui face line height with face as whole number returning whole number
+    If result of bui assets ready is 0
+        Return 22
+    End if
+    Set f to face
+    If f is below 0 or f is greater than 6
+        Set f to 1
+    End if
+    Set fbase to result of bui font base
+    # Face header at +64 + f*32: role(8), size(u16), wt(u16), lh(u16 @ +12), base(u16 @ +14), faceoff(u32 @ +16)
+    Return result of mem read u16 with (fbase plus 64 plus f multiplied by 32 plus 12)
+End definition
+
+Define bui measure str with face as whole number and s as text returning whole number
+    If result of bui assets ready is 0
+        Return (length of s) multiplied by 9
+    End if
+    Set f to face
+    If f is below 0 or f is greater than 6
+        Set f to 1
+    End if
+    Set fbase to result of bui font base
+    Set faceoff to result of mem read u32 with (fbase plus 64 plus f multiplied by 32 plus 16)
+    Set n to length of s
+    Set i to 1
+    Set w to 0
+    While i is at most n
+        Set ch to byte i of s
+        If ch is at least 192
+            If ch is at least 240 and i plus 3 is at most n
+                Increase i by 3
+            Otherwise if ch is at least 224 and i plus 2 is at most n
+                Increase i by 2
+            Otherwise if i plus 1 is at most n
+                Increase i by 1
+            End if
+            Set ch to 32
+        End if
+        If ch is below 32 or ch is greater than 126
+            Set ch to 32
+        End if
+        Set gaddr to fbase plus faceoff plus (ch minus 32) multiplied by 16
+        Set adv to result of mem read u16 with (gaddr plus 12)
+        Increase w by adv
+        Increase i by 1
+    End while
+    Return w
+End definition
+
+Define bui draw glyph clip with ctx as whole number and x as whole number and y as whole number and face as whole number and ch as whole number and sr as whole number and sg as whole number and sb as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number returning whole number
+    Set f to face
+    If f is below 0 or f is greater than 6
+        Set f to 1
+    End if
+    Set c to ch
+    If c is below 32 or c is greater than 126
+        Set c to 32
+    End if
+    Set fbase to result of bui font base
+    Set faceoff to result of mem read u32 with (fbase plus 64 plus f multiplied by 32 plus 16)
+    Set gaddr to fbase plus faceoff plus (c minus 32) multiplied by 16
+    Set po to result of mem read u32 with (gaddr)
+    Set gw to result of mem read u16 with (gaddr plus 4)
+    Set gh to result of mem read u16 with (gaddr plus 6)
+    Set xo to (result of mem read u16 with (gaddr plus 8)) minus 128
+    Set yo to result of mem read u16 with (gaddr plus 10)
+    Set adv to result of mem read u16 with (gaddr plus 12)
+    If gw is at most 0 or gh is at most 0
+        Return adv
+    End if
+    Set sw to result of mem read u64 with (ctx plus 16)
+    Set sh to result of mem read u64 with (ctx plus 24)
+    Set dx0 to x plus xo
+    Set dy0 to y plus yo
+    If dx0 plus gw is at most cx0 or dx0 is at least cx1 or dy0 plus gh is at most cy0 or dy0 is at least cy1
+        Return adv
+    End if
+    Set pbase to fbase plus po
+    Set gy to 0
+    While gy is below gh
+        Set py to dy0 plus gy
+        If py is at least cy0 and py is below cy1 and py is at least 0 and py is below sh
+            Set rowp to pbase plus gy multiplied by gw
+            Set gx to 0
+            While gx is below gw
+                Set px to dx0 plus gx
+                If px is at least cx0 and px is below cx1 and px is at least 0 and px is below sw
+                    Set al to result of mem read u8 with (rowp plus gx)
+                    If al is greater than 0
+                        Run bui blend pixel with ctx, px, py, sr, sg, sb, al
+                    End if
+                End if
+                Increase gx by 1
+            End while
+        End if
+        Increase gy by 1
+    End while
+    Return adv
+End definition
+
+Define bui draw str clip with ctx as whole number and x as whole number and y as whole number and face as whole number and s as text and hex24 as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number returning whole number
+    If result of bui assets ready is 0
+        Return x
+    End if
+    Set sr to result of band with (result of bshr with (hex24, 16), 255)
+    Set sg to result of band with (result of bshr with (hex24, 8), 255)
+    Set sb to result of band with (hex24, 255)
+    Set n to length of s
+    Set i to 1
+    Set cx to x
+    While i is at most n
+        If cx is at least cx1
+            Return cx
+        End if
+        Set ch to byte i of s
+        If ch is at least 192
+            If ch is at least 240 and i plus 3 is at most n
+                Increase i by 3
+            Otherwise if ch is at least 224 and i plus 2 is at most n
+                Increase i by 2
+            Otherwise if i plus 1 is at most n
+                Increase i by 1
+            End if
+            Set ch to 32
+        End if
+        Increase cx by result of bui draw glyph clip with (ctx, cx, y, face, ch, sr, sg, sb, cx0, cy0, cx1, cy1)
+        Increase i by 1
+    End while
+    Return cx
+End definition
+
+Define bui draw str with ctx as whole number and x as whole number and y as whole number and face as whole number and s as text and hex24 as whole number returning whole number
+    Set sw to result of mem read u64 with (ctx plus 16)
+    Set sh to result of mem read u64 with (ctx plus 24)
+    Return result of bui draw str clip with (ctx, x, y, face, s, hex24, 0, 0, sw, sh)
+End definition
+
+Define bui draw str shadow clip with ctx as whole number and x as whole number and y as whole number and face as whole number and s as text and hex24 as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number returning whole number
+    Set d1 to result of bui draw str clip with (ctx, (x plus 1), (y plus 1), face, s, 263956, cx0, cy0, cx1, cy1)
+    Return result of bui draw str clip with (ctx, x, y, face, s, hex24, cx0, cy0, cx1, cy1)
+End definition
+
+Define bui draw dec clip with ctx as whole number and x as whole number and y as whole number and face as whole number and v as whole number and hex24 as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number returning whole number
+    If result of bui assets ready is 0
+        Return x
+    End if
+    Set sr to result of band with (result of bshr with (hex24, 16), 255)
+    Set sg to result of band with (result of bshr with (hex24, 8), 255)
+    Set sb to result of band with (hex24, 255)
+    Set cx to x
+    If v is 0
+        Return cx plus result of bui draw glyph clip with (ctx, cx, y, face, 48, sr, sg, sb, cx0, cy0, cx1, cy1)
+    End if
+    Set cur to v
+    If cur is below 0
+        Increase cx by result of bui draw glyph clip with (ctx, cx, y, face, 45, sr, sg, sb, cx0, cy0, cx1, cy1)
+        Set cur to 0 minus cur
+    End if
+    Set div to 1
+    While result of idiv with (cur, div) is at least 10
+        Set div to div multiplied by 10
+    End while
+    While div is greater than 0
+        Set dig to result of idiv with (cur, div)
+        Increase cx by result of bui draw glyph clip with (ctx, cx, y, face, (48 plus dig), sr, sg, sb, cx0, cy0, cx1, cy1)
+        Set cur to cur minus dig multiplied by div
+        Set div to result of idiv with (div, 10)
+    End while
+    Return cx
+End definition
+
+# --- Pre-Sized RGBA8888 Icon Renderer (BOREICO1) ---
+
+Define bui find icon entry with icon id as whole number and sz as whole number returning whole number
+    If result of bui assets ready is 0
+        Return 0
+    End if
+    Set ibase to result of bui icon base
+    Set count to result of mem read u32 with (ibase plus 12)
+    Set i to 0
+    While i is below count
+        Set eaddr to ibase plus 16 plus i multiplied by 20
+        If result of mem read u32 with (eaddr) is icon id and result of mem read u32 with (eaddr plus 4) is sz
+            Return eaddr
+        End if
+        Increase i by 1
+    End while
+    Return 0
+End definition
+
+Define bui draw icon clip with ctx as whole number and x as whole number and y as whole number and icon id as whole number and sz as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number returning whole number
+    Set eaddr to result of bui find icon entry with (icon id, sz)
+    If eaddr is 0
+        Return 0
+    End if
+    Set ibase to result of bui icon base
+    Set iw to result of mem read u32 with (eaddr plus 8)
+    Set ih to result of mem read u32 with (eaddr plus 12)
+    Set doff to result of mem read u32 with (eaddr plus 16)
+    Set sw to result of mem read u64 with (ctx plus 16)
+    Set sh to result of mem read u64 with (ctx plus 24)
+    If x plus iw is at most cx0 or x is at least cx1 or y plus ih is at most cy0 or y is at least cy1
+        Return 1
+    End if
+    Set pbase to ibase plus doff
+    Set iy to 0
+    While iy is below ih
+        Set py to y plus iy
+        If py is at least cy0 and py is below cy1 and py is at least 0 and py is below sh
+            Set rowp to pbase plus iy multiplied by iw multiplied by 4
+            Set ix to 0
+            While ix is below iw
+                Set px to x plus ix
+                If px is at least cx0 and px is below cx1 and px is at least 0 and px is below sw
+                    Set rgba to result of mem read u32 with (rowp plus ix multiplied by 4)
+                    Set sa to result of band with (result of bshr with (rgba, 24), 255)
+                    If sa is greater than 0
+                        Set sr to result of band with (rgba, 255)
+                        Set sg to result of band with (result of bshr with (rgba, 8), 255)
+                        Set sb to result of band with (result of bshr with (rgba, 16), 255)
+                        Run bui blend pixel with ctx, px, py, sr, sg, sb, sa
+                    End if
+                End if
+                Increase ix by 1
+            End while
+        End if
+        Increase iy by 1
+    End while
+    Return 1
+End definition
+
+Define bui draw icon with ctx as whole number and x as whole number and y as whole number and icon id as whole number and sz as whole number returning whole number
+    Set sw to result of mem read u64 with (ctx plus 16)
+    Set sh to result of mem read u64 with (ctx plus 24)
+    Return result of bui draw icon clip with (ctx, x, y, icon id, sz, 0, 0, sw, sh)
+End definition
+
+# --- Pre-Blurred Aurora Frosted Surface Renderer (BOREBLR1) ---
+
+Define bui fill frosted rect clip with ctx as whole number and x as whole number and y as whole number and rw as whole number and rh as whole number and tint hex24 as whole number and tint alpha as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
+    Set sw to result of mem read u64 with (ctx plus 16)
+    Set sh to result of mem read u64 with (ctx plus 24)
+    Set x0 to x
+    Set y0 to y
+    Set x1 to x plus rw
+    Set y1 to y plus rh
+    If x0 is below cx0
+        Set x0 to cx0
+    End if
+    If y0 is below cy0
+        Set y0 to cy0
+    End if
+    If x1 is greater than cx1
+        Set x1 to cx1
+    End if
+    If y1 is greater than cy1
+        Set y1 to cy1
+    End if
+    If x0 is below 0
+        Set x0 to 0
+    End if
+    If y0 is below 0
+        Set y0 to 0
+    End if
+    If x1 is greater than sw
+        Set x1 to sw
+    End if
+    If y1 is greater than sh
+        Set y1 to sh
+    End if
+    If x0 is at least x1 or y0 is at least y1
+        Return
+    End if
+    If result of bui assets ready is 0
+        Run gfx fill rect with ctx, x0, y0, (x1 minus x0), (y1 minus y0), (result of gfx rgb with (ctx, tint hex24))
+        Return
+    End if
+    Set bbase to result of bui blur base
+    Set bw to result of mem read u32 with (bbase plus 8)
+    Set bh to result of mem read u32 with (bbase plus 12)
+    Set bpixels to bbase plus 16
+    Set tr to result of band with (result of bshr with (tint hex24, 16), 255)
+    Set tg to result of band with (result of bshr with (tint hex24, 8), 255)
+    Set tb to result of band with (tint hex24, 255)
+    Set ta to tint alpha
+    If ta is below 0
+        Set ta to 0
+    End if
+    If ta is greater than 255
+        Set ta to 255
+    End if
+    Set inv to 255 minus ta
+    Set buf to result of mem read u64 with (ctx)
+    Set pitch to result of mem read u64 with (ctx plus 32)
+    Set py to y0
+    While py is below y1
+        Set sy to result of idiv with (py multiplied by bh, sh)
+        If sy is at least bh
+            Set sy to bh minus 1
+        End if
+        Set srow to bpixels plus sy multiplied by bw multiplied by 4
+        Set drow to buf plus py multiplied by pitch
+        Set px to x0
+        While px is below x1
+            Set sx to result of idiv with (px multiplied by bw, sw)
+            If sx is at least bw
+                Set sx to bw minus 1
+            End if
+            Set rgbx to result of mem read u32 with (srow plus sx multiplied by 4)
+            Set br to result of band with (rgbx, 255)
+            Set bg to result of band with (result of bshr with (rgbx, 8), 255)
+            Set bb to result of band with (result of bshr with (rgbx, 16), 255)
+            Set rr to result of bshr with (tr multiplied by ta plus br multiplied by inv plus 128, 8)
+            Set rg to result of bshr with (tg multiplied by ta plus bg multiplied by inv plus 128, 8)
+            Set rb to result of bshr with (tb multiplied by ta plus bb multiplied by inv plus 128, 8)
+            Run mem write u32 with (drow plus px multiplied by 4), (result of gfx color with (ctx, rr, rg, rb))
+            Increase px by 1
+        End while
+        Increase py by 1
+    End while
+End definition
