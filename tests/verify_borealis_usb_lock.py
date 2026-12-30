@@ -16,7 +16,7 @@ borealis_block_hw_pi4.flow) in QEMU raspi4b against the RAM xHCI model.
 - Model state is fully reset between cases (command P).
 No debugger is used.
 """
-import json, os, socket, struct, subprocess, sys, time
+import atexit, ctypes, json, os, re, signal, socket, struct, subprocess, sys, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -44,32 +44,109 @@ def check(cond, msg):
     print(line, flush=True)
     lines.append(line)
 
+def connect(path, proc, deadline):
+    while True:
+        if proc.poll() is not None:
+            raise RuntimeError(f"QEMU exited during startup with code {proc.returncode}")
+        sock = socket.socket(socket.AF_UNIX)
+        try:
+            sock.settimeout(30)
+            sock.connect(str(path))
+            return sock
+        except (FileNotFoundError, ConnectionRefusedError):
+            sock.close()
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"Timed out connecting to QEMU socket {path}")
+            time.sleep(0.05)
+        except BaseException:
+            sock.close()
+            raise
+
+
+def stop_with_parent(parent):
+    # Linux terminates QEMU even if the Python runner is killed without cleanup.
+    if sys.platform.startswith("linux"):
+        ctypes.CDLL(None).prctl(1, signal.SIGKILL)  # PR_SET_PDEATHSIG
+        if os.getppid() != parent:
+            os._exit(1)
+
+
 class Harness:
     def __init__(self):
         qs = WORK / "qmp.sock"; ss = WORK / "ser.sock"
         for s in (qs, ss):
-            if s.exists():
-                s.unlink()
-        self.p = subprocess.Popen([QEMU, "-M", "raspi4b", "-kernel", str(ROOT / "build/pi4/lock.img"),
-                                   "-display", "none", "-serial", f"unix:{ss},server,nowait",
-                                   "-qmp", f"unix:{qs},server,nowait"],
-                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        dl = time.monotonic() + 10
-        while not (qs.exists() and ss.exists()) and time.monotonic() < dl:
-            time.sleep(0.05)
-        self.ser = socket.socket(socket.AF_UNIX); self.ser.connect(str(ss)); self.ser.settimeout(0.1)
-        q = socket.socket(socket.AF_UNIX); q.connect(str(qs)); self.qf = q.makefile("rwb", buffering=0)
-        self.qf.readline(); self.qf.write(b'{"execute":"qmp_capabilities"}' + NL); self.qf.readline()
+            s.unlink(missing_ok=True)
+        self.ser = None
+        self.q = None
+        self.qf = None
+        self.closed = False
         self.log = bytearray()
-        self.drain(2.0)
-        assert b"LK_READY" in self.log, bytes(self.log)
+        self.stderr_path = WORK / "qemu-stderr.log"
+        self.stderr = self.stderr_path.open("wb")
+        parent = os.getpid()
+        self.p = None
+        try:
+            self.p = subprocess.Popen([QEMU, "-S", "-M", "raspi4b", "-kernel", str(ROOT / "build/pi4/lock.img"),
+                                       "-display", "none", "-serial", f"unix:{ss},server,nowait",
+                                       "-qmp", f"unix:{qs},server,nowait"],
+                                      stdout=subprocess.DEVNULL, stderr=self.stderr,
+                                      preexec_fn=lambda: stop_with_parent(parent))
+            atexit.register(self.close)
+            deadline = time.monotonic() + 10
+            self.ser = connect(ss, self.p, deadline)
+            self.ser.settimeout(0.1)
+            self.q = connect(qs, self.p, deadline)
+            self.qf = self.q.makefile("rwb", buffering=0)
+            greeting = self.qf.readline()
+            if not greeting or "QMP" not in json.loads(greeting):
+                raise RuntimeError(f"Invalid QMP greeting: {greeting!r}")
+            self.qmp({"execute": "qmp_capabilities"})
+            self.qmp({"execute": "cont"})
+            self.wait_for(lambda: b"LK_READY" in self.ready_lines(), 30, "LK_READY")
+        except BaseException as e:
+            stderr = self.stderr_path.read_bytes()
+            self.close()
+            if isinstance(e, Exception):
+                raise RuntimeError(f"USB harness startup failed: {e}; serial={bytes(self.log)!r}; "
+                                   f"QEMU stderr={stderr!r}") from e
+            raise
+
+    def ready_lines(self):
+        chunks = bytes(self.log).split(NL)
+        return [line.strip() for line in chunks[:-1]]
 
     def qmp(self, o):
         self.qf.write(json.dumps(o).encode() + NL)
         while True:
-            j = json.loads(self.qf.readline())
-            if "return" in j or "error" in j:
+            raw = self.qf.readline()
+            if not raw:
+                raise RuntimeError(f"QMP connection closed during {o}")
+            j = json.loads(raw)
+            if "error" in j:
+                raise RuntimeError(f"QMP command failed: {o}: {j['error']}")
+            if "return" in j:
                 return j
+
+    def wait_for(self, done, timeout, description):
+        deadline = time.monotonic() + timeout
+        while not done():
+            if self.p.poll() is not None:
+                raise RuntimeError(f"QEMU exited with code {self.p.returncode} waiting for {description}; "
+                                   f"serial tail={bytes(self.log[-2000:])!r}")
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError(f"Timed out after {timeout}s waiting for {description}; "
+                                   f"serial tail={bytes(self.log[-2000:])!r}")
+            self.ser.settimeout(min(0.2, remaining))
+            try:
+                c = self.ser.recv(4096)
+            except socket.timeout:
+                continue
+            if c:
+                self.log.extend(c)
+            else:
+                raise RuntimeError(f"Serial connection closed waiting for {description}; "
+                                   f"serial tail={bytes(self.log[-2000:])!r}")
 
     def mem(self, addr, n):
         f = WORK / "m.bin"
@@ -79,20 +156,18 @@ class Harness:
     def u64(self, a):
         return struct.unpack("<Q", self.mem(a, 8))[0]
 
-    def drain(self, sec):
-        dl = time.monotonic() + sec
-        while time.monotonic() < dl:
-            try:
-                c = self.ser.recv(4096)
-                if c:
-                    self.log.extend(c)
-            except socket.timeout:
-                pass
-
     def cmd(self, c, sec=0.25):
+        # Every command used here ends with a complete report line.
+        # Previous fixed waits become a minimum allowance, not a fixed delay.
         n = len(self.log)
         self.ser.sendall((c + chr(10)).encode())
-        self.drain(sec)
+
+        def done():
+            complete = bytes(self.log[n:]).split(NL)[:-1]
+            return any(re.fullmatch(rb"[A-Z]+ [0-9-]+ LOCK .* EVIDX [0-9-]+", line.strip())
+                       for line in complete)
+
+        self.wait_for(done, max(30.0, sec * 2), f"response to {c!r}")
         return bytes(self.log[n:]).decode(errors="replace").strip()
 
     def state(self):
@@ -145,11 +220,24 @@ class Harness:
         return None
 
     def close(self):
-        self.p.terminate()
+        if self.closed:
+            return
+        self.closed = True
         try:
-            self.p.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            self.p.kill()
+            if self.p is not None:
+                if self.p.poll() is None:
+                    self.p.terminate()
+                try:
+                    self.p.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    self.p.kill()
+                    self.p.wait()
+        finally:
+            for resource in (self.qf, self.q, self.ser, self.stderr):
+                if resource is not None:
+                    resource.close()
+            for name in ("qmp.sock", "ser.sock"):
+                (WORK / name).unlink(missing_ok=True)
 
 def result_of(resp, name):
     for ln in resp.splitlines():
@@ -177,8 +265,7 @@ def next_writes_ok(h, label):
         check(r is not None and r["r"] == 1 and r["LOCK"] == 0,
               f"{label}: next {who} write succeeds once the drive responds again ({r})")
 
-def main():
-    h = Harness()
+def run_cases(h):
     h.reset()
     h.queue_write()
     r = write(h, "Files", 0.6)
@@ -266,10 +353,22 @@ def main():
     st = h.state()
     check(st.get("READY") == 0 and st.get("LOCK") == 0,
           f"unplugged during failed transfer: recovery does not mark the drive ready ({r}, {st['raw']}, stale={st['stale']})")
-    h.close()
+    return True
+
+def main():
+    h = Harness()
+    try:
+        run_cases(h)
+    finally:
+        (WORK / "serial.log").write_bytes(h.log)
+        h.close()
     print(f"USB LOCK HARNESS: {passes} passed, {fails} failed")
     (WORK / "usb_lock_results.txt").write_text(chr(10).join(lines) + chr(10) + f"{passes} passed, {fails} failed" + chr(10))
     return 0 if fails == 0 else 1
 
+def interrupted(signum, frame):
+    raise SystemExit(128 + signum)
+
 if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, interrupted)
     sys.exit(main())
