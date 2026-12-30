@@ -151,6 +151,177 @@ Define bfiles draw cstr clip with ctx as whole number and x as whole number and 
     Return curx minus x
 End definition
 
+Define bfiles glyph adv with face as whole number and ch as whole number returning whole number
+    If result of bui assets ready is 0
+        Return 9
+    End if
+    Set f to face
+    If f is below 0 or f is greater than 6
+        Set f to 1
+    End if
+    Set c to ch
+    If c is below 32 or c is greater than 126
+        Set c to 32
+    End if
+    Set fbase to result of bui font base
+    Set faceoff to result of mem read u32 with (fbase plus 64 plus f multiplied by 32 plus 16)
+    Set gaddr to fbase plus faceoff plus (c minus 32) multiplied by 16
+    Return result of mem read u16 with (gaddr plus 12)
+End definition
+
+Define bfiles measure cstr with face as whole number and ptr as whole number and slen as whole number returning whole number
+    Set w to 0
+    Set i to 0
+    While i is below slen
+        Set ch to result of mem read u8 with (ptr plus i)
+        If ch is 0
+            Return w
+        End if
+        If ch is at least 128
+            If ch is 195 and i plus 1 is below slen
+                Set ch to 97
+                Increase i by 1
+            Otherwise
+                Set ch to 45
+                While i plus 1 is below slen and result of band with ((result of mem read u8 with (ptr plus i plus 1)), 192) is 128
+                    Increase i by 1
+                End while
+            End if
+        End if
+        Increase w by (result of bfiles glyph adv with (face, ch))
+        Increase i by 1
+    End while
+    Return w
+End definition
+
+Define bfiles draw cstr ellipsis with ctx as whole number and x as whole number and y as whole number and face as whole number and ptr as whole number and slen as whole number and hex24 as whole number and maxw as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number returning whole number
+    Set tw to result of bfiles measure cstr with (face, ptr, slen)
+    Set rlim to x plus maxw
+    If rlim is greater than cx1
+        Set rlim to cx1
+    End if
+    If tw is at most maxw
+        Return result of bfiles draw cstr clip with (ctx, x, y, face, ptr, slen, hex24, cx0, cy0, rlim, cy1)
+    End if
+    Set ew to result of bui measure str with (face, "...")
+    Set lim to maxw minus ew
+    If lim is below 0
+        Set lim to 0
+    End if
+    Set sr to result of band with (result of bshr with (hex24, 16), 255)
+    Set sg to result of band with (result of bshr with (hex24, 8), 255)
+    Set sb to result of band with (hex24, 255)
+    Set curx to x
+    Set i to 0
+    While i is below slen
+        Set ch to result of mem read u8 with (ptr plus i)
+        If ch is 0
+            Return curx minus x
+        End if
+        If ch is at least 128
+            If ch is 195 and i plus 1 is below slen
+                Set ch to 97
+                Increase i by 1
+            Otherwise
+                Set ch to 45
+                While i plus 1 is below slen and result of band with ((result of mem read u8 with (ptr plus i plus 1)), 192) is 128
+                    Increase i by 1
+                End while
+            End if
+        End if
+        Set adv to result of bfiles glyph adv with (face, ch)
+        If (curx minus x plus adv) is greater than lim
+            Set nx to result of bui draw str clip with (ctx, curx, y, face, "...", hex24, cx0, cy0, rlim, cy1)
+            Return nx minus x
+        End if
+        Set d0 to result of bui draw glyph clip with (ctx, curx, y, face, ch, sr, sg, sb, cx0, cy0, rlim, cy1)
+        Increase curx by d0
+        Increase i by 1
+    End while
+    Return curx minus x
+End definition
+
+Define bfiles draw cstr wrap2 with ctx as whole number and x as whole number and y as whole number and face as whole number and ptr as whole number and slen as whole number and hex24 as whole number and maxw as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
+    Set tw to result of bfiles measure cstr with (face, ptr, slen)
+    If tw is at most maxw
+        Set ox to x plus result of idiv with (maxw minus tw, 2)
+        Set d0 to result of bfiles draw cstr clip with (ctx, ox, y, face, ptr, slen, hex24, cx0, cy0, cx1, cy1)
+        Return
+    End if
+    # Find best line-1 split (prefer space before maxw, else last char fitting maxw)
+    Set w1 to 0
+    Set i to 0
+    Set sp to 0 minus 1
+    Set fit to 0
+    While i is below slen
+        Set ch to result of mem read u8 with (ptr plus i)
+        If ch is 0
+            Set slen to i
+        Otherwise
+            Set adv to result of bfiles glyph adv with (face, ch)
+            If w1 plus adv is greater than maxw
+                Set i to slen
+            Otherwise
+                Increase w1 by adv
+                If ch is 32
+                    Set sp to i
+                End if
+                Set fit to i plus 1
+                Increase i by 1
+            End if
+        End if
+    End while
+    Set split to fit
+    Set nxt to fit
+    If sp is greater than 0
+        Set split to sp
+        Set nxt to sp plus 1
+    End if
+    Set lw1 to result of bfiles measure cstr with (face, ptr, split)
+    Set ox1 to x plus result of idiv with (maxw minus lw1, 2)
+    If ox1 is below x
+        Set ox1 to x
+    End if
+    Set d1 to result of bfiles draw cstr clip with (ctx, ox1, y, face, ptr, split, hex24, cx0, cy0, cx1, cy1)
+    Set rem to slen minus nxt
+    If rem is greater than 0
+        Set lw2 to result of bfiles measure cstr with (face, (ptr plus nxt), rem)
+        Set ox2 to x
+        If lw2 is below maxw
+            Set ox2 to x plus result of idiv with (maxw minus lw2, 2)
+        End if
+        Set d2 to result of bfiles draw cstr ellipsis with (ctx, ox2, (y plus 16), face, (ptr plus nxt), rem, hex24, maxw, cx0, cy0, cx1, cy1)
+    End if
+End definition
+
+Define bfiles btn w with label as text returning whole number
+    Set lw to result of bui measure str with (1, label)
+    Set bw to lw plus 28
+    If bw is below 44
+        Set bw to 44
+    End if
+    Return bw
+End definition
+
+Define bfiles tab w with tp as whole number returning whole number
+    Set tw to 0
+    If result of mem read u64 with (tp plus 40) is 1
+        Set tw to result of bui measure str with (0, "Trash")
+    Otherwise
+        Set dep to result of mem read u64 with (tp plus 96)
+        Set lptr to tp plus 320 plus (dep minus 1) multiplied by 32 plus 16
+        Set tw to result of bfiles measure cstr with (0, lptr, 15)
+    End if
+    Set res to tw plus 64
+    If res is below 128
+        Set res to 128
+    End if
+    If res is greater than 210
+        Set res to 210
+    End if
+    Return res
+End definition
+
 Define bfiles draw size str with ctx as whole number and x as whole number and y as whole number and sz bytes as whole number and hex24 as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
     If sz bytes is below 1024
         Set nx0 to result of bui draw dec clip with (ctx, x, y, 0, sz bytes, hex24, cx0, cy0, cx1, cy1)
@@ -1015,141 +1186,179 @@ Define bapp files draw with ctx as whole number and slot as whole number and x a
     # Window background
     Run bui fill alpha rect clip with ctx, x, y, w, h, cbg, 255, cx0, cy0, cx1, cy1
 
-    # 1. Tab Strip (y .. y+32)
-    Run bui fill alpha rect clip with ctx, x, y, w, 32, csb, 255, cx0, cy0, cx1, cy1
-    Run bui fill alpha rect clip with ctx, x, (y plus 31), w, 1, 7905490, 48, cx0, cy0, cx1, cy1
+    Set cdiv to 7905490
+    Set cdiva to 52
+    If result of bfiles theme light is 1
+        Set cdiv to 11254984
+        Set cdiva to 110
+    End if
+
+    # 1. Tab Strip (y .. y+36) - measured tab widths + rounded active tab
+    Run bui fill alpha rect clip with ctx, x, y, w, 36, csb, 255, cx0, cy0, cx1, cy1
+    Run bui fill alpha rect clip with ctx, x, (y plus 35), w, 1, cdiv, cdiva, cx0, cy0, cx1, cy1
     Set ti to 0
-    Set tx to x plus 8
+    Set tx to x plus 10
     While ti is below tcnt
         Set tp to result of bfiles tab ptr with (ti)
-        Set tw to 136
+        Set tw to result of bfiles tab w with (tp)
         If ti is atab
-            Run bui fill alpha rect clip with ctx, tx, (y plus 4), tw, 27, cbg, 255, cx0, cy0, cx1, cy1
-            Run bui fill alpha rect clip with ctx, tx, (y plus 4), tw, 2, cacc, 255, cx0, cy0, cx1, cy1
+            Run bwm fill rrect clip with ctx, tx, (y plus 4), tw, 29, 8, cbg, 255, cx0, cy0, cx1, cy1
+            Run bui fill alpha rect clip with ctx, (tx plus 8), (y plus 4), (tw minus 16), 2, cacc, 255, cx0, cy0, cx1, cy1
         Otherwise
-            Run bui fill alpha rect clip with ctx, tx, (y plus 6), tw, 24, ccard, 180, cx0, cy0, cx1, cy1
+            Run bwm fill rrect clip with ctx, tx, (y plus 6), tw, 26, 8, ccard, 190, cx0, cy0, cx1, cy1
         End if
-        Set d0 to result of bui draw icon clip with (ctx, (tx plus 8), (y plus 8), 30, 20, cx0, cy0, cx1, cy1)
+        Set d0 to result of bui draw icon clip with (ctx, (tx plus 10), (y plus 8), 30, 20, cx0, cy0, cx1, cy1)
         If result of mem read u64 with (tp plus 40) is 1
-            Set d1 to result of bui draw str clip with (ctx, (tx plus 32), (y plus 9), 0, "Trash", ct1, cx0, cy0, (tx plus tw minus 20), cy1)
+            Set d1 to result of bui draw str clip with (ctx, (tx plus 34), (y plus 10), 0, "Trash", ct1, cx0, cy0, (tx plus tw minus 22), cy1)
         Otherwise
             Set dep to result of mem read u64 with (tp plus 96)
             Set lptr to tp plus 320 plus (dep minus 1) multiplied by 32 plus 16
-            Set d2 to result of bfiles draw cstr clip with (ctx, (tx plus 32), (y plus 9), 0, lptr, 15, ct1, cx0, cy0, (tx plus tw minus 20), cy1)
+            Set d2 to result of bfiles draw cstr ellipsis with (ctx, (tx plus 34), (y plus 10), 0, lptr, 15, ct1, (tw minus 58), cx0, cy0, (tx plus tw minus 22), cy1)
         End if
         If tcnt is greater than 1
-            Set d3 to result of bui draw str clip with (ctx, (tx plus tw minus 16), (y plus 9), 0, "x", ct3, cx0, cy0, cx1, cy1)
+            Set d3 to result of bui draw str clip with (ctx, (tx plus tw minus 18), (y plus 10), 0, "x", ct3, cx0, cy0, cx1, cy1)
         End if
-        Increase tx by (tw plus 6)
+        Increase tx by (tw plus 8)
         Increase ti by 1
     End while
     # "+" New tab button
     If tcnt is below 4
-        Run bui fill alpha rect clip with ctx, tx, (y plus 6), 26, 22, ccard, 200, cx0, cy0, cx1, cy1
-        Set d4 to result of bui draw str clip with (ctx, (tx plus 9), (y plus 8), 0, "+", ct2, cx0, cy0, cx1, cy1)
+        Run bwm fill rrect clip with ctx, tx, (y plus 6), 28, 24, 8, ccard, 200, cx0, cy0, cx1, cy1
+        Set d4 to result of bui draw str clip with (ctx, (tx plus 10), (y plus 9), 0, "+", ct2, cx0, cy0, cx1, cy1)
     End if
 
-    # 2. Navigation Bar (y+32 .. y+68): Back, Forward, Up, Clickable Path Bar, Search Box
-    Set ny to y plus 32
-    Run bui fill alpha rect clip with ctx, x, ny, w, 36, cbg, 255, cx0, cy0, cx1, cy1
-    Run bui comp button with ctx, (x plus 8), (ny plus 5), 26, 26, "<", 0, cx0, cy0, cx1, cy1
-    Run bui comp button with ctx, (x plus 38), (ny plus 5), 26, 26, ">", 0, cx0, cy0, cx1, cy1
-    Run bui comp button with ctx, (x plus 68), (ny plus 5), 26, 26, "^", 0, cx0, cy0, cx1, cy1
+    # 2. Navigation Bar (y+36 .. y+76): Back, Forward, Up, Clickable Path Bar, Search Box
+    Set ny to y plus 36
+    Run bui fill alpha rect clip with ctx, x, ny, w, 40, cbg, 255, cx0, cy0, cx1, cy1
+    Run bui comp button with ctx, (x plus 10), (ny plus 6), 28, 28, "<", 0, cx0, cy0, cx1, cy1
+    Run bui comp button with ctx, (x plus 44), (ny plus 6), 28, 28, ">", 0, cx0, cy0, cx1, cy1
+    Run bui comp button with ctx, (x plus 78), (ny plus 6), 28, 28, "^", 0, cx0, cy0, cx1, cy1
 
-    Set sw search to 180
-    If w is below 620
-        Set sw search to 110
+    Set sw search to 200
+    If w is below 660
+        Set sw search to 116
     End if
-    Set px0 to x plus 102
-    Set pw to w minus 118 minus sw search
+    Set px0 to x plus 114
+    Set pw to w minus 134 minus sw search
     If pw is below 80
         Set pw to 80
     End if
-    Run bui fill alpha rect clip with ctx, px0, (ny plus 5), pw, 26, ccard, 255, cx0, cy0, cx1, cy1
-    Run bui comp rect border with ctx, px0, (ny plus 5), pw, 26, 7905490, 76, cx0, cy0, cx1, cy1
+    Run bwm fill rrect clip with ctx, px0, (ny plus 6), pw, 28, 9, ccard, 255, cx0, cy0, cx1, cy1
+    Run bwm border rrect clip with ctx, px0, (ny plus 6), pw, 28, 9, cdiv, 90, cx0, cy0, cx1, cy1
     # Breadcrumbs
-    Set bx to px0 plus 10
+    Set bx to px0 plus 12
     If result of mem read u64 with (tab plus 40) is 1
-        Set d5 to result of bui draw str clip with (ctx, bx, (ny plus 10), 0, "Trash", ct1, cx0, cy0, (px0 plus pw minus 6), cy1)
+        Set d5 to result of bui draw str clip with (ctx, bx, (ny plus 12), 0, "Trash", ct1, cx0, cy0, (px0 plus pw minus 8), cy1)
     Otherwise if result of mem read u64 with (tab plus 16) is 0
-        Set d5b to result of bui draw str clip with (ctx, bx, (ny plus 10), 0, "No drives", ct3, cx0, cy0, (px0 plus pw minus 6), cy1)
+        Set d5b to result of bui draw str clip with (ctx, bx, (ny plus 12), 0, "No drives", ct3, cx0, cy0, (px0 plus pw minus 8), cy1)
     Otherwise
         Set dep2 to result of mem read u64 with (tab plus 96)
         Set bi to 0
         While bi is below dep2 and bx is below (px0 plus pw minus 24)
             If bi is greater than 0
-                Set bx to result of bui draw str clip with (ctx, bx, (ny plus 10), 0, " > ", ct3, cx0, cy0, (px0 plus pw minus 6), cy1)
+                Set bx to result of bui draw str clip with (ctx, bx, (ny plus 12), 0, " > ", ct3, cx0, cy0, (px0 plus pw minus 8), cy1)
             End if
             Set lp to tab plus 320 plus bi multiplied by 32 plus 16
-            Set dl to result of bfiles draw cstr clip with (ctx, bx, (ny plus 10), 0, lp, 15, ct1, cx0, cy0, (px0 plus pw minus 6), cy1)
+            Set dl to result of bfiles draw cstr clip with (ctx, bx, (ny plus 12), 0, lp, 15, ct1, cx0, cy0, (px0 plus pw minus 8), cy1)
             Increase bx by dl
             Increase bi by 1
         End while
     End if
 
     # Search box
-    Set sx0 to px0 plus pw plus 8
+    Set sx0 to px0 plus pw plus 10
     Set sfocus to result of mem read u64 with (b plus 88)
-    Run bui fill alpha rect clip with ctx, sx0, (ny plus 5), sw search, 26, ccard, 255, cx0, cy0, cx1, cy1
+    Run bwm fill rrect clip with ctx, sx0, (ny plus 6), sw search, 28, 9, ccard, 255, cx0, cy0, cx1, cy1
     If sfocus is 1
-        Run bui comp rect border with ctx, sx0, (ny plus 5), sw search, 26, cacc, 220, cx0, cy0, cx1, cy1
+        Run bwm border rrect clip with ctx, sx0, (ny plus 6), sw search, 28, 9, cacc, 220, cx0, cy0, cx1, cy1
     Otherwise
-        Run bui comp rect border with ctx, sx0, (ny plus 5), sw search, 26, 7905490, 76, cx0, cy0, cx1, cy1
+        Run bwm border rrect clip with ctx, sx0, (ny plus 6), sw search, 28, 9, cdiv, 90, cx0, cy0, cx1, cy1
     End if
     Set slen to result of mem read u64 with (tab plus 120)
-    If slen is greater than 0
-        Set ds1 to result of bfiles draw cstr clip with (ctx, (sx0 plus 8), (ny plus 10), 0, (tab plus 192), slen, ct1, cx0, cy0, (sx0 plus sw search minus 6), cy1)
+    If slen is 0
+        Set ds0 to result of bui draw str clip with (ctx, (sx0 plus 12), (ny plus 12), 0, "Search...", ct3, cx0, cy0, (sx0 plus sw search minus 8), cy1)
     Otherwise
-        Set ds2 to result of bui draw str clip with (ctx, (sx0 plus 8), (ny plus 10), 0, "Search...", ct3, cx0, cy0, (sx0 plus sw search minus 6), cy1)
+        Set ds1 to result of bfiles draw cstr ellipsis with (ctx, (sx0 plus 12), (ny plus 12), 0, (tab plus 192), slen, ct1, (sw search minus 20), cx0, cy0, (sx0 plus sw search minus 8), cy1)
     End if
 
-    # 3. Adaptive Action Toolbar (y+68 .. y+104)
-    Set ty to y plus 68
-    Run bui fill alpha rect clip with ctx, x, ty, w, 36, cbg, 255, cx0, cy0, cx1, cy1
-    Run bui fill alpha rect clip with ctx, x, (ty plus 35), w, 1, 7905490, 48, cx0, cy0, cx1, cy1
+    # 3. Adaptive Action Toolbar (y+76 .. y+116) - measured button widths + generous padding
+    Set ty to y plus 76
+    Run bui fill alpha rect clip with ctx, x, ty, w, 40, cbg, 255, cx0, cy0, cx1, cy1
+    Run bui fill alpha rect clip with ctx, x, (ty plus 39), w, 1, cdiv, cdiva, cx0, cy0, cx1, cy1
     Set compact to 0
-    If w is below 620
+    If w is below 760
         Set compact to 1
     End if
     If compact is 0
-        Run bui comp button with ctx, (x plus 8), (ty plus 4), 112, 26, "+ New folder", 0, cx0, cy0, cx1, cy1
-        Run bui comp button with ctx, (x plus 126), (ty plus 4), 50, 26, "Cut", 0, cx0, cy0, cx1, cy1
-        Run bui comp button with ctx, (x plus 182), (ty plus 4), 60, 26, "Copy", 0, cx0, cy0, cx1, cy1
-        Run bui comp button with ctx, (x plus 248), (ty plus 4), 64, 26, "Paste", 0, cx0, cy0, cx1, cy1
-        Run bui comp button with ctx, (x plus 318), (ty plus 4), 76, 26, "Rename", 0, cx0, cy0, cx1, cy1
+        Set tbx to x plus 10
+        Set bw1 to result of bfiles btn w with ("+ New folder")
+        Run bui comp button with ctx, tbx, (ty plus 6), bw1, 28, "+ New folder", 0, cx0, cy0, cx1, cy1
+        Increase tbx by (bw1 plus 8)
+        Set bw2 to result of bfiles btn w with ("Cut")
+        Run bui comp button with ctx, tbx, (ty plus 6), bw2, 28, "Cut", 0, cx0, cy0, cx1, cy1
+        Increase tbx by (bw2 plus 8)
+        Set bw3 to result of bfiles btn w with ("Copy")
+        Run bui comp button with ctx, tbx, (ty plus 6), bw3, 28, "Copy", 0, cx0, cy0, cx1, cy1
+        Increase tbx by (bw3 plus 8)
+        Set bw4 to result of bfiles btn w with ("Paste")
+        Run bui comp button with ctx, tbx, (ty plus 6), bw4, 28, "Paste", 0, cx0, cy0, cx1, cy1
+        Increase tbx by (bw4 plus 8)
+        Set bw5 to result of bfiles btn w with ("Rename")
+        Run bui comp button with ctx, tbx, (ty plus 6), bw5, 28, "Rename", 0, cx0, cy0, cx1, cy1
+        Increase tbx by (bw5 plus 8)
         If result of mem read u64 with (tab plus 40) is 1
-            Run bui comp button with ctx, (x plus 400), (ty plus 4), 80, 26, "Restore", 1, cx0, cy0, cx1, cy1
+            Set bw6 to result of bfiles btn w with ("Restore")
+            Run bui comp button with ctx, tbx, (ty plus 6), bw6, 28, "Restore", 1, cx0, cy0, cx1, cy1
         Otherwise
-            Run bui comp button with ctx, (x plus 400), (ty plus 4), 66, 26, "Trash", 0, cx0, cy0, cx1, cy1
+            Set bw6 to result of bfiles btn w with ("Trash")
+            Run bui comp button with ctx, tbx, (ty plus 6), bw6, 28, "Trash", 0, cx0, cy0, cx1, cy1
         End if
-        # Right side: Sort, Grid/List toggle, Details pane toggle
+        # Right side: Grid / List / Info (measured)
+        Set bwi to result of bfiles btn w with ("Info")
+        Set bwl to result of bfiles btn w with ("List")
+        Set bwg to result of bfiles btn w with ("Grid")
+        Set rxinfo to x plus w minus 10 minus bwi
+        Set rxlist to rxinfo minus 8 minus bwl
+        Set rxgrid to rxlist minus 8 minus bwg
         Set vmode to result of mem read u64 with (tab plus 48)
         If vmode is 0
-            Run bui comp button with ctx, (x plus w minus 186), (ty plus 4), 54, 26, "Grid", 0, cx0, cy0, cx1, cy1
-            Run bui comp button with ctx, (x plus w minus 126), (ty plus 4), 54, 26, "List", 1, cx0, cy0, cx1, cy1
+            Run bui comp button with ctx, rxgrid, (ty plus 6), bwg, 28, "Grid", 0, cx0, cy0, cx1, cy1
+            Run bui comp button with ctx, rxlist, (ty plus 6), bwl, 28, "List", 1, cx0, cy0, cx1, cy1
         Otherwise
-            Run bui comp button with ctx, (x plus w minus 186), (ty plus 4), 54, 26, "Grid", 1, cx0, cy0, cx1, cy1
-            Run bui comp button with ctx, (x plus w minus 126), (ty plus 4), 54, 26, "List", 0, cx0, cy0, cx1, cy1
+            Run bui comp button with ctx, rxgrid, (ty plus 6), bwg, 28, "Grid", 1, cx0, cy0, cx1, cy1
+            Run bui comp button with ctx, rxlist, (ty plus 6), bwl, 28, "List", 0, cx0, cy0, cx1, cy1
         End if
-        Run bui comp button with ctx, (x plus w minus 66), (ty plus 4), 58, 26, "Info", (result of mem read u64 with (tab plus 160)), cx0, cy0, cx1, cy1
+        Run bui comp button with ctx, rxinfo, (ty plus 6), bwi, 28, "Info", (result of mem read u64 with (tab plus 160)), cx0, cy0, cx1, cy1
     Otherwise
-        # Compact toolbar for small windows (< 620px wide): ZERO overlap!
-        Run bui comp button with ctx, (x plus 8), (ty plus 4), 48, 26, "+New", 0, cx0, cy0, cx1, cy1
-        Run bui comp button with ctx, (x plus 60), (ty plus 4), 44, 26, "Cut", 0, cx0, cy0, cx1, cy1
-        Run bui comp button with ctx, (x plus 108), (ty plus 4), 48, 26, "Copy", 0, cx0, cy0, cx1, cy1
-        Run bui comp button with ctx, (x plus 160), (ty plus 4), 52, 26, "Paste", 0, cx0, cy0, cx1, cy1
-        Run bui comp button with ctx, (x plus 216), (ty plus 4), 52, 26, "Trash", 0, cx0, cy0, cx1, cy1
+        # Compact toolbar for small windows (< 760px wide): measured widths, zero clipping!
+        Set tbx to x plus 10
+        Set cw1 to result of bfiles btn w with ("+New")
+        Run bui comp button with ctx, tbx, (ty plus 6), cw1, 28, "+New", 0, cx0, cy0, cx1, cy1
+        Increase tbx by (cw1 plus 6)
+        Set cw2 to result of bfiles btn w with ("Cut")
+        Run bui comp button with ctx, tbx, (ty plus 6), cw2, 28, "Cut", 0, cx0, cy0, cx1, cy1
+        Increase tbx by (cw2 plus 6)
+        Set cw3 to result of bfiles btn w with ("Copy")
+        Run bui comp button with ctx, tbx, (ty plus 6), cw3, 28, "Copy", 0, cx0, cy0, cx1, cy1
+        Increase tbx by (cw3 plus 6)
+        Set cw4 to result of bfiles btn w with ("Paste")
+        Run bui comp button with ctx, tbx, (ty plus 6), cw4, 28, "Paste", 0, cx0, cy0, cx1, cy1
+        Increase tbx by (cw4 plus 6)
+        Set cw5 to result of bfiles btn w with ("Del")
+        Run bui comp button with ctx, tbx, (ty plus 6), cw5, 28, "Del", 0, cx0, cy0, cx1, cy1
         Set vmode2 to result of mem read u64 with (tab plus 48)
         If vmode2 is 0
-            Run bui comp button with ctx, (x plus w minus 64), (ty plus 4), 56, 26, "Grid", 0, cx0, cy0, cx1, cy1
+            Set cwg to result of bfiles btn w with ("Grid")
+            Run bui comp button with ctx, (x plus w minus 10 minus cwg), (ty plus 6), cwg, 28, "Grid", 0, cx0, cy0, cx1, cy1
         Otherwise
-            Run bui comp button with ctx, (x plus w minus 64), (ty plus 4), 56, 26, "List", 0, cx0, cy0, cx1, cy1
+            Set cwl to result of bfiles btn w with ("List")
+            Run bui comp button with ctx, (x plus w minus 10 minus cwl), (ty plus 6), cwl, 28, "List", 0, cx0, cy0, cx1, cy1
         End if
     End if
 
-    # 4. Main Body (y+104 .. y+h-26)
-    Set by0 to y plus 104
-    Set bh to h minus 130
+    # 4. Main Body (y+116 .. y+h-28)
+    Set by0 to y plus 116
+    Set bh to h minus 144
     If bh is below 60
         Return
     End if
@@ -1266,10 +1475,10 @@ Define bapp files draw with ctx as whole number and slot as whole number and x a
             Otherwise
                 Set dh0c to result of bui draw str clip with (ctx, (mx0 plus 38), (by0 plus 6), 0, "Name", ct3, cx0, cy0, (mx0 plus mw), cy1)
             End if
-            If mw is at least 380
-                Set dh1 to result of bui draw str clip with (ctx, (mx0 plus mw minus 190), (by0 plus 6), 0, "Kind", ct3, cx0, cy0, (mx0 plus mw), cy1)
+            If mw is at least 420
+                Set dh1 to result of bui draw str clip with (ctx, (mx0 plus mw minus 236), (by0 plus 6), 0, "Kind", ct3, cx0, cy0, (mx0 plus mw), cy1)
             End if
-            Set dh2 to result of bui draw str clip with (ctx, (mx0 plus mw minus 78), (by0 plus 6), 0, "Size", ct3, cx0, cy0, (mx0 plus mw), cy1)
+            Set dh2 to result of bui draw str clip with (ctx, (mx0 plus mw minus 82), (by0 plus 6), 0, "Size", ct3, cx0, cy0, (mx0 plus mw), cy1)
 
             Set rowh to 32
             Set vis rows to result of idiv with (bh minus 28, rowh)
@@ -1295,17 +1504,17 @@ Define bapp files draw with ctx as whole number and slot as whole number and x a
                     Run bui comp rect border with ctx, (mx0 plus 38), (ry plus 3), (mw minus 240), 26, cacc, 255, cx0, cy0, cx1, cy1
                     Set drn to result of bfiles draw cstr clip with (ctx, (mx0 plus 44), (ry plus 8), 0, (ed plus 16), (result of mem read u64 with (ed plus 8)), ct1, cx0, cy0, (mx0 plus mw minus 206), cy1)
                 Otherwise
-                    Set name maxx to mx0 plus mw minus 90
-                    If mw is at least 380
-                        Set name maxx to mx0 plus mw minus 200
+                    Set name maxx to mx0 plus mw minus 92
+                    If mw is at least 420
+                        Set name maxx to mx0 plus mw minus 248
                     End if
-                    Set dn0 to result of bfiles draw cstr clip with (ctx, (mx0 plus 40), (ry plus 8), 0, (rec plus 80), (result of mem read u64 with (rec plus 72)), ct1, cx0, cy0, name maxx, cy1)
+                    Set dn0 to result of bfiles draw cstr ellipsis with (ctx, (mx0 plus 40), (ry plus 8), 0, (rec plus 80), (result of mem read u64 with (rec plus 72)), ct1, (name maxx minus mx0 minus 40), cx0, cy0, name maxx, cy1)
                 End if
-                If mw is at least 380
-                    Set dk0 to result of bui draw str clip with (ctx, (mx0 plus mw minus 190), (by0 plus 28 plus ri multiplied by rowh plus 8), 0, (result of bfiles kind str with (ic)), ct2, cx0, cy0, (mx0 plus mw minus 84), cy1)
+                If mw is at least 420
+                    Set dk0 to result of bui draw str clip with (ctx, (mx0 plus mw minus 236), (ry plus 8), 0, (result of bfiles kind str with (ic)), ct2, cx0, cy0, (mx0 plus mw minus 88), cy1)
                 End if
                 If ic is not 30
-                    Run bfiles draw size str with ctx, (mx0 plus mw minus 78), (ry plus 8), (result of mem read u64 with (rec plus 16)), ct2, cx0, cy0, (mx0 plus mw minus 12), cy1
+                    Run bfiles draw size str with ctx, (mx0 plus mw minus 82), (ry plus 8), (result of mem read u64 with (rec plus 16)), ct2, cx0, cy0, (mx0 plus mw minus 12), cy1
                 End if
                 Increase ri by 1
             End while
@@ -1314,9 +1523,9 @@ Define bapp files draw with ctx as whole number and slot as whole number and x a
                 Run bui comp scrollbar with ctx, (mx0 plus mw minus 8), (by0 plus 30), (bh minus 34), (cnt multiplied by rowh), (vis rows multiplied by rowh), (scrow multiplied by rowh), cx0, cy0, cx1, cy1
             End if
         Otherwise
-            # --- Grid View (responsive tiles with 48px icons) ---
-            Set tilew to 116
-            Set tileh to 98
+            # --- Grid View (responsive rounded tiles with 48px icons & 2-line wrapped names) ---
+            Set tilew to 128
+            Set tileh to 112
             Set cols to result of idiv with (mw minus 16, tilew)
             If cols is below 1
                 Set cols to 1
@@ -1334,14 +1543,14 @@ Define bapp files draw with ctx as whole number and slot as whole number and x a
                         Set rec2 to ebuf plus ridx2 multiplied by 320
                         Set isel2 to result of mem read u8 with (selp plus idx2)
                         If isel2 is not 0
-                            Run bui fill alpha rect clip with ctx, gx, gy, (tilew minus 8), (tileh minus 8), cacc, 48, cx0, cy0, cx1, cy1
-                            Run bui comp rect border with ctx, gx, gy, (tilew minus 8), (tileh minus 8), cacc, 220, cx0, cy0, cx1, cy1
+                            Run bwm fill rrect clip with ctx, gx, gy, (tilew minus 10), (tileh minus 10), 10, cacc, 48, cx0, cy0, cx1, cy1
+                            Run bwm border rrect clip with ctx, gx, gy, (tilew minus 10), (tileh minus 10), 10, cacc, 220, cx0, cy0, cx1, cy1
                         Otherwise
-                            Run bui fill alpha rect clip with ctx, gx, gy, (tilew minus 8), (tileh minus 8), ccard, 160, cx0, cy0, cx1, cy1
+                            Run bwm fill rrect clip with ctx, gx, gy, (tilew minus 10), (tileh minus 10), 10, ccard, 160, cx0, cy0, cx1, cy1
                         End if
                         Set ic2 to result of bfiles icon rec with (rec2)
-                        Set di3 to result of bui draw icon clip with (ctx, (gx plus 30), (gy plus 10), ic2, 48, cx0, cy0, cx1, cy1)
-                        Set dn1 to result of bfiles draw cstr clip with (ctx, (gx plus 8), (gy plus 66), 0, (rec2 plus 80), (result of mem read u64 with (rec2 plus 72)), ct1, cx0, cy0, (gx plus tilew minus 14), cy1)
+                        Set di3 to result of bui draw icon clip with (ctx, (gx plus 35), (gy plus 10), ic2, 48, cx0, cy0, cx1, cy1)
+                        Run bfiles draw cstr wrap2 with ctx, (gx plus 3), (gy plus 64), 0, (rec2 plus 80), (result of mem read u64 with (rec2 plus 72)), ct1, (tilew minus 14), cx0, cy0, (gx plus tilew minus 10), cy1
                     End if
                     Increase gc by 1
                 End while
@@ -1358,28 +1567,60 @@ Define bapp files draw with ctx as whole number and slot as whole number and x a
         Set srec to result of bfiles selected rec with (tab)
         If srec is not 0
             Set sic to result of bfiles icon rec with (srec)
-            # Preview card box
-            Run bui fill alpha rect clip with ctx, (dx0 plus 14), (by0 plus 14), (pw det minus 28), 104, ccard, 255, cx0, cy0, cx1, cy1
-            Run bui comp rect border with ctx, (dx0 plus 14), (by0 plus 14), (pw det minus 28), 104, 7905490, 64, cx0, cy0, cx1, cy1
-            Set di4 to result of bui draw icon clip with (ctx, (dx0 plus 86), (by0 plus 42), sic, 48, cx0, cy0, cx1, cy1)
-            Set dpn to result of bfiles draw cstr clip with (ctx, (dx0 plus 14), (by0 plus 128), 1, (srec plus 80), (result of mem read u64 with (srec plus 72)), ct1, cx0, cy0, (dx0 plus pw det minus 10), cy1)
+            # Preview card box (rounded, 48x48 centered icon)
+            Run bwm fill rrect clip with ctx, (dx0 plus 14), (by0 plus 14), (pw det minus 28), 104, 10, ccard, 255, cx0, cy0, cx1, cy1
+            Run bwm border rrect clip with ctx, (dx0 plus 14), (by0 plus 14), (pw det minus 28), 104, 10, cdiv, 80, cx0, cy0, cx1, cy1
+            Set di4 to result of bui draw icon clip with (ctx, (dx0 plus result of idiv with (pw det minus 48, 2)), (by0 plus 42), sic, 48, cx0, cy0, cx1, cy1)
+            Set dpn to result of bfiles draw cstr ellipsis with (ctx, (dx0 plus 14), (by0 plus 128), 1, (srec plus 80), (result of mem read u64 with (srec plus 72)), ct1, (pw det minus 28), cx0, cy0, (dx0 plus pw det minus 10), cy1)
             Set dpk to result of bui draw str clip with (ctx, (dx0 plus 14), (by0 plus 150), 0, (result of bfiles kind str with (sic)), ct3, cx0, cy0, (dx0 plus pw det minus 10), cy1)
-            # Text snippet preview if loaded!
+            # Text snippet preview with space-aware word wrapping!
             Set plen to result of mem read u64 with (b plus 200)
             If sic is 32 and plen is greater than 0
-                Run bui fill alpha rect clip with ctx, (dx0 plus 14), (by0 plus 174), (pw det minus 28), 76, cbg, 220, cx0, cy0, cx1, cy1
+                Run bwm fill rrect clip with ctx, (dx0 plus 14), (by0 plus 174), (pw det minus 28), 80, 8, cbg, 220, cx0, cy0, cx1, cy1
                 Set pbuf to result of bfiles preview buf
                 Set py to by0 plus 180
+                Set pmaxw to pw det minus 44
                 Set poff to 0
                 Set pline to 0
                 While pline is below 4 and poff is below plen
-                    Set lend to poff
-                    While lend is below plen and (lend minus poff) is below 24 and result of mem read u8 with (pbuf plus lend) is not 10 and result of mem read u8 with (pbuf plus lend) is not 13
-                        Increase lend by 1
+                    While poff is below plen and result of mem read u8 with (pbuf plus poff) is 32
+                        Increase poff by 1
                     End while
-                    Set dpl to result of bfiles draw cstr clip with (ctx, (dx0 plus 20), py, 0, (pbuf plus poff), (lend minus poff), ct2, cx0, cy0, (dx0 plus pw det minus 18), cy1)
-                    Set poff to lend
-                    If poff is below plen and (result of mem read u8 with (pbuf plus poff) is 10 or result of mem read u8 with (pbuf plus poff) is 13)
+                    Set lend to poff
+                    Set lastsp to 0 minus 1
+                    Set lwcur to 0
+                    Set hitnl to 0
+                    While lend is below plen and hitnl is 0
+                        Set pch to result of mem read u8 with (pbuf plus lend)
+                        If pch is 10 or pch is 13
+                            Set hitnl to 1
+                        Otherwise
+                            Set padv to result of bfiles glyph adv with (0, pch)
+                            If lwcur plus padv is greater than pmaxw
+                                Set hitnl to 2
+                            Otherwise
+                                Increase lwcur by padv
+                                If pch is 32
+                                    Set lastsp to lend
+                                End if
+                                Increase lend by 1
+                            End if
+                        End if
+                    End while
+                    Set drawend to lend
+                    Set nxtp to lend
+                    If hitnl is 2 and lastsp is greater than poff
+                        Set drawend to lastsp
+                        Set nxtp to lastsp plus 1
+                    End if
+                    If drawend is greater than poff
+                        Set dpl to result of bfiles draw cstr clip with (ctx, (dx0 plus 22), py, 0, (pbuf plus poff), (drawend minus poff), ct2, cx0, cy0, (dx0 plus pw det minus 18), cy1)
+                    End if
+                    Set poff to nxtp
+                    If poff is below plen and result of mem read u8 with (pbuf plus poff) is 13
+                        Increase poff by 1
+                    End if
+                    If poff is below plen and result of mem read u8 with (pbuf plus poff) is 10
                         Increase poff by 1
                     End if
                     Increase py by 17
@@ -1407,8 +1648,8 @@ Define bapp files draw with ctx as whole number and slot as whole number and x a
     Set fb to result of fops base
     If result of mem read u64 with (fb) is 1
         Set pgy to by0 plus bh minus 42
-        Run bui fill alpha rect clip with ctx, (mx0 plus 8), pgy, (mw minus 16), 36, ccard, 245, cx0, cy0, cx1, cy1
-        Run bui comp rect border with ctx, (mx0 plus 8), pgy, (mw minus 16), 36, cacc, 200, cx0, cy0, cx1, cy1
+        Run bwm fill rrect clip with ctx, (mx0 plus 8), pgy, (mw minus 16), 38, 10, ccard, 245, cx0, cy0, cx1, cy1
+        Run bwm border rrect clip with ctx, (mx0 plus 8), pgy, (mw minus 16), 38, 10, cacc, 200, cx0, cy0, cx1, cy1
         Set dcp to result of bui draw str clip with (ctx, (mx0 plus 18), (pgy plus 10), 0, "Copying...", ct1, cx0, cy0, (mx0 plus mw minus 90), cy1)
         Set ptot to result of mem read u64 with (fb plus 32)
         Set pdon to result of mem read u64 with (fb plus 40)
@@ -1422,7 +1663,8 @@ Define bapp files draw with ctx as whole number and slot as whole number and x a
             End if
             Run bui fill alpha rect clip with ctx, pbx, (pgy plus 14), fw, 8, cacc, 255, cx0, cy0, cx1, cy1
         End if
-        Run bui comp button with ctx, (mx0 plus mw minus 82), (pgy plus 5), 66, 26, "Cancel", 0, cx0, cy0, cx1, cy1
+        Set bwc to result of bfiles btn w with ("Cancel")
+        Run bui comp button with ctx, (mx0 plus mw minus 16 minus bwc), (pgy plus 5), bwc, 28, "Cancel", 0, cx0, cy0, cx1, cy1
     End if
 
     # 6. Right-Click Context Menu overlay (matches files-design-preview.png!)
@@ -1627,7 +1869,7 @@ Define bapp files click with slot as whole number and rx as whole number and ry 
 
     # Right-click (buttons & 2) inside file area opens Context Menu!
     If result of band with (buttons, 2) is not 0
-        If ry is at least 104 and ry is below (h minus 26)
+        If ry is at least 116 and ry is below (h minus 28)
             Run mem write u64 with (b plus 64), 1
             Run mem write u64 with (b plus 72), rx
             Run mem write u64 with (b plus 80), ry
@@ -1643,14 +1885,15 @@ Define bapp files click with slot as whole number and rx as whole number and ry 
         Return 1
     End if
 
-    # 1. Tab Strip clicks (ry < 32)
-    If ry is below 32
+    # 1. Tab Strip clicks (ry < 36) - uses exact measured bfiles tab w
+    If ry is below 36
         Set ti to 0
-        Set tx to 8
+        Set tx to 10
         While ti is below tcnt
-            If rx is at least tx and rx is below (tx plus 136)
-                If tcnt is greater than 1 and rx is at least (tx plus 116)
-                    # Close tab ti
+            Set tp to result of bfiles tab ptr with (ti)
+            Set tw to result of bfiles tab w with (tp)
+            If rx is at least tx and rx is below (tx plus tw)
+                If tcnt is greater than 1 and rx is at least (tx plus tw minus 22)
                     Set k to ti
                     While k plus 1 is below tcnt
                         Run bblk copy with (result of bfiles tab ptr with (k)), (result of bfiles tab ptr with (k plus 1)), 1024
@@ -1667,10 +1910,10 @@ Define bapp files click with slot as whole number and rx as whole number and ry 
                 Run bfiles refresh active
                 Return 1
             End if
-            Increase tx by 142
+            Increase tx by (tw plus 8)
             Increase ti by 1
         End while
-        If tcnt is below 4 and rx is at least tx and rx is below (tx plus 30)
+        If tcnt is below 4 and rx is at least tx and rx is below (tx plus 32)
             Set vid0 to result of mem read u64 with (tab plus 8)
             Set fsk0 to result of mem read u64 with (tab plus 16)
             Set r0 to result of mem read u64 with (tab plus 320)
@@ -1683,85 +1926,127 @@ Define bapp files click with slot as whole number and rx as whole number and ry 
         Return 0
     End if
 
-    # 2. Nav Bar clicks (32 <= ry < 68)
-    If ry is below 68
+    # 2. Nav Bar clicks (36 <= ry < 76)
+    If ry is below 76
         Run mem write u64 with (b plus 88), 0
-        If rx is at least 8 and rx is below 34
+        If rx is at least 10 and rx is below 38
             Run bfiles nav hist with tab, (0 minus 1)
             Return 1
-        Otherwise if rx is at least 38 and rx is below 64
+        Otherwise if rx is at least 44 and rx is below 72
             Run bfiles nav hist with tab, 1
             Return 1
-        Otherwise if rx is at least 68 and rx is below 94
+        Otherwise if rx is at least 78 and rx is below 106
             Run bfiles nav up with tab
             Return 1
         End if
-        Set sw search to 180
-        If w is below 620
-            Set sw search to 110
+        Set sw search to 200
+        If w is below 660
+            Set sw search to 116
         End if
         If rx is at least (w minus sw search minus 10)
             Run mem write u64 with (b plus 88), 1
             Return 1
         End if
-        # Path bar click -> jump to root if clicked on left third, else parent
-        If rx is at least 102 and rx is below 190
+        If rx is at least 114 and rx is below 210
             Run bfiles nav sidebar folder with tab, ""
             Return 1
         End if
         Return 0
     End if
 
-    # 3. Toolbar clicks (68 <= ry < 104)
-    If ry is below 104
+    # 3. Toolbar clicks (76 <= ry < 116) - exact measured button widths
+    If ry is below 116
         Run mem write u64 with (b plus 88), 0
-        If w is at least 620
-            If rx is at least 8 and rx is below 120
+        If w is at least 760
+            Set tbx to 10
+            Set bw1 to result of bfiles btn w with ("+ New folder")
+            If rx is at least tbx and rx is below (tbx plus bw1)
                 Run bfiles action new folder with tab
                 Return 1
-            Otherwise if rx is at least 126 and rx is below 176
+            End if
+            Increase tbx by (bw1 plus 8)
+            Set bw2 to result of bfiles btn w with ("Cut")
+            If rx is at least tbx and rx is below (tbx plus bw2)
                 Run bfiles action clip with tab, 2
                 Return 1
-            Otherwise if rx is at least 182 and rx is below 242
+            End if
+            Increase tbx by (bw2 plus 8)
+            Set bw3 to result of bfiles btn w with ("Copy")
+            If rx is at least tbx and rx is below (tbx plus bw3)
                 Run bfiles action clip with tab, 1
                 Return 1
-            Otherwise if rx is at least 248 and rx is below 312
+            End if
+            Increase tbx by (bw3 plus 8)
+            Set bw4 to result of bfiles btn w with ("Paste")
+            If rx is at least tbx and rx is below (tbx plus bw4)
                 Run bfiles action paste with tab, 0
                 Return 1
-            Otherwise if rx is at least 318 and rx is below 394
+            End if
+            Increase tbx by (bw4 plus 8)
+            Set bw5 to result of bfiles btn w with ("Rename")
+            If rx is at least tbx and rx is below (tbx plus bw5)
                 Run bfiles begin rename with tab
                 Return 1
-            Otherwise if rx is at least 400 and rx is below 480
+            End if
+            Increase tbx by (bw5 plus 8)
+            Set bw6 to result of bfiles btn w with ("Trash")
+            If result of mem read u64 with (tab plus 40) is 1
+                Set bw6 to result of bfiles btn w with ("Restore")
+            End if
+            If rx is at least tbx and rx is below (tbx plus bw6)
                 Run bfiles action trash with tab
                 Return 1
-            Otherwise if rx is at least (w minus 186) and rx is below (w minus 132)
+            End if
+            Set bwi to result of bfiles btn w with ("Info")
+            Set bwl to result of bfiles btn w with ("List")
+            Set bwg to result of bfiles btn w with ("Grid")
+            Set rxinfo to w minus 10 minus bwi
+            Set rxlist to rxinfo minus 8 minus bwl
+            Set rxgrid to rxlist minus 8 minus bwg
+            If rx is at least rxgrid and rx is below (rxgrid plus bwg)
                 Run mem write u64 with (tab plus 48), 1
                 Return 1
-            Otherwise if rx is at least (w minus 126) and rx is below (w minus 72)
+            Otherwise if rx is at least rxlist and rx is below (rxlist plus bwl)
                 Run mem write u64 with (tab plus 48), 0
                 Return 1
-            Otherwise if rx is at least (w minus 66) and rx is below (w minus 8)
+            Otherwise if rx is at least rxinfo and rx is below (rxinfo plus bwi)
                 Set spv to result of mem read u64 with (tab plus 160)
                 Run mem write u64 with (tab plus 160), (1 minus spv)
                 Return 1
             End if
         Otherwise
-            If rx is at least 8 and rx is below 56
+            Set tbx to 10
+            Set cw1 to result of bfiles btn w with ("+New")
+            If rx is at least tbx and rx is below (tbx plus cw1)
                 Run bfiles action new folder with tab
                 Return 1
-            Otherwise if rx is at least 60 and rx is below 104
+            End if
+            Increase tbx by (cw1 plus 6)
+            Set cw2 to result of bfiles btn w with ("Cut")
+            If rx is at least tbx and rx is below (tbx plus cw2)
                 Run bfiles action clip with tab, 2
                 Return 1
-            Otherwise if rx is at least 108 and rx is below 156
+            End if
+            Increase tbx by (cw2 plus 6)
+            Set cw3 to result of bfiles btn w with ("Copy")
+            If rx is at least tbx and rx is below (tbx plus cw3)
                 Run bfiles action clip with tab, 1
                 Return 1
-            Otherwise if rx is at least 160 and rx is below 212
+            End if
+            Increase tbx by (cw3 plus 6)
+            Set cw4 to result of bfiles btn w with ("Paste")
+            If rx is at least tbx and rx is below (tbx plus cw4)
                 Run bfiles action paste with tab, 0
                 Return 1
-            Otherwise if rx is at least 216 and rx is below 268
+            End if
+            Increase tbx by (cw4 plus 6)
+            Set cw5 to result of bfiles btn w with ("Del")
+            If rx is at least tbx and rx is below (tbx plus cw5)
                 Run bfiles action trash with tab
                 Return 1
-            Otherwise if rx is at least (w minus 64)
+            End if
+            Set cwg to result of bfiles btn w with ("Grid")
+            If rx is at least (w minus 10 minus cwg)
                 Set vm to result of mem read u64 with (tab plus 48)
                 Run mem write u64 with (tab plus 48), (1 minus vm)
                 Return 1
@@ -1775,8 +2060,8 @@ Define bapp files click with slot as whole number and rx as whole number and ry 
     If w is below 620
         Set sbw to 132
     End if
-    If rx is below sbw and ry is at least 104 and ry is below (h minus 26)
-        Set sly to ry minus 132
+    If rx is below sbw and ry is at least 116 and ry is below (h minus 28)
+        Set sly to ry minus 144
         If sly is at least 0 and sly is below 28
             Run bfiles nav sidebar folder with tab, ""
             Return 1
@@ -1814,7 +2099,7 @@ Define bapp files click with slot as whole number and rx as whole number and ry 
         Set pw det to 220
     End if
     If pw det is greater than 0 and rx is at least (w minus pw det)
-        If ry is at least 392 and ry is below 430
+        If ry is at least 404 and ry is below 442
             If result of mem read u64 with (tab plus 40) is 1
                 If rx is below (w minus 110)
                     Run bfiles action trash with tab
@@ -1838,7 +2123,7 @@ Define bapp files click with slot as whole number and rx as whole number and ry 
 
     If vmode is 0
         # Sort header click (104 <= ry < 132)
-        If ry is at least 104 and ry is below 132
+        If ry is at least 116 and ry is below 144
             Set newcol to 0
             If rx is at least (mx0 plus mw minus 84)
                 Set newcol to 2
@@ -1854,7 +2139,7 @@ Define bapp files click with slot as whole number and rx as whole number and ry 
             Run bfiles refresh active
             Return 1
         End if
-        Set idx to scrow plus (result of idiv with (ry minus 132, 32))
+        Set idx to scrow plus (result of idiv with (ry minus 144, 32))
         If idx is at least 0 and idx is below cnt
             Set prev sel to result of mem read u64 with (tab plus 80)
             If result of band with (buttons, 8) is not 0

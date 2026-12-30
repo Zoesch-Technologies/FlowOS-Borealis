@@ -308,41 +308,41 @@ def main() -> None:
         # Stage 2 M1 window geometry at 1920x1080: wx=320, wy=82, ww=1060, wh=720, th=48 -> client (321, 130), cw=1058, ch=671
         cx, cy, cw, ch = 321, 130, 1058, 671
         # Click "Documents" in sidebar: rx=80, ry=132+28+14=174
-        sess.click(cx + 80, cy + 174)
+        sess.click(cx + 80, cy + 186)
         # Click "Meeting agenda.txt" (row 6: 4 folders + BigReport + Garden notes + Meeting agenda -> ry=132+6*32+16=340)
-        sess.click(cx + 300, cy + 340)
+        sess.click(cx + 300, cy + 352)
         sess.screenshot(SHOTS / "files_list.png")
 
         # Click "Grid" button in toolbar: rx = cw - 186 + 25, ry = 80
-        sess.click(cx + cw - 160, cy + 80)
+        sess.click(cx + cw - 180, cy + 92)
         sess.screenshot(SHOTS / "files_grid.png")
 
         # Back to List view: rx = cw - 126 + 25, ry = 80
-        sess.click(cx + cw - 100, cy + 80)
+        sess.click(cx + cw - 110, cy + 92)
 
         # Right-click on Meeting agenda.txt
-        sess.click(cx + 300, cy + 340, btn=2)
+        sess.click(cx + 300, cy + 352, btn=2)
         sess.screenshot(SHOTS / "files_rightclick.png")
 
         # Dismiss context menu with Escape
         sess.key(b"\x1b")
 
         # Select BigReport.txt (row 4: ry=132+4*32+16=276) and press Ctrl+D for cooperative Duplicate!
-        sess.click(cx + 300, cy + 276)
+        sess.click(cx + 300, cy + 288)
         sess.ser.sendall(b"\x04")  # Ctrl+D
         time.sleep(0.05)
         sess.screenshot(SHOTS / "files_copy_progress.png")
         sess.drain(1.5)
 
         # Select Garden notes.txt (row 6 after BigReport (copy).txt) and press Delete -> Move to Trash
-        sess.click(cx + 300, cy + 340)
+        sess.click(cx + 300, cy + 352)
         sess.key(b"\x1b[3~")
         # Click Trash in sidebar: rx=80, ry=132+295=427
-        sess.click(cx + 80, cy + 427)
+        sess.click(cx + 80, cy + 439)
         sess.screenshot(SHOTS / "files_trash.png")
 
         # Return to Documents and resize window via bottom-right corner (320+1060=1380, 82+720=802) -> (860, 520) for small window (540x438)!
-        sess.click(cx + 80, cy + 174)
+        sess.click(cx + 80, cy + 186)
         sess.drag(1378, 800, 860, 520)
         sess.screenshot(SHOTS / "files_small.png")
 
