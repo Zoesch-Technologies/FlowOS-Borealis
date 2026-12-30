@@ -3,6 +3,282 @@
 
 # ==================== SETTINGS (appid = 1) ====================
 
+# --- Settings > Storage: reads only metadata cached during startup ---
+
+# Storage integration point: map new My Files growth-refusal codes here.
+Define bapp storage growth reason with growthcode as whole number returning text
+    If growthcode is 1
+        Return "Connect only one FlowOS drive, then restart."
+    End if
+    If growthcode is 2 or growthcode is 10
+        Return "The drive did not respond as expected."
+    End if
+    If growthcode is 11
+        Return "Automatic expansion is turned off in this version."
+    End if
+    Return "FlowOS kept My Files at its previous size to protect your data."
+End definition
+
+Define bapp storage snapshot returning whole number
+    Return (result of bfiles base) plus 26176
+End definition
+
+Define bapp storage part name with pnum as whole number returning text
+    If pnum is 1
+        Return "Boot"
+    End if
+    If pnum is 2
+        Return "System"
+    End if
+    If pnum is 3
+        Return "Recovery"
+    End if
+    Return "My Files"
+End definition
+
+Define bapp storage part desc with pnum as whole number returning text
+    If pnum is 1
+        Return "Starts your Raspberry Pi and loads FlowOS."
+    End if
+    If pnum is 2
+        Return "Keeps system information and your saved notes."
+    End if
+    If pnum is 3
+        Return "Holds a backup copy for restoring FlowOS."
+    End if
+    Return "Your documents, pictures, music, and other files."
+End definition
+
+Define bapp storage draw size with ctx as whole number and tx as whole number and ty as whole number and face as whole number and szbytes as whole number and hexcol as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number returning whole number
+    If szbytes is at least 1073741824
+        Set tenths to result of idiv with (szbytes, 107374182)
+        Set unitmb to result of idiv with (szbytes, 1048576)
+        Set tenths to result of idiv with (unitmb multiplied by 10, 1024)
+        Set wholev to result of idiv with (tenths, 10)
+        Set fracv to tenths minus wholev multiplied by 10
+        Set gx to result of bui draw dec clip with (ctx, tx, ty, face, wholev, hexcol, cx0, cy0, cx1, cy1)
+        If fracv is not 0
+            Set gx to result of bui draw str clip with (ctx, gx, ty, face, ".", hexcol, cx0, cy0, cx1, cy1)
+            Set gx to result of bui draw dec clip with (ctx, gx, ty, face, fracv, hexcol, cx0, cy0, cx1, cy1)
+        End if
+        Return result of bui draw str clip with (ctx, gx, ty, face, " GB", hexcol, cx0, cy0, cx1, cy1)
+    End if
+    Set mbv to result of idiv with (szbytes plus 524288, 1048576)
+    If szbytes is greater than 0 and mbv is 0
+        Return result of bui draw str clip with (ctx, tx, ty, face, "Less than 1 MB", hexcol, cx0, cy0, cx1, cy1)
+    End if
+    Set mxend to result of bui draw dec clip with (ctx, tx, ty, face, mbv, hexcol, cx0, cy0, cx1, cy1)
+    Return result of bui draw str clip with (ctx, mxend, ty, face, " MB", hexcol, cx0, cy0, cx1, cy1)
+End definition
+
+# Returns a snapshot: USB boot overview first, then cached SD/test-disk partitions.
+Define bapp storage load returning whole number
+    Set snap to result of bapp storage snapshot
+    Run bblk clear with snap, 512
+    Set ov to result of pi part overview default addr
+    Set blk to result of bblk base
+    Set dcnt to 0
+    Set allparts to 0
+    If result of mem read u64 with (blk) is 1
+        Set dcnt to result of mem read u64 with (blk plus 8)
+        Set allparts to result of mem read u64 with (blk plus 16)
+    End if
+    Set usbseen to 0
+    Set usbpresent to 0
+    Set devsel to 0 minus 1
+    Set di to 0
+    While di is below dcnt and di is below 8
+        Set dp to result of bblk drv ptr with (di)
+        Set present to result of bblk drive present with (di)
+        If result of mem read u64 with (dp plus 8) is 1
+            Set usbseen to 1
+            If present is 1
+                Set usbpresent to 1
+            End if
+        End if
+        If present is 1
+            If result of mem read u64 with (dp plus 56) is 1
+                If devsel is below 0
+                    Set devsel to di
+                Otherwise
+                    Set prevdp to result of bblk drv ptr with (devsel)
+                    If result of mem read u64 with (prevdp plus 56) is not 1
+                        Set devsel to di
+                    End if
+                End if
+            Otherwise if result of mem read u64 with (dp plus 120) is 1 and devsel is below 0
+                Set devsel to di
+            End if
+        End if
+        Increase di by 1
+    End while
+
+    Set useov to 0
+    If result of pi part overview valid with (ov) is 1
+        Set ovlayout to result of pi part overview layout with (ov)
+        If ovlayout is 1 or ovlayout is 2
+            Set useov to 1
+        End if
+    End if
+    If usbseen is 1 and usbpresent is 0
+        Set useov to 0
+    End if
+
+    If useov is 1
+        Run bblk copy with snap, ov, 512
+        Set usbdev to 0 minus 1
+        Set ui to 0
+        While ui is below dcnt and ui is below 8
+            Set udp to result of bblk drv ptr with (ui)
+            If result of mem read u64 with (udp plus 8) is 1 and result of bblk drive present with (ui) is 1 and usbdev is below 0
+                Set usbdev to ui
+            End if
+            Increase ui by 1
+        End while
+        Set devsel to usbdev
+    Otherwise if devsel is at least 0
+        Set fdp to result of bblk drv ptr with (devsel)
+        Set flayout to 1
+        Set fcount to 2
+        If result of mem read u64 with (fdp plus 56) is 1
+            Set flayout to 2
+            Set fcount to 4
+        End if
+        Run mem write u64 with snap, 1
+        Run mem write u64 with (snap plus 8), flayout
+        Run mem write u64 with (snap plus 16), fcount
+        Run mem write u64 with (snap plus 24), (result of mem read u64 with (fdp plus 24))
+        Set pi to 0
+        While pi is below allparts and pi is below 16
+            Set pp to result of bblk part ptr with (pi)
+            Set pnum to result of mem read u64 with (pp plus 16)
+            If result of mem read u64 with (pp) is 1 and result of mem read u64 with (pp plus 8) is devsel and pnum is at least 1 and pnum is at most fcount
+                Set ep to result of pi part entry ptr with (snap, (pnum minus 1))
+                Run mem write u64 with ep, 1
+                Run mem write u64 with (ep plus 24), pnum
+                Run mem write u64 with (ep plus 48), ((result of mem read u64 with (pp plus 40)) multiplied by 512)
+            End if
+            Increase pi by 1
+        End while
+    End if
+
+    # Use the mounted file system's in-memory free-space count for My Files.
+    If result of mem read u64 with (snap) is 1 and devsel is at least 0 and result of mem read u64 with (snap plus 8) is 2
+        Set vi to 0
+        While vi is below 4
+            Set vp to result of exfat vol ptr with (vi)
+            If result of mem read u64 with (vp) is 1
+                Set vpi to result of mem read u64 with (vp plus 8)
+                If vpi is at least 0 and vpi is below allparts and vpi is below 16
+                    Set vpp to result of bblk part ptr with (vpi)
+                    If result of mem read u64 with (vpp plus 8) is devsel and result of mem read u64 with (vpp plus 16) is 4
+                        Set me to result of pi part entry ptr with (snap, 3)
+                        Set mfree to (result of mem read u64 with (vp plus 144)) multiplied by (result of mem read u64 with (vp plus 80)) multiplied by 512
+                        Set mtotal to result of mem read u64 with (me plus 48)
+                        If mfree is greater than mtotal
+                            Set mfree to mtotal
+                        End if
+                        Run mem write u64 with (me plus 56), mfree
+                        Run mem write u64 with (me plus 64), (mtotal minus mfree)
+                        Run mem write u64 with (me plus 72), 1
+                    End if
+                End if
+            End if
+            Increase vi by 1
+        End while
+    End if
+    Return snap
+End definition
+
+Define bapp settings storage draw with ctx as whole number and px as whole number and y as whole number and pw as whole number and h as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
+    Set rightedge to result of bui comp min2 with ((px plus pw), cx1)
+    Set inneredge to result of bui comp min2 with ((px plus pw minus 18), cx1)
+    Set bottomedge to result of bui comp min2 with ((y plus h), cy1)
+    Set f0 to result of bwm font face with (0)
+    Set f1 to result of bwm font face with (1)
+    Set f2 to result of bwm font face with (2)
+    Set ig to result of bui draw str clip with (ctx, px, (y plus 20), 4, "Storage", (result of bwm col with (0)), cx0, cy0, rightedge, bottomedge)
+    Set ig to result of bui draw str clip with (ctx, px, (y plus 60), f0, "How space on your FlowOS drive is organized.", (result of bwm col with (2)), cx0, cy0, rightedge, bottomedge)
+    Set snap to result of bapp storage load
+    If result of pi part overview valid with (snap) is not 1
+        Run bui comp card with ctx, px, (y plus 96), pw, 132, "No storage information available", cx0, cy0, cx1, cy1
+        Set emptyline to "Connect your FlowOS drive and restart to see its storage."
+        Set blk to result of bblk base
+        If result of mem read u64 with (blk) is 1 and result of mem read u64 with (blk plus 8) is greater than 0
+            Set emptyline to "No FlowOS drive layout was found on the connected drives."
+        End if
+        Set ig to result of bui draw str clip with (ctx, (px plus 18), (y plus 148), f1, emptyline, (result of bwm col with (1)), cx0, cy0, inneredge, bottomedge)
+        Return
+    End if
+
+    Set rowy to y plus 96
+    Set layout to result of pi part overview layout with (snap)
+    Set countp to 4
+    If layout is 1
+        Set countp to 2
+        Run bui comp card with ctx, px, rowy, pw, 112, "Older FlowOS drive", cx0, cy0, cx1, cy1
+        Set ig to result of bui draw str clip with (ctx, (px plus 18), (rowy plus 50), f1, "This drive has Boot and System areas, but no My Files area.", (result of bwm col with (1)), cx0, cy0, inneredge, bottomedge)
+        Set ig to result of bui draw str clip with (ctx, (px plus 18), (rowy plus 78), f0, "Your drive and its existing data have not been changed.", (result of bwm col with (2)), cx0, cy0, inneredge, bottomedge)
+        Increase rowy by 124
+    End if
+
+    Set cardh to 104
+    Set cardgap to 12
+    If h is below 640
+        Set cardh to 82
+        Set cardgap to 6
+    End if
+    Set i to 0
+    While i is below countp
+        Set ent to result of pi part entry ptr with (snap, i)
+        If rowy plus cardh is at most (y plus h)
+            Run bui comp card with ctx, px, rowy, pw, cardh, "", cx0, cy0, cx1, cy1
+            Set pname to result of bapp storage part name with (i plus 1)
+            Set pdesc to result of bapp storage part desc with (i plus 1)
+            Set ig to result of bui draw str clip with (ctx, (px plus 18), (rowy plus 14), f2, pname, (result of bwm col with (0)), cx0, cy0, inneredge, bottomedge)
+            Set ig to result of bui draw str clip with (ctx, (px plus 18), (rowy plus 46), f1, pdesc, (result of bwm col with (1)), cx0, cy0, inneredge, bottomedge)
+            Set sizex to px plus pw minus 150
+            If pw is below 480
+                Set sizex to px plus pw minus 110
+            End if
+            If result of mem read u64 with (ent) is 1
+                Set totalb to result of pi part entry total bytes with (snap, i)
+                Set ig to result of bapp storage draw size with (ctx, sizex, (rowy plus 15), f1, totalb, (result of bwm col with (0)), cx0, cy0, inneredge, bottomedge)
+                If result of pi part entry free valid with (snap, i) is 1 and cardh is at least 100
+                    Set freeb to result of pi part entry free bytes with (snap, i)
+                    Set usedb to totalb minus freeb
+                    Set barwidth to pw minus 198
+                    If barwidth is at least 60
+                        Run bwm fill rrect clip with ctx, (px plus 18), (rowy plus 80), barwidth, 6, 3, (result of bwm col with (12)), 255, cx0, cy0, inneredge, bottomedge
+                        Set usedwidth to 0
+                        If totalb is greater than 0
+                            Set usedwidth to result of idiv with ((result of idiv with (usedb, 1024)) multiplied by barwidth, (result of idiv with (totalb, 1024)) plus 1)
+                        End if
+                        If usedwidth is greater than 0
+                            Run bwm fill rrect clip with ctx, (px plus 18), (rowy plus 80), usedwidth, 6, 3, (result of bwm col with (9)), 255, cx0, cy0, inneredge, bottomedge
+                        End if
+                        Set fxx to result of bapp storage draw size with (ctx, (px plus pw minus 168), (rowy plus 73), f0, freeb, (result of bwm col with (2)), cx0, cy0, inneredge, bottomedge)
+                        Set ig to result of bui draw str clip with (ctx, fxx, (rowy plus 73), f0, " free", (result of bwm col with (2)), cx0, cy0, inneredge, bottomedge)
+                    End if
+                End if
+            End if
+        End if
+        Set rowy to rowy plus cardh plus cardgap
+        Increase i by 1
+    End while
+
+    # My Files growth-refusal notice. Codes come from the cached storage overview.
+    Set growthcode to result of pi part overview expand reason with (snap)
+    If layout is 2 and growthcode is not 0
+        If rowy plus 72 is at most (y plus h)
+            Run bui comp card with ctx, px, rowy, pw, 72, "", cx0, cy0, cx1, cy1
+            Set ig to result of bui draw str clip with (ctx, (px plus 18), (rowy plus 12), f1, "My Files could not grow", (result of bwm col with (15)), cx0, cy0, inneredge, bottomedge)
+            Set growthtext to result of bapp storage growth reason with (growthcode)
+            Set ig to result of bui draw str clip with (ctx, (px plus 18), (rowy plus 40), f0, growthtext, (result of bwm col with (1)), cx0, cy0, inneredge, bottomedge)
+        End if
+    End if
+End definition
+
 Define bapp settings draw with ctx as whole number and slot as whole number and x as whole number and y as whole number and w as whole number and h as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
     Set st to result of bwm base
     Set wp to result of bwm slot ptr with (slot)
@@ -26,10 +302,11 @@ Define bapp settings draw with ctx as whole number and slot as whole number and 
     Run bui comp sidebar row with ctx, (x plus 8), (iy plus 42), (sbw minus 16), 38, 13, "Ethernet", (result of bapp eq with (tab, 1)), cx0, cy0, cx1, cy1
     Run bui comp sidebar row with ctx, (x plus 8), (iy plus 84), (sbw minus 16), 38, 15, "Sound", (result of bapp eq with (tab, 2)), cx0, cy0, cx1, cy1
     Run bui comp sidebar row with ctx, (x plus 8), (iy plus 126), (sbw minus 16), 38, 17, "Display", (result of bapp eq with (tab, 3)), cx0, cy0, cx1, cy1
-    Run bui comp sidebar row with ctx, (x plus 8), (iy plus 168), (sbw minus 16), 38, 14, "USB devices", (result of bapp eq with (tab, 4)), cx0, cy0, cx1, cy1
-    Run bui comp sidebar row with ctx, (x plus 8), (iy plus 210), (sbw minus 16), 38, 16, "About", (result of bapp eq with (tab, 5)), cx0, cy0, cx1, cy1
-    Run bui fill alpha rect clip with ctx, (x plus 14), (iy plus 258), (sbw minus 28), 1, 7905490, 48, cx0, cy0, cx1, cy1
-    Run bui comp sidebar row with ctx, (x plus 8), (iy plus 268), (sbw minus 16), 38, 7, "Diagnostics", (result of bapp eq with (tab, 6)), cx0, cy0, cx1, cy1
+    Run bui comp sidebar row with ctx, (x plus 8), (iy plus 168), (sbw minus 16), 38, 38, "Storage", (result of bapp eq with (tab, 7)), cx0, cy0, cx1, cy1
+    Run bui comp sidebar row with ctx, (x plus 8), (iy plus 210), (sbw minus 16), 38, 14, "USB devices", (result of bapp eq with (tab, 4)), cx0, cy0, cx1, cy1
+    Run bui comp sidebar row with ctx, (x plus 8), (iy plus 252), (sbw minus 16), 38, 16, "About", (result of bapp eq with (tab, 5)), cx0, cy0, cx1, cy1
+    Run bui fill alpha rect clip with ctx, (x plus 14), (iy plus 300), (sbw minus 28), 1, 7905490, 48, cx0, cy0, cx1, cy1
+    Run bui comp sidebar row with ctx, (x plus 8), (iy plus 310), (sbw minus 16), 38, 7, "Diagnostics", (result of bapp eq with (tab, 6)), cx0, cy0, cx1, cy1
 
     # Right content area
     Set px to x plus sbw plus 24
@@ -110,6 +387,8 @@ Define bapp settings draw with ctx as whole number and slot as whole number and 
         Set d2 to result of bui draw str clip with (ctx, (px plus 18), (y plus 124), 1, "Device: Raspberry Pi 4 Model B", (result of bwm col with (0)), cx0, cy0, abr, cy1)
         Set d3 to result of bui draw str clip with (ctx, (px plus 18), (y plus 164), 1, "Version: borealis-full-20261230", (result of bwm col with (1)), cx0, cy0, abr, cy1)
         Set d4 to result of bui draw str clip with (ctx, (px plus 18), (y plus 206), 0, "MIT License - Lucas John Zoesch", (result of bwm col with (2)), cx0, cy0, abr, cy1)
+    Otherwise if tab is 7
+        Run bapp settings storage draw with ctx, px, y, pw, h, cx0, cy0, cx1, cy1
     Otherwise
         Run bws settings diag draw with ctx, px, y, pw, h, cx0, cy0, cx1, cy1
     End if
@@ -131,14 +410,19 @@ Define bapp settings click with slot as whole number and rx as whole number and 
     End if
     # Sidebar tab clicks
     If rx is at least 8 and rx is below (sbw minus 8)
-        If ry is at least 60 and ry is below 306
+        If ry is at least 60 and ry is below 350
             Set idx to result of idiv with (ry minus 60, 42)
-            If idx is at least 0 and idx is at most 5
+            If idx is at least 0 and idx is at most 6
+                If idx is 4
+                    Set idx to 7
+                Otherwise if idx is 5 or idx is 6
+                    Set idx to idx minus 1
+                End if
                 Run mem write u64 with (wp plus 112), idx
                 Return 1
             End if
         End if
-        If ry is at least 328 and ry is below 366
+        If ry is at least 370 and ry is below 408
             Run mem write u64 with (wp plus 112), 6
             Return 1
         End if

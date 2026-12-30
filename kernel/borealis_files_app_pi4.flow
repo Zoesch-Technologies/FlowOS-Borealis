@@ -20,6 +20,7 @@
 #   +6656..+7167:   Sort index permutation table (512 x u8? Use u16 -> 1024B at +6656..+7679)
 #   +8192..+24575:  Text preview buffer (16 KiB)
 #   +24576..+26175: Pending Duplicate selection (+0 pending, +8 tab, +16 vid, +24 dir, +32 nfc, +40 len, +48 name)
+#   +26176..+26687: Settings Storage read-only snapshot (512 bytes)
 #   +32768..+196607: Directory entries page buffer (512 entries x 320B = 163,840B)
 
 Define bfiles base returning whole number
