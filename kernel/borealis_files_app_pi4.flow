@@ -1105,15 +1105,15 @@ Define bfiles select duplicate returning whole number
         Set ri to result of bblk le16 with (perm plus i multiplied by 2)
         Set rec to (result of bfiles entries buf) plus ri multiplied by 320
         If result of mem read u64 with (rec plus 72) is dlen
-            Set same to 1
+            Set nameequal to 1
             Set j to 0
-            While j is below dlen and same is 1
+            While j is below dlen and nameequal is 1
                 If result of mem read u8 with (rec plus 80 plus j) is not result of mem read u8 with (ds plus 48 plus j)
-                    Set same to 0
+                    Set nameequal to 0
                 End if
                 Increase j by 1
             End while
-            If same is 1
+            If nameequal is 1
                 Run bfiles clear sel
                 Run mem write u8 with ((result of bfiles sel ptr) plus i), 1
                 Run mem write u64 with (tab plus 80), i
@@ -1642,7 +1642,7 @@ Define bapp files draw with ctx as whole number and slot as whole number and x a
                     Set dk0 to result of bui draw str clip with (ctx, (mx0 plus mw minus 236), (ry plus 8), 0, (result of bfiles kind str with (ic)), ct2, cx0, cy0, (mx0 plus mw minus 88), cy1)
                 End if
                 If ic is not 30
-                    Run bfiles draw size str with ctx, (mx0 plus mw minus 82), (ry plus 8), (result of mem read u64 with (rec plus 16)), ct2, cx0, cy0, (mx0 plus mw minus 12), cy1
+                    Set sizeignored to result of bfiles draw size str with (ctx, (mx0 plus mw minus 82), (ry plus 8), (result of mem read u64 with (rec plus 16)), ct2, cx0, cy0, (mx0 plus mw minus 12), cy1)
                 End if
                 Increase ri by 1
             End while
@@ -1777,7 +1777,7 @@ Define bapp files draw with ctx as whole number and slot as whole number and x a
             End if
             If my meta plus 70 is at most (by0 plus bh)
                 Set dms to result of bui draw str clip with (ctx, (dx0 plus 14), my meta, 0, "Size", ct3, cx0, cy0, (dx0 plus pw det), cy1)
-                Run bfiles draw size str with ctx, (dx0 plus 110), my meta, (result of mem read u64 with (srec plus 16)), ct1, cx0, cy0, (dx0 plus pw det minus 10), cy1
+                Set sizeignored to result of bfiles draw size str with (ctx, (dx0 plus 110), my meta, (result of mem read u64 with (srec plus 16)), ct1, cx0, cy0, (dx0 plus pw det minus 10), cy1)
                 If result of mem read u64 with (tab plus 40) is 1
                     Run bui comp button with ctx, (dx0 plus 14), (my meta plus 32), 92, 28, "Restore", 1, cx0, cy0, cx1, cy1
                     Run bui comp button with ctx, (dx0 plus 114), (my meta plus 32), 92, 28, "Delete", 0, cx0, cy0, cx1, cy1
