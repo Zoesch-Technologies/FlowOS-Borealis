@@ -390,8 +390,10 @@ def main() -> None:
         assert selected == "BigReport (copy 2).txt", f"Second duplicate not selected: {selected!r}"
         print("PASS DUPLICATE_SELECTS_NEW_COPY (keyboard and context menu)")
 
-        # Select Garden notes.txt (row 8 after two BigReport copies) and press Delete -> Move to Trash
-        sess.click(cx + 300, cy + 426)
+        # Select Garden notes.txt (row 7 after two BigReport copies) and press Delete -> Move to Trash
+        sess.click(cx + 300, cy + 394)
+        selected, _ = sess.selected_file()
+        assert selected == "Garden notes.txt", f"Wrong file selected for Trash: {selected!r}"
         sess.key(b"\x1b[3~")
         # Click Trash in sidebar: rx=80, ry=132+295=427
         sess.click(cx + 80, cy + 449)
@@ -430,6 +432,7 @@ def main() -> None:
     tree = read_exfat_tree(p4_out.read_bytes())
     assert "Documents/BigReport (copy).txt" in tree, f"Duplicate BigReport not found! keys={sorted(tree.keys())}"
     assert hashlib.sha256(tree["Documents/BigReport (copy).txt"]).hexdigest() == hashlib.sha256(expected["Documents/BigReport.txt"]).hexdigest(), "BigReport duplicate SHA-256 mismatch!"
+    assert "Documents/Garden notes.txt" not in tree and tree.get("Documents/Meeting agenda.txt") == expected["Documents/Meeting agenda.txt"], "Trash moved the wrong file"
     assert any(k.startswith(".Trash/") and not k.endswith(".meta") for k in tree), f"Trashed item not found in .Trash! keys={sorted(tree.keys())}"
     assert tree.get("Documents/BigReport (copy 2).txt") == expected["Documents/BigReport.txt"], "Second duplicate content mismatch!"
     print(f"PASS BOOTED_E2E_FSCK_EXFAT + SHA256_EXACT ({len(tree)} files on disk)")
