@@ -540,7 +540,7 @@ Define kernel main
         If app ok is 1 and result of bui assets ready is 1
             Set bwall to result of bwm prep wallpaper with (gfx ctx)
             If result of bwm init with ((result of mem read u64 with (gfx ctx plus 16)), (result of mem read u64 with (gfx ctx plus 24)), bwall, arm mem) is 1
-                Run bwm attach services with wifi st, eth st, appbase, arm mem, board rev
+                Run bwm attach services with wifi st, eth st, appbase, arm mem, board rev, fullusb st
                 Set bwm ok to 1
                 Set bdf to result of bwm render frame with (gfx ctx, 0)
                 Run uart puts with "[FLOW-PI4] BOREALIS_WM_READY frame_us="
