@@ -1,0 +1,574 @@
+# FlowOS 2 Borealis General Block Device & Partition Layer
+# Physical arena: 0x03800000 (58720256), 64 KiB.
+# Supports up to 8 block drives (USB MSC, SD/eMMC, RAM test images) and
+# up to 16 MBR/superfloppy partitions enforcing the Borealis Disk Contract:
+#   P1 Boot (FAT32): hidden, always read-only
+#   P2 System (VaultFS / Notes journal): hidden, always read-only
+#   P3 Recovery (FAT32): hidden, always read-only
+#   P4 My Files (exFAT, type 0x07): default visible, read-write when validated
+# External drives: visible, read-write for validated exFAT, read-only for FAT32.
+# Includes verify-after-write and deterministic power-cut fault injection.
+
+# Error codes:
+#   0 = OK, 1 = IO, 2 = FULL, 3 = REMOVED, 4 = RO, 5 = CORRUPT,
+#   6 = EXISTS, 7 = NOT_FOUND, 8 = NAME_INVALID, 9 = NOT_EMPTY, 10 = CANCELLED
+
+Define bblk mod with x as whole number and y as whole number returning whole number
+    Return x minus (result of idiv with (x, y)) multiplied by y
+End definition
+
+Define bblk base returning whole number
+    Return 58720256
+End definition
+
+Define bblk drv ptr with dev as whole number returning whole number
+    Return (result of bblk base) plus 256 plus dev multiplied by 128
+End definition
+
+Define bblk part ptr with pidx as whole number returning whole number
+    Return (result of bblk base) plus 1280 plus pidx multiplied by 128
+End definition
+
+Define bblk scratch ptr with slot as whole number returning whole number
+    Return (result of bblk base) plus 4096 plus slot multiplied by 512
+End definition
+
+Define bblk clear with ptr as whole number and nbytes as whole number
+    Set i to 0
+    While i plus 8 is at most nbytes
+        Run mem write u64 with (ptr plus i), 0
+        Increase i by 8
+    End while
+    While i is below nbytes
+        Run mem write u8 with (ptr plus i), 0
+        Increase i by 1
+    End while
+End definition
+
+Define bblk copy with dst as whole number and src as whole number and nbytes as whole number
+    Set i to 0
+    While i plus 8 is at most nbytes
+        Run mem write u64 with (dst plus i), (result of mem read u64 with (src plus i))
+        Increase i by 8
+    End while
+    While i is below nbytes
+        Run mem write u8 with (dst plus i), (result of mem read u8 with (src plus i))
+        Increase i by 1
+    End while
+End definition
+
+Define bblk mem eq with pa as whole number and pb as whole number and nbytes as whole number returning whole number
+    Set i to 0
+    While i plus 8 is at most nbytes
+        If result of mem read u64 with (pa plus i) is not result of mem read u64 with (pb plus i)
+            Return 0
+        End if
+        Increase i by 8
+    End while
+    While i is below nbytes
+        If result of mem read u8 with (pa plus i) is not result of mem read u8 with (pb plus i)
+            Return 0
+        End if
+        Increase i by 1
+    End while
+    Return 1
+End definition
+
+Define bblk le16 with p as whole number returning whole number
+    Return (result of mem read u8 with (p)) plus (result of mem read u8 with (p plus 1)) multiplied by 256
+End definition
+
+Define bblk le32 with p as whole number returning whole number
+    Return (result of mem read u8 with (p)) plus (result of mem read u8 with (p plus 1)) multiplied by 256 plus (result of mem read u8 with (p plus 2)) multiplied by 65536 plus (result of mem read u8 with (p plus 3)) multiplied by 16777216
+End definition
+
+Define bblk le64 with p as whole number returning whole number
+    Set lo to result of bblk le32 with (p)
+    Set hi to result of bblk le32 with (p plus 4)
+    Return lo plus hi multiplied by 4294967296
+End definition
+
+Define bblk wr le16 with p as whole number and v as whole number
+    Run mem write u8 with p, (result of band with (v, 255))
+    Run mem write u8 with (p plus 1), (result of band with (result of bshr with (v, 8), 255))
+End definition
+
+Define bblk wr le32 with p as whole number and v as whole number
+    Run mem write u8 with p, (result of band with (v, 255))
+    Run mem write u8 with (p plus 1), (result of band with (result of bshr with (v, 8), 255))
+    Run mem write u8 with (p plus 2), (result of band with (result of bshr with (v, 16), 255))
+    Run mem write u8 with (p plus 3), (result of band with (result of bshr with (v, 24), 255))
+End definition
+
+Define bblk wr le64 with p as whole number and v as whole number
+    Run bblk wr le32 with p, (result of band with (v, 4294967295))
+    Run bblk wr le32 with (p plus 4), (result of band with (result of bshr with (v, 32), 4294967295))
+End definition
+
+Define bblk store err with code as whole number
+    Run mem write u64 with ((result of bblk base) plus 64), code
+End definition
+
+Define bblk last err returning whole number
+    Return result of mem read u64 with ((result of bblk base) plus 64)
+End definition
+
+Define bblk write name with dst as whole number and s as text and maxl as whole number
+    Run bblk clear with dst, maxl
+    Set n to length of s
+    If n is greater than maxl minus 1
+        Set n to maxl minus 1
+    End if
+    Set i to 1
+    While i is at most n
+        Run mem write u8 with (dst plus i minus 1), (byte i of s)
+        Increase i by 1
+    End while
+End definition
+
+Define bblk init
+    Set b to result of bblk base
+    Run bblk clear with b, 8192
+    Run mem write u64 with b, 1
+End definition
+
+# --- Power-cut fault injection (for crash-consistency tests; disabled in normal runs) ---
+
+Define bblk fault reset
+    Set b to result of bblk base
+    Run mem write u64 with (b plus 24), 0
+    Run mem write u64 with (b plus 32), 0
+    Run mem write u64 with (b plus 40), 0
+    Run mem write u64 with (b plus 48), 0
+    Run mem write u64 with (b plus 56), 0
+End definition
+
+Define bblk fault arm with max writes as whole number
+    Set b to result of bblk base
+    Run mem write u64 with (b plus 24), 1
+    Run mem write u64 with (b plus 32), max writes
+    Run mem write u64 with (b plus 40), 0
+    Run mem write u64 with (b plus 48), 0
+End definition
+
+Define bblk fault triggered returning whole number
+    Return result of mem read u64 with ((result of bblk base) plus 48)
+End definition
+
+Define bblk write count returning whole number
+    Return result of mem read u64 with ((result of bblk base) plus 40)
+End definition
+
+Define bblk flush count returning whole number
+    Return result of mem read u64 with ((result of bblk base) plus 56)
+End definition
+
+# --- Drive registration ---
+
+Define bblk register drive with kind as whole number and handle as whole number and sectors as whole number and ro as whole number and removable as whole number and label as text returning whole number
+    Set b to result of bblk base
+    Set cnt to result of mem read u64 with (b plus 8)
+    If cnt is at least 8 or sectors is below 64
+        Return 0 minus 1
+    End if
+    Set dp to result of bblk drv ptr with (cnt)
+    Run bblk clear with dp, 128
+    Run mem write u64 with dp, 1
+    Run mem write u64 with (dp plus 8), kind
+    Run mem write u64 with (dp plus 16), handle
+    Run mem write u64 with (dp plus 24), sectors
+    Run mem write u64 with (dp plus 32), ro
+    Run mem write u64 with (dp plus 40), 1
+    Run mem write u64 with (dp plus 48), removable
+    Run bblk write name with (dp plus 88), label, 32
+    Run mem write u64 with (b plus 8), (cnt plus 1)
+    Return cnt
+End definition
+
+Define bblk mark drive present with dev as whole number and present as whole number
+    If dev is below 0 or dev is at least 8
+        Return
+    End if
+    Set dp to result of bblk drv ptr with (dev)
+    Run mem write u64 with (dp plus 40), present
+End definition
+
+Define bblk mark drive ro with dev as whole number and ro as whole number
+    If dev is below 0 or dev is at least 8
+        Return
+    End if
+    Set dp to result of bblk drv ptr with (dev)
+    Run mem write u64 with (dp plus 32), ro
+End definition
+
+Define bblk drive present with dev as whole number returning whole number
+    If dev is below 0 or dev is at least 8
+        Return 0
+    End if
+    Set dp to result of bblk drv ptr with (dev)
+    If result of mem read u64 with (dp) is 0
+        Return 0
+    End if
+    If result of mem read u64 with (dp plus 40) is 0
+        Return 0
+    End if
+    Set kind to result of mem read u64 with (dp plus 8)
+    If kind is 1 or kind is 2
+        Return result of bblk hw present with (kind, (result of mem read u64 with (dp plus 16)))
+    End if
+    Return 1
+End definition
+
+# --- Raw sector read / write / flush ---
+
+Define bblk read sector with dev as whole number and lba as whole number and dst as whole number returning whole number
+    If dev is below 0 or dev is at least 8 or dst is 0
+        Run bblk store err with 1
+        Return 0
+    End if
+    Set dp to result of bblk drv ptr with (dev)
+    If result of bblk drive present with (dev) is 0
+        Run bblk store err with 3
+        Return 0
+    End if
+    Set secs to result of mem read u64 with (dp plus 24)
+    If lba is below 0 or lba is at least secs
+        Run bblk store err with 1
+        Return 0
+    End if
+    Set kind to result of mem read u64 with (dp plus 8)
+    Set h to result of mem read u64 with (dp plus 16)
+    Set ok to 0
+    If kind is 3
+        Run bblk copy with dst, (h plus lba multiplied by 512), 512
+        Set ok to 1
+    Otherwise
+        Set ok to result of bblk hw read with (kind, h, lba, dst)
+    End if
+    If ok is 0
+        If result of bblk drive present with (dev) is 0
+            Run bblk store err with 3
+        Otherwise
+            Run bblk store err with 1
+        End if
+        Return 0
+    End if
+    Run mem write u64 with (dp plus 64), ((result of mem read u64 with (dp plus 64)) plus 1)
+    Return 1
+End definition
+
+Define bblk write sector with dev as whole number and lba as whole number and src as whole number returning whole number
+    Set b to result of bblk base
+    If result of mem read u64 with (b plus 24) is 1
+        If result of mem read u64 with (b plus 48) is 1
+            Run bblk store err with 1
+            Return 0
+        End if
+        Set wcnt to result of mem read u64 with (b plus 40)
+        Set wlim to result of mem read u64 with (b plus 32)
+        If wcnt is at least wlim
+            Run mem write u64 with (b plus 48), 1
+            Run bblk store err with 1
+            Return 0
+        End if
+    End if
+    If dev is below 0 or dev is at least 8 or src is 0
+        Run bblk store err with 1
+        Return 0
+    End if
+    Set dp to result of bblk drv ptr with (dev)
+    If result of bblk drive present with (dev) is 0
+        Run bblk store err with 3
+        Return 0
+    End if
+    If result of mem read u64 with (dp plus 32) is not 0
+        Run bblk store err with 4
+        Return 0
+    End if
+    Set secs to result of mem read u64 with (dp plus 24)
+    If lba is below 0 or lba is at least secs
+        Run bblk store err with 1
+        Return 0
+    End if
+    Set kind to result of mem read u64 with (dp plus 8)
+    Set h to result of mem read u64 with (dp plus 16)
+    Set ok to 0
+    If kind is 3
+        Run bblk copy with (h plus lba multiplied by 512), src, 512
+        Set ok to 1
+    Otherwise
+        Set ok to result of bblk hw write with (kind, h, lba, src)
+    End if
+    If ok is 0
+        If result of bblk drive present with (dev) is 0
+            Run bblk store err with 3
+        Otherwise
+            Run bblk store err with 1
+        End if
+        Return 0
+    End if
+    Run mem write u64 with (b plus 40), ((result of mem read u64 with (b plus 40)) plus 1)
+    Run mem write u64 with (dp plus 72), ((result of mem read u64 with (dp plus 72)) plus 1)
+    Return 1
+End definition
+
+Define bblk write sector verified with dev as whole number and lba as whole number and src as whole number returning whole number
+    If result of bblk write sector with (dev, lba, src) is 0
+        Return 0
+    End if
+    Set ver to result of bblk scratch ptr with (7)
+    If result of bblk read sector with (dev, lba, ver) is 0
+        Return 0
+    End if
+    If result of bblk mem eq with (src, ver, 512) is 0
+        Run bblk store err with 1
+        Return 0
+    End if
+    Return 1
+End definition
+
+Define bblk flush with dev as whole number returning whole number
+    Set b to result of bblk base
+    If result of mem read u64 with (b plus 24) is 1 and result of mem read u64 with (b plus 48) is 1
+        Run bblk store err with 1
+        Return 0
+    End if
+    If dev is below 0 or dev is at least 8
+        Run bblk store err with 1
+        Return 0
+    End if
+    Set dp to result of bblk drv ptr with (dev)
+    If result of bblk drive present with (dev) is 0
+        Run bblk store err with 3
+        Return 0
+    End if
+    Set kind to result of mem read u64 with (dp plus 8)
+    Set h to result of mem read u64 with (dp plus 16)
+    Set ok to 1
+    If kind is 1 or kind is 2
+        Set ok to result of bblk hw flush with (kind, h)
+    End if
+    If ok is 0
+        Run bblk store err with 1
+        Return 0
+    End if
+    Run mem write u64 with (b plus 56), ((result of mem read u64 with (b plus 56)) plus 1)
+    Run mem write u64 with (dp plus 80), ((result of mem read u64 with (dp plus 80)) plus 1)
+    Return 1
+End definition
+
+# --- Partition-scoped sector I/O (strictly enforces partition bounds & read-only policy) ---
+
+Define bblk part read with pidx as whole number and rel lba as whole number and dst as whole number returning whole number
+    Set b to result of bblk base
+    If pidx is below 0 or pidx is at least result of mem read u64 with (b plus 16)
+        Run bblk store err with 1
+        Return 0
+    End if
+    Set pp to result of bblk part ptr with (pidx)
+    If result of mem read u64 with (pp) is 0
+        Run bblk store err with 3
+        Return 0
+    End if
+    Set pcnt to result of mem read u64 with (pp plus 40)
+    If rel lba is below 0 or rel lba is at least pcnt
+        Run bblk store err with 1
+        Return 0
+    End if
+    Set dev to result of mem read u64 with (pp plus 8)
+    Set start to result of mem read u64 with (pp plus 32)
+    Return result of bblk read sector with (dev, (start plus rel lba), dst)
+End definition
+
+Define bblk part write with pidx as whole number and rel lba as whole number and src as whole number returning whole number
+    Set b to result of bblk base
+    If pidx is below 0 or pidx is at least result of mem read u64 with (b plus 16)
+        Run bblk store err with 1
+        Return 0
+    End if
+    Set pp to result of bblk part ptr with (pidx)
+    If result of mem read u64 with (pp) is 0
+        Run bblk store err with 3
+        Return 0
+    End if
+    # Never write to a read-only, system/boot/recovery, or unvalidated partition
+    If result of mem read u64 with (pp plus 56) is not 0
+        Run bblk store err with 4
+        Return 0
+    End if
+    If result of mem read u64 with (pp plus 72) is 0
+        Run bblk store err with 5
+        Return 0
+    End if
+    Set pcnt to result of mem read u64 with (pp plus 40)
+    If rel lba is below 0 or rel lba is at least pcnt
+        Run bblk store err with 1
+        Return 0
+    End if
+    Set dev to result of mem read u64 with (pp plus 8)
+    Set start to result of mem read u64 with (pp plus 32)
+    Return result of bblk write sector verified with (dev, (start plus rel lba), src)
+End definition
+
+Define bblk part flush with pidx as whole number returning whole number
+    Set b to result of bblk base
+    If pidx is below 0 or pidx is at least result of mem read u64 with (b plus 16)
+        Run bblk store err with 1
+        Return 0
+    End if
+    Set pp to result of bblk part ptr with (pidx)
+    Set dev to result of mem read u64 with (pp plus 8)
+    Return result of bblk flush with (dev)
+End definition
+
+# --- MBR & Borealis Disk Contract scanner ---
+
+Define bblk has exfat sig with buf as whole number returning whole number
+    # "EXFAT   " at offset 3..10
+    If result of mem read u8 with (buf plus 3) is 69 and result of mem read u8 with (buf plus 4) is 88 and result of mem read u8 with (buf plus 5) is 70 and result of mem read u8 with (buf plus 6) is 65 and result of mem read u8 with (buf plus 7) is 84 and result of mem read u8 with (buf plus 8) is 32 and result of mem read u8 with (buf plus 9) is 32 and result of mem read u8 with (buf plus 10) is 32
+        Return 1
+    End if
+    Return 0
+End definition
+
+Define bblk has fat32 sig with buf as whole number returning whole number
+    # "FAT32   " at offset 82..89
+    If result of mem read u8 with (buf plus 82) is 70 and result of mem read u8 with (buf plus 83) is 65 and result of mem read u8 with (buf plus 84) is 84 and result of mem read u8 with (buf plus 85) is 51 and result of mem read u8 with (buf plus 86) is 50 and result of mem read u8 with (buf plus 87) is 32 and result of mem read u8 with (buf plus 88) is 32 and result of mem read u8 with (buf plus 89) is 32
+        Return 1
+    End if
+    Return 0
+End definition
+
+Define bblk push part with dev as whole number and pnum as whole number and mtype as whole number and start as whole number and count as whole number and fskind as whole number and ro as whole number and hidden as whole number and role as whole number and name as text returning whole number
+    Set b to result of bblk base
+    Set cnt to result of mem read u64 with (b plus 16)
+    If cnt is at least 16
+        Return 0 minus 1
+    End if
+    Set pp to result of bblk part ptr with (cnt)
+    Run bblk clear with pp, 128
+    Run mem write u64 with pp, 1
+    Run mem write u64 with (pp plus 8), dev
+    Run mem write u64 with (pp plus 16), pnum
+    Run mem write u64 with (pp plus 24), mtype
+    Run mem write u64 with (pp plus 32), start
+    Run mem write u64 with (pp plus 40), count
+    Run mem write u64 with (pp plus 48), fskind
+    Run mem write u64 with (pp plus 56), ro
+    Run mem write u64 with (pp plus 64), hidden
+    Run mem write u64 with (pp plus 72), 0
+    Run mem write u64 with (pp plus 80), role
+    Run bblk write name with (pp plus 88), name, 32
+    Run mem write u64 with (b plus 16), (cnt plus 1)
+    Return cnt
+End definition
+
+Define bblk scan drive with dev as whole number returning whole number
+    If result of bblk drive present with (dev) is 0
+        Return 0
+    End if
+    Set dp to result of bblk drv ptr with (dev)
+    Set dsecs to result of mem read u64 with (dp plus 24)
+    Set dro to result of mem read u64 with (dp plus 32)
+    Set mbr to result of bblk scratch ptr with (0)
+    Set vbr to result of bblk scratch ptr with (1)
+    If result of bblk read sector with (dev, 0, mbr) is 0
+        Return 0
+    End if
+    If result of bblk le16 with (mbr plus 510) is not 43605
+        Return 0
+    End if
+    # Superfloppy exFAT directly at LBA 0 (common for mkfs.exfat test images / USB sticks)
+    If result of bblk has exfat sig with (mbr) is 1
+        Set idx to result of bblk push part with (dev, 0, 7, 0, dsecs, 1, dro, 0, 4, "My Files")
+        If idx is at least 0
+            Return 1
+        End if
+        Return 0
+    End if
+    # Superfloppy FAT32 directly at LBA 0 (read-only)
+    If result of bblk has fat32 sig with (mbr) is 1
+        Set idx2 to result of bblk push part with (dev, 0, 12, 0, dsecs, 2, 1, 0, 0, "USB Drive")
+        If idx2 is at least 0
+            Return 1
+        End if
+        Return 0
+    End if
+
+    # Parse 4 MBR partition entries at offset 446, 16 bytes each
+    # Detect Borealis 4-partition Disk Contract: P1 FAT32, P2 System, P3 FAT32, P4 exFAT (0x07)
+    Set t1 to result of mem read u8 with (mbr plus 446 plus 4)
+    Set t2 to result of mem read u8 with (mbr plus 462 plus 4)
+    Set t3 to result of mem read u8 with (mbr plus 478 plus 4)
+    Set t4 to result of mem read u8 with (mbr plus 494 plus 4)
+    Set flag borealis to 0
+    If (t1 is 11 or t1 is 12) and t2 is not 0 and (t3 is 11 or t3 is 12) and t4 is 7
+        Set flag borealis to 1
+        Run mem write u64 with (dp plus 56), 1
+    End if
+
+    Set nparts to 0
+    Set i to 0
+    While i is below 4
+        Set ep to mbr plus 446 plus i multiplied by 16
+        Set ptype to result of mem read u8 with (ep plus 4)
+        Set pstart to result of bblk le32 with (ep plus 8)
+        Set pcnt to result of bblk le32 with (ep plus 12)
+        If ptype is not 0 and pstart is at least 1 and pcnt is at least 64 and (pstart plus pcnt) is at most dsecs
+            # Reject overlapping partitions with previously scanned slots on this drive
+            Set overlap to 0
+            Set b to result of bblk base
+            Set curp to result of mem read u64 with (b plus 16)
+            Set j to 0
+            While j is below curp
+                Set q to result of bblk part ptr with (j)
+                If result of mem read u64 with (q plus 8) is dev
+                    Set qs to result of mem read u64 with (q plus 32)
+                    Set qe to qs plus result of mem read u64 with (q plus 40)
+                    If pstart is below qe and (pstart plus pcnt) is greater than qs
+                        Set overlap to 1
+                    End if
+                End if
+                Increase j by 1
+            End while
+            If overlap is 0
+                Set fsk to 0
+                If result of bblk read sector with (dev, pstart, vbr) is 1
+                    If result of bblk has exfat sig with (vbr) is 1
+                        Set fsk to 1
+                    Otherwise if result of bblk has fat32 sig with (vbr) is 1
+                        Set fsk to 2
+                    End if
+                End if
+                If flag borealis is 1
+                    If i is 0
+                        Set ign0 to result of bblk push part with (dev, 1, ptype, pstart, pcnt, fsk, 1, 1, 1, "Boot")
+                        Increase nparts by 1
+                    Otherwise if i is 1
+                        Set ign1 to result of bblk push part with (dev, 2, ptype, pstart, pcnt, 3, 1, 1, 2, "System")
+                        Increase nparts by 1
+                    Otherwise if i is 2
+                        Set ign2 to result of bblk push part with (dev, 3, ptype, pstart, pcnt, fsk, 1, 1, 3, "Recovery")
+                        Increase nparts by 1
+                    Otherwise
+                        Set pro4 to dro
+                        If fsk is not 1
+                            Set pro4 to 1
+                        End if
+                        Set ign3 to result of bblk push part with (dev, 4, ptype, pstart, pcnt, fsk, pro4, 0, 4, "My Files")
+                        Increase nparts by 1
+                    End if
+                Otherwise
+                    Set pro to 1
+                    If fsk is 1 and dro is 0
+                        Set pro to 0
+                    End if
+                    Set ign4 to result of bblk push part with (dev, (i plus 1), ptype, pstart, pcnt, fsk, pro, 0, 0, "USB Drive")
+                    Increase nparts by 1
+                End if
+            End if
+        End if
+        Increase i by 1
+    End while
+    Return nparts
+End definition

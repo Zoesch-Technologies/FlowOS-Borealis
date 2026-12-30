@@ -1,0 +1,124 @@
+# FlowOS 2 Borealis Hardware Block Dispatch (USB MSC + SD/eMMC)
+# Bridges borealis_block_pi4.flow to usb_msc_pi4.flow and emmc2_bcm2711.flow.
+# Provides verified USB BOT WRITE(10) and SYNCHRONIZE CACHE(10) for validated
+# user partitions, while keeping the existing VaultFS Notes write path intact.
+
+Define bblk usb write sector with xst as whole number and lba as whole number and src as whole number returning whole number
+    Set st to xst plus 3072
+    If result of pi usb storage link present with (xst) is 0 or result of mem read u64 with (st plus 88) is not 1 or result of mem read u64 with (st plus 168) is not 0
+        Return 0
+    End if
+    If lba is below 0 or lba is greater than result of mem read u64 with (st plus 96) or src is 0
+        Return 0
+    End if
+    Set page to result of mem read u64 with (st plus 72)
+    Set tag to result of mem read u64 with (st plus 80) plus 1
+    If tag is greater than 4294967295
+        Set tag to 1
+    End if
+    # Build WRITE(10) CBW (opcode 0x2A = 42, direction OUT = 0x00)
+    If result of pi usb bot cbw with (page, tag, 40, lba, 512) is 0
+        Return 0
+    End if
+    Run mem write u8 with (page plus 12), 0
+    Run mem write u8 with (page plus 15), 42
+    Run mem write u64 with (st plus 80), tag
+    Run k clear mem with (page plus 64), 16
+    Run pi usb copy with (page plus 512), src, 512
+    If result of pi usb bulk transfer with (xst, 0, page, 31) is 0 or result of mem read u64 with (st plus 128) is not 31
+        Set r0 to result of pi usb bot recover with (xst)
+        Return 0
+    End if
+    If result of pi usb bulk transfer with (xst, 0, (page plus 512), 512) is 0
+        Set r1 to result of pi usb bot recover with (xst)
+        Return 0
+    End if
+    Set actual to result of mem read u64 with (st plus 128)
+    If result of pi usb bulk transfer with (xst, 1, (page plus 64), 13) is 0 or result of mem read u64 with (st plus 128) is not 13
+        Set r2 to result of pi usb bot recover with (xst)
+        Return 0
+    End if
+    Set verdict to result of pi usb bot csw with ((page plus 64), tag, 512, actual)
+    If verdict is 1
+        Return 1
+    End if
+    If verdict is not 2
+        Set r3 to result of pi usb bot recover with (xst)
+    End if
+    Return 0
+End definition
+
+Define bblk usb sync with xst as whole number returning whole number
+    Set st to xst plus 3072
+    If result of pi usb storage link present with (xst) is 0 or result of mem read u64 with (st plus 88) is not 1 or result of mem read u64 with (st plus 168) is not 0
+        Return 0
+    End if
+    Set page to result of mem read u64 with (st plus 72)
+    Set tag to result of mem read u64 with (st plus 80) plus 1
+    If tag is greater than 4294967295
+        Set tag to 1
+    End if
+    # SYNCHRONIZE CACHE(10) (opcode 0x35 = 53, LBA=0, count=0 -> full device sync)
+    If result of pi usb bot cbw with (page, tag, 0, 0, 0) is 0
+        Return 0
+    End if
+    Run mem write u8 with (page plus 14), 10
+    Run mem write u8 with (page plus 15), 53
+    Run mem write u64 with (st plus 80), tag
+    Run k clear mem with (page plus 64), 16
+    If result of pi usb bulk transfer with (xst, 0, page, 31) is 0 or result of mem read u64 with (st plus 128) is not 31
+        Set r0 to result of pi usb bot recover with (xst)
+        Return 0
+    End if
+    If result of pi usb bulk transfer with (xst, 1, (page plus 64), 13) is 0 or result of mem read u64 with (st plus 128) is not 13
+        Set r1 to result of pi usb bot recover with (xst)
+        Return 0
+    End if
+    Set verdict to result of pi usb bot csw with ((page plus 64), tag, 0, 0)
+    If verdict is 1
+        Return 1
+    End if
+    # Some USB flash drives return CHECK CONDITION (verdict 2) for SYNCHRONIZE CACHE(10)
+    # when they have no volatile write cache; do not stall transport in that case.
+    If verdict is 2
+        Return 1
+    End if
+    Set r2 to result of pi usb bot recover with (xst)
+    Return 0
+End definition
+
+Define bblk hw present with kind as whole number and handle as whole number returning whole number
+    If kind is 1
+        Return result of pi usb storage link present with (handle)
+    Otherwise if kind is 2
+        If result of mem read u64 with (handle) is 1
+            Return 1
+        End if
+        Return 0
+    End if
+    Return 0
+End definition
+
+Define bblk hw read with kind as whole number and handle as whole number and lba as whole number and dst as whole number returning whole number
+    If kind is 1
+        Return result of pi usb disk read sector with (handle, lba, dst)
+    Otherwise if kind is 2
+        Return result of emmc2 read sector with (handle, lba, dst)
+    End if
+    Return 0
+End definition
+
+Define bblk hw write with kind as whole number and handle as whole number and lba as whole number and src as whole number returning whole number
+    If kind is 1
+        Return result of bblk usb write sector with (handle, lba, src)
+    End if
+    # SD/eMMC write not enabled yet -> read-only
+    Return 0
+End definition
+
+Define bblk hw flush with kind as whole number and handle as whole number returning whole number
+    If kind is 1
+        Return result of bblk usb sync with (handle)
+    End if
+    Return 1
+End definition

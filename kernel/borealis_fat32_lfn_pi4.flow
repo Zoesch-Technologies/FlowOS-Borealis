@@ -1,0 +1,342 @@
+# FlowOS 2 Borealis FAT32 Long File Name (LFN) Read-Only Engine
+# Uses borealis_block_pi4.flow partition I/O. Always read-only for Boot,
+# Recovery, and FAT32 volumes. Supports full UCS-2/UTF-16LE LFN reconstruction
+# with SFN checksum verification, 8.3 fallback, multi-cluster dirs & paging.
+# State arena: 0x03908000 (59801600), 32 KiB (4 volumes x 8 KiB).
+
+Define fat32l base returning whole number
+    Return 59801600
+End definition
+
+Define fat32l vol ptr with fid as whole number returning whole number
+    Return (result of fat32l base) plus fid multiplied by 8192
+End definition
+
+Define fat32l init
+    Run bblk clear with (result of fat32l base), 32768
+End definition
+
+Define fat32l sfn checksum with ent as whole number returning whole number
+    Set sum to 0
+    Set i to 0
+    While i is below 11
+        Set hi to 0
+        If result of band with (sum, 1) is not 0
+            Set hi to 128
+        End if
+        Set sum to result of band with (hi plus (result of bshr with (sum, 1)) plus (result of mem read u8 with (ent plus i)), 255)
+        Increase i by 1
+    End while
+    Return sum
+End definition
+
+Define fat32l mount with fid as whole number and pidx as whole number returning whole number
+    If fid is below 0 or fid is at least 4
+        Return 0
+    End if
+    Set v to result of fat32l vol ptr with (fid)
+    Run bblk clear with v, 256
+    Set sa to v plus 512
+    If result of bblk part read with (pidx, 0, sa) is 0
+        Return 0
+    End if
+    If result of bblk le16 with (sa plus 510) is not 43605
+        Run bblk store err with 5
+        Return 0
+    End if
+    Set bps to result of bblk le16 with (sa plus 11)
+    Set spc to result of mem read u8 with (sa plus 13)
+    Set resv to result of bblk le16 with (sa plus 14)
+    Set nfats to result of mem read u8 with (sa plus 16)
+    Set rootcnt to result of bblk le16 with (sa plus 17)
+    Set tot16 to result of bblk le16 with (sa plus 19)
+    Set f16 to result of bblk le16 with (sa plus 22)
+    Set tot32 to result of bblk le32 with (sa plus 32)
+    Set fatsz to result of bblk le32 with (sa plus 36)
+    Set rclus to result of band with ((result of bblk le32 with (sa plus 44)), 268435455)
+
+    Set pp to result of bblk part ptr with (pidx)
+    Set pcnt to result of mem read u64 with (pp plus 40)
+    If bps is not 512 or spc is below 1 or spc is greater than 128 or result of band with (spc, spc minus 1) is not 0 or resv is below 1 or nfats is below 1 or nfats is greater than 2 or rootcnt is not 0 or tot16 is not 0 or f16 is not 0 or fatsz is below 1 or tot32 is below 64 or tot32 is greater than pcnt
+        Run bblk store err with 5
+        Return 0
+    End if
+    Set data start to resv plus nfats multiplied by fatsz
+    If data start is at least tot32
+        Run bblk store err with 5
+        Return 0
+    End if
+    Set maxc to (result of idiv with (tot32 minus data start, spc)) plus 1
+    If rclus is below 2 or rclus is greater than maxc
+        Run bblk store err with 5
+        Return 0
+    End if
+    Run mem write u64 with (v plus 8), pidx
+    Run mem write u64 with (v plus 16), resv
+    Run mem write u64 with (v plus 24), fatsz
+    Run mem write u64 with (v plus 32), data start
+    Run mem write u64 with (v plus 40), spc
+    Run mem write u64 with (v plus 48), rclus
+    Run mem write u64 with (v plus 56), maxc
+    Run mem write u64 with (v plus 64), tot32
+    Run mem write u64 with (pp plus 56), 1
+    Run mem write u64 with (pp plus 72), 1
+    Run mem write u64 with v, 1
+    Return 1
+End definition
+
+Define fat32l nxt cluster with v as whole number and clus as whole number returning whole number
+    Set maxc to result of mem read u64 with (v plus 56)
+    If clus is below 2 or clus is greater than maxc
+        Return 0
+    End if
+    Set pidx to result of mem read u64 with (v plus 8)
+    Set fstart to result of mem read u64 with (v plus 16)
+    Set fsec to fstart plus (result of idiv with (clus, 128))
+    Set idx to result of bblk mod with (clus, 128)
+    Set sb to v plus 1024
+    If result of bblk part read with (pidx, fsec, sb) is 0
+        Return 0
+    End if
+    Set val to result of band with ((result of bblk le32 with (sb plus idx multiplied by 4)), 268435455)
+    If val is at least 268435448 or val is below 2 or val is greater than maxc
+        Return 0
+    End if
+    Return val
+End definition
+
+Define fat32l format sfn with ent as whole number and dst as whole number returning whole number
+    Set out to 0
+    Set i to 0
+    Set ebase to 8
+    While ebase is greater than 0 and result of mem read u8 with (ent plus ebase minus 1) is 32
+        Set ebase to ebase minus 1
+    End while
+    While i is below ebase
+        Run mem write u8 with (dst plus out), (result of mem read u8 with (ent plus i))
+        Increase out by 1
+        Increase i by 1
+    End while
+    Set eext to 3
+    While eext is greater than 0 and result of mem read u8 with (ent plus 8 plus eext minus 1) is 32
+        Set eext to eext minus 1
+    End while
+    If eext is greater than 0
+        Run mem write u8 with (dst plus out), 46
+        Increase out by 1
+        Set j to 0
+        While j is below eext
+            Run mem write u8 with (dst plus out), (result of mem read u8 with (ent plus 8 plus j))
+            Increase out by 1
+            Increase j by 1
+        End while
+    End if
+    Run mem write u8 with (dst plus out), 0
+    Return out
+End definition
+
+Define fat32l copy lfn chunk with ent as whole number and u16 buf as whole number and seq as whole number
+    Set base to (seq minus 1) multiplied by 13
+    If base is below 0 or base is at least 255
+        Return
+    End if
+    # 5 chars at +1..+10, 6 chars at +14..+25, 2 chars at +28..+31
+    Set k to 0
+    While k is below 5
+        If base plus k is below 255
+            Run bblk wr le16 with (u16 buf plus (base plus k) multiplied by 2), (result of bblk le16 with (ent plus 1 plus k multiplied by 2))
+        End if
+        Increase k by 1
+    End while
+    Set k2 to 0
+    While k2 is below 6
+        If base plus 5 plus k2 is below 255
+            Run bblk wr le16 with (u16 buf plus (base plus 5 plus k2) multiplied by 2), (result of bblk le16 with (ent plus 14 plus k2 multiplied by 2))
+        End if
+        Increase k2 by 1
+    End while
+    Set k3 to 0
+    While k3 is below 2
+        If base plus 11 plus k3 is below 255
+            Run bblk wr le16 with (u16 buf plus (base plus 11 plus k3) multiplied by 2), (result of bblk le16 with (ent plus 28 plus k3 multiplied by 2))
+        End if
+        Increase k3 by 1
+    End while
+End definition
+
+# Uses same 320-byte output record layout as exFAT!
+Define fat32l dir page with fid as whole number and dir clus as whole number and omit count as whole number and max out as whole number and out buf as whole number and total ptr as whole number returning whole number
+    Set v to result of fat32l vol ptr with (fid)
+    If result of mem read u64 with (v) is 0
+        Return 0 minus 1
+    End if
+    Set pidx to result of mem read u64 with (v plus 8)
+    Set dstart to result of mem read u64 with (v plus 32)
+    Set spc to result of mem read u64 with (v plus 40)
+    Set sa to v plus 512
+    Set lfn u16 to v plus 1536
+
+    Set cur clus to dir clus
+    Set total to 0
+    Set stored to 0
+    Set lfn valid to 0
+    Set lfn csum to 0
+    Set lfn exp seq to 0
+    Set done to 0
+    Set hops to 0
+
+    While done is 0 and cur clus is at least 2 and hops is below 4096
+        Set lba to dstart plus (cur clus minus 2) multiplied by spc
+        Set si to 0
+        While done is 0 and si is below spc
+            If result of bblk part read with (pidx, (lba plus si), sa) is 0
+                Return 0 minus 1
+            End if
+            Set ei to 0
+            While done is 0 and ei is below 16
+                Set ep to sa plus ei multiplied by 32
+                Set b0 to result of mem read u8 with (ep)
+                Set attr to result of mem read u8 with (ep plus 11)
+                If b0 is 0
+                    Set done to 1
+                Otherwise if b0 is 229
+                    Set lfn valid to 0
+                Otherwise if attr is 15
+                    # LFN entry
+                    Set ord to b0
+                    Set seq to result of band with (ord, 63)
+                    Set cs to result of mem read u8 with (ep plus 13)
+                    If result of band with (ord, 64) is not 0 and seq is at least 1 and seq is at most 20
+                        Run bblk clear with lfn u16, 512
+                        Set lfn valid to 1
+                        Set lfn csum to cs
+                        Set lfn exp seq to seq
+                        Run fat32l copy lfn chunk with ep, lfn u16, seq
+                        Set lfn exp seq to seq minus 1
+                    Otherwise if lfn valid is 1 and seq is lfn exp seq and cs is lfn csum and seq is at least 1
+                        Run fat32l copy lfn chunk with ep, lfn u16, seq
+                        Set lfn exp seq to seq minus 1
+                    Otherwise
+                        Set lfn valid to 0
+                    End if
+                Otherwise if result of band with (attr, 8) is not 0
+                    # Volume label: omit
+                    Set lfn valid to 0
+                Otherwise
+                    # Regular SFN entry (omit "." and "..")
+                    Set flag dot to 0
+                    If b0 is 46
+                        Set flag dot to 1
+                    End if
+                    If flag dot is 0
+                        Set fclus to (result of bblk le16 with (ep plus 20)) multiplied by 65536 plus (result of bblk le16 with (ep plus 26))
+                        Set fsize to result of bblk le32 with (ep plus 28)
+                        Set modt to (result of bblk le16 with (ep plus 24)) multiplied by 65536 plus (result of bblk le16 with (ep plus 22))
+                        If total is at least omit count and stored is below max out
+                            Set rec to out buf plus stored multiplied by 320
+                            Run bblk clear with rec, 320
+                            Run mem write u64 with rec, attr
+                            Run mem write u64 with (rec plus 8), fclus
+                            Run mem write u64 with (rec plus 16), fsize
+                            Run mem write u64 with (rec plus 24), fsize
+                            Run mem write u64 with (rec plus 40), modt
+                            Set used lfn to 0
+                            If lfn valid is 1 and lfn exp seq is 0 and result of fat32l sfn checksum with (ep) is lfn csum
+                                # Count chars up to 0x0000 or 0xFFFF
+                                Set nc to 0
+                                While nc is below 255
+                                    Set ch16 to result of bblk le16 with (lfn u16 plus nc multiplied by 2)
+                                    If ch16 is 0 or ch16 is 65535
+                                        Set nc to 255
+                                    Otherwise
+                                        Increase nc by 1
+                                    End if
+                                End while
+                                # Recompute exact length
+                                Set nl to 0
+                                While nl is below 255 and result of bblk le16 with (lfn u16 plus nl multiplied by 2) is not 0 and result of bblk le16 with (lfn u16 plus nl multiplied by 2) is not 65535
+                                    Increase nl by 1
+                                End while
+                                If nl is greater than 0
+                                    Set u8l to result of exfat u16 utf8 with (lfn u16, nl, (rec plus 80), 240)
+                                    Run mem write u64 with (rec plus 72), u8l
+                                    Set used lfn to 1
+                                End if
+                            End if
+                            If used lfn is 0
+                                Set sfnl to result of fat32l format sfn with (ep, (rec plus 80))
+                                Run mem write u64 with (rec plus 72), sfnl
+                            End if
+                            Increase stored by 1
+                        End if
+                        Increase total by 1
+                    End if
+                    Set lfn valid to 0
+                End if
+                Increase ei by 1
+            End while
+            Increase si by 1
+        End while
+        If done is 0
+            Set cur clus to result of fat32l nxt cluster with (v, cur clus)
+            Increase hops by 1
+        End if
+    End while
+    If total ptr is not 0
+        Run mem write u64 with total ptr, total
+    End if
+    Return stored
+End definition
+
+Define fat32l read range with fid as whole number and first clus as whole number and file len as whole number and offset as whole number and req len as whole number and dst as whole number returning whole number
+    Set v to result of fat32l vol ptr with (fid)
+    If result of mem read u64 with (v) is 0 or offset is at least file len or req len is below 1 or first clus is below 2
+        Return 0
+    End if
+    Set avail to file len minus offset
+    If req len is greater than avail
+        Set req len to avail
+    End if
+    Set pidx to result of mem read u64 with (v plus 8)
+    Set dstart to result of mem read u64 with (v plus 32)
+    Set spc to result of mem read u64 with (v plus 40)
+    Set cbytes to spc multiplied by 512
+    Set sa to v plus 512
+
+    Set omit clus to result of idiv with (offset, cbytes)
+    Set off clus to result of bblk mod with (offset, cbytes)
+    Set cur clus to first clus
+    Set ci to 0
+    While ci is below omit clus
+        Set cur clus to result of fat32l nxt cluster with (v, cur clus)
+        If cur clus is 0
+            Return 0 minus 1
+        End if
+        Increase ci by 1
+    End while
+
+    Set done to 0
+    While done is below req len and cur clus is at least 2
+        Set lba to dstart plus (cur clus minus 2) multiplied by spc
+        Set si to result of idiv with (off clus, 512)
+        Set off sec to result of bblk mod with (off clus, 512)
+        While si is below spc and done is below req len
+            If result of bblk part read with (pidx, (lba plus si), sa) is 0
+                Return 0 minus 1
+            End if
+            Set take to 512 minus off sec
+            If take is greater than (req len minus done)
+                Set take to req len minus done
+            End if
+            Run bblk copy with (dst plus done), (sa plus off sec), take
+            Increase done by take
+            Set off sec to 0
+            Increase si by 1
+        End while
+        Set off clus to 0
+        If done is below req len
+            Set cur clus to result of fat32l nxt cluster with (v, cur clus)
+        End if
+    End while
+    Return done
+End definition

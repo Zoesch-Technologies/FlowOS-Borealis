@@ -1,0 +1,388 @@
+# Stage 1 Native Storage Test Harness (QEMU raspi4b)
+# Test modes controlled by u64 at physical 0x039F0000 (60751872):
+#   +0: mode (0=full functional + error + 5000-ent test, 1=crash-create, 2=crash-rename, 3=crash-move, 4=crash-delete)
+#   +8: fault_limit (if >0, arm power-cut after N sector writes)
+#   +16: disk_addr (physical address of loaded disk image, e.g. 0x04000000 = 67108864)
+#   +24: disk_sectors (sector count of loaded disk image)
+#   +32: extra_disk_addr (optional second disk image for 5000-ent / full-disk tests)
+#   +40: extra_disk_sectors
+
+Define bblk hw present with kind as whole number and handle as whole number returning whole number
+    Return 0
+End definition
+
+Define bblk hw read with kind as whole number and handle as whole number and lba as whole number and dst as whole number returning whole number
+    Return 0
+End definition
+
+Define bblk hw write with kind as whole number and handle as whole number and lba as whole number and src as whole number returning whole number
+    Return 0
+End definition
+
+Define bblk hw flush with kind as whole number and handle as whole number returning whole number
+    Return 1
+End definition
+
+Define tst put cstr with dst as whole number and s as text returning whole number
+    Set n to length of s
+    Set i to 1
+    While i is at most n
+        Run mem write u8 with (dst plus i minus 1), (byte i of s)
+        Increase i by 1
+    End while
+    Run mem write u8 with (dst plus n), 0
+    Return n
+End definition
+
+Define tst res with ok as whole number and label as text
+    If ok is 1
+        Run uart puts with "PASS "
+        Run uart putln with label
+    Otherwise
+        Run uart puts with "FAIL "
+        Run uart putln with label
+    End if
+End definition
+
+Define kernel main
+    Set ctl to 60751872
+    Set mode to result of mem read u64 with (ctl)
+    Set flim to result of mem read u64 with (ctl plus 8)
+    Set daddr to result of mem read u64 with (ctl plus 16)
+    Set dsecs to result of mem read u64 with (ctl plus 24)
+    Set eaddr to result of mem read u64 with (ctl plus 32)
+    Set esecs to result of mem read u64 with (ctl plus 40)
+
+    Run bblk init
+    Run exfat init
+    Run fat32l init
+
+    Set dev to result of bblk register drive with (3, daddr, dsecs, 0, 0, "BorealisDisk")
+    Set np to result of bblk scan drive with (dev)
+
+    Set namebuf to 60752896
+    Set namebuf2 to 60753408
+    Set databuf to 60755968
+    Set readbuf to 60772352
+    Set listbuf to 60788736
+    Set recbuf to 60805120
+    Set clusptr to 60752384
+    Set totptr to 60752392
+
+    If mode is 0
+        # --- Mode 0: Full Disk Contract, FAT32 LFN, exFAT R/W, Errors, 5000-ent folder ---
+        If np is 4
+            Run tst res with 1, "MBR_4_PARTITIONS"
+        Otherwise
+            Run tst res with 0, "MBR_4_PARTITIONS"
+        End if
+        # Check P1 Boot, P2 System, P3 Recovery are hidden & RO, P4 My Files is visible & RW
+        Set p0 to result of bblk part ptr with (0)
+        Set p1 to result of bblk part ptr with (1)
+        Set p2 to result of bblk part ptr with (2)
+        Set p3 to result of bblk part ptr with (3)
+        If (result of mem read u64 with (p0 plus 56)) is 1 and (result of mem read u64 with (p0 plus 64)) is 1
+            Run tst res with 1, "P1_BOOT_HIDDEN_RO"
+        Otherwise
+            Run tst res with 0, "P1_BOOT_HIDDEN_RO"
+        End if
+        If (result of mem read u64 with (p1 plus 56)) is 1 and (result of mem read u64 with (p1 plus 64)) is 1
+            Run tst res with 1, "P2_SYSTEM_HIDDEN_RO"
+        Otherwise
+            Run tst res with 0, "P2_SYSTEM_HIDDEN_RO"
+        End if
+        If (result of mem read u64 with (p2 plus 56)) is 1 and (result of mem read u64 with (p2 plus 64)) is 1
+            Run tst res with 1, "P3_RECOVERY_HIDDEN_RO"
+        Otherwise
+            Run tst res with 0, "P3_RECOVERY_HIDDEN_RO"
+        End if
+        If (result of mem read u64 with (p3 plus 56)) is 0 and (result of mem read u64 with (p3 plus 64)) is 0
+            Run tst res with 1, "P4_MYFILES_VISIBLE_RW"
+        Otherwise
+            Run tst res with 0, "P4_MYFILES_VISIBLE_RW"
+        End if
+
+        # Refuse write to P1 Boot, P2 System, P3 Recovery
+        Set w0 to result of bblk part write with (0, 0, databuf)
+        If w0 is 0 and (result of bblk last err) is 4
+            Run tst res with 1, "P1_WRITE_REFUSED_RO"
+        Otherwise
+            Run tst res with 0, "P1_WRITE_REFUSED_RO"
+        End if
+        Set w1 to result of bblk part write with (1, 0, databuf)
+        If w1 is 0 and (result of bblk last err) is 4
+            Run tst res with 1, "P2_WRITE_REFUSED_RO"
+        Otherwise
+            Run tst res with 0, "P2_WRITE_REFUSED_RO"
+        End if
+
+        # Mount FAT32 LFN on P1 Boot and verify long filename read
+        Set fm to result of fat32l mount with (0, 0)
+        If fm is 1
+            Run tst res with 1, "FAT32_P1_MOUNT"
+        Otherwise
+            Run tst res with 0, "FAT32_P1_MOUNT"
+        End if
+        Set fv to result of fat32l vol ptr with (0)
+        Set froot to result of mem read u64 with (fv plus 48)
+        Set flcnt to result of fat32l dir page with (0, froot, 0, 16, listbuf, totptr)
+        If flcnt is at least 1
+            Run tst res with 1, "FAT32_LFN_LIST"
+        Otherwise
+            Run tst res with 0, "FAT32_LFN_LIST"
+        End if
+        # Check long filename length > 12 (proving LFN, not 8.3!)
+        Set found lfn to 0
+        Set fi to 0
+        While fi is below flcnt
+            Set r to listbuf plus fi multiplied by 320
+            If result of mem read u64 with (r plus 72) is greater than 12
+                Set found lfn to 1
+                # Read its contents too
+                Set rlen to result of fat32l read range with (0, (result of mem read u64 with (r plus 8)), (result of mem read u64 with (r plus 16)), 0, 64, readbuf)
+                If rlen is greater than 0
+                    Run tst res with 1, "FAT32_LFN_FILE_READ"
+                Otherwise
+                    Run tst res with 0, "FAT32_LFN_FILE_READ"
+                End if
+            End if
+            Increase fi by 1
+        End while
+        If found lfn is 1
+            Run tst res with 1, "FAT32_LFN_RECONSTRUCTED"
+        Otherwise
+            Run tst res with 0, "FAT32_LFN_RECONSTRUCTED"
+        End if
+
+        # Mount exFAT on P4 My Files
+        Set em to result of exfat mount with (0, 3)
+        If em is 1
+            Run tst res with 1, "EXFAT_P4_MOUNT"
+        Otherwise
+            Run tst res with 0, "EXFAT_P4_MOUNT"
+        End if
+        Set ev to result of exfat vol ptr with (0)
+        Set eroot to result of mem read u64 with (ev plus 64)
+
+        # Create folder "Documents"
+        Set l1 to result of tst put cstr with (namebuf, "Documents")
+        Set mk1 to result of exfat mkdir with (0, eroot, 0, namebuf, l1, clusptr)
+        If mk1 is 1
+            Run tst res with 1, "EXFAT_MKDIR_DOCUMENTS"
+        Otherwise
+            Run tst res with 0, "EXFAT_MKDIR_DOCUMENTS"
+        End if
+        Set doc clus to result of mem read u64 with (clusptr)
+
+        # Create file with accented Unicode name & multi-sector payload (5000 bytes)
+        # "Café résumé — Agenda 2026.txt"
+        Set l2 to result of tst put cstr with (namebuf, "Caf")
+        # UTF-8 for é = 0xC3 0xA9
+        Run mem write u8 with (namebuf plus l2), 195
+        Run mem write u8 with (namebuf plus l2 plus 1), 169
+        Increase l2 by 2
+        Set l2b to result of tst put cstr with ((namebuf plus l2), " r")
+        Increase l2 by l2b
+        Run mem write u8 with (namebuf plus l2), 195
+        Run mem write u8 with (namebuf plus l2 plus 1), 169
+        Increase l2 by 2
+        Set l2c to result of tst put cstr with ((namebuf plus l2), "sum")
+        Increase l2 by l2c
+        Run mem write u8 with (namebuf plus l2), 195
+        Run mem write u8 with (namebuf plus l2 plus 1), 169
+        Increase l2 by 2
+        Set l2d to result of tst put cstr with ((namebuf plus l2), " - Agenda 2026.txt")
+        Increase l2 by l2d
+
+        # Fill 5000-byte deterministic payload
+        Set pi to 0
+        While pi is below 5000
+            Run mem write u8 with (databuf plus pi), (32 plus (result of bblk mod with (pi, 95)))
+            Increase pi by 1
+        End while
+        Set cf1 to result of exfat create file with (0, doc clus, 0, namebuf, l2, databuf, 5000)
+        If cf1 is 1
+            Run tst res with 1, "EXFAT_CREATE_UNICODE_FILE"
+        Otherwise
+            Run tst res with 0, "EXFAT_CREATE_UNICODE_FILE"
+        End if
+
+        # Find and read back the Unicode file & verify all 5000 bytes!
+        Set fnd1 to result of exfat find dir with (0, doc clus, 0, namebuf, l2, recbuf)
+        If fnd1 is 1
+            Run tst res with 1, "EXFAT_FIND_UNICODE_FILE"
+        Otherwise
+            Run tst res with 0, "EXFAT_FIND_UNICODE_FILE"
+        End if
+        Set rb1 to result of exfat read range with (0, (result of mem read u64 with (recbuf plus 8)), (result of mem read u64 with (recbuf plus 32)), (result of mem read u64 with (recbuf plus 16)), 0, 5000, readbuf)
+        If rb1 is 5000 and (result of bblk mem eq with (databuf, readbuf, 5000)) is 1
+            Run tst res with 1, "EXFAT_READBACK_EXACT_5000B"
+        Otherwise
+            Run tst res with 0, "EXFAT_READBACK_EXACT_5000B"
+        End if
+
+        # Create a second file, rename it, then move it into Documents, then delete a third file
+        Set l3 to result of tst put cstr with (namebuf, "Draft Note.txt")
+        Set cf2 to result of exfat create file with (0, eroot, 0, namebuf, l3, databuf, 128)
+        If cf2 is 1
+            Run tst res with 1, "EXFAT_CREATE_ROOT_FILE"
+        Otherwise
+            Run tst res with 0, "EXFAT_CREATE_ROOT_FILE"
+        End if
+        Set l4 to result of tst put cstr with (namebuf2, "Renamed Note Long Title 2026.txt")
+        Set rn1 to result of exfat move ent with (0, eroot, 0, namebuf, l3, eroot, 0, namebuf2, l4)
+        If rn1 is 1
+            Run tst res with 1, "EXFAT_RENAME_FILE"
+        Otherwise
+            Run tst res with 0, "EXFAT_RENAME_FILE"
+        End if
+        Set mv1 to result of exfat move ent with (0, eroot, 0, namebuf2, l4, doc clus, 0, namebuf2, l4)
+        If mv1 is 1
+            Run tst res with 1, "EXFAT_MOVE_TO_SUBDIR"
+        Otherwise
+            Run tst res with 0, "EXFAT_MOVE_TO_SUBDIR"
+        End if
+
+        # Non-empty folder delete MUST fail with ERR_NOT_EMPTY (9)
+        Set ldoc to result of tst put cstr with (namebuf, "Documents")
+        Set delne to result of exfat delete ent with (0, eroot, 0, namebuf, ldoc)
+        If delne is 0 and (result of bblk last err) is 9
+            Run tst res with 1, "EXFAT_REFUSE_NONEMPTY_RMDIR"
+        Otherwise
+            Run tst res with 0, "EXFAT_REFUSE_NONEMPTY_RMDIR"
+        End if
+
+        # Create temp file & delete it
+        Set ltmp to result of tst put cstr with (namebuf, "Temp Delete Me.txt")
+        Set cft to result of exfat create file with (0, eroot, 0, namebuf, ltmp, databuf, 1024)
+        Set delt to result of exfat delete ent with (0, eroot, 0, namebuf, ltmp)
+        If cft is 1 and delt is 1
+            Run tst res with 1, "EXFAT_DELETE_FILE"
+        Otherwise
+            Run tst res with 0, "EXFAT_DELETE_FILE"
+        End if
+
+        # Test Write-Protected Drive error (ERR_RO = 4)
+        Run bblk mark drive ro with dev, 1
+        Set lro to result of tst put cstr with (namebuf, "ShouldFailRO.txt")
+        Set cfro to result of exfat create file with (0, eroot, 0, namebuf, lro, databuf, 64)
+        If cfro is 0 and (result of bblk last err) is 4
+            Run tst res with 1, "EXFAT_WRITE_PROTECTED_ERR"
+        Otherwise
+            Run tst res with 0, "EXFAT_WRITE_PROTECTED_ERR"
+        End if
+        Run bblk mark drive ro with dev, 0
+
+        # Test Removed Drive error (ERR_REMOVED = 3)
+        Run bblk mark drive present with dev, 0
+        Set cfrm to result of exfat create file with (0, eroot, 0, namebuf, lro, databuf, 64)
+        If cfrm is 0 and (result of bblk last err) is 3
+            Run tst res with 1, "EXFAT_REMOVED_DRIVE_ERR"
+        Otherwise
+            Run tst res with 0, "EXFAT_REMOVED_DRIVE_ERR"
+        End if
+        Run bblk mark drive present with dev, 1
+
+        # Test Full Disk error (ERR_FULL = 2) by requesting a file larger than free space
+        Set cfbig to result of exfat create file with (0, eroot, 0, namebuf, lro, databuf, 100000000)
+        If cfbig is 0 and (result of bblk last err) is 2
+            Run tst res with 1, "EXFAT_FULL_DISK_ERR"
+        Otherwise
+            Run tst res with 0, "EXFAT_FULL_DISK_ERR"
+        End if
+
+        # Test Corrupt Volume rejection (bad VBR checksum) using a 128-sector scratch RAM disk
+        Set badbuf to 60821504
+        Run bblk copy with badbuf, (daddr plus (result of mem read u64 with (p3 plus 32)) multiplied by 512), 12288
+        # Corrupt byte 500 of VBR so checksum mismatches!
+        Run mem write u8 with (badbuf plus 500), 171
+        Set baddev to result of bblk register drive with (3, badbuf, 4096, 0, 1, "CorruptDisk")
+        Set badnp to result of bblk scan drive with (baddev)
+        Set badm to result of exfat mount with (1, 4)
+        If badm is 0 and (result of bblk last err) is 5
+            Run tst res with 1, "EXFAT_CORRUPT_VOL_REJECTED"
+        Otherwise
+            Run tst res with 0, "EXFAT_CORRUPT_VOL_REJECTED"
+        End if
+
+        # Test 5,000-ent folder paging on extra_disk if provided!
+        If eaddr is not 0 and esecs is greater than 64
+            Set edev to result of bblk register drive with (3, eaddr, esecs, 0, 1, "BigDirDisk")
+            Set enp to result of bblk scan drive with (edev)
+            Set pidx big to (result of mem read u64 with ((result of bblk base) plus 16)) minus 1
+            Set em2 to result of exfat mount with (2, pidx big)
+            If em2 is 1
+                Run tst res with 1, "EXFAT_5000_MOUNT"
+            Otherwise
+                Run tst res with 0, "EXFAT_5000_MOUNT"
+            End if
+            Set ev2 to result of exfat vol ptr with (2)
+            Set eroot2 to result of mem read u64 with (ev2 plus 64)
+            # Page 1: omit=0, max=20
+            Set pg1 to result of exfat dir page with (2, eroot2, 0, 0, 20, listbuf, totptr)
+            Set t5k to result of mem read u64 with (totptr)
+            If pg1 is 20 and t5k is 5000
+                Run tst res with 1, "EXFAT_5000_TOTAL_AND_PAGE1"
+            Otherwise
+                Run tst res with 0, "EXFAT_5000_TOTAL_AND_PAGE1"
+            End if
+            # Page last: omit=4980, max=25 -> should return 20
+            Set pg2 to result of exfat dir page with (2, eroot2, 0, 4980, 25, listbuf, totptr)
+            If pg2 is 20
+                Run tst res with 1, "EXFAT_5000_PAGE_LAST"
+            Otherwise
+                Run tst res with 0, "EXFAT_5000_PAGE_LAST"
+            End if
+        End if
+
+        Run uart putln with "STORAGE_VECTOR_DONE"
+    Otherwise
+        # --- Crash-Consistency Modes (1=create, 2=rename, 3=move, 4=delete) ---
+        Set em to result of exfat mount with (0, 0)
+        Set ev to result of exfat vol ptr with (0)
+        Set eroot to result of mem read u64 with (ev plus 64)
+        Set pi to 0
+        While pi is below 2048
+            Run mem write u8 with (databuf plus pi), (65 plus (result of bblk mod with (pi, 26)))
+            Increase pi by 1
+        End while
+
+        Run bblk fault reset
+        If flim is greater than 0
+            Run bblk fault arm with flim
+        End if
+
+        Set ok to 0
+        If mode is 1
+            Set ln to result of tst put cstr with (namebuf, "CrashCreateTest.txt")
+            Set ok to result of exfat create file with (0, eroot, 0, namebuf, ln, databuf, 2048)
+        Otherwise if mode is 2
+            Set ln1 to result of tst put cstr with (namebuf, "TargetFile.txt")
+            Set ln2 to result of tst put cstr with (namebuf2, "RenamedTarget.txt")
+            Set ok to result of exfat move ent with (0, eroot, 0, namebuf, ln1, eroot, 0, namebuf2, ln2)
+        Otherwise if mode is 3
+            Set lsub to result of tst put cstr with (namebuf, "SubDir")
+            Set fs to result of exfat find dir with (0, eroot, 0, namebuf, lsub, recbuf)
+            Set subc to result of mem read u64 with (recbuf plus 8)
+            Set ln1 to result of tst put cstr with (namebuf, "TargetFile.txt")
+            Set ok to result of exfat move ent with (0, eroot, 0, namebuf, ln1, subc, 0, namebuf, ln1)
+        Otherwise if mode is 4
+            Set ln1 to result of tst put cstr with (namebuf, "TargetFile.txt")
+            Set ok to result of exfat delete ent with (0, eroot, 0, namebuf, ln1)
+        End if
+
+        Run uart puts with "CRASH_RES ok="
+        Run uart put dec with ok
+        Run uart puts with " writes="
+        Run uart put dec with (result of bblk write count)
+        Run uart puts with " triggered="
+        Run uart put dec with (result of bblk fault triggered)
+        Run uart putln with ""
+        Run uart putln with "STORAGE_VECTOR_DONE"
+    End if
+
+    # Halt cleanly so QEMU QMP can pmemsave disk image before exit
+    While 1 is 1
+        Set spin to 0
+    End while
+End definition

@@ -1,0 +1,1757 @@
+# FlowOS 2 Borealis exFAT Read/Write Filesystem Engine
+# Physical arena: 0x03810000 (58785792), 1 MiB (4 mounted volumes x 256 KiB).
+# Each volume slot (262144 bytes):
+#   +0..+511:     Volume header & geometry
+#   +512..+1023:  Sector scratch A (512B)
+#   +1024..+1535: Sector scratch B (512B)
+#   +1536..+2047: Sector scratch C (512B)
+#   +2048..+2559: Entry set build buffer (512B + 128B = 640B -> up to 19 entries)
+#   +2688..+3199: UTF-16 name scratch (512B = 256 u16)
+#   +3200..+3711: UTF-8 name scratch (512B)
+#   +4096..+135167: Expanded BMP Up-Case Table (65536 x u16 = 131072 bytes)
+#   +135168..+262143: Reserved / directory & bitmap cache
+#
+# Volume header fields (u64):
+#   +0: mounted (1/0)         +8: pidx (partition index)
+#   +16: part_offset          +24: vol_length (sectors)
+#   +32: fat_offset           +40: fat_length (sectors)
+#   +48: heap_offset          +56: cluster_count
+#   +64: root_cluster         +72: bps (512)
+#   +80: spc (sectors/clus)   +88: spc_shift
+#   +96: nfats                +104: vol_flags
+#   +112: bm_cluster          +120: bm_length (bytes)
+#   +128: up_cluster          +136: up_length (bytes)
+#   +144: free_clusters       +152: read_only (1/0)
+#   +160: dirty_on_mount      +168: next_alloc_hint (cluster >= 2)
+#   +176..+239: volume label (64B UTF-8)
+
+Define exfat base returning whole number
+    Return 58785792
+End definition
+
+Define exfat vol ptr with vid as whole number returning whole number
+    Return (result of exfat base) plus vid multiplied by 262144
+End definition
+
+Define exfat seca with v as whole number returning whole number
+    Return v plus 512
+End definition
+
+Define exfat secb with v as whole number returning whole number
+    Return v plus 1024
+End definition
+
+Define exfat secc with v as whole number returning whole number
+    Return v plus 1536
+End definition
+
+Define exfat eset buf with v as whole number returning whole number
+    Return v plus 2048
+End definition
+
+Define exfat u16 buf with v as whole number returning whole number
+    Return v plus 2688
+End definition
+
+Define exfat u8 buf with v as whole number returning whole number
+    Return v plus 3200
+End definition
+
+Define exfat upcase ptr with v as whole number returning whole number
+    Return v plus 4096
+End definition
+
+Define exfat init
+    Run bblk clear with (result of exfat base), 2048
+    Set i to 0
+    While i is below 4
+        Run mem write u64 with (result of exfat vol ptr with (i)), 0
+        Increase i by 1
+    End while
+End definition
+
+# --- Checksums & hashing (exact Microsoft exFAT specification) ---
+
+Define exfat ror32 step with csum as whole number and bval as whole number returning whole number
+    Set hi to 0
+    If result of band with (csum, 1) is not 0
+        Set hi to 2147483648
+    End if
+    Set nxt to hi plus (result of bshr with (csum, 1)) plus bval
+    Return result of band with (nxt, 4294967295)
+End definition
+
+Define exfat ror16 step with csum as whole number and bval as whole number returning whole number
+    Set hi to 0
+    If result of band with (csum, 1) is not 0
+        Set hi to 32768
+    End if
+    Set nxt to hi plus (result of bshr with (csum, 1)) plus bval
+    Return result of band with (nxt, 65535)
+End definition
+
+Define exfat boot checksum with pidx as whole number and base sec as whole number and scratch as whole number returning whole number
+    Set csum to 0
+    Set s to 0
+    While s is below 11
+        If result of bblk part read with (pidx, (base sec plus s), scratch) is 0
+            Return 0 minus 1
+        End if
+        Set i to 0
+        While i is below 512
+            Set omit to 0
+            If s is 0 and (i is 106 or i is 107 or i is 112)
+                Set omit to 1
+            End if
+            If omit is 0
+                Set csum to result of exfat ror32 step with (csum, (result of mem read u8 with (scratch plus i)))
+            End if
+            Increase i by 1
+        End while
+        Increase s by 1
+    End while
+    Return csum
+End definition
+
+Define exfat eset checksum with buf as whole number and nbytes as whole number returning whole number
+    Set csum to 0
+    Set i to 0
+    While i is below nbytes
+        If i is not 2 and i is not 3
+            Set csum to result of exfat ror16 step with (csum, (result of mem read u8 with (buf plus i)))
+        End if
+        Increase i by 1
+    End while
+    Return csum
+End definition
+
+# --- UTF-8 <-> UTF-16LE (full BMP) & Up-Case ---
+
+Define exfat utf8 u16 with src as whole number and slen as whole number and dst u16 as whole number and max u16 as whole number returning whole number
+    Set i to 0
+    Set out to 0
+    While i is below slen and out is below max u16
+        Set b0 to result of mem read u8 with (src plus i)
+        If b0 is 0
+            Return out
+        End if
+        If b0 is below 128
+            Run bblk wr le16 with (dst u16 plus out multiplied by 2), b0
+            Increase i by 1
+            Increase out by 1
+        Otherwise if result of band with (b0, 224) is 192 and i plus 1 is below slen
+            Set b1 to result of mem read u8 with (src plus i plus 1)
+            Set cp to (result of band with (b0, 31)) multiplied by 64 plus (result of band with (b1, 63))
+            Run bblk wr le16 with (dst u16 plus out multiplied by 2), cp
+            Increase i by 2
+            Increase out by 1
+        Otherwise if result of band with (b0, 240) is 224 and i plus 2 is below slen
+            Set b1 to result of mem read u8 with (src plus i plus 1)
+            Set b2 to result of mem read u8 with (src plus i plus 2)
+            Set cp to (result of band with (b0, 15)) multiplied by 4096 plus (result of band with (b1, 63)) multiplied by 64 plus (result of band with (b2, 63))
+            Run bblk wr le16 with (dst u16 plus out multiplied by 2), cp
+            Increase i by 3
+            Increase out by 1
+        Otherwise
+            Run bblk wr le16 with (dst u16 plus out multiplied by 2), 63
+            Increase i by 1
+            Increase out by 1
+        End if
+    End while
+    Return out
+End definition
+
+Define exfat u16 utf8 with src u16 as whole number and nchars as whole number and dst as whole number and max bytes as whole number returning whole number
+    Set i to 0
+    Set out to 0
+    While i is below nchars and out plus 1 is below max bytes
+        Set cp to result of bblk le16 with (src u16 plus i multiplied by 2)
+        If cp is 0
+            Run mem write u8 with (dst plus out), 0
+            Return out
+        End if
+        If cp is below 128
+            Run mem write u8 with (dst plus out), cp
+            Increase out by 1
+        Otherwise if cp is below 2048 and out plus 2 is below max bytes
+            Run mem write u8 with (dst plus out), (192 plus (result of bshr with (cp, 6)))
+            Run mem write u8 with (dst plus out plus 1), (128 plus (result of band with (cp, 63)))
+            Increase out by 2
+        Otherwise if out plus 3 is below max bytes
+            Run mem write u8 with (dst plus out), (224 plus (result of bshr with (cp, 12)))
+            Run mem write u8 with (dst plus out plus 1), (128 plus (result of band with (result of bshr with (cp, 6), 63)))
+            Run mem write u8 with (dst plus out plus 2), (128 plus (result of band with (cp, 63)))
+            Increase out by 3
+        Otherwise
+            Set i to nchars
+        End if
+        Increase i by 1
+    End while
+    Run mem write u8 with (dst plus out), 0
+    Return out
+End definition
+
+Define exfat upcase char with v as whole number and cp as whole number returning whole number
+    If cp is below 0 or cp is at least 65536
+        Return cp
+    End if
+    Set tbl to result of exfat upcase ptr with (v)
+    Return result of bblk le16 with (tbl plus cp multiplied by 2)
+End definition
+
+Define exfat name hash with v as whole number and u16 ptr as whole number and nchars as whole number returning whole number
+    Set h to 0
+    Set i to 0
+    While i is below nchars
+        Set cp to result of bblk le16 with (u16 ptr plus i multiplied by 2)
+        Set uc to result of exfat upcase char with (v, cp)
+        Set h to result of exfat ror16 step with (h, (result of band with (uc, 255)))
+        Set h to result of exfat ror16 step with (h, (result of band with (result of bshr with (uc, 8), 255)))
+        Increase i by 1
+    End while
+    Return h
+End definition
+
+Define exfat name eq u16 with v as whole number and pa as whole number and alen as whole number and pb as whole number and blen as whole number returning whole number
+    If alen is not blen
+        Return 0
+    End if
+    Set i to 0
+    While i is below alen
+        Set ca to result of exfat upcase char with (v, (result of bblk le16 with (pa plus i multiplied by 2)))
+        Set cb to result of exfat upcase char with (v, (result of bblk le16 with (pb plus i multiplied by 2)))
+        If ca is not cb
+            Return 0
+        End if
+        Increase i by 1
+    End while
+    Return 1
+End definition
+
+Define exfat validate name with src as whole number and slen as whole number returning whole number
+    If slen is below 1 or slen is greater than 255
+        Return 0
+    End if
+    # Reject "." and ".."
+    If slen is 1 and result of mem read u8 with (src) is 46
+        Return 0
+    End if
+    If slen is 2 and result of mem read u8 with (src) is 46 and result of mem read u8 with (src plus 1) is 46
+        Return 0
+    End if
+    Set i to 0
+    While i is below slen
+        Set c to result of mem read u8 with (src plus i)
+        # Reject control chars (<0x20) and forbidden exFAT chars: " * / : < > ?  |
+        If c is below 32 or c is 34 or c is 42 or c is 47 or c is 58 or c is 60 or c is 62 or c is 63 or c is 92 or c is 124
+            Return 0
+        End if
+        Increase i by 1
+    End while
+    Return 1
+End definition
+
+# --- Cluster & FAT helpers ---
+
+Define exfat clus valid with v as whole number and clus as whole number returning whole number
+    Set maxc to (result of mem read u64 with (v plus 56)) plus 1
+    If clus is at least 2 and clus is at most maxc
+        Return 1
+    End if
+    Return 0
+End definition
+
+Define exfat clus lba with v as whole number and clus as whole number returning whole number
+    Set heap to result of mem read u64 with (v plus 48)
+    Set spc to result of mem read u64 with (v plus 80)
+    Return heap plus (clus minus 2) multiplied by spc
+End definition
+
+Define exfat fat get with v as whole number and clus as whole number returning whole number
+    If result of exfat clus valid with (v, clus) is 0
+        Return 0
+    End if
+    Set pidx to result of mem read u64 with (v plus 8)
+    Set foff to result of mem read u64 with (v plus 32)
+    Set fsec to foff plus (result of idiv with (clus, 128))
+    Set idx to result of bblk mod with (clus, 128)
+    Set sb to result of exfat secb with (v)
+    If result of bblk part read with (pidx, fsec, sb) is 0
+        Return 0
+    End if
+    Return result of bblk le32 with (sb plus idx multiplied by 4)
+End definition
+
+Define exfat fat put with v as whole number and clus as whole number and val as whole number returning whole number
+    If result of exfat clus valid with (v, clus) is 0
+        Return 0
+    End if
+    Set pidx to result of mem read u64 with (v plus 8)
+    Set foff to result of mem read u64 with (v plus 32)
+    Set fsec to foff plus (result of idiv with (clus, 128))
+    Set idx to result of bblk mod with (clus, 128)
+    Set sb to result of exfat secb with (v)
+    If result of bblk part read with (pidx, fsec, sb) is 0
+        Return 0
+    End if
+    Run bblk wr le32 with (sb plus idx multiplied by 4), val
+    If result of bblk part write with (pidx, fsec, sb) is 0
+        Return 0
+    End if
+    Return 1
+End definition
+
+Define exfat nxt cluster with v as whole number and clus as whole number and nfc flag as whole number returning whole number
+    If nfc flag is 1
+        Set nxt to clus plus 1
+        If result of exfat clus valid with (v, nxt) is 1
+            Return nxt
+        End if
+        Return 0
+    End if
+    Set val to result of exfat fat get with (v, clus)
+    If val is at least 4294967288
+        Return 0
+    End if
+    If result of exfat clus valid with (v, val) is 1
+        Return val
+    End if
+    Return 0
+End definition
+
+# --- VolumeDirty flag management ---
+
+Define exfat mark dirty with v as whole number and dirty as whole number returning whole number
+    If result of mem read u64 with (v plus 152) is not 0
+        Run bblk store err with 4
+        Return 0
+    End if
+    Set pidx to result of mem read u64 with (v plus 8)
+    Set sc to result of exfat secc with (v)
+    If result of bblk part read with (pidx, 0, sc) is 0
+        Return 0
+    End if
+    Set flags to result of bblk le16 with (sc plus 106)
+    If dirty is 1
+        Set flags to result of bor with (flags, 2)
+    Otherwise
+        Set flags to result of band with (flags, 65533)
+    End if
+    Run bblk wr le16 with (sc plus 106), flags
+    # Also update PercentInUse (byte 112) when clearing dirty
+    If dirty is 0
+        Set tot to result of mem read u64 with (v plus 56)
+        Set fre to result of mem read u64 with (v plus 144)
+        If tot is greater than 0
+            Set used to tot minus fre
+            If used is below 0
+                Set used to 0
+            End if
+            Set pct to result of idiv with (used multiplied by 100, tot)
+            If pct is greater than 100
+                Set pct to 100
+            End if
+            Run mem write u8 with (sc plus 112), pct
+        End if
+    End if
+    If result of bblk part write with (pidx, 0, sc) is 0
+        Return 0
+    End if
+    Run mem write u64 with (v plus 104), flags
+    Return result of bblk part flush with (pidx)
+End definition
+
+# --- Allocation Bitmap operations ---
+
+Define exfat bm sector lba with v as whole number and byoff as whole number returning whole number
+    Set bmc to result of mem read u64 with (v plus 112)
+    Set spc to result of mem read u64 with (v plus 80)
+    Set sec idx to result of idiv with (byoff, 512)
+    Set clus idx to result of idiv with (sec idx, spc)
+    Set sec clus to result of bblk mod with (sec idx, spc)
+    # Walk bitmap cluster chain (usually contiguous, handle chain safely)
+    Set cur to bmc
+    Set step to 0
+    While step is below clus idx
+        Set nxt to result of exfat fat get with (v, cur)
+        If result of exfat clus valid with (v, nxt) is 1
+            Set cur to nxt
+        Otherwise
+            # Contiguous bitmap (NoFatChain=1)
+            Set cur to cur plus 1
+        End if
+        Increase step by 1
+    End while
+    Return (result of exfat clus lba with (v, cur)) plus sec clus
+End definition
+
+Define exfat bm get bit with v as whole number and clus as whole number returning whole number
+    Set bit to clus minus 2
+    Set boff to result of idiv with (bit, 8)
+    Set bidx to result of bblk mod with (bit, 8)
+    Set lba to result of exfat bm sector lba with (v, boff)
+    Set pidx to result of mem read u64 with (v plus 8)
+    Set sb to result of exfat secb with (v)
+    If result of bblk part read with (pidx, lba, sb) is 0
+        Return 1
+    End if
+    Set bytev to result of mem read u8 with (sb plus (result of bblk mod with (boff, 512)))
+    If result of band with (bytev, (result of bshl with (1, bidx))) is not 0
+        Return 1
+    End if
+    Return 0
+End definition
+
+Define exfat bm put bit with v as whole number and clus as whole number and val as whole number returning whole number
+    Set bit to clus minus 2
+    Set boff to result of idiv with (bit, 8)
+    Set bidx to result of bblk mod with (bit, 8)
+    Set lba to result of exfat bm sector lba with (v, boff)
+    Set pidx to result of mem read u64 with (v plus 8)
+    Set sb to result of exfat secb with (v)
+    If result of bblk part read with (pidx, lba, sb) is 0
+        Return 0
+    End if
+    Set off sec to result of bblk mod with (boff, 512)
+    Set bytev to result of mem read u8 with (sb plus off sec)
+    Set mask to result of bshl with (1, bidx)
+    Set was bit to 0
+    If result of band with (bytev, mask) is not 0
+        Set was bit to 1
+    End if
+    If val is 1
+        Set bytev to result of bor with (bytev, mask)
+    Otherwise
+        Set bytev to result of band with (bytev, (255 minus mask))
+    End if
+    Run mem write u8 with (sb plus off sec), bytev
+    If result of bblk part write with (pidx, lba, sb) is 0
+        Return 0
+    End if
+    Set fre to result of mem read u64 with (v plus 144)
+    If val is 1 and was bit is 0
+        If fre is greater than 0
+            Run mem write u64 with (v plus 144), (fre minus 1)
+        End if
+    Otherwise if val is 0 and was bit is 1
+        Run mem write u64 with (v plus 144), (fre plus 1)
+    End if
+    Return 1
+End definition
+
+Define exfat cnt free clusters with v as whole number returning whole number
+    Set tot to result of mem read u64 with (v plus 56)
+    Set pidx to result of mem read u64 with (v plus 8)
+    Set sb to result of exfat secb with (v)
+    Set fre to 0
+    Set clus to 0
+    Set last sec to 0 minus 1
+    While clus is below tot
+        Set boff to result of idiv with (clus, 8)
+        Set snum to result of idiv with (boff, 512)
+        If snum is not last sec
+            Set lba to result of exfat bm sector lba with (v, boff)
+            If result of bblk part read with (pidx, lba, sb) is 0
+                Return 0
+            End if
+            Set last sec to snum
+        End if
+        Set bval to result of mem read u8 with (sb plus (result of bblk mod with (boff, 512)))
+        If bval is 0 and clus plus 8 is at most tot
+            Increase fre by 8
+            Increase clus by 8
+        Otherwise if bval is 255 and clus plus 8 is at most tot
+            Increase clus by 8
+        Otherwise
+            Set bi to 0
+            While bi is below 8 and clus is below tot
+                If result of band with (bval, (result of bshl with (1, bi))) is 0
+                    Increase fre by 1
+                End if
+                Increase bi by 1
+                Increase clus by 1
+            End while
+        End if
+    End while
+    Return fre
+End definition
+
+Define exfat alloc cluster with v as whole number returning whole number
+    If result of mem read u64 with (v plus 144) is below 1
+        Run bblk store err with 2
+        Return 0
+    End if
+    Set tot to result of mem read u64 with (v plus 56)
+    Set hint to result of mem read u64 with (v plus 168)
+    If hint is below 2 or hint is greater than tot plus 1
+        Set hint to 2
+    End if
+    Set pidx to result of mem read u64 with (v plus 8)
+    Set sb to result of exfat secb with (v)
+    Set checked to 0
+    Set cur to hint minus 2
+    Set last sec to 0 minus 1
+    While checked is below tot
+        Set boff to result of idiv with (cur, 8)
+        Set snum to result of idiv with (boff, 512)
+        If snum is not last sec
+            Set lba to result of exfat bm sector lba with (v, boff)
+            If result of bblk part read with (pidx, lba, sb) is 0
+                Return 0
+            End if
+            Set last sec to snum
+        End if
+        Set bval to result of mem read u8 with (sb plus (result of bblk mod with (boff, 512)))
+        If bval is 255 and (result of bblk mod with (cur, 8)) is 0 and checked plus 8 is at most tot
+            Increase cur by 8
+            Increase checked by 8
+            If cur is at least tot
+                Set cur to 0
+            End if
+        Otherwise
+            Set bidx to result of bblk mod with (cur, 8)
+            If result of band with (bval, (result of bshl with (1, bidx))) is 0
+                Set found to cur plus 2
+                If result of exfat bm put bit with (v, found, 1) is 0
+                    Return 0
+                End if
+                If result of exfat fat put with (v, found, 4294967295) is 0
+                    Return 0
+                End if
+                Set nh to found plus 1
+                If nh is greater than tot plus 1
+                    Set nh to 2
+                End if
+                Run mem write u64 with (v plus 168), nh
+                Return found
+            End if
+            Increase cur by 1
+            Increase checked by 1
+            If cur is at least tot
+                Set cur to 0
+            End if
+        End if
+    End while
+    Run bblk store err with 2
+    Return 0
+End definition
+
+Define exfat wipe cluster with v as whole number and clus as whole number returning whole number
+    Set pidx to result of mem read u64 with (v plus 8)
+    Set spc to result of mem read u64 with (v plus 80)
+    Set lba to result of exfat clus lba with (v, clus)
+    Set sc to result of exfat secc with (v)
+    Run bblk clear with sc, 512
+    Set i to 0
+    While i is below spc
+        If result of bblk part write with (pidx, (lba plus i), sc) is 0
+            Return 0
+        End if
+        Increase i by 1
+    End while
+    Return 1
+End definition
+
+Define exfat free chain with v as whole number and first clus as whole number and nbytes as whole number and nfc flag as whole number returning whole number
+    If result of exfat clus valid with (v, first clus) is 0
+        Return 1
+    End if
+    Set spc to result of mem read u64 with (v plus 80)
+    Set cbytes to spc multiplied by 512
+    Set nclus to result of idiv with (nbytes plus cbytes minus 1, cbytes)
+    If nclus is below 1
+        Set nclus to 1
+    End if
+    Set tot to result of mem read u64 with (v plus 56)
+    Set cur to first clus
+    Set steps to 0
+    While result of exfat clus valid with (v, cur) is 1 and steps is below tot
+        Set nxt to 0
+        If nfc flag is 1
+            If steps plus 1 is below nclus
+                Set nxt to cur plus 1
+            End if
+        Otherwise
+            Set nxt to result of exfat nxt cluster with (v, cur, 0)
+            If result of exfat fat put with (v, cur, 0) is 0
+                Return 0
+            End if
+        End if
+        If result of exfat bm put bit with (v, cur, 0) is 0
+            Return 0
+        End if
+        Set cur to nxt
+        Increase steps by 1
+    End while
+    Return 1
+End definition
+
+# --- Up-Case Table Loader & Validator ---
+
+Define exfat load upcase with v as whole number and uclus as whole number and ulen as whole number and expected csum as whole number returning whole number
+    Set tbl to result of exfat upcase ptr with (v)
+    # Initialize identity mapping 0..65535
+    Set c to 0
+    While c is below 65536
+        Run bblk wr le16 with (tbl plus c multiplied by 2), c
+        Increase c by 1
+    End while
+    If result of exfat clus valid with (v, uclus) is 0 or ulen is below 2 or ulen is greater than 131072
+        Return 0
+    End if
+    Set pidx to result of mem read u64 with (v plus 8)
+    Set spc to result of mem read u64 with (v plus 80)
+    Set sb to result of exfat secb with (v)
+    Set csum to 0
+    Set cp to 0
+    Set omit nxt to 0
+    Set rem to ulen
+    Set cur clus to uclus
+    While rem is greater than 0 and result of exfat clus valid with (v, cur clus) is 1
+        Set base lba to result of exfat clus lba with (v, cur clus)
+        Set si to 0
+        While si is below spc and rem is greater than 0
+            If result of bblk part read with (pidx, (base lba plus si), sb) is 0
+                Return 0
+            End if
+            Set chunk to 512
+            If rem is below chunk
+                Set chunk to rem
+            End if
+            Set bi to 0
+            While bi plus 1 is below chunk
+                Set b0 to result of mem read u8 with (sb plus bi)
+                Set b1 to result of mem read u8 with (sb plus bi plus 1)
+                Set csum to result of exfat ror32 step with (csum, b0)
+                Set csum to result of exfat ror32 step with (csum, b1)
+                Set uval to b0 plus b1 multiplied by 256
+                If omit nxt is 1
+                    Increase cp by uval
+                    Set omit nxt to 0
+                Otherwise if uval is 65535
+                    Set omit nxt to 1
+                Otherwise
+                    If cp is below 65536
+                        Run bblk wr le16 with (tbl plus cp multiplied by 2), uval
+                    End if
+                    Increase cp by 1
+                End if
+                Increase bi by 2
+            End while
+            Set rem to rem minus chunk
+            Increase si by 1
+        End while
+        Set cur clus to result of exfat nxt cluster with (v, cur clus, 0)
+        If cur clus is 0 and rem is greater than 0
+            # Contiguous fallback if NoFatChain was used on Up-Case table
+            Set cur clus to uclus plus 1
+        End if
+    End while
+    If expected csum is not 0 and csum is not expected csum
+        Run bblk store err with 5
+        Return 0
+    End if
+    Return 1
+End definition
+
+# --- Mount & Validate exFAT Volume ---
+
+Define exfat mount with vid as whole number and pidx as whole number returning whole number
+    If vid is below 0 or vid is at least 4
+        Return 0
+    End if
+    Set v to result of exfat vol ptr with (vid)
+    Run bblk clear with v, 512
+    Set sa to result of exfat seca with (v)
+    Set sb to result of exfat secb with (v)
+    If result of bblk part read with (pidx, 0, sa) is 0
+        Return 0
+    End if
+    # Validate exFAT VBR signature & MustBeZero (bytes 11..63)
+    If result of bblk has exfat sig with (sa) is 0 or result of bblk le16 with (sa plus 510) is not 43605
+        Run bblk store err with 5
+        Return 0
+    End if
+    Set zi to 11
+    While zi is below 64
+        If result of mem read u8 with (sa plus zi) is not 0
+            Run bblk store err with 5
+            Return 0
+        End if
+        Increase zi by 1
+    End while
+    Set vlen to result of bblk le64 with (sa plus 72)
+    Set foff to result of bblk le32 with (sa plus 80)
+    Set flen to result of bblk le32 with (sa plus 84)
+    Set heap to result of bblk le32 with (sa plus 88)
+    Set ccnt to result of bblk le32 with (sa plus 92)
+    Set rclus to result of bblk le32 with (sa plus 96)
+    Set rev to result of bblk le16 with (sa plus 104)
+    Set vflags to result of bblk le16 with (sa plus 106)
+    Set bps shift to result of mem read u8 with (sa plus 108)
+    Set spc shift to result of mem read u8 with (sa plus 109)
+    Set nfats to result of mem read u8 with (sa plus 110)
+
+    Set pp to result of bblk part ptr with (pidx)
+    Set pcnt to result of mem read u64 with (pp plus 40)
+    If bps shift is not 9 or spc shift is greater than 16 or (nfats is not 1 and nfats is not 2) or rev is not 256
+        Run bblk store err with 5
+        Return 0
+    End if
+    Set spc to result of bshl with (1, spc shift)
+    If foff is below 24 or flen is below 1 or heap is below (foff plus flen) or ccnt is below 2 or rclus is below 2 or rclus is greater than ccnt plus 1
+        Run bblk store err with 5
+        Return 0
+    End if
+    If vlen is greater than pcnt or (heap plus ccnt multiplied by spc) is greater than vlen
+        Run bblk store err with 5
+        Return 0
+    End if
+    # Verify Boot Region Checksum (sectors 0..10 against sector 11)
+    Set bcsum to result of exfat boot checksum with (pidx, 0, sb)
+    If bcsum is below 0
+        Return 0
+    End if
+    If result of bblk part read with (pidx, 11, sb) is 0
+        Return 0
+    End if
+    If result of bblk le32 with (sb) is not bcsum
+        Run bblk store err with 5
+        Return 0
+    End if
+
+    Run mem write u64 with (v plus 8), pidx
+    Run mem write u64 with (v plus 16), (result of bblk le64 with (sa plus 64))
+    Run mem write u64 with (v plus 24), vlen
+    Run mem write u64 with (v plus 32), foff
+    Run mem write u64 with (v plus 40), flen
+    Run mem write u64 with (v plus 48), heap
+    Run mem write u64 with (v plus 56), ccnt
+    Run mem write u64 with (v plus 64), rclus
+    Run mem write u64 with (v plus 72), 512
+    Run mem write u64 with (v plus 80), spc
+    Run mem write u64 with (v plus 88), spc shift
+    Run mem write u64 with (v plus 96), nfats
+    Run mem write u64 with (v plus 104), vflags
+    Run mem write u64 with (v plus 152), (result of mem read u64 with (pp plus 56))
+    If result of band with (vflags, 2) is not 0
+        Run mem write u64 with (v plus 160), 1
+    End if
+    Run mem write u64 with (v plus 168), 2
+
+    # Scan Root Directory for Allocation Bitmap (0x81), Up-Case Table (0x82), Volume Label (0x83)
+    Set found bm to 0
+    Set found up to 0
+    Set up csum to 0
+    Set cur clus to rclus
+    Set hops to 0
+    While result of exfat clus valid with (v, cur clus) is 1 and hops is below 128
+        Set lba to result of exfat clus lba with (v, cur clus)
+        Set si to 0
+        While si is below spc
+            If result of bblk part read with (pidx, (lba plus si), sa) is 0
+                Return 0
+            End if
+            Set ei to 0
+            While ei is below 16
+                Set ep to sa plus ei multiplied by 32
+                Set etype to result of mem read u8 with (ep)
+                If etype is 0
+                    Set si to spc
+                    Set hops to 128
+                    Set ei to 16
+                Otherwise if etype is 129 and found bm is 0
+                    # Allocation Bitmap (0x81)
+                    Run mem write u64 with (v plus 112), (result of bblk le32 with (ep plus 20))
+                    Run mem write u64 with (v plus 120), (result of bblk le64 with (ep plus 24))
+                    Set found bm to 1
+                Otherwise if etype is 130 and found up is 0
+                    # Up-Case Table (0x82)
+                    Set up csum to result of bblk le32 with (ep plus 4)
+                    Run mem write u64 with (v plus 128), (result of bblk le32 with (ep plus 20))
+                    Run mem write u64 with (v plus 136), (result of bblk le64 with (ep plus 24))
+                    Set found up to 1
+                Otherwise if etype is 131
+                    # Volume Label (0x83)
+                    Set lcnt to result of mem read u8 with (ep plus 1)
+                    If lcnt is greater than 11
+                        Set lcnt to 11
+                    End if
+                    Set ign to result of exfat u16 utf8 with ((ep plus 2), lcnt, (v plus 176), 64)
+                End if
+                Increase ei by 1
+            End while
+            Increase si by 1
+        End while
+        If hops is below 128
+            Set cur clus to result of exfat nxt cluster with (v, cur clus, 0)
+            Increase hops by 1
+        End if
+    End while
+
+    If found bm is 0 or found up is 0
+        Run bblk store err with 5
+        Return 0
+    End if
+    Set bmlen to result of mem read u64 with (v plus 120)
+    If bmlen is below (result of idiv with (ccnt plus 7, 8))
+        Run bblk store err with 5
+        Return 0
+    End if
+    # Load & verify Up-Case table
+    If result of exfat load upcase with (v, (result of mem read u64 with (v plus 128)), (result of mem read u64 with (v plus 136)), up csum) is 0
+        Return 0
+    End if
+    # Count free clusters from bitmap
+    Set fre to result of exfat cnt free clusters with (v)
+    Run mem write u64 with (v plus 144), fre
+    # Mark partition validated & volume mounted!
+    Run mem write u64 with (pp plus 72), 1
+    Run mem write u64 with v, 1
+    Return 1
+End definition
+
+# --- Directory Iteration & Paging (supports 5,000+ ent folders cleanly) ---
+# Each output record in out_buf is 320 bytes:
+#   +0: attr (u64: 0x10=dir, 0x20=file)
+#   +8: first_cluster (u64)
+#   +16: data_length (u64)
+#   +24: valid_data_length (u64)
+#   +32: no_fat_chain (u64)
+#   +40: mod_time (u64, DOS timestamp)
+#   +48: entry_lba (u64, partition-relative LBA of 0x85 entry)
+#   +56: entry_idx (u64, 0..15 within sector, or linear slot index in dir!)
+#   +64: sec_count (u64, SecondaryCount of 0x85)
+#   +72: name_len_u8 (u64)
+#   +80..+319: name_utf8 (240 bytes, null-terminated)
+
+# Linear directory slot reader/writer (handles entry sets spanning sector/cluster boundaries!)
+Define exfat dir slot loc with v as whole number and dir clus as whole number and dir nfc as whole number and slot idx as whole number and out lba ptr as whole number and out off ptr as whole number returning whole number
+    Set spc to result of mem read u64 with (v plus 80)
+    Set slots per clus to spc multiplied by 16
+    Set clus num to result of idiv with (slot idx, slots per clus)
+    Set slot clus to result of bblk mod with (slot idx, slots per clus)
+    Set sec clus to result of idiv with (slot clus, 16)
+    Set ent sec to result of bblk mod with (slot clus, 16)
+    Set cur to dir clus
+    Set step to 0
+    While step is below clus num
+        Set nxt to result of exfat nxt cluster with (v, cur, dir nfc)
+        If nxt is 0
+            Return 0
+        End if
+        Set cur to nxt
+        Increase step by 1
+    End while
+    Run mem write u64 with out lba ptr, ((result of exfat clus lba with (v, cur)) plus sec clus)
+    Run mem write u64 with out off ptr, (ent sec multiplied by 32)
+    Return 1
+End definition
+
+Define exfat dir page with vid as whole number and dir clus as whole number and dir nfc as whole number and omit count as whole number and max out as whole number and out buf as whole number and total ptr as whole number returning whole number
+    Set v to result of exfat vol ptr with (vid)
+    If result of mem read u64 with (v) is 0
+        Return 0 minus 1
+    End if
+    Set pidx to result of mem read u64 with (v plus 8)
+    Set spc to result of mem read u64 with (v plus 80)
+    Set sa to result of exfat seca with (v)
+    Set u16b to result of exfat u16 buf with (v)
+    Set eset to result of exfat eset buf with (v)
+
+    Set cur clus to dir clus
+    Set total to 0
+    Set stored to 0
+    Set linear slot to 0
+    # State machine for parsing entry sets across sector/cluster boundaries
+    Set state to 0
+    Set need sec to 0
+    Set got sec to 0
+    Set start slot to 0
+    Set start lba to 0
+    Set cur attr to 0
+    Set cur mod to 0
+    Set cur fclus to 0
+    Set cur dlen to 0
+    Set cur vlen to 0
+    Set cur nfc to 0
+    Set cur nlen to 0
+    Set cur got chars to 0
+    Set cur csum to 0
+    Set done to 0
+    Set clus hops to 0
+
+    While done is 0 and result of exfat clus valid with (v, cur clus) is 1 and clus hops is below 4096
+        Set lba to result of exfat clus lba with (v, cur clus)
+        Set si to 0
+        While done is 0 and si is below spc
+            If result of bblk part read with (pidx, (lba plus si), sa) is 0
+                Return 0 minus 1
+            End if
+            Set ei to 0
+            While done is 0 and ei is below 16
+                Set ep to sa plus ei multiplied by 32
+                Set etype to result of mem read u8 with (ep)
+                If etype is 0
+                    Set done to 1
+                Otherwise if etype is 133
+                    # 0x85 File Directory Entry
+                    Set state to 1
+                    Set need sec to result of mem read u8 with (ep plus 1)
+                    Set got sec to 0
+                    Set start slot to linear slot
+                    Set start lba to lba plus si
+                    Set cur csum to result of bblk le16 with (ep plus 2)
+                    Set cur attr to result of bblk le16 with (ep plus 4)
+                    Set cur mod to result of bblk le32 with (ep plus 12)
+                    Set cur got chars to 0
+                    If need sec is at least 2 and need sec is at most 18
+                        Run bblk copy with eset, ep, 32
+                    Otherwise
+                        Set state to 0
+                    End if
+                Otherwise if state is 1 and etype is 192
+                    # 0xC0 Stream Extension
+                    Set flags to result of mem read u8 with (ep plus 1)
+                    Set cur nfc to 0
+                    If result of band with (flags, 2) is not 0
+                        Set cur nfc to 1
+                    End if
+                    Set cur nlen to result of mem read u8 with (ep plus 3)
+                    Set cur vlen to result of bblk le64 with (ep plus 8)
+                    Set cur fclus to result of bblk le32 with (ep plus 20)
+                    Set cur dlen to result of bblk le64 with (ep plus 24)
+                    Set got sec to 1
+                    Run bblk copy with (eset plus 32), ep, 32
+                    Set state to 2
+                Otherwise if state is 2 and etype is 193
+                    # 0xC1 File Name Extension
+                    Increase got sec by 1
+                    Run bblk copy with (eset plus got sec multiplied by 32), ep, 32
+                    Set ci to 0
+                    While ci is below 15 and cur got chars is below cur nlen and cur got chars is below 255
+                        Set ch16 to result of bblk le16 with (ep plus 2 plus ci multiplied by 2)
+                        Run bblk wr le16 with (u16b plus cur got chars multiplied by 2), ch16
+                        Increase cur got chars by 1
+                        Increase ci by 1
+                    End while
+                    If got sec is need sec
+                        # Verify entry set checksum before accepting!
+                        Set calc to result of exfat eset checksum with (eset, ((need sec plus 1) multiplied by 32))
+                        If calc is cur csum and cur nlen is at least 1
+                            If total is at least omit count and stored is below max out
+                                Set rec to out buf plus stored multiplied by 320
+                                Run mem write u64 with rec, cur attr
+                                Run mem write u64 with (rec plus 8), cur fclus
+                                Run mem write u64 with (rec plus 16), cur dlen
+                                Run mem write u64 with (rec plus 24), cur vlen
+                                Run mem write u64 with (rec plus 32), cur nfc
+                                Run mem write u64 with (rec plus 40), cur mod
+                                Run mem write u64 with (rec plus 48), start lba
+                                Run mem write u64 with (rec plus 56), start slot
+                                Run mem write u64 with (rec plus 64), need sec
+                                Set u8l to result of exfat u16 utf8 with (u16b, cur nlen, (rec plus 80), 240)
+                                Run mem write u64 with (rec plus 72), u8l
+                                Increase stored by 1
+                            End if
+                            Increase total by 1
+                        End if
+                        Set state to 0
+                    End if
+                Otherwise
+                    Set state to 0
+                End if
+                Increase ei by 1
+                Increase linear slot by 1
+            End while
+            Increase si by 1
+        End while
+        If done is 0
+            Set cur clus to result of exfat nxt cluster with (v, cur clus, dir nfc)
+            Increase clus hops by 1
+        End if
+    End while
+    If total ptr is not 0
+        Run mem write u64 with total ptr, total
+    End if
+    Return stored
+End definition
+
+# --- Find entry by UTF-8 name (case-insensitive via Up-Case Table) ---
+
+Define exfat find dir with vid as whole number and dir clus as whole number and dir nfc as whole number and name ptr as whole number and name len as whole number and out rec as whole number returning whole number
+    Set v to result of exfat vol ptr with (vid)
+    If result of mem read u64 with (v) is 0
+        Return 0
+    End if
+    # Convert target name to UTF-16LE into scratch at v+3712 (512B)
+    Set tgt u16 to v plus 3712
+    Set tgt len to result of exfat utf8 u16 with (name ptr, name len, tgt u16, 255)
+    If tgt len is below 1
+        Return 0
+    End if
+    Set tgt hash to result of exfat name hash with (v, tgt u16, tgt len)
+
+    Set pidx to result of mem read u64 with (v plus 8)
+    Set spc to result of mem read u64 with (v plus 80)
+    Set sa to result of exfat seca with (v)
+    Set u16b to result of exfat u16 buf with (v)
+    Set eset to result of exfat eset buf with (v)
+
+    Set cur clus to dir clus
+    Set linear slot to 0
+    Set state to 0
+    Set need sec to 0
+    Set got sec to 0
+    Set start slot to 0
+    Set start lba to 0
+    Set cur attr to 0
+    Set cur mod to 0
+    Set cur fclus to 0
+    Set cur dlen to 0
+    Set cur vlen to 0
+    Set cur nfc to 0
+    Set cur nlen to 0
+    Set cur nhash to 0
+    Set cur got chars to 0
+    Set cur csum to 0
+    Set clus hops to 0
+
+    While result of exfat clus valid with (v, cur clus) is 1 and clus hops is below 4096
+        Set lba to result of exfat clus lba with (v, cur clus)
+        Set si to 0
+        While si is below spc
+            If result of bblk part read with (pidx, (lba plus si), sa) is 0
+                Return 0
+            End if
+            Set ei to 0
+            While ei is below 16
+                Set ep to sa plus ei multiplied by 32
+                Set etype to result of mem read u8 with (ep)
+                If etype is 0
+                    Return 0
+                Otherwise if etype is 133
+                    Set state to 1
+                    Set need sec to result of mem read u8 with (ep plus 1)
+                    Set got sec to 0
+                    Set start slot to linear slot
+                    Set start lba to lba plus si
+                    Set cur csum to result of bblk le16 with (ep plus 2)
+                    Set cur attr to result of bblk le16 with (ep plus 4)
+                    Set cur mod to result of bblk le32 with (ep plus 12)
+                    Set cur got chars to 0
+                    If need sec is at least 2 and need sec is at most 18
+                        Run bblk copy with eset, ep, 32
+                    Otherwise
+                        Set state to 0
+                    End if
+                Otherwise if state is 1 and etype is 192
+                    Set cur nlen to result of mem read u8 with (ep plus 3)
+                    Set cur nhash to result of bblk le16 with (ep plus 4)
+                    If cur nlen is tgt len and cur nhash is tgt hash
+                        Set flags to result of mem read u8 with (ep plus 1)
+                        Set cur nfc to 0
+                        If result of band with (flags, 2) is not 0
+                            Set cur nfc to 1
+                        End if
+                        Set cur vlen to result of bblk le64 with (ep plus 8)
+                        Set cur fclus to result of bblk le32 with (ep plus 20)
+                        Set cur dlen to result of bblk le64 with (ep plus 24)
+                        Set got sec to 1
+                        Run bblk copy with (eset plus 32), ep, 32
+                        Set state to 2
+                    Otherwise
+                        Set state to 0
+                    End if
+                Otherwise if state is 2 and etype is 193
+                    Increase got sec by 1
+                    Run bblk copy with (eset plus got sec multiplied by 32), ep, 32
+                    Set ci to 0
+                    While ci is below 15 and cur got chars is below cur nlen and cur got chars is below 255
+                        Set ch16 to result of bblk le16 with (ep plus 2 plus ci multiplied by 2)
+                        Run bblk wr le16 with (u16b plus cur got chars multiplied by 2), ch16
+                        Increase cur got chars by 1
+                        Increase ci by 1
+                    End while
+                    If got sec is need sec
+                        Set calc to result of exfat eset checksum with (eset, ((need sec plus 1) multiplied by 32))
+                        If calc is cur csum and result of exfat name eq u16 with (v, u16b, cur nlen, tgt u16, tgt len) is 1
+                            Run mem write u64 with out rec, cur attr
+                            Run mem write u64 with (out rec plus 8), cur fclus
+                            Run mem write u64 with (out rec plus 16), cur dlen
+                            Run mem write u64 with (out rec plus 24), cur vlen
+                            Run mem write u64 with (out rec plus 32), cur nfc
+                            Run mem write u64 with (out rec plus 40), cur mod
+                            Run mem write u64 with (out rec plus 48), start lba
+                            Run mem write u64 with (out rec plus 56), start slot
+                            Run mem write u64 with (out rec plus 64), need sec
+                            Set u8l to result of exfat u16 utf8 with (u16b, cur nlen, (out rec plus 80), 240)
+                            Run mem write u64 with (out rec plus 72), u8l
+                            Return 1
+                        End if
+                        Set state to 0
+                    End if
+                Otherwise
+                    Set state to 0
+                End if
+                Increase ei by 1
+                Increase linear slot by 1
+            End while
+            Increase si by 1
+        End while
+        Set cur clus to result of exfat nxt cluster with (v, cur clus, dir nfc)
+        Increase clus hops by 1
+    End while
+    Return 0
+End definition
+
+# --- File Read (supports arbitrary offset & length for chunked copy/preview) ---
+
+Define exfat read range with vid as whole number and first clus as whole number and nfc flag as whole number and file len as whole number and offset as whole number and req len as whole number and dst as whole number returning whole number
+    Set v to result of exfat vol ptr with (vid)
+    If result of mem read u64 with (v) is 0
+        Return 0 minus 1
+    End if
+    If offset is at least file len or req len is below 1 or first clus is 0
+        Return 0
+    End if
+    Set avail to file len minus offset
+    If req len is greater than avail
+        Set req len to avail
+    End if
+    Set pidx to result of mem read u64 with (v plus 8)
+    Set spc to result of mem read u64 with (v plus 80)
+    Set cbytes to spc multiplied by 512
+    Set sa to result of exfat seca with (v)
+
+    # Advance to starting cluster
+    Set omit clus to result of idiv with (offset, cbytes)
+    Set off clus to result of bblk mod with (offset, cbytes)
+    Set cur clus to first clus
+    Set ci to 0
+    While ci is below omit clus
+        Set cur clus to result of exfat nxt cluster with (v, cur clus, nfc flag)
+        If cur clus is 0
+            Run bblk store err with 5
+            Return 0 minus 1
+        End if
+        Increase ci by 1
+    End while
+
+    Set done to 0
+    While done is below req len and result of exfat clus valid with (v, cur clus) is 1
+        Set base lba to result of exfat clus lba with (v, cur clus)
+        Set si to result of idiv with (off clus, 512)
+        Set off sec to result of bblk mod with (off clus, 512)
+        While si is below spc and done is below req len
+            If result of bblk part read with (pidx, (base lba plus si), sa) is 0
+                Return 0 minus 1
+            End if
+            Set take to 512 minus off sec
+            If take is greater than (req len minus done)
+                Set take to req len minus done
+            End if
+            Run bblk copy with (dst plus done), (sa plus off sec), take
+            Increase done by take
+            Set off sec to 0
+            Increase si by 1
+        End while
+        Set off clus to 0
+        If done is below req len
+            Set cur clus to result of exfat nxt cluster with (v, cur clus, nfc flag)
+        End if
+    End while
+    Return done
+End definition
+
+# --- Directory Slot Allocator & Entry Set Writer (Crash-Safe) ---
+
+Define exfat find free dir slots with v as whole number and dir clus as whole number and dir nfc as whole number and needed as whole number returning whole number
+    Set pidx to result of mem read u64 with (v plus 8)
+    Set spc to result of mem read u64 with (v plus 80)
+    Set sa to result of exfat seca with (v)
+    Set cur clus to dir clus
+    Set last clus to dir clus
+    Set linear slot to 0
+    Set rstart to 0
+    Set rlen to 0
+    Set hops to 0
+
+    While result of exfat clus valid with (v, cur clus) is 1 and hops is below 4096
+        Set last clus to cur clus
+        Set lba to result of exfat clus lba with (v, cur clus)
+        Set si to 0
+        While si is below spc
+            If result of bblk part read with (pidx, (lba plus si), sa) is 0
+                Return 0 minus 1
+            End if
+            Set ei to 0
+            While ei is below 16
+                Set etype to result of mem read u8 with (sa plus ei multiplied by 32)
+                # Free slot if 0x00 (end-of-dir) or bit 7 is 0 (deleted entry)
+                If etype is 0 or etype is below 128
+                    If rlen is 0
+                        Set rstart to linear slot
+                    End if
+                    Increase rlen by 1
+                    If rlen is at least needed
+                        Return rstart
+                    End if
+                Otherwise
+                    Set rlen to 0
+                End if
+                Increase ei by 1
+                Increase linear slot by 1
+            End while
+            Increase si by 1
+        End while
+        Set nxt to result of exfat nxt cluster with (v, cur clus, dir nfc)
+        If nxt is 0
+            # Grow directory by allocating a new zeroed cluster and linking it in FAT!
+            # Note: if dir was NoFatChain, only safe if FAT chain is materialized;
+            # we materialize FAT chain for root/dirs we grow so fsck.exfat stays happy.
+            If dir nfc is 1
+                Set mc to dir clus
+                Set mi to 0
+                While mi is below hops
+                    If result of exfat fat put with (v, mc, (mc plus 1)) is 0
+                        Return 0 minus 1
+                    End if
+                    Increase mc by 1
+                    Increase mi by 1
+                End while
+            End if
+            Set newc to result of exfat alloc cluster with (v)
+            If newc is 0
+                Return 0 minus 1
+            End if
+            If result of exfat wipe cluster with (v, newc) is 0
+                Return 0 minus 1
+            End if
+            If result of exfat fat put with (v, last clus, newc) is 0
+                Return 0 minus 1
+            End if
+            Set ignf to result of bblk part flush with (pidx)
+            Set nxt to newc
+            Set dir nfc to 0
+        End if
+        Set cur clus to nxt
+        Increase hops by 1
+    End while
+    Run bblk store err with 2
+    Return 0 minus 1
+End definition
+
+Define exfat write eset with v as whole number and dir clus as whole number and dir nfc as whole number and start slot as whole number and attr as whole number and fclus as whole number and dlen as whole number and vlen as whole number and ent nfc as whole number and name ptr as whole number and name len as whole number and mod ts as whole number returning whole number
+    Set u16b to result of exfat u16 buf with (v)
+    Set n16 to result of exfat utf8 u16 with (name ptr, name len, u16b, 255)
+    If n16 is below 1 or n16 is greater than 255
+        Run bblk store err with 8
+        Return 0
+    End if
+    Set name ents to result of idiv with (n16 plus 14, 15)
+    Set sec cnt to 1 plus name ents
+    Set total ents to 1 plus sec cnt
+    Set eset to result of exfat eset buf with (v)
+    Run bblk clear with eset, (total ents multiplied by 32)
+
+    # 0x85 Primary File Directory Entry
+    Run mem write u8 with eset, 133
+    Run mem write u8 with (eset plus 1), sec cnt
+    Run bblk wr le16 with (eset plus 4), attr
+    # Timestamps (default Dec 30 2026 15:00 = date (46<<9)|(12<<5)|30 = 23966, time (15<<11) = 30720 -> 0x5D9E7800)
+    Set ts to mod ts
+    If ts is 0
+        Set ts to 1570666496
+    End if
+    Run bblk wr le32 with (eset plus 8), ts
+    Run bblk wr le32 with (eset plus 12), ts
+    Run bblk wr le32 with (eset plus 16), ts
+    Run mem write u8 with (eset plus 22), 128
+    Run mem write u8 with (eset plus 23), 128
+    Run mem write u8 with (eset plus 24), 128
+
+    # 0xC0 Stream Extension Entry
+    Set se to eset plus 32
+    Run mem write u8 with se, 192
+    Set sflags to 1
+    If ent nfc is 1
+        Set sflags to 3
+    End if
+    Run mem write u8 with (se plus 1), sflags
+    Run mem write u8 with (se plus 3), n16
+    Set nhash to result of exfat name hash with (v, u16b, n16)
+    Run bblk wr le16 with (se plus 4), nhash
+    Run bblk wr le64 with (se plus 8), vlen
+    Run bblk wr le32 with (se plus 20), fclus
+    Run bblk wr le64 with (se plus 24), dlen
+
+    # 0xC1 File Name Extension Entries
+    Set ni to 0
+    Set cidx to 0
+    While ni is below name ents
+        Set ne to eset plus (2 plus ni) multiplied by 32
+        Run mem write u8 with ne, 193
+        Run mem write u8 with (ne plus 1), 0
+        Set k to 0
+        While k is below 15 and cidx is below n16
+            Set ch16 to result of bblk le16 with (u16b plus cidx multiplied by 2)
+            Run bblk wr le16 with (ne plus 2 plus k multiplied by 2), ch16
+            Increase k by 1
+            Increase cidx by 1
+        End while
+        Increase ni by 1
+    End while
+
+    # Compute & store SetChecksum in 0x85 bytes 2..3
+    Set csum to result of exfat eset checksum with (eset, (total ents multiplied by 32))
+    Run bblk wr le16 with (eset plus 2), csum
+
+    # Crash-safe write order: write secondary entries (total_ents-1 down to 1) FIRST,
+    # then write primary 0x85 entry LAST!
+    Set pidx to result of mem read u64 with (v plus 8)
+    Set sa to result of exfat seca with (v)
+    Set lba ptr to v plus 480
+    Set off ptr to v plus 488
+    Set idx to total ents minus 1
+    While idx is at least 0
+        If result of exfat dir slot loc with (v, dir clus, dir nfc, (start slot plus idx), lba ptr, off ptr) is 0
+            Return 0
+        End if
+        Set wlba to result of mem read u64 with (lba ptr)
+        Set woff to result of mem read u64 with (off ptr)
+        If result of bblk part read with (pidx, wlba, sa) is 0
+            Return 0
+        End if
+        Run bblk copy with (sa plus woff), (eset plus idx multiplied by 32), 32
+        If result of bblk part write with (pidx, wlba, sa) is 0
+            Return 0
+        End if
+        Set idx to idx minus 1
+    End while
+    Return result of bblk part flush with (pidx)
+End definition
+
+Define exfat clear eset with v as whole number and dir clus as whole number and dir nfc as whole number and start slot as whole number and sec cnt as whole number returning whole number
+    Set pidx to result of mem read u64 with (v plus 8)
+    Set sa to result of exfat seca with (v)
+    Set lba ptr to v plus 480
+    Set off ptr to v plus 488
+    Set total to 1 plus sec cnt
+    # Clear primary 0x85 FIRST so entry immediately becomes invisible on crash!
+    Set i to 0
+    While i is below total
+        If result of exfat dir slot loc with (v, dir clus, dir nfc, (start slot plus i), lba ptr, off ptr) is 0
+            Return 0
+        End if
+        Set wlba to result of mem read u64 with (lba ptr)
+        Set woff to result of mem read u64 with (off ptr)
+        If result of bblk part read with (pidx, wlba, sa) is 0
+            Return 0
+        End if
+        Set oldt to result of mem read u8 with (sa plus woff)
+        Run mem write u8 with (sa plus woff), (result of band with (oldt, 127))
+        If result of bblk part write with (pidx, wlba, sa) is 0
+            Return 0
+        End if
+        Increase i by 1
+    End while
+    Return result of bblk part flush with (pidx)
+End definition
+
+# --- Public High-Level exFAT Write Primitives (all dirty-flagged & crash-safe) ---
+
+Define exfat create file with vid as whole number and dir clus as whole number and dir nfc as whole number and name ptr as whole number and name len as whole number and data ptr as whole number and data len as whole number returning whole number
+    Set v to result of exfat vol ptr with (vid)
+    If result of mem read u64 with (v) is 0
+        Return 0
+    End if
+    If result of mem read u64 with (v plus 152) is not 0
+        Run bblk store err with 4
+        Return 0
+    End if
+    If result of exfat validate name with (name ptr, name len) is 0
+        Run bblk store err with 8
+        Return 0
+    End if
+    # Check duplicate
+    Set tmp rec to v plus 135168
+    If result of exfat find dir with (vid, dir clus, dir nfc, name ptr, name len, tmp rec) is 1
+        Run bblk store err with 6
+        Return 0
+    End if
+    # Compute required clusters and verify free space BEFORE mutating anything
+    Set spc to result of mem read u64 with (v plus 80)
+    Set cbytes to spc multiplied by 512
+    Set need clus to 0
+    If data len is greater than 0
+        Set need clus to result of idiv with (data len plus cbytes minus 1, cbytes)
+    End if
+    If need clus is greater than result of mem read u64 with (v plus 144)
+        Run bblk store err with 2
+        Return 0
+    End if
+
+    # Set VolumeDirty = 1
+    If result of exfat mark dirty with (v, 1) is 0
+        Return 0
+    End if
+
+    Set pidx to result of mem read u64 with (v plus 8)
+    Set sc to result of exfat secc with (v)
+    Set first clus to 0
+    Set prev clus to 0
+    Set written to 0
+    Set ci to 0
+    While ci is below need clus
+        Set nc to result of exfat alloc cluster with (v)
+        If nc is 0
+            # Out of space mid-alloc: free partial chain
+            If first clus is not 0
+                Set ign0 to result of exfat free chain with (v, first clus, written, 0)
+            End if
+            Set ign1 to result of exfat mark dirty with (v, 0)
+            Return 0
+        End if
+        If first clus is 0
+            Set first clus to nc
+        Otherwise
+            If result of exfat fat put with (v, prev clus, nc) is 0
+                Return 0
+            End if
+        End if
+        Set prev clus to nc
+        # Write data sectors into this cluster
+        Set lba to result of exfat clus lba with (v, nc)
+        Set si to 0
+        While si is below spc
+            Run bblk clear with sc, 512
+            If written is below data len
+                Set take to data len minus written
+                If take is greater than 512
+                    Set take to 512
+                End if
+                Run bblk copy with sc, (data ptr plus written), take
+                Increase written by take
+            End if
+            If result of bblk part write with (pidx, (lba plus si), sc) is 0
+                Return 0
+            End if
+            Increase si by 1
+        End while
+        Increase ci by 1
+    End while
+    If result of bblk part flush with (pidx) is 0
+        Return 0
+    End if
+
+    # Allocate directory slots & write entry set (primary 0x85 last)
+    Set u16b to result of exfat u16 buf with (v)
+    Set n16 to result of exfat utf8 u16 with (name ptr, name len, u16b, 255)
+    Set needed slots to 2 plus (result of idiv with (n16 plus 14, 15))
+    Set slot to result of exfat find free dir slots with (v, dir clus, dir nfc, needed slots)
+    If slot is below 0
+        If first clus is not 0
+            Set ign2 to result of exfat free chain with (v, first clus, data len, 0)
+        End if
+        Set ign3 to result of exfat mark dirty with (v, 0)
+        Return 0
+    End if
+    # Use FAT chain (item_nfc=0) for all written files so fsck.exfat validates chain directly
+    If result of exfat write eset with (v, dir clus, dir nfc, slot, 32, first clus, data len, data len, 0, name ptr, name len, 0) is 0
+        Return 0
+    End if
+    Return result of exfat mark dirty with (v, 0)
+End definition
+
+Define exfat mkdir with vid as whole number and dir clus as whole number and dir nfc as whole number and name ptr as whole number and name len as whole number and out clus ptr as whole number returning whole number
+    Set v to result of exfat vol ptr with (vid)
+    If result of mem read u64 with (v) is 0
+        Return 0
+    End if
+    If result of mem read u64 with (v plus 152) is not 0
+        Run bblk store err with 4
+        Return 0
+    End if
+    If result of exfat validate name with (name ptr, name len) is 0
+        Run bblk store err with 8
+        Return 0
+    End if
+    Set tmp rec to v plus 135168
+    If result of exfat find dir with (vid, dir clus, dir nfc, name ptr, name len, tmp rec) is 1
+        Run bblk store err with 6
+        Return 0
+    End if
+    If result of mem read u64 with (v plus 144) is below 1
+        Run bblk store err with 2
+        Return 0
+    End if
+    If result of exfat mark dirty with (v, 1) is 0
+        Return 0
+    End if
+    Set pidx to result of mem read u64 with (v plus 8)
+    Set spc to result of mem read u64 with (v plus 80)
+    Set cbytes to spc multiplied by 512
+    Set nc to result of exfat alloc cluster with (v)
+    If nc is 0
+        Set ign0 to result of exfat mark dirty with (v, 0)
+        Return 0
+    End if
+    If result of exfat wipe cluster with (v, nc) is 0
+        Return 0
+    End if
+    If result of bblk part flush with (pidx) is 0
+        Return 0
+    End if
+    Set u16b to result of exfat u16 buf with (v)
+    Set n16 to result of exfat utf8 u16 with (name ptr, name len, u16b, 255)
+    Set needed slots to 2 plus (result of idiv with (n16 plus 14, 15))
+    Set slot to result of exfat find free dir slots with (v, dir clus, dir nfc, needed slots)
+    If slot is below 0
+        Set ign1 to result of exfat free chain with (v, nc, cbytes, 0)
+        Set ign2 to result of exfat mark dirty with (v, 0)
+        Return 0
+    End if
+    # Directory attribute = 0x10 (16), DataLength = ValidDataLength = cluster_bytes
+    If result of exfat write eset with (v, dir clus, dir nfc, slot, 16, nc, cbytes, cbytes, 0, name ptr, name len, 0) is 0
+        Return 0
+    End if
+    If out clus ptr is not 0
+        Run mem write u64 with out clus ptr, nc
+    End if
+    Return result of exfat mark dirty with (v, 0)
+End definition
+
+Define exfat delete ent with vid as whole number and dir clus as whole number and dir nfc as whole number and name ptr as whole number and name len as whole number returning whole number
+    Set v to result of exfat vol ptr with (vid)
+    If result of mem read u64 with (v) is 0
+        Return 0
+    End if
+    If result of mem read u64 with (v plus 152) is not 0
+        Run bblk store err with 4
+        Return 0
+    End if
+    Set rec to v plus 135168
+    If result of exfat find dir with (vid, dir clus, dir nfc, name ptr, name len, rec) is 0
+        Run bblk store err with 7
+        Return 0
+    End if
+    Set attr to result of mem read u64 with (rec)
+    Set fclus to result of mem read u64 with (rec plus 8)
+    Set dlen to result of mem read u64 with (rec plus 16)
+    Set nfc to result of mem read u64 with (rec plus 32)
+    Set slot to result of mem read u64 with (rec plus 56)
+    Set scnt to result of mem read u64 with (rec plus 64)
+    # If directory, refuse non-empty delete (callers delete children first)
+    If result of band with (attr, 16) is not 0
+        Set cnt ptr to v plus 472
+        Set nch to result of exfat dir page with (vid, fclus, nfc, 0, 1, (v plus 136000), cnt ptr)
+        If nch is greater than 0
+            Run bblk store err with 9
+            Return 0
+        End if
+    End if
+    If result of exfat mark dirty with (v, 1) is 0
+        Return 0
+    End if
+    # Step 1: Clear directory entry set FIRST (crash-safe)
+    If result of exfat clear eset with (v, dir clus, dir nfc, slot, scnt) is 0
+        Return 0
+    End if
+    # Step 2: Free cluster chain in Allocation Bitmap + FAT
+    If fclus is not 0
+        If result of exfat free chain with (v, fclus, dlen, nfc) is 0
+            Return 0
+        End if
+    End if
+    Set pidx to result of mem read u64 with (v plus 8)
+    If result of bblk part flush with (pidx) is 0
+        Return 0
+    End if
+    Return result of exfat mark dirty with (v, 0)
+End definition
+
+# Crash-safe Rename or Move within same volume (writes new entry first, flushes, then removes old entry!)
+Define exfat move ent with vid as whole number and src dir clus as whole number and src dir nfc as whole number and old name ptr as whole number and old name len as whole number and dst dir clus as whole number and dst dir nfc as whole number and new name ptr as whole number and new name len as whole number returning whole number
+    Set v to result of exfat vol ptr with (vid)
+    If result of mem read u64 with (v) is 0
+        Return 0
+    End if
+    If result of mem read u64 with (v plus 152) is not 0
+        Run bblk store err with 4
+        Return 0
+    End if
+    If result of exfat validate name with (new name ptr, new name len) is 0
+        Run bblk store err with 8
+        Return 0
+    End if
+    Set rec to v plus 135168
+    If result of exfat find dir with (vid, src dir clus, src dir nfc, old name ptr, old name len, rec) is 0
+        Run bblk store err with 7
+        Return 0
+    End if
+    # Save old record fields
+    Set attr to result of mem read u64 with (rec)
+    Set fclus to result of mem read u64 with (rec plus 8)
+    Set dlen to result of mem read u64 with (rec plus 16)
+    Set vlen to result of mem read u64 with (rec plus 24)
+    Set nfc to result of mem read u64 with (rec plus 32)
+    Set modts to result of mem read u64 with (rec plus 40)
+    Set old slot to result of mem read u64 with (rec plus 56)
+    Set old scnt to result of mem read u64 with (rec plus 64)
+
+    # Check if target already exists (unless case-only rename in same dir)
+    Set dup rec to v plus 135552
+    Set dup exists to result of exfat find dir with (vid, dst dir clus, dst dir nfc, new name ptr, new name len, dup rec)
+    If dup exists is 1
+        If src dir clus is not dst dir clus or result of mem read u64 with (dup rec plus 56) is not old slot
+            Run bblk store err with 6
+            Return 0
+        End if
+    End if
+
+    If result of exfat mark dirty with (v, 1) is 0
+        Return 0
+    End if
+    # Step 1: Allocate new directory slots and write new entry set FIRST
+    Set u16b to result of exfat u16 buf with (v)
+    Set n16 to result of exfat utf8 u16 with (new name ptr, new name len, u16b, 255)
+    Set needed slots to 2 plus (result of idiv with (n16 plus 14, 15))
+    Set new slot to result of exfat find free dir slots with (v, dst dir clus, dst dir nfc, needed slots)
+    If new slot is below 0
+        Set ign0 to result of exfat mark dirty with (v, 0)
+        Return 0
+    End if
+    If result of exfat write eset with (v, dst dir clus, dst dir nfc, new slot, attr, fclus, dlen, vlen, nfc, new name ptr, new name len, modts) is 0
+        Return 0
+    End if
+    # Step 2: Clear old entry set LAST (if power cuts before here, file is still safe!)
+    If result of exfat clear eset with (v, src dir clus, src dir nfc, old slot, old scnt) is 0
+        Return 0
+    End if
+    Return result of exfat mark dirty with (v, 0)
+End definition
+
+# --- Streaming / Chunked File Allocation Helpers (for non-freezing cooperative Copy) ---
+
+Define exfat stream begin with vid as whole number and dir clus as whole number and dir nfc as whole number and name ptr as whole number and name len as whole number and total bytes as whole number and st out as whole number returning whole number
+    Set v to result of exfat vol ptr with (vid)
+    If result of mem read u64 with (v) is 0
+        Return 0
+    End if
+    If result of mem read u64 with (v plus 152) is not 0
+        Run bblk store err with 4
+        Return 0
+    End if
+    If result of exfat validate name with (name ptr, name len) is 0
+        Run bblk store err with 8
+        Return 0
+    End if
+    Set spc to result of mem read u64 with (v plus 80)
+    Set cbytes to spc multiplied by 512
+    Set need clus to 0
+    If total bytes is greater than 0
+        Set need clus to result of idiv with (total bytes plus cbytes minus 1, cbytes)
+    End if
+    If need clus is greater than result of mem read u64 with (v plus 144)
+        Run bblk store err with 2
+        Return 0
+    End if
+    If result of exfat mark dirty with (v, 1) is 0
+        Return 0
+    End if
+    # st_out: +0 vid, +8 dir_clus, +16 dir_nfc, +24 first_clus, +32 cur_clus, +40 total_bytes, +48 written_bytes, +56 name_len, +64..319 name
+    Run bblk clear with st out, 320
+    Run mem write u64 with st out, vid
+    Run mem write u64 with (st out plus 8), dir clus
+    Run mem write u64 with (st out plus 16), dir nfc
+    Run mem write u64 with (st out plus 40), total bytes
+    Run mem write u64 with (st out plus 56), name len
+    Run bblk copy with (st out plus 64), name ptr, name len
+    Return 1
+End definition
+
+# Writes one cluster worth of bytes from chunk_buf (up to cluster_bytes)
+Define exfat stream write cluster with st as whole number and chunk buf as whole number and chunk len as whole number returning whole number
+    Set vid to result of mem read u64 with (st)
+    Set v to result of exfat vol ptr with (vid)
+    Set pidx to result of mem read u64 with (v plus 8)
+    Set spc to result of mem read u64 with (v plus 80)
+    Set sc to result of exfat secc with (v)
+    Set nc to result of exfat alloc cluster with (v)
+    If nc is 0
+        Return 0
+    End if
+    Set fclus to result of mem read u64 with (st plus 24)
+    Set prev to result of mem read u64 with (st plus 32)
+    If fclus is 0
+        Run mem write u64 with (st plus 24), nc
+    Otherwise
+        If result of exfat fat put with (v, prev, nc) is 0
+            Return 0
+        End if
+    End if
+    Run mem write u64 with (st plus 32), nc
+    Set lba to result of exfat clus lba with (v, nc)
+    Set off to 0
+    Set si to 0
+    While si is below spc
+        Run bblk clear with sc, 512
+        If off is below chunk len
+            Set take to chunk len minus off
+            If take is greater than 512
+                Set take to 512
+            End if
+            Run bblk copy with sc, (chunk buf plus off), take
+            Increase off by take
+        End if
+        If result of bblk part write with (pidx, (lba plus si), sc) is 0
+            Return 0
+        End if
+        Increase si by 1
+    End while
+    Run mem write u64 with (st plus 48), ((result of mem read u64 with (st plus 48)) plus chunk len)
+    Return 1
+End definition
+
+Define exfat stream finish with st as whole number returning whole number
+    Set vid to result of mem read u64 with (st)
+    Set v to result of exfat vol ptr with (vid)
+    Set pidx to result of mem read u64 with (v plus 8)
+    Set dclus to result of mem read u64 with (st plus 8)
+    Set dnfc to result of mem read u64 with (st plus 16)
+    Set fclus to result of mem read u64 with (st plus 24)
+    Set wlen to result of mem read u64 with (st plus 48)
+    Set nlen to result of mem read u64 with (st plus 56)
+    If result of bblk part flush with (pidx) is 0
+        Return 0
+    End if
+    Set u16b to result of exfat u16 buf with (v)
+    Set n16 to result of exfat utf8 u16 with ((st plus 64), nlen, u16b, 255)
+    Set needed slots to 2 plus (result of idiv with (n16 plus 14, 15))
+    Set slot to result of exfat find free dir slots with (v, dclus, dnfc, needed slots)
+    If slot is below 0
+        If fclus is not 0
+            Set ign0 to result of exfat free chain with (v, fclus, wlen, 0)
+        End if
+        Set ign1 to result of exfat mark dirty with (v, 0)
+        Return 0
+    End if
+    If result of exfat write eset with (v, dclus, dnfc, slot, 32, fclus, wlen, wlen, 0, (st plus 64), nlen, 0) is 0
+        Return 0
+    End if
+    Return result of exfat mark dirty with (v, 0)
+End definition
+
+Define exfat stream abort with st as whole number returning whole number
+    Set vid to result of mem read u64 with (st)
+    Set v to result of exfat vol ptr with (vid)
+    Set fclus to result of mem read u64 with (st plus 24)
+    Set wlen to result of mem read u64 with (st plus 48)
+    If fclus is not 0
+        Set ign0 to result of exfat free chain with (v, fclus, wlen, 0)
+    End if
+    Set pidx to result of mem read u64 with (v plus 8)
+    Set ign1 to result of bblk part flush with (pidx)
+    Return result of exfat mark dirty with (v, 0)
+End definition
