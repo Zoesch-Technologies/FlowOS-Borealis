@@ -404,6 +404,16 @@ Define brcm read control frame with rxbuf as whole number returning whole number
         End if
         Increase pos by chunk
     End while
+    Set diag to result of bss addr plus 29120
+    Run mem write u64 with (diag plus 240), ((result of mem read u64 with (diag plus 240)) plus 1)
+    Run mem write u64 with (diag plus 248), (result of mem read u8 with (rxbuf plus 6))
+    Set rchan to result of band with ((result of mem read u8 with (rxbuf plus 5)), 15)
+    Set roff to result of mem read u8 with (rxbuf plus 7)
+    If rchan is 0 and roff plus 16 is at most flen
+        Set rhdr to rxbuf plus roff
+        Run mem write u64 with (diag plus 232), (result of mem read u32 with (rhdr))
+        Run mem write u64 with (diag plus 224), (result of bshr with ((result of mem read u32 with (rhdr plus 8)), 16))
+    End if
     Return flen
 End definition
 
@@ -538,8 +548,11 @@ Define brcm control exchange with wifi st as whole number and txbuf as whole num
     End if
     Run mem write u64 with (wifi st plus 72), (result of band with (seq plus 1, 255))
     Run mem write u64 with (wifi st plus 80), reqid
+    Run mem write u64 with (diag plus 216), reqid
+    Set tstart to result of pi timer us
+    Set deadline to tstart plus 1000000
     Set retry to 0
-    While retry is below 80
+    While retry is below 200
         Set got to result of brcm read control frame with (rxbuf)
         If got is greater than 0
             Set ign to result of brcm event handle with (wifi st, rxbuf, got)
@@ -554,15 +567,33 @@ Define brcm control exchange with wifi st as whole number and txbuf as whole num
                     Run mem write u64 with diag, fwcode
                 End if
                 Run mem write u64 with (diag plus 8), status
+                Run mem write u64 with (diag plus 112), 1
                 Return status
             End if
-        Otherwise if got is below 0
-            # Bus failure is not a successful command; allow a bounded retry.
+            # Drained an unrelated frame (e.g. event); keep draining without sleeping.
+            Increase retry by 1
+        Otherwise
+            If got is below 0
+                # Bus failure is not a successful command; allow a bounded retry.
+                Run mem write u64 with (diag plus 96), ((result of mem read u64 with (diag plus 96)) plus 1)
+                Run pi delay ms with 5
+            End if
+            If result of pi timer us is at least deadline
+                Break
+            End if
             Run pi delay ms with 5
+            Increase retry by 1
         End if
-        Run pi delay ms with 5
-        Increase retry by 1
     End while
+    Set telapsed to 0
+    Set tnow to result of pi timer us
+    If tnow is greater than tstart
+        Set telapsed to result of idiv with ((tnow minus tstart), 1000)
+    End if
+    Run mem write u64 with (diag plus 264), telapsed
+    Run mem write u64 with (diag plus 272), 10
+    Run mem write u64 with (diag plus 280), reqid
+    Run mem write u64 with (diag plus 288), (result of mem read u64 with (diag plus 224))
     Run mem write u64 with (diag plus 8), (0 minus 4)
     Return 0 minus 4
 End definition

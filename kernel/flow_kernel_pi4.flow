@@ -587,7 +587,7 @@ Define kernel main
         Run wifi recovery clock with wifi st,wifi work
         Run pi audio poll with arm mem
         Set audnow to result of pi audio status with (arm mem)
-        If cur view is 15 and audnow is not old audio
+        If (cur view is 15 or (cur view is 0 and bwm ok is 1)) and audnow is not old audio
             Set app changed to 1
         End if
         Set old audio to audnow
@@ -607,7 +607,7 @@ Define kernel main
                 Set old connection type to connection type
             End if
             If scan status is not old scan status or scan count is not old scan count or scan gen is not old scan gen or join indicator is not old join status
-                If cur view is 1
+                If cur view is 1 or (cur view is 0 and bwm ok is 1)
                     Set app changed to 1
                 End if
                 Set old scan status to scan status
@@ -639,7 +639,7 @@ Define kernel main
                 End if
                 Set old portal status to portal now
             End if
-            If cur view is 1 and result of ui wifi timeout with (wifi ui st, scan st, result of pi timer us) is 1
+            If (cur view is 1 or (cur view is 0 and bwm ok is 1)) and result of ui wifi timeout with (wifi ui st, scan st, result of pi timer us) is 1
                 Set app changed to 1
             End if
         Otherwise
@@ -817,6 +817,36 @@ Define kernel main
         Otherwise if cur view is 7 and (ch is 104 or ch is 72)
             Set started to result of brcm services https diagnostic with (wifi st, wifi work)
             Set app changed to 1
+        End if
+        If cur view is 0 and bwm ok is 1 and app ok is 1
+            Set bwm wa to result of mem read u64 with ((result of bwm base) plus 240)
+            If bwm wa is not 0
+                Run mem write u64 with ((result of bwm base) plus 240), 0
+                If bwm wa is 2
+                    Set scan requested to result of wifi scan request with (wifi st, wifi work, scan st)
+                    Run uart putln with "[FLOW-PI4] WIFI_UI_SCAN_REQUESTED"
+                    Set old scan status to result of mem read u64 with (scan st)
+                    Set old scan count to result of mem read u64 with (scan st plus 8)
+                    Set old scan gen to result of mem read u64 with (scan st plus 24)
+                    Set app changed to 1
+                Otherwise if bwm wa is 3
+                    If fb ok is 1
+                        Run ui cursor hide with gfx ctx, cursor st
+                        Set sslot to result of bwm find app slot with (1)
+                        If sslot is not 0
+                            Run bwm damage window with sslot
+                        End if
+                        Run bwm damage topbar
+                        Set dj to result of bwm render frame with (gfx ctx, 0)
+                    End if
+                    Run brcm portal link reset with wifi work, portal st
+                    Run brcm services cancel with wifi work
+                    Set join ok to result of wifi scan select join with (wifi st, wifi work, scan st, result of mem read u64 with (wifi ui st plus 16), result of mem read u64 with (wifi ui st plus 24), wifi ui st plus 64, result of mem read u64 with (wifi ui st plus 32))
+                    Run ui wifi complete with wifi ui st, join ok
+                    Run brcm services init with wifi st, wifi work
+                    Set app changed to 1
+                End if
+            End if
         End if
         If cur view is 1 and app ok is 1
             If wifi action is 1
@@ -1003,6 +1033,17 @@ Define kernel main
                 Run uart put dec with (result of mem read u64 with (win tbuf plus 32))
                 Run uart putln with ""
             End if
+        Otherwise if (app changed is 1 or telemetry changed is 1) and cur view is 0 and bwm ok is 1 and fb ok is 1
+            Run ui cursor hide with gfx ctx, cursor st
+            Set sslot to result of bwm find app slot with (1)
+            If sslot is not 0
+                Run bwm damage window with sslot
+            End if
+            Run bwm damage topbar
+            If result of mem read u64 with ((result of bwm base) plus 360) is 1
+                Run bwm damage full
+            End if
+            Set dlive to result of bwm render frame with (gfx ctx, 0)
         Otherwise if app changed is 1 and fb ok is 1
             Run ui cursor hide with gfx ctx, cursor st
             If app ok is 1

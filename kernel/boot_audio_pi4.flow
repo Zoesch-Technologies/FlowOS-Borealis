@@ -70,6 +70,14 @@ End definition
 #   +208 17826000 later-stage measured value B
 #   +212 17826004 last firmware tag queried
 #   +216 17826008 later-stage detail code
+#   +220 17826012 timing source (0 none, 1 FW timing 0x40017, 2 HDMI0 PHY/RM HW)
+#   +224 17826016 raw firmware timing kHz from tag 0x40017
+#   +228 17826020 HDMI0 PHY/RM decoded pixel clock kHz
+#   +232 17826024 HDMI0 HDMI_RM_OFFSET raw word
+#   +236 17826028 HDMI0 HDMI_TX_PHY_CLK_DIV raw word
+#   +240 17826032 HDMI0 HDMI_SCHEDULER_CONTROL raw word
+#   +244 17826036 HDMI0 active mode (hap << 16 | val)
+#   +248 17826040 HDMI0 cross-checked vertical refresh in mHz
 #
 # Detail codes (one per distinct failure):
 #   21 firmware reports no displays
@@ -78,6 +86,8 @@ End definition
 #   26 timing reply is not for HDMI 0
 #   27 timing pixel clock outside 25-300 MHz
 #   28 timing is interlaced, DVI or double-clock
+#   29 HDMI 0 PHY/RM clock registers stopped, in reset or zero
+#   30 HDMI 0 timing registers do not match PHY pixel clock
 #   40 firmware replies stopped after an earlier timeout (reboot)
 #   41 firmware mailbox busy for 100 ms
 #   42 no firmware reply within 100 ms (reboot)
@@ -97,11 +107,17 @@ End definition
 #   61 cleanup: display timing changed or unreadable
 Define pi audio diag clear
     Set p to 17825952
-    While p is at most 17826008
+    While p is at most 17826040
         Run mem write u32 with p, 0
         Increase p by 4
     End while
     Run mem write u32 with 17825960, 4294967295
+End definition
+
+# Single MMIO read wrapper for HDMI 0 hardware timing/PHY registers so
+# regression vectors can replay exact register captures through the real logic.
+Define pi audio reg read with addr as whole number returning whole number
+    Return result of mem read u32 with (addr)
 End definition
 
 # One firmware property query. Returns 1 on success, otherwise 0 and records
@@ -213,6 +229,9 @@ End definition
 Define pi audio clock diag
     Set b to 17833984
     Set saved to result of mem read u32 with (17825952)
+    Set saved tag to result of mem read u32 with (17826004)
+    Set saved rep to result of mem read u32 with (17825980)
+    Set saved st to result of mem read u32 with (17825984)
     If result of pi audio query with (196609, 8, 4, 14) is 1 and result of mem read u32 with (b plus 20) is 14
         Run mem write u32 with 17825988, result of mem read u32 with (b plus 24)
     Otherwise
@@ -229,7 +248,112 @@ Define pi audio clock diag
     End if
     If result of mem read u32 with (17825800) is 0
         Run mem write u32 with 17825952, saved
+        Run mem write u32 with 17826004, saved tag
+        Run mem write u32 with 17825980, saved rep
+        Run mem write u32 with 17825984, saved st
     End if
+End definition
+
+# Decode the live BCM2711 HDMI 0 TMDS/pixel clock from the HDMI 0 PHY PLL and
+# Rate Manager registers (0xFEF00F00 / 0xFEF00F80), then cross-check against
+# the active HDMI 0 core timing registers (0xFEF00700) and DVP clock stop
+# (0xFEF003BC). Used when firmware GET_DISPLAY_TIMING (0x00040017) returns
+# clock=0, which is normal on Pi 4 for EDID-negotiated HDMI modes under the
+# plain firmware framebuffer. Returns clock in Hz (exact kHz*1000) or 0 with
+# detail code D27/D28/D29/D30 recorded at state +160.
+Define pi audio hw pixel rate returning whole number
+    Set clk stp to result of pi audio reg read with (4277142460)
+    Set rst to result of pi audio reg read with (4277145344)
+    Set pll0 to result of pi audio reg read with (4277145372)
+    Set pll1 to result of pi audio reg read with (4277145376)
+    Set clk div to result of pi audio reg read with (4277145384)
+    Set pll cfg to result of pi audio reg read with (4277145396)
+    Set rm off to result of pi audio reg read with (4277145496)
+    Set rm fmt to result of pi audio reg read with (4277145500)
+    Set sched to result of pi audio reg read with (4277143520)
+    Set horza to result of pi audio reg read with (4277143524)
+    Set horzb to result of pi audio reg read with (4277143528)
+    Set verta0 to result of pi audio reg read with (4277143532)
+    Set vertb0 to result of pi audio reg read with (4277143536)
+    Set vertb1 to result of pi audio reg read with (4277143544)
+    Set misc to result of pi audio reg read with (4277143552)
+    Set scram to result of pi audio reg read with (4277143748)
+    Set deep to result of pi audio reg read with (4277143664)
+    Set hap to result of band with (horza, 16383)
+    Set val to result of band with (verta0, 8191)
+    Run mem write u32 with 17826024, rm off
+    Run mem write u32 with 17826028, clk div
+    Run mem write u32 with 17826032, sched
+    Run mem write u32 with 17826036, (result of bor with ((result of bshl with (hap, 16)), val))
+    Set vco div to result of band with ((result of bshr with (clk div, 8)), 255)
+    Set pdiv to result of band with (pll cfg, 15)
+    Set rm val to result of band with (rm off, 2147483647)
+    # Require DVP pixel clock running, PHY PLL/divider out of reset, TX lanes
+    # out of reset, VCO enabled, and non-zero dividers/RM offset.
+    If result of band with (clk stp, 2) is not 0 or result of band with (rst, 63) is not 48 or result of band with (pll0, 32) is 0 or vco div is 0 or pdiv is 0 or rm val is 0
+        Run mem write u32 with 17825952, 29
+        Return 0
+    End if
+    # Invert vc5_hdmi_phy_init: RM_OFFSET is 9.22 fixed point shifted right by
+    # RM_FORMAT.SHIFT (normally 2) relative to 54 MHz oscillator * doubler.
+    Set rm shift to result of band with ((result of bshr with (rm fmt, 24)), 3)
+    Set shift to 23 minus rm shift
+    Set half to result of bshl with (1, (shift minus 1))
+    Set vco to result of bshr with (((rm val multiplied by 54000000) plus half), shift)
+    If result of band with (pll1, 8192) is 0
+        Set vco to result of idiv with (vco, 2)
+    End if
+    If pdiv is greater than 1
+        Set vco to result of idiv with (vco, pdiv)
+    End if
+    If result of band with (pll0, 128) is not 0
+        Set vco to result of idiv with (vco, 2)
+    End if
+    If result of band with (pll0, 256) is not 0
+        Set vco to vco multiplied by 2
+    End if
+    Set tmds hz to result of idiv with (vco, (vco div multiplied by 10))
+    Set tmds khz to result of idiv with ((tmds hz plus 500), 1000)
+    Run mem write u32 with 17826020, tmds khz
+    Run mem write u32 with 17825968, tmds khz
+    # Refuse DVI/inactive HDMI, pixel repetition (double-clock), or interlaced.
+    If result of band with (sched, 3) is not 3 or result of band with (misc, 15) is not 0 or result of band with (vertb0, 511) is not result of band with (vertb1, 511)
+        Run mem write u32 with 17825952, 28
+        Return 0
+    End if
+    # Refuse HDMI 2.0 scrambled (>340 MHz) or out-of-range TMDS clocks.
+    If result of band with (scram, 1) is not 0 or tmds khz is below 25000 or tmds khz is greater than 300000
+        Run mem write u32 with 17825952, 27
+        Return 0
+    End if
+    # Cross-check decoded clock against active HDMI 0 timing generator totals.
+    Set hfp to result of band with ((result of bshr with (horza, 16)), 8191)
+    Set hsp to result of band with (horzb, 2047)
+    Set hbp to result of band with ((result of bshr with (horzb, 16)), 2047)
+    Set htotal to hap plus hfp plus hsp plus hbp
+    Set vfp to result of band with ((result of bshr with (verta0, 16)), 127)
+    Set vsp to result of band with ((result of bshr with (verta0, 24)), 31)
+    Set vbp to result of band with (vertb0, 511)
+    Set vtotal to val plus vfp plus vsp plus vbp
+    If hap is below 640 or val is below 480 or htotal is at most hap or vtotal is at most val
+        Run mem write u32 with 17825952, 30
+        Return 0
+    End if
+    Set vid hz to tmds hz
+    Set cd to result of band with (deep, 15)
+    If cd is 5
+        Set vid hz to result of idiv with ((tmds hz multiplied by 4), 5)
+    Otherwise if cd is 6
+        Set vid hz to result of idiv with ((tmds hz multiplied by 2), 3)
+    End if
+    Set vref mhz to result of idiv with ((vid hz multiplied by 1000), (htotal multiplied by vtotal))
+    Run mem write u32 with 17826040, vref mhz
+    If vref mhz is below 23000 or vref mhz is greater than 125000
+        Run mem write u32 with 17825952, 30
+        Return 0
+    End if
+    Run mem write u32 with 17826012, 2
+    Return tmds khz multiplied by 1000
 End definition
 
 # Returns the HDMI 0 pixel clock in Hz from the firmware display timing, or 0
@@ -271,26 +395,44 @@ Define pi audio pixel rate returning whole number
         Return 0
     End if
     # Firmware display timing structure is 36 bytes (pixel clock in kHz,
-    # flags at offset 32). Refuse DVI, interlaced, double-clock modes.
+    # flags at offset 32). On Pi 4 plain firmware framebuffer, normal EDID HDMI
+    # modes return disp=2 with clock=0 (firmware only populates 0x40017 for
+    # fixed-mode displays). When disp=2 and clock=0, read the live HDMI 0
+    # PHY/RM and timing registers instead.
     If result of pi audio query with (262167, 36, 4, 2) is 0
         Return 0
     End if
     Set disp to result of mem read u8 with (b plus 20)
     Set khz to result of mem read u32 with (b plus 24)
     Set flags to result of mem read u32 with (b plus 52)
+    Run mem write u32 with 17826016, khz
     Run mem write u32 with 17825968, khz
     Run mem write u32 with 17825972, flags
     Run mem write u32 with 17825976, disp
-    Set bad to result of pi audio timing check with (disp, khz, flags)
-    Run pi audio clock diag
-    If bad is not 0
-        Run mem write u32 with 17825952, bad
+    If disp is not 2
+        Run mem write u32 with 17825952, 26
+        Run pi audio clock diag
         Return 0
     End if
+    If khz is not 0
+        Set bad to result of pi audio timing check with (disp, khz, flags)
+        Run pi audio clock diag
+        If bad is not 0
+            Run mem write u32 with 17825952, bad
+            Return 0
+        End if
+        If result of mem read u32 with (17825800) is not 0
+            Return 0
+        End if
+        Run mem write u32 with 17826012, 1
+        Return khz multiplied by 1000
+    End if
+    Set hw rate to result of pi audio hw pixel rate
+    Run pi audio clock diag
     If result of mem read u32 with (17825800) is not 0
         Return 0
     End if
-    Return khz multiplied by 1000
+    Return hw rate
 End definition
 
 Define pi audio edid valid with p as whole number returning whole number

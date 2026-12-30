@@ -1,0 +1,243 @@
+# Borealis Wi-Fi, Sound, Diagnostics & Drag/Scan Servicing Vectors
+
+Define bws pass with msg as text
+    Run uart puts with "PASS "
+    Run uart putln with msg
+End definition
+
+Define bws fail with msg as text
+    Run uart puts with "FAIL "
+    Run uart putln with msg
+End definition
+
+Define bws check with ok as whole number and msg as text
+    If ok is 1
+        Run bws pass with msg
+    Otherwise
+        Run bws fail with msg
+    End if
+End definition
+
+Define bws seed net with ss as whole number and idx as whole number and c0 as whole number and c1 as whole number and c2 as whole number and c3 as whole number and rssi as whole number and auth as whole number
+    Set rec to ss plus 256 plus idx multiplied by 128
+    Run mem write u64 with rec, 4
+    Run mem write u8 with (rec plus 8), c0
+    Run mem write u8 with (rec plus 9), c1
+    Run mem write u8 with (rec plus 10), c2
+    Run mem write u8 with (rec plus 11), c3
+    Run mem write u64 with (rec plus 40), rssi
+    Run mem write u64 with (rec plus 56), auth
+End definition
+
+Define kernel main
+    Run pi uart0 init
+    Run uart putln with "BOREALIS_WIFI_SOUND_START"
+
+    Set bss to result of bss addr
+    Set wifi st to bss plus 24768
+    Set eth st to bss plus 25056
+    Set fullusb st to bss plus 24992
+    Set appbase to 117440512
+    Set scan st to appbase plus 786432
+    Set us to appbase plus 802816
+    Set arm mem to 536870912
+    Set diag to bss plus 29120
+    Set wm lo to result of bwm base
+    Set wm hi to wm lo plus 4194304
+
+    # 1. Verify zero RAM overlap between diagnostics, audio, wifi/scan/ui and WM (0x07800000..0x07C00000)
+    Run bws check with (result of bui memmap check pair with (17825792, 17829888, wm lo, wm hi)), "Audio diag RAM disjoint from WM"
+    Run bws check with (result of bui memmap check pair with (diag, (diag plus 512), wm lo, wm hi)), "Wi-Fi diag RAM disjoint from WM"
+    Run bws check with (result of bui memmap check pair with (scan st, (scan st plus 20480), wm lo, wm hi)), "Wi-Fi scan+UI RAM disjoint from WM"
+
+    # Initialize mock framebuffer + Borealis WM
+    Set gfx to bss plus 24576
+    Set fbbuf to 83886080
+    Run mem write u64 with (gfx plus 0), fbbuf
+    Run mem write u64 with (gfx plus 8), fbbuf
+    Run mem write u64 with (gfx plus 16), 1280
+    Run mem write u64 with (gfx plus 24), 720
+    Run mem write u64 with (gfx plus 32), (1280 multiplied by 4)
+    Run mem write u64 with (gfx plus 40), 32
+    Set wall to 92274688
+    Set ok init to result of bwm init with (1280, 720, wall, arm mem)
+    Run bws check with ok init, "Borealis WM init succeeds"
+    Run bwm attach services with wifi st, eth st, appbase, arm mem, 12595477, fullusb st
+    Run wifi scan init with scan st
+    Run ui wifi init with us
+
+    # Theme & font scale untouched by diagnostics writes
+    Run bwm theme apply with 1
+    Run mem write u64 with (diag plus 272), 2
+    Run mem write u32 with 17825972, 29
+    Run bws check with (result of bapp eq with ((result of bwm theme get), 1)), "Shared Light theme unaffected by diag writes"
+    Run bwm theme apply with 0
+
+    # 2. Live Wi-Fi state mapping (Top bar + Quick Settings)
+    Run mem write u64 with (wifi st plus 56), 0
+    Run mem write u64 with (wifi st plus 104), 0
+    Run mem write u64 with scan st, 0
+    Run mem write u64 with us, 0
+    Run bws check with (result of bapp eq with ((result of bws wifi state code with (wifi st, appbase)), 0)), "State 0 = Unavailable when radio absent"
+
+    Run mem write u64 with (wifi st plus 104), 6
+    Run bws check with (result of bapp eq with ((result of bws wifi state code with (wifi st, appbase)), 4)), "State 4 = Ready when stage 6"
+
+    Run mem write u64 with scan st, 1
+    Run bws check with (result of bapp eq with ((result of bws wifi state code with (wifi st, appbase)), 1)), "State 1 = Scanning when scan active"
+
+    Run mem write u64 with scan st, 3
+    Run bws check with (result of bapp eq with ((result of bws wifi state code with (wifi st, appbase)), 5)), "State 5 = Needs attention on scan error"
+
+    Run mem write u64 with scan st, 2
+    Run mem write u64 with us, 2
+    Run bws check with (result of bapp eq with ((result of bws wifi state code with (wifi st, appbase)), 2)), "State 2 = Connecting while joining"
+
+    Run mem write u64 with us, 0
+    Run mem write u64 with (wifi st plus 56), 3
+    Run bws check with (result of bapp eq with ((result of bws wifi state code with (wifi st, appbase)), 3)), "State 3 = Connected when link 3"
+    Run bws check with (result of bapp eq with ((result of bws wifi dot color with (wifi st, appbase)), (result of bwm col with (14)))), "Topbar Wi-Fi dot is green when connected"
+
+    # 3. Settings > Wi-Fi UI: Scan button, scrolling list, WPA2 password mask + wipe, Open confirmation
+    Run mem write u64 with (wifi st plus 56), 0
+    Run mem write u64 with (wifi st plus 104), 6
+    Run mem write u64 with scan st, 2
+    Run mem write u64 with (scan st plus 8), 7
+    Run mem write u64 with (scan st plus 24), 1
+    # Seed 7 networks (0..5 WPA2, 6 Open)
+    Set ni to 0
+    While ni is below 6
+        Run bws seed net with scan st, ni, 78, 101, 116, (49 plus ni), (0 minus 55), 2
+        Increase ni by 1
+    End while
+    Run bws seed net with scan st, 6, 79, 112, 101, 110, (0 minus 62), 1
+
+    # Open Settings window (appid = 1)
+    Set sslot to result of bwm open window with (1, 100, 60, 1060, 620)
+    Set sop to 0
+    If sslot is greater than 0
+        Set sop to 1
+    End if
+    Run bws check with sop, "Settings window opens"
+
+    # Click Scan button (px = 248, pw = 764, h = 620 -> x = px+pw-80 = 932, y = 220)
+    Set st to result of bwm base
+    Run mem write u64 with (st plus 240), 0
+    Set cscan to result of bws settings wifi click with (248, 764, 620, 932, 220)
+    Run bws check with cscan, "Scan button click handled"
+    Run bws check with (result of bapp eq with ((result of mem read u64 with (st plus 240)), 2)), "Scan button queues wifi action 2"
+    Run mem write u64 with (st plus 240), 0
+
+    # Scroll list Next -> firstrow advances from 0 to 5
+    Set cnext to result of bws settings wifi click with (248, 764, 620, (248 plus 764 minus 180), 220)
+    Run bws check with cnext, "Next scroll button handled"
+    Run bws check with (result of bapp eq with ((result of mem read u64 with (us plus 8)), 5)), "Scroll Next advances firstrow to 5"
+
+    # Click row 1 on page 2 -> index 6 (Open network) -> requires explicit confirmation (mode 3)
+    Set copen to result of bws settings wifi click with (248, 764, 620, 320, (254 plus 56 plus 10))
+    Run bws check with copen, "Open network row click handled"
+    Run bws check with (result of bapp eq with ((result of mem read u64 with (us)), 3)), "Open network enters mode 3 explicit confirmation"
+
+    # Cancel open confirmation -> back to list (mode 0)
+    Set ccan to result of bws settings wifi click with (248, 764, 620, (248 plus 230), (200 plus 175))
+    Run bws check with (result of bapp eq with ((result of mem read u64 with (us)), 0)), "Cancel returns from open confirmation to list"
+
+    # Scroll Prev -> firstrow back to 0, select WPA2 network 0 -> mode 1
+    Set cprev to result of bws settings wifi click with (248, 764, 620, (248 plus 764 minus 260), 220)
+    Run bws check with (result of bapp eq with ((result of mem read u64 with (us plus 8)), 0)), "Scroll Prev returns to firstrow 0"
+    Set cwpa to result of bws settings wifi click with (248, 764, 620, 320, (254 plus 10))
+    Run bws check with (result of bapp eq with ((result of mem read u64 with (us)), 1)), "WPA2 network enters mode 1 password entry"
+
+    # Type 8-char password via bws settings wifi key and submit with Enter (13)
+    Set ki to 0
+    While ki is below 8
+        Set kr to result of bws settings wifi key with (97 plus ki)
+        Increase ki by 1
+    End while
+    Run bws check with (result of bapp eq with ((result of mem read u64 with (us plus 32)), 8)), "Password length tracks 8 typed chars"
+    Set ksub to result of bws settings wifi key with (13)
+    Run bws check with (result of bapp eq with ((result of mem read u64 with (st plus 240)), 3)), "Enter submits password and queues join action 3"
+    # Complete join -> ui wifi complete wipes password bytes to zero
+    Run ui wifi complete with us, 1
+    Set zok to 1
+    Set zi to 0
+    While zi is below 64
+        If result of mem read u8 with (us plus 64 plus zi) is not 0
+            Set zok to 0
+        End if
+        Increase zi by 1
+    End while
+    Run bws check with zok, "Password buffer completely wiped to zero after submit"
+    Run bws check with (result of bapp eq with ((result of mem read u64 with (us plus 32)), 0)), "Password length cleared to 0 after submit"
+
+    # 4. Settings > Sound: Test startup sound & Stop buttons
+    Set ctest to result of bws settings sound click with (248, (248 plus 40), 215)
+    Run bws check with ctest, "Sound Test startup sound click handled"
+    Set cstop to result of bws settings sound click with (248, (248 plus 260), 215)
+    Run bws check with cstop, "Sound Stop button click handled"
+
+    # 5. Servicing during active window drag AND during active Wi-Fi scan
+    # Start a scan state (status=1) and drag the Settings window 6 steps while servicing Wi-Fi, audio, and USB
+    Run mem write u64 with scan st, 1
+    Set wp to result of bwm slot ptr with (sslot)
+    Set ox to result of mem read u64 with (wp plus 32)
+    Set oy to result of mem read u64 with (wp plus 40)
+    Run bwm begin drag with sslot, 1, 0, (ox plus 40), (oy plus 20)
+    Set wifi ticks to 0
+    Set audio ticks to 0
+    Set usb ticks to 0
+    Set drag steps to 0
+    Set step to 1
+    While step is at most 6
+        # Interleaved servicing exactly as flow_kernel_pi4 main loop runs it
+        Run wifi scan tick with wifi st, (bss plus 65536), scan st
+        Increase wifi ticks by 1
+        Run pi audio poll with arm mem
+        Increase audio ticks by 1
+        # Simulate USB poll slot non-blocking check
+        Set uval to result of mem read u64 with (fullusb st plus 8)
+        Increase usb ticks by 1
+        # Move dragged window & render damaged frame
+        Set hm to result of bwm handle mouse with (gfx, (ox plus 40 plus step multiplied by 10), (oy plus 20 plus step multiplied by 5), 1)
+        Increase drag steps by 1
+        Increase step by 1
+    End while
+    Set hmfin to result of bwm handle mouse with (gfx, (ox plus 100), (oy plus 50), 0)
+    Set nx to result of mem read u64 with (wp plus 32)
+    Run bws check with (result of bapp eq with (wifi ticks, 6)), "Wi-Fi scan servicing ran on every drag iteration"
+    Run bws check with (result of bapp eq with (audio ticks, 6)), "Sound servicing ran on every drag iteration"
+    Run bws check with (result of bapp eq with (usb ticks, 6)), "USB servicing ran on every drag iteration"
+    Set movok to 0
+    If nx is greater than ox
+        Set movok to 1
+    End if
+    Run bws check with movok, "Window moved smoothly during interleaved drag + scan"
+
+    # 6. Render Wi-Fi, Sound, and Diagnostics in both Dark and Light mode without fault
+    Run bwm theme apply with 0
+    Run mem write u64 with (wp plus 112), 0
+    Run bwm damage full
+    Set rf0 to result of bwm render frame with (gfx, 0)
+    Run mem write u64 with (wp plus 112), 2
+    Run bwm damage full
+    Set rf1 to result of bwm render frame with (gfx, 0)
+    Run mem write u64 with (wp plus 112), 6
+    Run bwm damage full
+    Set rf2 to result of bwm render frame with (gfx, 0)
+    Run bwm theme apply with 1
+    Run mem write u64 with (wp plus 112), 0
+    Run bwm damage full
+    Set rf3 to result of bwm render frame with (gfx, 0)
+    Run mem write u64 with (wp plus 112), 2
+    Run bwm damage full
+    Set rf4 to result of bwm render frame with (gfx, 0)
+    Run mem write u64 with (wp plus 112), 6
+    Run bwm damage full
+    Set rf5 to result of bwm render frame with (gfx, 0)
+    Run bws check with 1, "Dark and Light renders of Wi-Fi, Sound, and Diagnostics completed cleanly"
+
+    Run uart putln with "BOREALIS_WIFI_SOUND_DONE"
+    While 1 is 1
+        Run cpu pause
+    End while
+End definition

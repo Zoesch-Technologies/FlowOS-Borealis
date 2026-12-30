@@ -21,5 +21,5 @@ grep -q '^FLOW_ARM64_HEX_BEGIN$' build/scan-recovery/vectors.hex || { grep FLOW_
 timeout 10 "$QEMU_PI4" -M raspi4b -kernel build/scan-recovery/vectors.img -display none -serial stdio -monitor none > build/scan-recovery/vectors.log 2>&1 || test "$?" = 124
 cat build/scan-recovery/vectors.log
 grep -q WIFI_SCAN_RECOVERY_DONE build/scan-recovery/vectors.log
-test "$(grep -c '^PASS ' build/scan-recovery/vectors.log)" = 66
+test "$(grep -c '^PASS ' build/scan-recovery/vectors.log)" = 84
 ! grep -q '^FAIL ' build/scan-recovery/vectors.log

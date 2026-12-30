@@ -39,56 +39,7 @@ Define bapp settings draw with ctx as whole number and slot as whole number and 
     End if
 
     If tab is 0
-        # --- Wi-Fi ---
-        Set d1 to result of bui draw str clip with (ctx, px, (y plus 18), 3, "Wi-Fi", (result of bwm col with (0)), cx0, cy0, cx1, cy1)
-        Set d2 to result of bui draw str clip with (ctx, px, (y plus 50), 0, "Choose a wireless network or run a scan.", (result of bwm col with (2)), cx0, cy0, cx1, cy1)
-        Run bui comp card with ctx, px, (y plus 82), pw, 128, "Wireless status", cx0, cy0, cx1, cy1
-        Set wlink to 0
-        Set wstage to 0
-        If wifi st is not 0
-            Set wlink to result of mem read u64 with (wifi st plus 56)
-            Set wstage to result of mem read u64 with (wifi st plus 104)
-        End if
-        Set wlbl to "Wi-Fi is not ready yet"
-        Set wbadge to "Unavailable"
-        Set wbcol to 9414340
-        If wlink is 3
-            Set wlbl to "Wireless network connected"
-            Set wbadge to "Connected"
-            Set wbcol to 6024129
-        Otherwise if wstage is 6
-            Set wlbl to "Wi-Fi radio initialized; not connected"
-            Set wbadge to "Ready"
-            Set wbcol to 4182254
-        Otherwise if wstage is greater than 0
-            Set wlbl to "Wi-Fi radio bring-up incomplete"
-            Set wbadge to "Not ready"
-            Set wbcol to 16761963
-        End if
-        Run bui comp listrow with ctx, (px plus 16), (y plus 130), (pw minus 32), 62, wlbl, "Check Advanced > Diagnostics or use Ethernet.", wbadge, wbcol, 0, cx0, cy0, cx1, cy1
-
-        # Networks card
-        Run bui comp card with ctx, px, (y plus 226), pw, (h minus 246), "Available networks", cx0, cy0, cx1, cy1
-        Set can scan to 0
-        If wstage is 6
-            Set can scan to 1
-        End if
-        Set sstyle to 2
-        If can scan is 1
-            Set sstyle to 1
-        End if
-        Run bui comp button with ctx, (px plus pw minus 136), (y plus 236), 118, 34, "Scan", sstyle, cx0, cy0, cx1, cy1
-        Set scan st to appbase plus 786432
-        Set scount to 0
-        If appbase is not 0
-            Set scount to result of mem read u64 with (scan st plus 8)
-        End if
-        If scount is at most 0
-            Set d3 to result of bui draw str clip with (ctx, (px plus 18), (y plus 286), 1, "Click Scan to look for nearby wireless networks, or connect with Ethernet.", (result of bwm col with (2)), cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
-        Otherwise
-            Set d4 to result of bui draw str clip with (ctx, (px plus 18), (y plus 286), 1, "Networks found: ", (result of bwm col with (1)), cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
-            Set d5 to result of bui draw dec clip with (ctx, d4, (y plus 286), 1, scount, (result of bwm col with (0)), cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
-        End if
+        Run bws settings wifi draw with ctx, px, y, pw, h, cx0, cy0, cx1, cy1
     Otherwise if tab is 1
         # --- Ethernet ---
         Set d1 to result of bui draw str clip with (ctx, px, (y plus 18), 3, "Ethernet", (result of bwm col with (0)), cx0, cy0, cx1, cy1)
@@ -103,24 +54,7 @@ Define bapp settings draw with ctx as whole number and slot as whole number and 
             Run bui comp listrow with ctx, (px plus 16), (y plus 122), (pw minus 32), 62, "Wired Ethernet", "No wired link detected", "Disconnected", 9414340, 0, cx0, cy0, cx1, cy1
         End if
     Otherwise if tab is 2
-        # --- Sound ---
-        Set d1 to result of bui draw str clip with (ctx, px, (y plus 18), 3, "Sound", (result of bwm col with (0)), cx0, cy0, cx1, cy1)
-        Run bui comp card with ctx, px, (y plus 72), pw, 176, "HDMI Output", cx0, cy0, cx1, cy1
-        Set ast to result of pi audio status with (arm mem)
-        Set albl to "HDMI audio idle"
-        If ast is 2
-            Set albl to "Playing startup sound"
-        Otherwise if ast is 3
-            Set albl to "Startup sound sent to HDMI"
-        Otherwise if ast is 17
-            Set albl to "Audio unavailable on this display"
-        End if
-        Set d2 to result of bui draw str clip with (ctx, (px plus 18), (y plus 124), 1, albl, (result of bwm col with (1)), cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
-        Run bui comp button with ctx, (px plus 18), (y plus 162), 230, 38, "Test startup sound", 1, cx0, cy0, cx1, cy1
-        # Volume card (honestly disabled: no hardware gain control yet)
-        Run bui comp card with ctx, px, (y plus 264), pw, 116, "Output volume (unavailable)", cx0, cy0, cx1, cy1
-        Run bui comp slider with ctx, (px plus 18), (y plus 314), (pw minus 100), 62, 0, cx0, cy0, cx1, cy1
-        Set d3 to result of bui draw str clip with (ctx, (px plus pw minus 68), (y plus 312), 0, "N/A", (result of bwm col with (2)), cx0, cy0, (result of bui comp min2 with ((px plus pw minus 12), cx1)), cy1)
+        Run bws settings sound draw with ctx, px, y, pw, h, cx0, cy0, cx1, cy1
     Otherwise if tab is 3
         Set d0 to result of bui draw str clip with (ctx, px, (y plus 20), 4, "Display", (result of bwm col with (0)), cx0, cy0, (result of bui comp min2 with ((px plus pw), cx1)), cy1)
         Set d1 to result of bui draw str clip with (ctx, px, (y plus 60), 0, "Resolution, appearance, and text size.", (result of bwm col with (2)), cx0, cy0, (result of bui comp min2 with ((px plus pw), cx1)), cy1)
@@ -179,37 +113,7 @@ Define bapp settings draw with ctx as whole number and slot as whole number and 
         Set d3 to result of bui draw str clip with (ctx, (px plus 18), (y plus 196), 1, "Stage 1 UI development build", (result of bwm col with (1)), cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
         Set d4 to result of bui draw str clip with (ctx, (px plus 18), (y plus 234), 0, "MIT License - Lucas John Zoesch", (result of bwm col with (2)), cx0, cy0, (result of bui comp min2 with ((px plus pw minus 18), cx1)), cy1)
     Otherwise
-        # --- Advanced > Diagnostics (ALL technical details & live WM timings live ONLY here) ---
-        Set d1 to result of bui draw str clip with (ctx, px, (y plus 18), 3, "Advanced > Diagnostics", (result of bwm col with (0)), cx0, cy0, cx1, cy1)
-        Run bui comp card with ctx, px, (y plus 72), pw, 168, "Window Manager & Compositor Timing", cx0, cy0, cx1, cy1
-        Set nx to result of bui draw str clip with (ctx, (px plus 18), (y plus 120), 6, "Last frame (us): ", (result of bwm col with (1)), cx0, cy0, cx1, cy1)
-        Set nx to result of bui draw dec clip with (ctx, nx, (y plus 120), 6, (result of mem read u64 with (st plus 152)), (result of bwm col with (14)), cx0, cy0, cx1, cy1)
-        Set nx to result of bui draw str clip with (ctx, (px plus 18), (y plus 148), 6, "Last drag  (us): ", (result of bwm col with (1)), cx0, cy0, cx1, cy1)
-        Set nx to result of bui draw dec clip with (ctx, nx, (y plus 148), 6, (result of mem read u64 with (st plus 160)), (result of bwm col with (14)), cx0, cy0, cx1, cy1)
-        Set nx to result of bui draw str clip with (ctx, (px plus 18), (y plus 176), 6, "Max frame  (us): ", (result of bwm col with (1)), cx0, cy0, cx1, cy1)
-        Set nx to result of bui draw dec clip with (ctx, nx, (y plus 176), 6, (result of mem read u64 with (st plus 168)), (result of bwm col with (0)), cx0, cy0, cx1, cy1)
-        Set nx to result of bui draw str clip with (ctx, (px plus 18), (y plus 204), 6, "Frames / Drags / Open: ", (result of bwm col with (1)), cx0, cy0, cx1, cy1)
-        Set nx to result of bui draw dec clip with (ctx, nx, (y plus 204), 6, (result of mem read u64 with (st plus 176)), (result of bwm col with (0)), cx0, cy0, cx1, cy1)
-        Set nx to result of bui draw str clip with (ctx, nx, (y plus 204), 6, " / ", (result of bwm col with (2)), cx0, cy0, cx1, cy1)
-        Set nx to result of bui draw dec clip with (ctx, nx, (y plus 204), 6, (result of mem read u64 with (st plus 184)), (result of bwm col with (0)), cx0, cy0, cx1, cy1)
-        Set nx to result of bui draw str clip with (ctx, nx, (y plus 204), 6, " / ", (result of bwm col with (2)), cx0, cy0, cx1, cy1)
-        Set nx to result of bui draw dec clip with (ctx, nx, (y plus 204), 6, (result of mem read u64 with (st plus 24)), 4182254, cx0, cy0, cx1, cy1)
-
-        Run bui comp card with ctx, px, (y plus 254), pw, 152, "Hardware & Subsystem Telemetry", cx0, cy0, cx1, cy1
-        Set sctlr to result of arm sctlr read
-        Set mmuon to result of band with (sctlr, 1)
-        Set nx to result of bui draw str clip with (ctx, (px plus 18), (y plus 302), 6, "MMU/Cache enabled: ", (result of bwm col with (1)), cx0, cy0, cx1, cy1)
-        Set nx to result of bui draw dec clip with (ctx, nx, (y plus 302), 6, mmuon, (result of bwm col with (0)), cx0, cy0, cx1, cy1)
-        Set wstage to 0
-        If wifi st is not 0
-            Set wstage to result of mem read u64 with (wifi st plus 104)
-        End if
-        Set nx to result of bui draw str clip with (ctx, (px plus 18), (y plus 330), 6, "Wi-Fi ctrl_stage: ", (result of bwm col with (1)), cx0, cy0, cx1, cy1)
-        Set nx to result of bui draw dec clip with (ctx, nx, (y plus 330), 6, wstage, (result of bwm col with (0)), cx0, cy0, cx1, cy1)
-        Set nx to result of bui draw str clip with (ctx, (px plus 18), (y plus 358), 6, "HDMI audio status / detail: ", (result of bwm col with (1)), cx0, cy0, cx1, cy1)
-        Set nx to result of bui draw dec clip with (ctx, nx, (y plus 358), 6, (result of pi audio status with (arm mem)), (result of bwm col with (0)), cx0, cy0, cx1, cy1)
-        Set nx to result of bui draw str clip with (ctx, nx, (y plus 358), 6, " / D", (result of bwm col with (2)), cx0, cy0, cx1, cy1)
-        Set nx to result of bui draw dec clip with (ctx, nx, (y plus 358), 6, (result of mem read u32 with (17825972)), (result of bwm col with (15)), cx0, cy0, cx1, cy1)
+        Run bws settings diag draw with ctx, px, y, pw, h, cx0, cy0, cx1, cy1
     End if
 End definition
 
@@ -244,11 +148,13 @@ Define bapp settings click with slot as whole number and rx as whole number and 
     Set tab to result of mem read u64 with (wp plus 112)
     Set px to sbw plus 24
     Set pw to w minus sbw minus 48
-    # Sound tab -> real Test startup sound button
-    If tab is 2 and rx is at least (px plus 18) and rx is below (px plus 248) and ry is at least 162 and ry is below 200
-        Set arm mem to result of mem read u64 with (st plus 224)
-        Set ign to result of pi audio replay with (arm mem, (result of mem read u64 with (st plus 232)))
-        Return 1
+    # Wi-Fi tab -> scan, list scroll, select, password/open confirm
+    If tab is 0
+        Return result of bws settings wifi click with (px, pw, h, rx, ry)
+    End if
+    # Sound tab -> real Test startup sound & Stop buttons
+    If tab is 2
+        Return result of bws settings sound click with (px, rx, ry)
     End if
     # Display tab (3) -> live Dark/Light theme and Default/Large text size
     If tab is 3
@@ -557,7 +463,13 @@ Define bwm app key with slot as whole number and appid as whole number and ch as
     If appbase is 0
         Return 0
     End if
-    If appid is 3
+    If appid is 1
+        Set wp to result of bwm slot ptr with (slot)
+        If result of mem read u64 with (wp plus 112) is 0
+            Return result of bws settings wifi key with (ch)
+        End if
+        Return 0
+    Otherwise if appid is 3
         Return result of ui note key with (appbase, ch)
     Otherwise if appid is 4
         Return result of ui term key with (appbase, ch)

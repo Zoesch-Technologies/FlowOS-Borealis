@@ -19,7 +19,7 @@ Define brcm control exchange with wifi st as whole number and txbuf as whole num
         Run mock log step with mock, 162
         Run mem write u8 with (rxbuf plus 7),12
         Set simup to 1
-        If scene is 11
+        If scene is 11 or scene is 21
             Set simup to 0
         Otherwise if scene is 12 or scene is 13 or scene is 14 or scene is 15
             Set simup to result of mem read u64 with (mock plus 96)
@@ -193,6 +193,77 @@ Define brcm services receive frame with wifi st as whole number and work as whol
         Run mem write u32 with (rx plus 20),(result of bor with ((result of mem read u32 with (rx plus 20)),1))
         Run mem write u32 with (rx plus 24),4294967292
         Return n
+    Otherwise if scene is 17
+        # Burst drain: frame 0 = escan IOCTL ACK, frame 1 = terminal ESCAN_RESULT (stat=0), frame 2 = empty
+        Set rcnt to result of mem read u64 with (mock plus 104)
+        Run mem write u64 with (mock plus 104),(rcnt plus 1)
+        If rcnt is 0
+            Return result of brcm build ioctl frame with (rx,0,(result of mem read u64 with (wifi st plus 80)),263,1,mock,0)
+        Otherwise if rcnt is 1
+            # Build 100-byte SDPCM (12) + BCDC data (4) + Eth/BCMETH/event_msg (72) + escan terminal (12)
+            Run wifi scan clear with rx,100
+            Run mem write u16 with rx,100
+            Run mem write u16 with (rx plus 2),(result of bxor with (100,65535))
+            Run mem write u8 with (rx plus 5),1
+            Run mem write u8 with (rx plus 7),12
+            Run mem write u8 with (rx plus 12),32
+            Set eth to rx plus 16
+            Run wifi scan put le16 with (eth plus 12),27784
+            Run wifi scan put le16 with (eth plus 14),384
+            Run mem write u8 with (eth plus 19),0
+            Run mem write u8 with (eth plus 20),16
+            Run mem write u8 with (eth plus 21),24
+            Run wifi scan put le16 with (eth plus 22),256
+            # event_type = 69 (BE32 at eth+28), status = 0 (eth+32), datalen = 12 (BE32 at eth+44)
+            Run mem write u8 with (eth plus 31),69
+            Run mem write u8 with (eth plus 47),12
+            # escan terminal body at eth+72: buflen=12, sync_id=mock+112, bss_count=0
+            Run wifi scan put le32 with (eth plus 72),12
+            Run wifi scan put le16 with (eth plus 80),(result of mem read u64 with (mock plus 112))
+            Return 100
+        End if
+        Return 0
+    Otherwise if scene is 18
+        # Coalesced INTSTATUS: returns 0 until periodic F2 probe sets diag+112 = 1
+        Set diag to result of bss addr plus 29120
+        If (result of mem read u64 with (diag plus 112)) is 0
+            Return 0
+        End if
+        Set rcnt to result of mem read u64 with (mock plus 104)
+        Run mem write u64 with (mock plus 104),(rcnt plus 1)
+        If rcnt is 0
+            Return result of brcm build ioctl frame with (rx,0,(result of mem read u64 with (wifi st plus 80)),263,1,mock,0)
+        Otherwise if rcnt is 1
+            Run wifi scan clear with rx,100
+            Run mem write u16 with rx,100
+            Run mem write u16 with (rx plus 2),(result of bxor with (100,65535))
+            Run mem write u8 with (rx plus 5),1
+            Run mem write u8 with (rx plus 7),12
+            Run mem write u8 with (rx plus 12),32
+            Set eth to rx plus 16
+            Run wifi scan put le16 with (eth plus 12),27784
+            Run wifi scan put le16 with (eth plus 14),384
+            Run mem write u8 with (eth plus 19),0
+            Run mem write u8 with (eth plus 20),16
+            Run mem write u8 with (eth plus 21),24
+            Run wifi scan put le16 with (eth plus 22),256
+            Run mem write u8 with (eth plus 31),69
+            Run mem write u8 with (eth plus 47),12
+            Run wifi scan put le32 with (eth plus 72),12
+            Run wifi scan put le16 with (eth plus 80),(result of mem read u64 with (mock plus 112))
+            Return 100
+        End if
+        Run mem write u64 with (diag plus 112),0
+        Return 0
+    Otherwise if scene is 19
+        # Delivers IOCTL ACK for escan (phase 0) and abort (phase 1), never terminal event
+        Set phase to result of mem read u64 with (mock plus 112)
+        Set rcnt to result of mem read u64 with (mock plus 104)
+        If rcnt is phase
+            Run mem write u64 with (mock plus 104),(rcnt plus 1)
+            Return result of brcm build ioctl frame with (rx,0,(result of mem read u64 with (wifi st plus 80)),263,1,mock,0)
+        End if
+        Return 0
     End if
     Return 0
 End definition
@@ -369,6 +440,66 @@ Define kernel main
     Run wifi scan tick with wifi,work,st
     Run scan check with "connected -4 does not loop or retry",(result of mem read u64 with (mock plus 40)),1
     Run scan check with "connected link state remains 3",(result of mem read u64 with (wifi plus 56)),3
+
+    # Scene 17: single wifi scan tick drains burst (IOCTL ACK + terminal event) in one tick
+    Run scan test reset with wifi,work,st,17
+    Run scan check with "scene 17 scan starts",(result of wifi scan request with (wifi,work,st)),1
+    Run mem write u64 with (mock plus 112),(result of mem read u64 with (st plus 64))
+    Run mem write u64 with (st plus 80),0
+    Run wifi scan tick with wifi,work,st
+    Run scan check with "burst drain completes scan in one tick",(result of mem read u64 with (st)),2
+    Run scan check with "burst drain keeps stage 6",(result of mem read u64 with (wifi plus 104)),6
+
+    # Scene 18: periodic F2 probe recovers from coalesced/missed I_HMB_FRAME_IND
+    Run scan test reset with wifi,work,st,18
+    Run scan check with "scene 18 scan starts",(result of wifi scan request with (wifi,work,st)),1
+    Run mem write u64 with (mock plus 112),(result of mem read u64 with (st plus 64))
+    Set diag to result of bss addr plus 29120
+    Run mem write u64 with (diag plus 112),0
+    Run mem write u64 with (diag plus 304),0
+    Run mem write u64 with (st plus 80),0
+    Run wifi scan tick with wifi,work,st
+    Run scan check with "periodic F2 probe drains queued reply and completes scan",(result of mem read u64 with (st)),2
+
+    # Scene 19: abort IOCTL ACK without duplicate terminal event reports reason 19 but keeps stage 6
+    Run scan test reset with wifi,work,st,19
+    Run scan check with "scene 19 scan starts",(result of wifi scan request with (wifi,work,st)),1
+    Run mem write u64 with (st plus 80),0
+    Run wifi scan tick with wifi,work,st
+    Run scan check with "scene 19 receives escan IOCTL ack",(result of mem read u64 with (st plus 88)),1
+    # Expire 20s scan deadline -> triggers abort (action=3)
+    Run mem write u64 with (st plus 72),0
+    Run wifi scan tick with wifi,work,st
+    Run scan check with "scene 19 enters abort state",(result of mem read u64 with (st plus 160)),1
+    # Deliver abort IOCTL ACK (phase=1, rcnt=1)
+    Run mem write u64 with (mock plus 112),1
+    Run mem write u64 with (st plus 80),0
+    Run wifi scan tick with wifi,work,st
+    Run scan check with "scene 19 receives abort IOCTL ack",(result of mem read u64 with (st plus 88)),1
+    # Expire 3s abort deadline without duplicate terminal event
+    Run mem write u64 with (st plus 72),0
+    Run wifi scan tick with wifi,work,st
+    Run scan check with "acked abort timeout reports reason 19",(result of mem read u64 with (st plus 16)),19
+    Run scan check with "acked abort timeout preserves stage 6",(result of mem read u64 with (wifi plus 104)),6
+    Run scan check with "acked abort timeout records fail stage 2",(result of mem read u64 with (diag plus 272)),2
+
+    # Scene 20: replay Photo 1 & 2 state (stage=5, initerr=0, CLM=OK, UP=1, Radio=0) -> bounded recovery restores stage 6
+    Run scan test reset with wifi,work,st,20
+    Run mem write u64 with (wifi plus 104),5
+    Run mem write u64 with (wifi plus 152),0
+    Run mem write u64 with (diag plus 168),1
+    Run scan check with "photo replay stage 5 recovers to stage 6 and starts scan",(result of wifi scan request with (wifi,work,st)),1
+    Run scan check with "photo replay restored stage 6",(result of mem read u64 with (wifi plus 104)),6
+
+    # Scene 21: stage=5 with radio genuinely down (WLC_GET_UP=0) fails closed and stays stage 5
+    Run scan test reset with wifi,work,st,21
+    Run mem write u64 with (wifi plus 104),5
+    Run mem write u64 with (wifi plus 152),0
+    Run mem write u64 with (diag plus 168),1
+    Run scan check with "down radio cannot falsely recover stage 6",(result of wifi scan request with (wifi,work,st)),0
+    Run scan check with "down radio stays stage 5",(result of mem read u64 with (wifi plus 104)),5
+    Run scan check with "down radio sets status 4",(result of mem read u64 with (st)),4
+    Run scan check with "down radio records fail stage 6",(result of mem read u64 with (diag plus 272)),6
     Run uart putln with "WIFI_SCAN_RECOVERY_DONE"
     While 1 is 1
         Run cpu pause
