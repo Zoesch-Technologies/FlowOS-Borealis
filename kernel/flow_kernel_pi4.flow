@@ -819,9 +819,9 @@ Define kernel main
             Set app changed to 1
         End if
         If cur view is 0 and bwm ok is 1 and app ok is 1
-            Set bwm wa to result of mem read u64 with ((result of bwm base) plus 240)
+            Set bwm wa to result of mem read u64 with (appbase plus 806904)
             If bwm wa is not 0
-                Run mem write u64 with ((result of bwm base) plus 240), 0
+                Run mem write u64 with (appbase plus 806904), 0
                 If bwm wa is 2
                     Set scan requested to result of wifi scan request with (wifi st, wifi work, scan st)
                     Run uart putln with "[FLOW-PI4] WIFI_UI_SCAN_REQUESTED"

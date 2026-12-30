@@ -25,7 +25,7 @@ Define bws seed net with ss as whole number and idx as whole number and c0 as wh
     Run mem write u8 with (rec plus 9), c1
     Run mem write u8 with (rec plus 10), c2
     Run mem write u8 with (rec plus 11), c3
-    Run mem write u64 with (rec plus 40), rssi
+    Run mem write u64 with (rec plus 48), rssi
     Run mem write u64 with (rec plus 56), auth
 End definition
 
@@ -122,11 +122,11 @@ Define kernel main
 
     # Click Scan button (px = 248, pw = 764, h = 620 -> x = px+pw-80 = 932, y = 220)
     Set st to result of bwm base
-    Run mem write u64 with (st plus 240), 0
+    Run mem write u64 with (appbase plus 806904), 0
     Set cscan to result of bws settings wifi click with (248, 764, 620, 932, 220)
     Run bws check with cscan, "Scan button click handled"
-    Run bws check with (result of bapp eq with ((result of mem read u64 with (st plus 240)), 2)), "Scan button queues wifi action 2"
-    Run mem write u64 with (st plus 240), 0
+    Run bws check with (result of bapp eq with ((result of mem read u64 with (appbase plus 806904)), 2)), "Scan button queues wifi action 2"
+    Run mem write u64 with (appbase plus 806904), 0
 
     # Scroll list Next -> firstrow advances from 0 to 5
     Set cnext to result of bws settings wifi click with (248, 764, 620, (248 plus 764 minus 180), 220)
@@ -134,7 +134,7 @@ Define kernel main
     Run bws check with (result of bapp eq with ((result of mem read u64 with (us plus 8)), 5)), "Scroll Next advances firstrow to 5"
 
     # Click row 1 on page 2 -> index 6 (Open network) -> requires explicit confirmation (mode 3)
-    Set copen to result of bws settings wifi click with (248, 764, 620, 320, (254 plus 56 plus 10))
+    Set copen to result of bws settings wifi click with (248, 764, 620, 320, (254 plus 64 plus 10))
     Run bws check with copen, "Open network row click handled"
     Run bws check with (result of bapp eq with ((result of mem read u64 with (us)), 3)), "Open network enters mode 3 explicit confirmation"
 
@@ -156,7 +156,7 @@ Define kernel main
     End while
     Run bws check with (result of bapp eq with ((result of mem read u64 with (us plus 32)), 8)), "Password length tracks 8 typed chars"
     Set ksub to result of bws settings wifi key with (13)
-    Run bws check with (result of bapp eq with ((result of mem read u64 with (st plus 240)), 3)), "Enter submits password and queues join action 3"
+    Run bws check with (result of bapp eq with ((result of mem read u64 with (appbase plus 806904)), 3)), "Enter submits password and queues join action 3"
     # Complete join -> ui wifi complete wipes password bytes to zero
     Run ui wifi complete with us, 1
     Set zok to 1

@@ -92,7 +92,7 @@ Define bws draw ssid clip with ctx as whole number and x as whole number and y a
         If ch is below 32 or ch is greater than 126
             Set ch to 63
         End if
-        Set cx to result of bui draw glyph clip with (ctx, cx, y, face, ch, sr, sg, sb, cx0, cy0, cx1, cy1)
+        Increase cx by result of bui draw glyph clip with (ctx, cx, y, face, ch, sr, sg, sb, cx0, cy0, cx1, cy1)
         Increase i by 1
     End while
     Return cx
@@ -116,7 +116,7 @@ Define bws draw masked clip with ctx as whole number and x as whole number and y
         If cx is at least (cx1 minus 10)
             Return cx
         End if
-        Set cx to result of bui draw glyph clip with (ctx, cx, y, face, 42, sr, sg, sb, cx0, cy0, cx1, cy1)
+        Increase cx by result of bui draw glyph clip with (ctx, cx, y, face, 42, sr, sg, sb, cx0, cy0, cx1, cy1)
         Increase i by 1
     End while
     Return cx
@@ -179,9 +179,10 @@ End definition
 
 # Draw label + decimal value using monospace face 6 and return next x
 Define bws diag field with ctx as whole number and x as whole number and y as whole number and lbl as text and val as whole number and lcol as whole number and vcol as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number returning whole number
-    Set nx to result of bui draw str clip with (ctx, x, y, 6, lbl, lcol, cx0, cy0, cx1, cy1)
-    Set nx to result of bui draw dec clip with (ctx, (nx plus 3), y, 6, val, vcol, cx0, cy0, cx1, cy1)
-    Return nx plus 14
+    Set face to result of bwm font face with (0)
+    Set nx to result of bui draw str clip with (ctx, x, y, face, lbl, lcol, cx0, cy0, cx1, cy1)
+    Set nx to result of bui draw dec clip with (ctx, (nx plus 5), y, face, val, vcol, cx0, cy0, cx1, cy1)
+    Return nx plus 12
 End definition
 
 Define bws wifi user msg with code as whole number returning text
@@ -206,13 +207,13 @@ Define bws wifi user msg with code as whole number returning text
 End definition
 
 Define bws wifi rows visible with h as whole number returning whole number
-    Set avail to h minus 312
-    Set vis to result of idiv with (avail, 56)
+    Set avail to h minus 276
+    Set vis to result of idiv with (avail, 64)
     If vis is below 1
         Set vis to 1
     End if
-    If vis is greater than 5
-        Set vis to 5
+    If vis is greater than 12
+        Set vis to 12
     End if
     Return vis
 End definition
@@ -231,8 +232,8 @@ Define bws settings wifi draw with ctx as whole number and px as whole number an
     End if
     Set rx1 to result of bui comp min2 with ((px plus pw minus 16), cx1)
 
-    Set d0 to result of bui draw str clip with (ctx, px, (y plus 16), 3, "Wi-Fi", (result of bwm col with (0)), cx0, cy0, rx1, cy1)
-    Set d1 to result of bui draw str clip with (ctx, px, (y plus 46), 0, "Connect to a wireless network or scan for nearby access points.", (result of bwm col with (2)), cx0, cy0, rx1, cy1)
+    Set d0 to result of bui draw str clip with (ctx, px, (y plus 10), 3, "Wi-Fi", (result of bwm col with (0)), cx0, cy0, rx1, cy1)
+    Set d1 to result of bui draw str clip with (ctx, px, (y plus 49), 0, "Choose a wireless network or scan for nearby networks.", (result of bwm col with (1)), cx0, cy0, rx1, cy1)
 
     # Wireless status card
     Run bui comp card with ctx, px, (y plus 74), pw, 114, "Wireless status", cx0, cy0, cx1, cy1
@@ -331,7 +332,7 @@ Define bws settings wifi draw with ctx as whole number and px as whole number an
         If rec is not 0
             Set d2 to result of bui draw str clip with (ctx, (px plus 18), (cy plus 60), 2, "Connect to:", (result of bwm col with (1)), cx0, cy0, rx1, cy1)
             Set d3 to result of bws draw ssid clip with (ctx, (d2 plus 8), (cy plus 60), 2, rec, (result of bwm col with (0)), cx0, cy0, rx1, cy1)
-            Set d4 to result of bui draw str clip with (ctx, (px plus 18), (cy plus 90), 0, "Enter the wireless password (8 to 63 characters). It stays hidden and clears on submit.", (result of bwm col with (2)), cx0, cy0, rx1, cy1)
+            Set d4 to result of bui draw str clip with (ctx, (px plus 18), (cy plus 90), 0, "Use 8 to 63 characters. The password is hidden as you type.", (result of bwm col with (1)), cx0, cy0, rx1, cy1)
             Set tfw to pw minus 36
             If tfw is greater than 460
                 Set tfw to 460
@@ -341,7 +342,7 @@ Define bws settings wifi draw with ctx as whole number and px as whole number an
             If plen is greater than 0
                 Set d5 to result of bws draw masked clip with (ctx, (px plus 30), (cy plus 130), 1, plen, (result of bwm col with (0)), cx0, cy0, (result of bui comp min2 with ((px plus 18 plus tfw minus 10), cx1)), cy1)
             Otherwise
-                Set d5 to result of bui draw str clip with (ctx, (px plus 30), (cy plus 130), 1, "Type password and press Enter...", (result of bwm col with (2)), cx0, cy0, (result of bui comp min2 with ((px plus 18 plus tfw minus 10), cx1)), cy1)
+                Set d5 to result of bui draw str clip with (ctx, (px plus 30), (cy plus 130), 1, "Type password and press Enter...", (result of bwm col with (1)), cx0, cy0, (result of bui comp min2 with ((px plus 18 plus tfw minus 10), cx1)), cy1)
             End if
             Set cstyle to 2
             If plen is at least 8 and plen is at most 63
@@ -360,7 +361,7 @@ Define bws settings wifi draw with ctx as whole number and px as whole number an
             Set d2 to result of bui draw str clip with (ctx, (px plus 18), (cy plus 60), 2, "Open network:", (result of bwm col with (15)), cx0, cy0, rx1, cy1)
             Set d3 to result of bws draw ssid clip with (ctx, (d2 plus 8), (cy plus 60), 2, rec, (result of bwm col with (0)), cx0, cy0, rx1, cy1)
             Set d4 to result of bui draw str clip with (ctx, (px plus 18), (cy plus 94), 1, "This network has no password and does not encrypt wireless traffic.", (result of bwm col with (1)), cx0, cy0, rx1, cy1)
-            Set d5 to result of bui draw str clip with (ctx, (px plus 18), (cy plus 122), 0, "Confirm if you want to join this open network anyway.", (result of bwm col with (2)), cx0, cy0, rx1, cy1)
+            Set d5 to result of bui draw str clip with (ctx, (px plus 18), (cy plus 122), 0, "Confirm if you want to join this open network anyway.", (result of bwm col with (1)), cx0, cy0, rx1, cy1)
             Run bui comp button with ctx, (px plus 18), (cy plus 164), 174, 36, "Connect anyway", 1, cx0, cy0, cx1, cy1
             Run bui comp button with ctx, (px plus 204), (cy plus 164), 110, 36, "Cancel", 0, cx0, cy0, cx1, cy1
             Return
@@ -370,7 +371,7 @@ Define bws settings wifi draw with ctx as whole number and px as whole number an
     # Mode 2: Joining
     If mode is 2
         Set d2 to result of bui draw str clip with (ctx, (px plus 18), (cy plus 70), 1, "Joining selected wireless network...", (result of bwm col with (0)), cx0, cy0, rx1, cy1)
-        Set d3 to result of bui draw str clip with (ctx, (px plus 18), (cy plus 100), 0, "Credentials are cleared as soon as the join completes.", (result of bwm col with (2)), cx0, cy0, rx1, cy1)
+        Set d3 to result of bui draw str clip with (ctx, (px plus 18), (cy plus 100), 0, "Credentials are cleared as soon as the join completes.", (result of bwm col with (1)), cx0, cy0, rx1, cy1)
         Return
     End if
 
@@ -380,15 +381,17 @@ Define bws settings wifi draw with ctx as whole number and px as whole number an
         Set scount to result of ui wifi count with (scan st)
     End if
     If scount is at most 0
-        Set emsg to "Click Scan to look for nearby wireless networks, or connect with Ethernet."
-        If sc is 1
-            Set emsg to "Scanning nearby channels... results will appear here automatically."
+        Set emsg to "Click Scan to find networks, or connect with Ethernet."
+        If sc is 5
+            Set emsg to "No network list available. Retry Scan or use Advanced > Diagnostics."
+        Otherwise if sc is 1
+            Set emsg to "Scanning nearby channels. Results will appear here."
         Otherwise if sc is 0
-            Set emsg to "No wireless radio is available on this hardware. Use Ethernet or open Diagnostics."
+            Set emsg to "No wireless radio available. Use Ethernet or Diagnostics."
         Otherwise if sst is 2
-            Set emsg to "No wireless networks were found nearby. Move closer or click Scan again."
+            Set emsg to "No networks found. Move closer and click Scan again."
         End if
-        Set d3 to result of bui draw str clip with (ctx, (px plus 18), (cy plus 66), 1, emsg, (result of bwm col with (2)), cx0, cy0, rx1, cy1)
+        Set d3 to result of bui draw str clip with (ctx, (px plus 18), (cy plus 66), 1, emsg, (result of bwm col with (1)), cx0, cy0, rx1, cy1)
         Return
     End if
 
@@ -428,34 +431,34 @@ Define bws settings wifi draw with ctx as whole number and px as whole number an
         Set idx to firstrow plus i
         Set rec to result of ui wifi rec with (scan st, idx)
         If rec is not 0
-            Set rowy to ry plus i multiplied by 56
+            Set rowy to ry plus i multiplied by 64
             # Row background (8px rounded)
             Set rbg to result of bwm col with (5)
             If us is not 0 and result of mem read u64 with (us plus 56) is idx
                 Set rbg to result of bwm col with (7)
             End if
-            Run bwm fill rrect clip with ctx, (px plus 16), rowy, roww, 50, 8, rbg, 255, cx0, cy0, cx1, cy1
-            Run bwm border rrect clip with ctx, (px plus 16), rowy, roww, 50, 8, (result of bwm col with (8)), 64, cx0, cy0, cx1, cy1
+            Run bwm fill rrect clip with ctx, (px plus 16), rowy, roww, 58, 8, rbg, 255, cx0, cy0, cx1, cy1
+            Run bwm border rrect clip with ctx, (px plus 16), rowy, roww, 58, 8, (result of bwm col with (8)), 64, cx0, cy0, cx1, cy1
             # Signal bars icon + Lock icon
-            Set rssi to result of mem read u64 with (rec plus 40)
+            Set rssi to result of mem read u64 with (rec plus 48)
             Set bars to result of bws signal bars with (rssi)
-            Run bws draw signal icon clip with ctx, (px plus 28), (rowy plus 17), bars, cx0, cy0, cx1, cy1
+            Run bws draw signal icon clip with ctx, (px plus 28), (rowy plus 21), bars, cx0, cy0, cx1, cy1
             Set auth to result of mem read u64 with (rec plus 56)
             Set locked to 0
             If auth is 2
                 Set locked to 1
             End if
-            Run bws draw lock icon clip with ctx, (px plus 56), (rowy plus 18), locked, cx0, cy0, cx1, cy1
+            Run bws draw lock icon clip with ctx, (px plus 56), (rowy plus 22), locked, cx0, cy0, cx1, cy1
             # SSID + Security subtitle
             Set tx1 to result of bui comp min2 with ((px plus 16 plus roww minus 92), cx1)
-            Set d6 to result of bws draw ssid clip with (ctx, (px plus 78), (rowy plus 7), 1, rec, (result of bwm col with (0)), cx0, cy0, tx1, cy1)
+            Set d6 to result of bws draw ssid clip with (ctx, (px plus 78), (rowy plus 5), 1, rec, (result of bwm col with (0)), cx0, cy0, tx1, cy1)
             Set sec txt to "Open network"
             If auth is 2
                 Set sec txt to "WPA2 Personal"
             Otherwise if auth is not 1
                 Set sec txt to "Unsupported security"
             End if
-            Set d7 to result of bui draw str clip with (ctx, (px plus 78), (rowy plus 29), 0, sec txt, (result of bwm col with (2)), cx0, cy0, tx1, cy1)
+            Set d7 to result of bui draw str clip with (ctx, (px plus 78), (rowy plus 33), 0, sec txt, (result of bwm col with (1)), cx0, cy0, tx1, cy1)
             # Right action hint
             Set btxt to "Connect"
             Set bcol to result of bwm col with (9)
@@ -464,13 +467,13 @@ Define bws settings wifi draw with ctx as whole number and px as whole number an
                 Set bcol to result of bwm col with (2)
             End if
             Set bw to result of bui measure str with (0, btxt)
-            Set d8 to result of bui draw str clip with (ctx, (px plus 16 plus roww minus bw minus 14), (rowy plus 17), 0, btxt, bcol, cx0, cy0, rx1, cy1)
+            Set d8 to result of bui draw str clip with (ctx, (px plus 16 plus roww minus bw minus 14), (rowy plus 20), 0, btxt, bcol, cx0, cy0, rx1, cy1)
         End if
         Increase i by 1
     End while
 
     If need scroll is 1
-        Run bui comp scrollbar with ctx, (px plus pw minus 22), ry, (vis multiplied by 56 minus 6), (scount multiplied by 56), (vis multiplied by 56), (firstrow multiplied by 56), cx0, cy0, cx1, cy1
+        Run bui comp scrollbar with ctx, (px plus pw minus 22), ry, (vis multiplied by 64 minus 6), (scount multiplied by 64), (vis multiplied by 64), (firstrow multiplied by 64), cx0, cy0, cx1, cy1
     End if
 End definition
 
@@ -495,7 +498,7 @@ Define bws settings wifi click with px as whole number and pw as whole number an
     If rx is at least (px plus pw minus 134) and rx is below (px plus pw minus 16) and ry is at least (cy plus 10) and ry is below (cy plus 44)
         If (wstage is 6 or wstage is 5 or sst is 3 or sst is 4) and sc is not 1 and sc is not 2
             Set ign to result of ui wifi refresh request with (us)
-            Run mem write u64 with (st plus 240), 2
+            Run mem write u64 with (appbase plus 806904), 2
             Return 1
         End if
         Return 0
@@ -507,7 +510,7 @@ Define bws settings wifi click with px as whole number and pw as whole number an
         If rx is at least (px plus 18) and rx is below (px plus 150) and ry is at least (cy plus 176) and ry is below (cy plus 212)
             Set sres to result of ui wifi submit with (us, scan st)
             If sres is 3
-                Run mem write u64 with (st plus 240), 3
+                Run mem write u64 with (appbase plus 806904), 3
             End if
             Return 1
         End if
@@ -523,7 +526,7 @@ Define bws settings wifi click with px as whole number and pw as whole number an
         If rx is at least (px plus 18) and rx is below (px plus 192) and ry is at least (cy plus 164) and ry is below (cy plus 200)
             Set sres to result of ui wifi submit with (us, scan st)
             If sres is 3
-                Run mem write u64 with (st plus 240), 3
+                Run mem write u64 with (appbase plus 806904), 3
             End if
             Return 1
         End if
@@ -570,9 +573,9 @@ Define bws settings wifi click with px as whole number and pw as whole number an
 
     # Network rows
     If scount is greater than 0 and rx is at least (px plus 16) and rx is below (px plus pw minus 26) and ry is at least (cy plus 54)
-        Set ridx to result of idiv with (ry minus (cy plus 54), 56)
-        Set rmod to (ry minus (cy plus 54)) minus ridx multiplied by 56
-        If ridx is at least 0 and ridx is below vis and rmod is below 50 and (firstrow plus ridx) is below scount
+        Set ridx to result of idiv with (ry minus (cy plus 54), 64)
+        Set rmod to (ry minus (cy plus 54)) minus ridx multiplied by 64
+        If ridx is at least 0 and ridx is below vis and rmod is below 58 and (firstrow plus ridx) is below scount
             Set sel to result of ui wifi select with (us, scan st, (firstrow plus ridx), (result of pi timer us))
             Return 1
         End if
@@ -592,7 +595,7 @@ Define bws settings wifi key with ch as whole number returning whole number
     If mode is 1 or mode is 3
         Set res to result of ui wifi key with (us, scan st, ch, 1, (result of pi timer us))
         If res is 3
-            Run mem write u64 with (st plus 240), 3
+            Run mem write u64 with (appbase plus 806904), 3
             Return 1
         End if
         If res is not 0
@@ -609,8 +612,8 @@ Define bws settings sound draw with ctx as whole number and px as whole number a
     Set arm mem to result of mem read u64 with (st plus 224)
     Set rx1 to result of bui comp min2 with ((px plus pw minus 16), cx1)
 
-    Set d0 to result of bui draw str clip with (ctx, px, (y plus 16), 3, "Sound", (result of bwm col with (0)), cx0, cy0, rx1, cy1)
-    Set d1 to result of bui draw str clip with (ctx, px, (y plus 46), 0, "Test HDMI 0 sound output on your connected display.", (result of bwm col with (2)), cx0, cy0, rx1, cy1)
+    Set d0 to result of bui draw str clip with (ctx, px, (y plus 10), 3, "Sound", (result of bwm col with (0)), cx0, cy0, rx1, cy1)
+    Set d1 to result of bui draw str clip with (ctx, px, (y plus 49), 0, "Test HDMI 0 sound output on your connected display.", (result of bwm col with (1)), cx0, cy0, rx1, cy1)
 
     Run bui comp card with ctx, px, (y plus 76), pw, 188, "HDMI 0 Output", cx0, cy0, cx1, cy1
     Set ast to result of pi audio status with (arm mem)
@@ -808,8 +811,8 @@ Define bws settings diag draw with ctx as whole number and px as whole number an
     Otherwise if clms is 0 minus 1
         Set clmtxt to "FAIL"
     End if
-    Set nx to result of bui draw str clip with (ctx, nx, ry, 6, "CLM:", c1, cx0, cy0, rx1, cy1)
-    Set nx to result of bui draw str clip with (ctx, (nx plus 3), ry, 6, clmtxt, cok, cx0, cy0, rx1, cy1)
+    Set nx to result of bui draw str clip with (ctx, nx, ry, (result of bwm font face with (0)), "CLM:", c1, cx0, cy0, rx1, cy1)
+    Set nx to result of bui draw str clip with (ctx, (nx plus 3), ry, (result of bwm font face with (0)), clmtxt, cok, cx0, cy0, rx1, cy1)
     Set cpack to result of mem read u64 with (diag plus 176)
     Set cstr to "--"
     If cpack is 12336
@@ -821,10 +824,10 @@ Define bws settings diag draw with ctx as whole number and px as whole number an
     Otherwise if cpack is not 0
         Set cstr to "SET"
     End if
-    Set nx to result of bui draw str clip with (ctx, (nx plus 12), ry, 6, "CC:", c1, cx0, cy0, rx1, cy1)
-    Set nx to result of bui draw str clip with (ctx, (nx plus 3), ry, 6, cstr, cok, cx0, cy0, rx1, cy1)
-    Set nx to result of bui draw str clip with (ctx, nx, ry, 6, "/", c2, cx0, cy0, rx1, cy1)
-    Set nx to result of bui draw dec clip with (ctx, nx, ry, 6, (result of mem read u64 with (diag plus 184)), c0, cx0, cy0, rx1, cy1)
+    Set nx to result of bui draw str clip with (ctx, (nx plus 12), ry, (result of bwm font face with (0)), "CC:", c1, cx0, cy0, rx1, cy1)
+    Set nx to result of bui draw str clip with (ctx, (nx plus 3), ry, (result of bwm font face with (0)), cstr, cok, cx0, cy0, rx1, cy1)
+    Set nx to result of bui draw str clip with (ctx, nx, ry, (result of bwm font face with (0)), "/", c2, cx0, cy0, rx1, cy1)
+    Set nx to result of bui draw dec clip with (ctx, nx, ry, (result of bwm font face with (0)), (result of mem read u64 with (diag plus 184)), c0, cx0, cy0, rx1, cy1)
     Set nx to result of bws diag field with (ctx, (nx plus 12), ry, "Cmd:", (result of mem read u64 with (diag plus 16)), c1, c0, cx0, cy0, rx1, cy1)
     Set nx to result of bws diag field with (ctx, nx, ry, "rc:", (result of mem read u64 with (diag plus 0)), c1, cwarn, cx0, cy0, rx1, cy1)
     # Row 3
@@ -848,7 +851,7 @@ Define bws settings diag draw with ctx as whole number and px as whole number an
     Increase ry by 26
     Set fcode to result of mem read u64 with (diag plus 272)
     Set nx to result of bws diag field with (ctx, lx, ry, "Fail:", fcode, cacc, cwarn, cx0, cy0, rx1, cy1)
-    Set nx to result of bui draw str clip with (ctx, (nx minus 6), ry, 6, (result of bws wifi fail label with (fcode)), cwarn, cx0, cy0, rx1, cy1)
+    Set nx to result of bui draw str clip with (ctx, (nx minus 6), ry, (result of bwm font face with (0)), (result of bws wifi fail label with (fcode)), cwarn, cx0, cy0, rx1, cy1)
     Set nx to result of bws diag field with (ctx, (nx plus 12), ry, "Exp:", (result of mem read u64 with (diag plus 280)), c1, c0, cx0, cy0, rx1, cy1)
     Set nx to result of bws diag field with (ctx, nx, ry, "Got:", (result of mem read u64 with (diag plus 288)), c1, c0, cx0, cy0, rx1, cy1)
     Set nx to result of bws diag field with (ctx, nx, ry, "Ms:", (result of mem read u64 with (diag plus 264)), c1, c0, cx0, cy0, rx1, cy1)
@@ -857,7 +860,10 @@ Define bws settings diag draw with ctx as whole number and px as whole number an
     Set y2 to y1 plus 194
     Run bui comp card with ctx, px, y2, pw, 184, "HDMI 0 Audio & Timing", cx0, cy0, cx1, cy1
     Set ast to result of pi audio status with (arm mem)
-    Set dcode to result of mem read u32 with (17825972)
+    Set dcode to result of mem read u32 with (17825952)
+    If dcode is 0 and result of mem read u32 with (17826008) is not 0
+        Set dcode to result of mem read u32 with (17826008)
+    End if
     Set src to result of mem read u32 with (17826012)
     Set srctxt to "none"
     If src is 1
@@ -868,41 +874,47 @@ Define bws settings diag draw with ctx as whole number and px as whole number an
     Set ry to y2 plus 40
     # Row 1: Status + Detail code + label
     Set nx to result of bws diag field with (ctx, lx, ry, "Status:", ast, cacc, c0, cx0, cy0, rx1, cy1)
-    Set nx to result of bui draw str clip with (ctx, nx, ry, 6, "Detail: D", c1, cx0, cy0, rx1, cy1)
-    Set nx to result of bui draw dec clip with (ctx, nx, ry, 6, dcode, cwarn, cx0, cy0, rx1, cy1)
-    Set nx to result of bui draw str clip with (ctx, (nx plus 10), ry, 6, (result of bws hdmi detail label with (dcode)), c2, cx0, cy0, rx1, cy1)
+    Set nx to result of bui draw str clip with (ctx, nx, ry, (result of bwm font face with (0)), "Detail: D", c1, cx0, cy0, rx1, cy1)
+    Set nx to result of bui draw dec clip with (ctx, nx, ry, (result of bwm font face with (0)), dcode, cwarn, cx0, cy0, rx1, cy1)
+    Set nx to result of bui draw str clip with (ctx, (nx plus 10), ry, (result of bwm font face with (0)), (result of bws hdmi detail label with (dcode)), c2, cx0, cy0, rx1, cy1)
     # Row 2: Timing source + clocks
     Increase ry by 26
-    Set nx to result of bui draw str clip with (ctx, lx, ry, 6, "Src:", cacc, cx0, cy0, rx1, cy1)
-    Set nx to result of bui draw str clip with (ctx, (nx plus 3), ry, 6, srctxt, cok, cx0, cy0, rx1, cy1)
+    Set nx to result of bui draw str clip with (ctx, lx, ry, (result of bwm font face with (0)), "Src:", cacc, cx0, cy0, rx1, cy1)
+    Set nx to result of bui draw str clip with (ctx, (nx plus 3), ry, (result of bwm font face with (0)), srctxt, cok, cx0, cy0, rx1, cy1)
     Set nx to result of bws diag field with (ctx, (nx plus 12), ry, "kHz:", (result of mem read u32 with (17825968)), c1, c0, cx0, cy0, rx1, cy1)
     Set nx to result of bws diag field with (ctx, nx, ry, "FW:", (result of mem read u32 with (17826016)), c1, c0, cx0, cy0, rx1, cy1)
     Set nx to result of bws diag field with (ctx, nx, ry, "PHY:", (result of mem read u32 with (17826020)), c1, c0, cx0, cy0, rx1, cy1)
-    Set nx to result of bws diag field with (ctx, nx, ry, "BVB:", (result of mem read u32 with (17825980)), c1, c0, cx0, cy0, rx1, cy1)
-    Set nx to result of bws diag field with (ctx, nx, ry, "C14:", (result of mem read u32 with (17825984)), c1, c0, cx0, cy0, rx1, cy1)
+    Set nx to result of bws diag field with (ctx, nx, ry, "BVB:", (result of mem read u32 with (17825992)), c1, c0, cx0, cy0, rx1, cy1)
+    Set nx to result of bws diag field with (ctx, nx, ry, "C14:", (result of mem read u32 with (17825988)), c1, c0, cx0, cy0, rx1, cy1)
     # Row 3: Firmware displays & timing flags
     Increase ry by 26
-    Set nx to result of bws diag field with (ctx, lx, ry, "Disp:", (result of mem read u32 with (17825952)), cacc, c0, cx0, cy0, rx1, cy1)
-    Set nx to result of bws diag field with (ctx, nx, ry, "HDMI0:", (result of mem read u32 with (17825956)), c1, c0, cx0, cy0, rx1, cy1)
-    Set nx to result of bws diag field with (ctx, nx, ry, "LastID:", (result of mem read u32 with (17825960)), c1, c0, cx0, cy0, rx1, cy1)
-    Set nx to result of bws diag field with (ctx, nx, ry, "Byte:", (result of mem read u32 with (17825964)), c1, c0, cx0, cy0, rx1, cy1)
-    Set nx to result of bws diag field with (ctx, nx, ry, "Flags:", (result of mem read u32 with (17825976)), c1, c0, cx0, cy0, rx1, cy1)
+    Set nx to result of bws diag field with (ctx, lx, ry, "Disp:", (result of mem read u32 with (17825956)), cacc, c0, cx0, cy0, rx1, cy1)
+    Set hdmi idx to result of mem read u32 with (17825960)
+    If hdmi idx is 4294967295
+        Set nx to result of bui draw str clip with (ctx, nx, ry, (result of bwm font face with (0)), "HDMI0: none", c1, cx0, cy0, rx1, cy1)
+        Increase nx by 12
+    Otherwise
+        Set nx to result of bws diag field with (ctx, nx, ry, "HDMI0:", hdmi idx, c1, c0, cx0, cy0, rx1, cy1)
+    End if
+    Set nx to result of bws diag field with (ctx, nx, ry, "LastID:", (result of mem read u32 with (17825964)), c1, c0, cx0, cy0, rx1, cy1)
+    Set nx to result of bws diag field with (ctx, nx, ry, "Byte:", (result of mem read u32 with (17825976)), c1, c0, cx0, cy0, rx1, cy1)
+    Set nx to result of bws diag field with (ctx, nx, ry, "Flags:", (result of mem read u32 with (17825972)), c1, c0, cx0, cy0, rx1, cy1)
     # Row 4: BCM2711 PHY / RM & Active Mode
     Increase ry by 26
     Set nx to result of bws diag field with (ctx, lx, ry, "RM:", (result of mem read u32 with (17826024)), cacc, c0, cx0, cy0, rx1, cy1)
-    Set nx to result of bws diag field with (ctx, nx, ry, "Div:", (result of mem read u32 with (17826028)), c1, c0, cx0, cy0, rx1, cy1)
+    Set nx to result of bws diag field with (ctx, nx, ry, "Div:", (result of band with ((result of bshr with ((result of mem read u32 with (17826028)), 8)), 255)), c1, c0, cx0, cy0, rx1, cy1)
     Set nx to result of bws diag field with (ctx, nx, ry, "Sched:", (result of mem read u32 with (17826032)), c1, c0, cx0, cy0, rx1, cy1)
     Set modew to result of bshr with ((result of mem read u32 with (17826036)), 16)
     Set modeh to result of band with ((result of mem read u32 with (17826036)), 65535)
-    Set nx to result of bui draw str clip with (ctx, nx, ry, 6, "Mode:", c1, cx0, cy0, rx1, cy1)
-    Set nx to result of bui draw dec clip with (ctx, (nx plus 3), ry, 6, modew, cok, cx0, cy0, rx1, cy1)
-    Set nx to result of bui draw str clip with (ctx, nx, ry, 6, "x", c2, cx0, cy0, rx1, cy1)
-    Set nx to result of bui draw dec clip with (ctx, nx, ry, 6, modeh, cok, cx0, cy0, rx1, cy1)
+    Set nx to result of bui draw str clip with (ctx, nx, ry, (result of bwm font face with (0)), "Mode:", c1, cx0, cy0, rx1, cy1)
+    Set nx to result of bui draw dec clip with (ctx, (nx plus 3), ry, (result of bwm font face with (0)), modew, cok, cx0, cy0, rx1, cy1)
+    Set nx to result of bui draw str clip with (ctx, nx, ry, (result of bwm font face with (0)), "x", c2, cx0, cy0, rx1, cy1)
+    Set nx to result of bui draw dec clip with (ctx, nx, ry, (result of bwm font face with (0)), modeh, cok, cx0, cy0, rx1, cy1)
     Set nx to result of bws diag field with (ctx, (nx plus 12), ry, "mHz:", (result of mem read u32 with (17826040)), c1, c0, cx0, cy0, rx1, cy1)
     # Row 5: Mailbox tag/reply
     Increase ry by 26
-    Set nx to result of bws diag field with (ctx, lx, ry, "Tag:", (result of mem read u32 with (17825988)), cacc, c0, cx0, cy0, rx1, cy1)
-    Set nx to result of bws diag field with (ctx, nx, ry, "Reply:", (result of mem read u32 with (17825992)), c1, c0, cx0, cy0, rx1, cy1)
+    Set nx to result of bws diag field with (ctx, lx, ry, "Tag:", (result of mem read u32 with (17826004)), cacc, c0, cx0, cy0, rx1, cy1)
+    Set nx to result of bws diag field with (ctx, nx, ry, "Reply:", (result of mem read u32 with (17825980)), c1, c0, cx0, cy0, rx1, cy1)
     Set nx to result of bws diag field with (ctx, nx, ry, "A:", (result of mem read u32 with (17825996)), c1, c0, cx0, cy0, rx1, cy1)
     Set nx to result of bws diag field with (ctx, nx, ry, "B:", (result of mem read u32 with (17826000)), c1, c0, cx0, cy0, rx1, cy1)
 
