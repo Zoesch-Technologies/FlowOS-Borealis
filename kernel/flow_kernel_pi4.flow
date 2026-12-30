@@ -534,9 +534,23 @@ Define kernel main
             Run uart putln with "[FLOW-PI4] USB_CONTROLLER_UNVERIFIED"
         End if
     End if
+    Set bwm ok to 0
     If fb ok is 1
         Run pi boot stage with "Loading your FlowOS desktop"
-        Run ui routed screen with gfx ctx, 0, appbase, wifi work, arm mem, board rev, pqc ok
+        If app ok is 1 and result of bui assets ready is 1
+            Set bwall to result of bwm prep wallpaper with (gfx ctx)
+            If result of bwm init with ((result of mem read u64 with (gfx ctx plus 16)), (result of mem read u64 with (gfx ctx plus 24)), bwall, arm mem) is 1
+                Run bwm attach services with wifi st, eth st, appbase, arm mem, board rev
+                Set bwm ok to 1
+                Set bdf to result of bwm render frame with (gfx ctx, 0)
+                Run uart puts with "[FLOW-PI4] BOREALIS_WM_READY frame_us="
+                Run uart put dec with (result of mem read u64 with ((result of bwm base) plus 152))
+                Run uart putln with ""
+            End if
+        End if
+        If bwm ok is 0
+            Run ui routed screen with gfx ctx, 0, appbase, wifi work, arm mem, board rev, pqc ok
+        End if
         Run mem write u64 with (bss plus 29000), 0
         Run uart putln with "[FLOW-PI4] DESKTOP_RENDERED_OK"
         Run mem write u64 with mstate, (result of idiv with ((result of mem read u64 with (gfx ctx plus 16)), 2))
@@ -553,6 +567,17 @@ Define kernel main
         Set ch to uart ch
         Set mouseflags to 0
         Set requested view to 0 minus 1
+        If uart ch is 27 and cur view is 0 and bwm ok is 1 and fb ok is 1
+            Set escres to result of bwm uart decode esc with (gfx ctx, mstate)
+            If escres is 0
+                Set ch to 0
+            Otherwise if escres is greater than 1000
+                Set requested view to escres minus 1000
+                Set ch to 0
+            Otherwise
+                Set ch to escres
+            End if
+        End if
         Set app changed to 0
         Set focus dirty to 0
         Set shutdown req to 0
@@ -646,7 +671,13 @@ Define kernel main
                 Set mx to result of mem read u64 with (mstate)
                 Set my to result of mem read u64 with (mstate plus 8)
                 Set buttons to result of mem read u64 with (mstate plus 16)
-                If result of band with (buttons, 1) is 1 and result of band with (oldbuttons, 1) is 0
+                If cur view is 0 and bwm ok is 1
+                    Run ui cursor hide with gfx ctx, cursor st
+                    Set hidleg to result of bwm handle mouse with (gfx ctx, mx, my, buttons)
+                    If hidleg is greater than 0
+                        Set requested view to hidleg
+                    End if
+                Otherwise if result of band with (buttons, 1) is 1 and result of band with (oldbuttons, 1) is 0
                     Set sw to result of mem read u64 with (gfx ctx plus 16)
                     Set sh to result of mem read u64 with (gfx ctx plus 24)
                     If app ok is 1 and (cur view is 0 or cur view is 17) and result of mem read u64 with (focus st) is not 0
@@ -714,6 +745,15 @@ Define kernel main
                     End if
                 End if
                 Set oldbuttons to buttons
+            End if
+        End if
+        If ch is not 0 and shutdown req is 0 and cur view is 0 and bwm ok is 1 and fb ok is 1
+            Set kret to result of bwm handle key with (gfx ctx, ch)
+            If kret is greater than 0
+                Set requested view to kret
+                Set ch to 0
+            Otherwise if kret is 0
+                Set ch to 0
             End if
         End if
         If cur view is 19 and (ch is 13 or ch is 10)
@@ -916,7 +956,12 @@ Define kernel main
                 Set win t1 to result of pi timer us
                 Set win tbuf to bss plus 31232
                 Run mem write u64 with (win tbuf plus 32), 0
-                Run ui routed screen with gfx ctx, cur view, appbase, wifi work, arm mem, board rev, pqc ok
+                If cur view is 0 and bwm ok is 1
+                    Run bwm damage full
+                    Set dsw to result of bwm render frame with (gfx ctx, 0)
+                Otherwise
+                    Run ui routed screen with gfx ctx, cur view, appbase, wifi work, arm mem, board rev, pqc ok
+                End if
                 Set win t2 to result of pi timer us
                 Set win prep to 0
                 If win t1 is greater than win t0

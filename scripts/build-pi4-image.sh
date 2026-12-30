@@ -115,6 +115,8 @@ cat \
     kernel/ui_marketplace_pi4.flow \
     kernel/borealis_scheduler.flow \
     kernel/borealis_assets_pi4.flow \
+    kernel/borealis_wm_pi4.flow \
+    kernel/borealis_apps_pi4.flow \
     kernel/mmu_mode_cached.flow \
     kernel/flow_kernel_pi4.flow \
     > build/pi4/kernel_pi4_all.flow

@@ -956,3 +956,420 @@ Define bwm render frame with ctx as whole number and dragf as whole number retur
     Run mem write u64 with (st plus 176), ((result of mem read u64 with (st plus 176)) plus 1)
     Return 1
 End definition
+
+# --- Wallpaper Native-Order Prep & Real Mouse / Keyboard Input Routing ---
+
+Define bwm prep wallpaper with ctx as whole number returning whole number
+    Set sw to result of mem read u64 with (ctx plus 16)
+    Set sh to result of mem read u64 with (ctx plus 24)
+    If sw is below 640 or sw is greater than 1920 or sh is below 480 or sh is greater than 1080
+        Return 0
+    End if
+    Set rawbuf to 100663296
+    Set natbuf to 83886080
+    If result of pi astral wallpaper with (rawbuf, sw, sh) is 0
+        Return 0
+    End if
+    Set pord to result of mem read u64 with (ctx plus 56)
+    Set rowbytes to sw multiplied by 4
+    Set py to 0
+    While py is below sh
+        Set sp to rawbuf plus py multiplied by rowbytes
+        Set dp to natbuf plus py multiplied by rowbytes
+        Run arm gfx convert span with sp, dp, sw, pord
+        Increase py by 1
+    End while
+    Return natbuf
+End definition
+
+Define bwm attach services with wifi st as whole number and eth st as whole number and appbase as whole number and arm mem as whole number and board rev as whole number
+    Set st to result of bwm base
+    Run mem write u64 with (st plus 200), wifi st
+    Run mem write u64 with (st plus 208), eth st
+    Run mem write u64 with (st plus 216), appbase
+    Run mem write u64 with (st plus 224), arm mem
+    Run mem write u64 with (st plus 232), board rev
+End definition
+
+Define bwm default x with appid as whole number and sw as whole number returning whole number
+    Set off to 0
+    If appid is 1
+        Set off to 0
+    Otherwise if appid is 3
+        Set off to 120
+    Otherwise if appid is 4
+        Set off to 240
+    Otherwise if appid is 2
+        Set off to 340
+    End if
+    Set x to 110 plus off
+    If x plus 620 is greater than sw
+        Set x to 40
+    End if
+    Return x
+End definition
+
+Define bwm default y with appid as whole number returning whole number
+    If appid is 1
+        Return 72
+    Otherwise if appid is 3
+        Return 118
+    Otherwise if appid is 4
+        Return 164
+    End if
+    Return 140
+End definition
+
+Define bwm default w with appid as whole number and sw as whole number returning whole number
+    Set w to 880
+    If appid is 3
+        Set w to 680
+    Otherwise if appid is 4
+        Set w to 660
+    Otherwise if appid is 2
+        Set w to 440
+    End if
+    If w is greater than sw minus 80
+        Set w to sw minus 80
+    End if
+    Return w
+End definition
+
+Define bwm default h with appid as whole number and sh as whole number returning whole number
+    Set h to 580
+    If appid is 3
+        Set h to 480
+    Otherwise if appid is 4
+        Set h to 440
+    Otherwise if appid is 2
+        Set h to 460
+    End if
+    If h is greater than sh minus 150
+        Set h to sh minus 150
+    End if
+    Return h
+End definition
+
+Define bwm launch focus app with appid as whole number returning whole number
+    # Returns 0 if handled as windowed app, or appid (>0) if legacy full-screen path needed.
+    If result of bwm windowed app with (appid) is 0
+        Return appid
+    End if
+    Set ex to result of bwm find app slot with (appid)
+    If ex is not 0
+        Run bwm focus with ex
+        Return 0
+    End if
+    Set st to result of bwm base
+    Set sw to result of mem read u64 with (st plus 8)
+    Set sh to result of mem read u64 with (st plus 16)
+    Set dx to result of bwm default x with (appid, sw)
+    Set dy to result of bwm default y with (appid)
+    Set dw to result of bwm default w with (appid, sw)
+    Set dh to result of bwm default h with (appid, sh)
+    Set slot to result of bwm open window with (appid, dx, dy, dw, dh)
+    If slot is 0
+        Run uart putln with "[FLOW-PI4] BWM_WINDOW_LIMIT_REACHED"
+    End if
+    Return 0
+End definition
+
+# Route real pointer events (USB HID or UART SGR mouse) to WM and focused/hovered window.
+# Returns >0 appid if user clicked a non-windowed legacy app in the tray, else 0.
+Define bwm handle mouse with ctx as whole number and mx as whole number and my as whole number and buttons as whole number returning whole number
+    Set st to result of bwm base
+    If result of mem read u64 with (st) is 0
+        Return 0
+    End if
+    Set prev to result of mem read u64 with (st plus 240)
+    Run mem write u64 with (st plus 240), buttons
+    Set down to result of band with (buttons, 1)
+    Set pdown to result of band with (prev, 1)
+
+    # Active drag or resize
+    If result of mem read u64 with (st plus 48) is not 0
+        If down is 1
+            Set moved to result of bwm step drag with (mx, my)
+            If moved is 1
+                Set d0 to result of bwm render frame with (ctx, 1)
+            End if
+            Return 0
+        Otherwise
+            Run bwm finish drag
+            Return 0
+        End if
+    End if
+
+    # Hover feedback on caption buttons
+    Set hslot to result of bwm hit test window with (mx, my)
+    Set hbtn to 0
+    If hslot is not 0
+        Set hbtn to result of bwm hit caption btn with (hslot, mx, my)
+    End if
+    Set oldhs to result of mem read u64 with (st plus 120)
+    Set oldhb to result of mem read u64 with (st plus 128)
+    If hslot is not oldhs or hbtn is not oldhb
+        Run mem write u64 with (st plus 120), hslot
+        Run mem write u64 with (st plus 128), hbtn
+        If oldhs is not 0
+            Run bwm damage window with oldhs
+        End if
+        If hslot is not 0 and hslot is not oldhs
+            Run bwm damage window with hslot
+        End if
+        Set d1 to result of bwm render frame with (ctx, 0)
+    End if
+
+    # Press edge (mouse button 1 just pressed)
+    If down is 1 and pdown is 0
+        # 1. Check floating bottom tray first (always accessible)
+        Set tapp to result of bwm hit tray with (mx, my)
+        If tapp is not 0
+            Set leg to result of bwm launch focus app with (tapp)
+            If leg is 0
+                Set d2 to result of bwm render frame with (ctx, 0)
+            End if
+            Return leg
+        End if
+
+        # 2. Check topmost visible window under pointer
+        Set hit to result of bwm hit test window with (mx, my)
+        If hit is not 0
+            Run bwm focus with hit
+            # Caption buttons take priority
+            Set cbtn to result of bwm hit caption btn with (hit, mx, my)
+            If cbtn is 1
+                Run bwm minimize with hit
+                Set d3 to result of bwm render frame with (ctx, 0)
+                Return 0
+            Otherwise if cbtn is 2
+                Run bwm toggle maximize with hit
+                Set d4 to result of bwm render frame with (ctx, 0)
+                Return 0
+            Otherwise if cbtn is 3
+                Run bwm close with hit
+                Set d5 to result of bwm render frame with (ctx, 0)
+                Return 0
+            End if
+            # Edge/corner resize
+            Set emask to result of bwm hit resize edges with (hit, mx, my)
+            If emask is not 0
+                Run bwm begin drag with hit, 2, emask, mx, my
+                Set d6 to result of bwm render frame with (ctx, 0)
+                Return 0
+            End if
+            # Title bar drag
+            Set wp to result of bwm slot ptr with (hit)
+            Set wy to result of mem read u64 with (wp plus 40)
+            If my is at least wy and my is below (wy plus result of bwm titlebar h)
+                If result of mem read u64 with (wp plus 24) is not 3
+                    Run bwm begin drag with hit, 1, 0, mx, my
+                End if
+                Set d7 to result of bwm render frame with (ctx, 0)
+                Return 0
+            End if
+            # Client area click routed ONLY to the focused window
+            Set wx to result of mem read u64 with (wp plus 32)
+            Set ww to result of mem read u64 with (wp plus 48)
+            Set wh to result of mem read u64 with (wp plus 56)
+            Set th to result of bwm titlebar h
+            Set appid to result of mem read u64 with (wp plus 16)
+            Set changed to result of bwm app click with (hit, appid, (mx minus wx minus 1), (my minus wy minus th), (ww minus 2), (wh minus th minus 1))
+            If changed is 1
+                Run bwm damage window with hit
+            End if
+            Set d8 to result of bwm render frame with (ctx, 0)
+            Return 0
+        End if
+
+        # 3. Clicked empty desktop: unfocus active window
+        Run bwm focus with 0
+        Set d9 to result of bwm render frame with (ctx, 0)
+    End if
+    Return 0
+End definition
+
+# Route keyboard input ONLY to WM shortcuts or the focused window.
+# Returns >0 appid for legacy full-screen launch, 0 if handled, -1 if unhandled.
+Define bwm handle key with ctx as whole number and ch as whole number returning whole number
+    Set st to result of bwm base
+    If result of mem read u64 with (st) is 0
+        Return 0 minus 1
+    End if
+    Set foc to result of mem read u64 with (st plus 32)
+    # Global WM keyboard shortcuts:
+    #   Ctrl+W (23) -> close focused window
+    #   Alt+Tab (sent as 240 by ESC-Tab parser) -> cycle focus
+    #   Alt+M (241) -> minimize focused window
+    #   Alt+X (242) -> toggle maximize focused window
+    If ch is 23 and foc is not 0
+        Run bwm close with foc
+        Set d0 to result of bwm render frame with (ctx, 0)
+        Return 0
+    End if
+    If ch is 240
+        Run bwm cycle focus
+        Set d1 to result of bwm render frame with (ctx, 0)
+        Return 0
+    End if
+    If ch is 241 and foc is not 0
+        Run bwm minimize with foc
+        Set d2 to result of bwm render frame with (ctx, 0)
+        Return 0
+    End if
+    If ch is 242 and foc is not 0
+        Run bwm toggle maximize with foc
+        Set d3 to result of bwm render frame with (ctx, 0)
+        Return 0
+    End if
+    # Focused window receives all other keys exclusively
+    If foc is not 0
+        Set wp to result of bwm slot ptr with (foc)
+        Set appid to result of mem read u64 with (wp plus 16)
+        Set changed to result of bwm app key with (foc, appid, ch)
+        If changed is 1
+            Run bwm damage window with foc
+            Set d4 to result of bwm render frame with (ctx, 0)
+        End if
+        Return 0
+    End if
+    # No window focused: convenience launcher keys matching existing desktop shortcuts
+    If ch is 50
+        Set r0 to result of bwm launch focus app with (1)
+        Set d5 to result of bwm render frame with (ctx, 0)
+        Return r0
+    Otherwise if ch is 51
+        Set r1 to result of bwm launch focus app with (2)
+        Set d6 to result of bwm render frame with (ctx, 0)
+        Return r1
+    Otherwise if ch is 52
+        Set r2 to result of bwm launch focus app with (3)
+        Set d7 to result of bwm render frame with (ctx, 0)
+        Return r2
+    Otherwise if ch is 53
+        Set r3 to result of bwm launch focus app with (4)
+        Set d8 to result of bwm render frame with (ctx, 0)
+        Return r3
+    End if
+    Return 0 minus 1
+End definition
+
+Define bwm uart wait ch with timeout us as whole number returning whole number
+    Set t0 to result of pi timer us
+    While 1 is 1
+        Set c to result of uart try getc
+        If c is not 0
+            Return c
+        End if
+        Set now to result of pi timer us
+        If now is greater than t0 plus timeout us
+            Return 0
+        End if
+    End while
+    Return 0
+End definition
+
+# Decode ESC sequences from UART:
+#   ESC Tab -> 240 (Alt+Tab)
+#   ESC m   -> 241 (Alt+M minimize)
+#   ESC x   -> 242 (Alt+X maximize)
+#   ESC [ < btn ; x ; y M/m -> standard SGR mouse routed directly into bwm handle mouse
+# Returns: 0 if mouse handled, 1000+appid if legacy app launched, or key code (27/240/241/242).
+Define bwm uart decode esc with ctx as whole number and mstate as whole number returning whole number
+    Set c1 to result of bwm uart wait ch with (20000)
+    If c1 is 0
+        Return 27
+    End if
+    If c1 is 9
+        Return 240
+    End if
+    If c1 is 109 or c1 is 77
+        Return 241
+    End if
+    If c1 is 120 or c1 is 88
+        Return 242
+    End if
+    If c1 is not 91
+        Return 27
+    End if
+    Set c2 to result of bwm uart wait ch with (20000)
+    If c2 is not 60
+        Return 27
+    End if
+    # Parse btn ; x ; y M/m
+    Set p0 to 0
+    Set p1 to 0
+    Set p2 to 0
+    Set idx to 0
+    Set term to 0
+    Set guard to 0
+    While guard is below 32
+        Set c to result of bwm uart wait ch with (20000)
+        If c is 0
+            Return 0
+        End if
+        If c is 59
+            Increase idx by 1
+        Otherwise if c is 77 or c is 109
+            Set term to c
+            Set guard to 32
+        Otherwise if c is at least 48 and c is at most 57
+            Set d to c minus 48
+            If idx is 0
+                Set p0 to p0 multiplied by 10 plus d
+            Otherwise if idx is 1
+                Set p1 to p1 multiplied by 10 plus d
+            Otherwise if idx is 2
+                Set p2 to p2 multiplied by 10 plus d
+            End if
+        End if
+        Increase guard by 1
+    End while
+    If term is 0
+        Return 0
+    End if
+    # Clamp coordinates to screen
+    Set sw to result of mem read u64 with (ctx plus 16)
+    Set sh to result of mem read u64 with (ctx plus 24)
+    Set mx to p1
+    Set my to p2
+    If mx is below 0
+        Set mx to 0
+    End if
+    If mx is at least sw
+        Set mx to sw minus 1
+    End if
+    If my is below 0
+        Set my to 0
+    End if
+    If my is at least sh
+        Set my to sh minus 1
+    End if
+    # SGR btn: 0=left press, 32=left drag, 35=move (no button), term 'm'=release
+    Set btns to 0
+    If term is 77
+        If p0 is 0 or p0 is 32
+            Set btns to 1
+        End if
+    End if
+    Run mem write u64 with (mstate plus 0), mx
+    Run mem write u64 with (mstate plus 8), my
+    Run mem write u64 with (mstate plus 16), btns
+    Set leg to result of bwm handle mouse with (ctx, mx, my, btns)
+    Set st to result of bwm base
+    Run uart puts with "[FLOW-PI4] BWM_MOUSE mx="
+    Run uart put dec with mx
+    Run uart puts with " my="
+    Run uart put dec with my
+    Run uart puts with " b="
+    Run uart put dec with btns
+    Run uart puts with " frame_us="
+    Run uart put dec with (result of mem read u64 with (st plus 152))
+    Run uart puts with " drag_us="
+    Run uart put dec with (result of mem read u64 with (st plus 160))
+    Run uart putln with ""
+    If leg is greater than 0
+        Return 1000 plus leg
+    End if
+    Return 0
+End definition

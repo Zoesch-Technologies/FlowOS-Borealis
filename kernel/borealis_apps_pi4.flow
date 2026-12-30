@@ -1,0 +1,15 @@
+# FlowOS 2 Borealis Windowed Apps (Step 1 integration baseline; expanded in Step 2)
+
+Define bwm draw app content with ctx as whole number and slot as whole number and appid as whole number and x as whole number and y as whole number and w as whole number and h as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
+    Set title to result of bwm app title with (appid)
+    Set d0 to result of bui draw str clip with (ctx, (x plus 24), (y plus 24), 3, title, 15923199, cx0, cy0, cx1, cy1)
+    Set d1 to result of bui draw str clip with (ctx, (x plus 24), (y plus 64), 1, "FlowOS 2 Borealis window ready", 11913181, cx0, cy0, cx1, cy1)
+End definition
+
+Define bwm app click with slot as whole number and appid as whole number and rx as whole number and ry as whole number and w as whole number and h as whole number returning whole number
+    Return 0
+End definition
+
+Define bwm app key with slot as whole number and appid as whole number and ch as whole number returning whole number
+    Return 0
+End definition
