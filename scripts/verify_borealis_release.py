@@ -538,6 +538,11 @@ def main():
             pending = list(planned)
             completed = {}
             running = {}
+            # Partition expansion has a strict five-second deadline. Run it without
+            # competing suites so host load does not cause a false timeout.
+            partition_suite = next(s for s in pending if s[0] == "partitions")
+            pending.remove(partition_suite)
+            completed["partitions"] = run_suite(partition_suite)
             jobs = max(1, int(os.environ.get("BOREALIS_RELEASE_JOBS", "3")))
             # Start long storage-related suites first.
             priority = {"partitions": 0, "storage": 1, "files_e2e": 2}
