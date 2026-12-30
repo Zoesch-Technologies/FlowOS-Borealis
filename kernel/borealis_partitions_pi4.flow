@@ -243,11 +243,20 @@ Define pi part probe vaultfs free with xst as whole number and start lba as whol
 End definition
 
 # Compute exFAT (P4 My Files) free bytes from Boot Sector + Allocation Bitmap.
+
+# Byte-safe check for "EXFAT   " at offset +3 (avoids unaligned u64 access on AArch64 when MMU is off)
+Define pi part has exfat sig with buf as whole number returning whole number
+    If result of mem read u8 with (buf plus 3) is 69 and result of mem read u8 with (buf plus 4) is 88 and result of mem read u8 with (buf plus 5) is 70 and result of mem read u8 with (buf plus 6) is 65 and result of mem read u8 with (buf plus 7) is 84 and result of mem read u8 with (buf plus 8) is 32 and result of mem read u8 with (buf plus 9) is 32 and result of mem read u8 with (buf plus 10) is 32
+        Return 1
+    End if
+    Return 0
+End definition
+
 Define pi part probe exfat free with xst as whole number and start lba as whole number and secs as whole number and scratch as whole number and outptr as whole number returning whole number
     If result of pi usb disk read sector with (xst, start lba, scratch) is 0
         Return 0
     End if
-    If result of mem read u64 with (scratch plus 3) is not 2314885754712905797 or result of pi usb fat le16 with (scratch plus 510) is not 43605
+    If result of pi part has exfat sig with (scratch) is 0 or result of pi usb fat le16 with (scratch plus 510) is not 43605
         Return 0
     End if
     Set vol len to result of mem read u64 with (scratch plus 72)

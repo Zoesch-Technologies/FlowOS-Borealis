@@ -16,6 +16,9 @@ mkdir -p build/bin build/pi4 build/bootfs
 # Candidate 9 uses firmware with the vendor internal supplicant enabled.
 # FLOW_WIFI_FIRMWARE_DIR=firmware/brcm retains the previous radio variant.
 WIFI_FW="${FLOW_WIFI_FIRMWARE_DIR:-firmware/test-supplicant}"
+BOREALIS_ENABLE_P4_EXPAND="${BOREALIS_ENABLE_P4_EXPAND:-1}"
+EXPAND_MODE_FLOW="kernel/expand_mode_enabled.flow"
+if [ "$BOREALIS_ENABLE_P4_EXPAND" = "0" ]; then EXPAND_MODE_FLOW="kernel/expand_mode_disabled.flow"; fi
 if [ "$WIFI_FW" = firmware/test-supplicant ]; then bash scripts/fetch_supplicant_firmware.sh; fi
 printf '%s\n' "$WIFI_FW" > build/pi4/wifi-firmware-dir.txt
 
@@ -100,6 +103,7 @@ cat \
     kernel/media_render_pi4.flow \
     kernel/media_storage_pi4.flow \
     kernel/borealis_partitions_pi4.flow \
+    "$EXPAND_MODE_FLOW" \
     kernel/borealis_expand_pi4.flow \
     kernel/vault_notes_pi4.flow \
     kernel/ui_cursor_pi4.flow \

@@ -31,6 +31,11 @@ Expansion runs on first start **only** when every check passes; if any check fai
 ### MBR 2 TiB Limit
 Drives larger than 2 TiB (`READ CAPACITY(10) == 0xFFFFFFFF`) are safely capped at `4,294,965,248` sectors (`0xFFFFF800`, the largest 1 MiB-aligned sector count strictly below `2^32`), so all 32-bit MBR and SCSI `READ(10)`/`WRITE(10)` LBAs stay valid without overflow.
 
+### Build Setting, Timeout & Boot Progress
+- **Single build setting:** Controlled by `BOREALIS_ENABLE_P4_EXPAND` in `scripts/build-pi4-image.sh` (selects `kernel/expand_mode_enabled.flow` or `kernel/expand_mode_disabled.flow`; default `1` — enabled because all verification stages pass). Setting `BOREALIS_ENABLE_P4_EXPAND=0` leaves P4 at 32 MiB with zero writes (`expand_reason=11`).
+- **Hard 5-second wall-clock timeout:** `pi borealis expand p4` enforces a 5-second deadline via `pi timer us`. If a drive stalls or stops answering, expansion aborts cleanly (`expand_reason=10`), clears write authorization, and lets desktop boot proceed without hanging.
+- **Visible progress:** Displays `Storage: Preparing My Files partition` on the boot splash before running storage prep/expansion.
+
 ### Crash-Safe Write Order (42 Sector Writes)
 1. **Journal intent**: Write `expansion_state = 1` and target P4 sector count to `P2+16` + `SYNCHRONIZE CACHE(10)`.
 2. **Format P4 exFAT**: Zero stale initial 32 MiB metadata sectors, write FAT, Allocation Bitmap, Up-case Table, Root Directory + 6 empty starter folders, Backup Boot Region (`12..23`) + `SYNC`, then Main Boot Region (`0..11`) + `SYNC`.
