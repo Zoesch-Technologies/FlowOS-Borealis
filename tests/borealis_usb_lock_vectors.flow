@@ -1,0 +1,186 @@
+# USB MSC lock harness. Runs the real usb_msc_pi4.flow, vault_notes_pi4.flow and
+# borealis_block_hw_pi4.flow against a RAM model of the xHCI registers, rings and
+# event ring. Completion events are pre-queued by the host, so success, failure
+# and timeout (no completion event) can be injected at each BOT stage.
+
+Define blk setup with xst as whole number
+    Set st to xst plus 3072
+    Set op to 50331648
+    Set db to 50335744
+    Run k clear mem with op, 8192
+    Run mem write u64 with xst, 1
+    Run mem write u64 with (xst plus 16), op
+    Run mem write u64 with (xst plus 24), 50339840
+    Run mem write u64 with (xst plus 32), db
+    Run mem write u64 with (xst plus 48), 4
+    Run mem write u64 with (xst plus 72), 0
+    Run mem write u64 with (xst plus 80), 1
+    Run mem write u64 with (xst plus 184), 32
+    Run mem write u32 with (op plus 1024), 3
+    Set dc to 50343936
+    Run k clear mem with dc, 1024
+    Run mem write u32 with (dc plus 12), 50331648
+    Run mem write u64 with (xst plus 1024 plus 32 plus 24), dc
+    Run mem write u64 with st, 1
+    Run mem write u64 with (st plus 8), 1
+    Run mem write u64 with (st plus 16), 0
+    Run mem write u64 with (st plus 24), 2
+    Run mem write u64 with (st plus 32), 3
+    Run mem write u64 with (st plus 40), 49283072
+    Run mem write u64 with (st plus 48), 49287168
+    Run k clear mem with 49283072, 1024
+    Run k clear mem with 49287168, 1024
+    Run mem write u64 with (st plus 56), 1
+    Run mem write u64 with (st plus 64), 1
+    Run mem write u64 with (st plus 72), 49291264
+    Run k clear mem with 49291264, 4096
+    Run mem write u64 with (st plus 80), 1
+    Run mem write u64 with (st plus 88), 1
+    Run mem write u64 with (st plus 96), 1000000
+    Run mem write u64 with (st plus 104), 512
+    Run mem write u64 with (st plus 168), 0
+    Run mem write u64 with (st plus 192), 1
+    Run mem write u64 with (st plus 200), 1
+    Run mem write u64 with (st plus 208), 1
+    Run mem write u64 with (st plus 216), 0
+    Run mem write u64 with (st plus 224), 0
+    Run mem write u64 with (st plus 232), 1
+    Run mem write u64 with (st plus 240), 1
+    Set ns to xst plus 2816
+    Run mem write u64 with ns, 1
+    Run mem write u64 with (ns plus 32), 1
+    Run mem write u64 with (ns plus 40), 133121
+    Run mem write u64 with (ns plus 48), 49295360
+    Run mem write u64 with (ns plus 128), 133121
+    Run mem write u64 with (ns plus 136), 133125
+    Run mem write u64 with (xst plus 2752), 1
+    Run mem write u64 with (xst plus 2760), 264208
+    Run mem write u64 with (xst plus 2768), 657408
+    Run mem write u64 with (xst plus 2776), 722944
+End definition
+
+Define blk getc returning whole number
+    While 1 is 1
+        Set c to result of uart try getc
+        If c is greater than 0
+            Return c
+        End if
+    End while
+    Return 0
+End definition
+
+Define blk dec returning whole number
+    Set v to 0
+    Set c to result of blk getc
+    While c is 32 or c is 10 or c is 13
+        Set c to result of blk getc
+    End while
+    While c is at least 48 and c is at most 57
+        Set v to (v multiplied by 10) plus (c minus 48)
+        Set c to result of blk getc
+    End while
+    Return v
+End definition
+
+Define blk report with name as text and r as whole number and xst as whole number
+    Run uart puts with name
+    Run uart putc with 32
+    Run uart put dec with r
+    Run uart puts with " LOCK "
+    Run uart put dec with (result of mem read u64 with (xst plus 2800))
+    Run uart puts with " BLOCKED "
+    Run uart put dec with (result of mem read u64 with (xst plus 3072 plus 168))
+    Run uart putln with ""
+End definition
+
+Define kernel main returning whole number
+    Set xst to 33558528
+    Run k clear mem with xst, 20480
+    Run blk setup with xst
+    Run uart putln with "LK_READY"
+    While 1 is 1
+        Set cmd to result of blk getc
+        While cmd is 32 or cmd is 10 or cmd is 13
+            Set cmd to result of blk getc
+        End while
+        If cmd is 81
+            Run uart putln with "LK_BYE"
+            Return 0
+        Otherwise if cmd is 72
+            Run mem write u64 with (xst plus 2800), 1
+            Run blk report with "HELD", 1, xst
+        Otherwise if cmd is 85
+            Run mem write u64 with (xst plus 2800), 0
+            Run blk report with "FREE", 1, xst
+        Otherwise if cmd is 75
+            Run blk report with "STATE", 1, xst
+        Otherwise if cmd is 78
+            Set lba to result of blk dec
+            Set r to result of pi usb bot note write with (xst, lba, ((result of mem read u64 with (xst plus 3072 plus 72)) plus 1024))
+            Run blk report with "NW", r, xst
+        Otherwise if cmd is 77
+            Set lba to result of blk dec
+            Set r to result of pi usb bot note sync with (xst, lba)
+            Run blk report with "NS", r, xst
+        Otherwise if cmd is 70
+            Set lba to result of blk dec
+            Set r to result of bblk usb write sector with (xst, lba, ((result of mem read u64 with (xst plus 3072 plus 72)) plus 1024))
+            Run blk report with "FW", r, xst
+        Otherwise if cmd is 89
+            Set r to result of bblk usb sync with (xst)
+            Run blk report with "FS", r, xst
+        Otherwise if cmd is 82
+            Set lba to result of blk dec
+            Set r to result of pi usb disk read sector with (xst, lba, ((result of mem read u64 with (xst plus 3072 plus 72)) plus 2048))
+            Run blk report with "RD", r, xst
+        Otherwise if cmd is 69
+            Set lba to result of blk dec
+            Set r to result of pi usb bot expand write with (xst, lba, ((result of mem read u64 with (xst plus 3072 plus 72)) plus 1024))
+            Run blk report with "EW", r, xst
+        Otherwise if cmd is 88
+            Set lba to result of blk dec
+            Set r to result of pi usb bot expand sync with (xst, lba, 1)
+            Run blk report with "ES", r, xst
+        Otherwise if cmd is 84
+            Set eidx to result of blk dec
+            Set cc to result of blk dec
+            Set resid to result of blk dec
+            Set dci to result of blk dec
+            Set sel to result of blk dec
+            Set tidx to result of blk dec
+            Set ring to result of mem read u64 with (xst plus 3072 plus 48)
+            If sel is 1
+                Set ring to result of mem read u64 with (xst plus 3072 plus 40)
+            End if
+            Set ev to xst plus 12288 plus eidx multiplied by 16
+            Run mem write u64 with ev, (ring plus tidx multiplied by 16)
+            Run mem write u32 with (ev plus 8), ((cc multiplied by 16777216) plus resid)
+            Set ctrl to 1 plus 32768 plus (dci multiplied by 65536) plus 16777216
+            Run mem write u32 with (ev plus 12), ctrl
+            Run blk report with "EV", eidx, xst
+        Otherwise if cmd is 87
+            Set tag to result of blk dec
+            Set status to result of blk dec
+            Set residue to result of blk dec
+            Set cp to (result of mem read u64 with (xst plus 3072 plus 72)) plus 64
+            Run mem write u32 with cp, 1396855637
+            Run mem write u32 with (cp plus 4), tag
+            Run mem write u32 with (cp plus 8), residue
+            Run mem write u8 with (cp plus 12), status
+            Run blk report with "CSW", tag, xst
+        Otherwise if cmd is 80
+            Run mem write u64 with (xst plus 72), 0
+            Run mem write u64 with (xst plus 80), 1
+            Run k clear mem with (xst plus 12288), 4096
+            Run mem write u64 with (xst plus 3072 plus 168), 0
+            Run mem write u64 with (xst plus 3072 plus 88), 1
+            Run mem write u64 with (xst plus 3072 plus 56), 1
+            Run mem write u64 with (xst plus 3072 plus 64), 1
+            Run mem write u64 with (xst plus 3072 plus 136), 0
+            Run mem write u64 with (xst plus 2816), 1
+            Run mem write u64 with (xst plus 2816 plus 32), 1
+            Run blk report with "RESET", 1, xst
+        End if
+    End while
+    Return 0
+End definition
