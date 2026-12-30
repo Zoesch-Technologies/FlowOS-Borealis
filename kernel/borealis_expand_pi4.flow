@@ -1,0 +1,804 @@
+# FlowOS 2 Borealis — Crash-Safe First-Boot P4 ("My Files") exFAT Expander
+# Expands P4 from its initial 32 MiB to fill the USB drive (capped safely at MBR's 2 TiB limit, 1 MiB aligned).
+#
+# Strict refusal policy: changes NOTHING unless:
+#   1. Exclusive boot USB drive (no multiple-drive ambiguity or SD conflict)
+#   2. Exact expected Borealis 4-partition MBR (P1 Boot, P2 System, P3 Recovery, P4 My Files last)
+#   3. Valid P2 VaultFS + Notes header AND valid P2+16 FLOWBOREALIS_ID1 block matching running kernel Build ID
+#   4. Matching non-zero MBR disk signature
+#   5. P4 is untouched (exact initial exFAT serial, length, bitmap, 6 empty starter folders, zero user files)
+#      OR expansion_state == 1 (safely resuming an interrupted expansion)
+#   6. Nothing exists beyond initial P4 (LBA 1 zero, trailing sectors zero, end-of-disk / backup GPT zero)
+#
+# Crash-safe write ordering (power cut at any step leaves P1/P2/P3 bootable and expansion finished or repeatable):
+#   Step 1: Mark expansion_state=1 + target_p4 in P2+16, SYNC
+#   Step 2: Write new exFAT filesystem into P4 (zero stale initial metadata, FAT0, Bitmap, Upcase, Root+6 folders,
+#           Backup Boot 12..23 + SYNC, Main Boot 0..11 + SYNC)
+#   Step 3: Update MBR LBA 0 P4 sector count (preserving P1/P2/P3/disk sig) + SYNC
+#   Step 4: Mark expansion_state=2 in P2+16, SYNC
+
+Define pi exp write u16le with p as whole number and v as whole number
+    Run mem write u8 with p, (result of band with (v, 255))
+    Run mem write u8 with (p plus 1), (result of band with (result of bshr with (v, 8), 255))
+End definition
+
+Define pi exp write u32le with p as whole number and v as whole number
+    Run mem write u8 with p, (result of band with (v, 255))
+    Run mem write u8 with (p plus 1), (result of band with (result of bshr with (v, 8), 255))
+    Run mem write u8 with (p plus 2), (result of band with (result of bshr with (v, 16), 255))
+    Run mem write u8 with (p plus 3), (result of band with (result of bshr with (v, 24), 255))
+End definition
+
+Define pi exp exfat csum32 step with c as whole number and b as whole number returning whole number
+    Set rot to result of bor with (result of bshl with (result of band with (c, 1), 31), result of bshr with (c, 1))
+    Return result of band with (rot plus b, 4294967295)
+End definition
+
+Define pi exp exfat csum16 step with c as whole number and b as whole number returning whole number
+    Set rot to result of bor with (result of bshl with (result of band with (c, 1), 15), result of bshr with (c, 1))
+    Return result of band with (rot plus b, 65535)
+End definition
+
+# Build 256-byte ASCII Up-case Table into dst (zeroes remaining 256 bytes of sector) and return its 32-bit checksum.
+Define pi exp build upcase with dst as whole number returning whole number
+    Run k clear mem with dst, 512
+    Set csum to 0
+    Set ch to 0
+    While ch is below 128
+        Set up to ch
+        If ch is at least 97 and ch is at most 122
+            Set up to ch minus 32
+        End if
+        Run pi exp write u16le with (dst plus ch multiplied by 2), up
+        Set csum to result of pi exp exfat csum32 step with (csum, result of band with (up, 255))
+        Set csum to result of pi exp exfat csum32 step with (csum, result of band with (result of bshr with (up, 8), 255))
+        Increase ch by 1
+    End while
+    Return csum
+End definition
+
+# Write a 96-byte exFAT Directory Entry Set (0x85 File + 0xC0 Stream + 0xC1 Name) at dst.
+# name_id: 0=Documents, 1=Pictures, 2=Music, 3=Videos, 4=Downloads, 5=Desktop
+Define pi exp write folder entry with dst as whole number and name id as whole number and clus as whole number and clus bytes as whole number
+    Run k clear mem with dst, 96
+    # Put ASCII name bytes temporarily at dst+66 (UTF-16LE slot in 0xC1 entry)
+    Set nlen to 0
+    If name id is 0
+        # Documents (9)
+        Set nlen to 9
+        Run pi exp write u16le with (dst plus 66), 68
+        Run pi exp write u16le with (dst plus 68), 111
+        Run pi exp write u16le with (dst plus 70), 99
+        Run pi exp write u16le with (dst plus 72), 117
+        Run pi exp write u16le with (dst plus 74), 109
+        Run pi exp write u16le with (dst plus 76), 101
+        Run pi exp write u16le with (dst plus 78), 110
+        Run pi exp write u16le with (dst plus 80), 116
+        Run pi exp write u16le with (dst plus 82), 115
+    Otherwise if name id is 1
+        # Pictures (8)
+        Set nlen to 8
+        Run pi exp write u16le with (dst plus 66), 80
+        Run pi exp write u16le with (dst plus 68), 105
+        Run pi exp write u16le with (dst plus 70), 99
+        Run pi exp write u16le with (dst plus 72), 116
+        Run pi exp write u16le with (dst plus 74), 117
+        Run pi exp write u16le with (dst plus 76), 114
+        Run pi exp write u16le with (dst plus 78), 101
+        Run pi exp write u16le with (dst plus 80), 115
+    Otherwise if name id is 2
+        # Music (5)
+        Set nlen to 5
+        Run pi exp write u16le with (dst plus 66), 77
+        Run pi exp write u16le with (dst plus 68), 117
+        Run pi exp write u16le with (dst plus 70), 115
+        Run pi exp write u16le with (dst plus 72), 105
+        Run pi exp write u16le with (dst plus 74), 99
+    Otherwise if name id is 3
+        # Videos (6)
+        Set nlen to 6
+        Run pi exp write u16le with (dst plus 66), 86
+        Run pi exp write u16le with (dst plus 68), 105
+        Run pi exp write u16le with (dst plus 70), 100
+        Run pi exp write u16le with (dst plus 72), 101
+        Run pi exp write u16le with (dst plus 74), 111
+        Run pi exp write u16le with (dst plus 76), 115
+    Otherwise if name id is 4
+        # Downloads (9)
+        Set nlen to 9
+        Run pi exp write u16le with (dst plus 66), 68
+        Run pi exp write u16le with (dst plus 68), 111
+        Run pi exp write u16le with (dst plus 70), 119
+        Run pi exp write u16le with (dst plus 72), 110
+        Run pi exp write u16le with (dst plus 74), 108
+        Run pi exp write u16le with (dst plus 76), 111
+        Run pi exp write u16le with (dst plus 78), 97
+        Run pi exp write u16le with (dst plus 80), 100
+        Run pi exp write u16le with (dst plus 82), 115
+    Otherwise
+        # Desktop (7)
+        Set nlen to 7
+        Run pi exp write u16le with (dst plus 66), 68
+        Run pi exp write u16le with (dst plus 68), 101
+        Run pi exp write u16le with (dst plus 70), 115
+        Run pi exp write u16le with (dst plus 72), 107
+        Run pi exp write u16le with (dst plus 74), 116
+        Run pi exp write u16le with (dst plus 76), 111
+        Run pi exp write u16le with (dst plus 78), 112
+    End if
+
+    # Compute exFAT NameHash over uppercased UTF-16LE bytes
+    Set nhash to 0
+    Set i to 0
+    While i is below nlen
+        Set ch to result of mem read u8 with (dst plus 66 plus i multiplied by 2)
+        If ch is at least 97 and ch is at most 122
+            Set ch to ch minus 32
+        End if
+        Set nhash to result of pi exp exfat csum16 step with (nhash, ch)
+        Set nhash to result of pi exp exfat csum16 step with (nhash, 0)
+        Increase i by 1
+    End while
+
+    # 0x85 File entry
+    Run mem write u8 with dst, 133
+    Run mem write u8 with (dst plus 1), 2
+    Run pi exp write u16le with (dst plus 4), 16
+    # Timestamp 2026-12-30 12:00:00 = 0x5D9E6000 = 1570660352
+    Run pi exp write u32le with (dst plus 8), 1570660352
+    Run pi exp write u32le with (dst plus 12), 1570660352
+    Run pi exp write u32le with (dst plus 16), 1570660352
+
+    # 0xC0 Stream Extension
+    Run mem write u8 with (dst plus 32), 192
+    Run mem write u8 with (dst plus 33), 3
+    Run mem write u8 with (dst plus 35), nlen
+    Run pi exp write u16le with (dst plus 36), nhash
+    Run mem write u64 with (dst plus 40), clus bytes
+    Run pi exp write u32le with (dst plus 52), clus
+    Run mem write u64 with (dst plus 56), clus bytes
+
+    # 0xC1 File Name header
+    Run mem write u8 with (dst plus 64), 193
+    Run mem write u8 with (dst plus 65), 0
+
+    # EntrySet Checksum over all 96 bytes skipping bytes 2 and 3
+    Set esum to 0
+    Set i to 0
+    While i is below 96
+        If i is not 2 and i is not 3
+            Set esum to result of pi exp exfat csum16 step with (esum, result of mem read u8 with (dst plus i))
+        End if
+        Increase i by 1
+    End while
+    Run pi exp write u16le with (dst plus 2), esum
+End definition
+
+# Verify initial 32 MiB P4 is completely untouched (exact initial exFAT metadata & 6 empty folders).
+Define pi exp p4 untouched with xst as whole number and p4 start as whole number and expected serial as whole number and buf as whole number returning whole number
+    If result of pi usb disk read sector with (xst, p4 start, buf) is 0
+        Return 0
+    End if
+    If result of mem read u64 with (buf plus 3) is not 2314885754712905797 or result of pi usb fat le16 with (buf plus 510) is not 43605
+        Return 0
+    End if
+    If result of mem read u64 with (buf plus 64) is not p4 start or result of mem read u64 with (buf plus 72) is not 65536
+        Return 0
+    End if
+    If result of pi usb fat le32 with (buf plus 80) is not 2048 or result of pi usb fat le32 with (buf plus 88) is not 4096 or result of pi usb fat le32 with (buf plus 96) is not 4 or result of pi usb fat le32 with (buf plus 100) is not expected serial
+        Return 0
+    End if
+    If result of mem read u8 with (buf plus 108) is not 9 or result of mem read u8 with (buf plus 109) is not 6
+        Return 0
+    End if
+
+    # Check Allocation Bitmap (Cluster 2 = p4_start + 4096): only clusters 2..10 allocated (0xFF, 0x01, rest 0)
+    If result of pi usb disk read sector with (xst, p4 start plus 4096, buf) is 0
+        Return 0
+    End if
+    If result of mem read u8 with (buf) is not 255 or result of mem read u8 with (buf plus 1) is not 1
+        Return 0
+    End if
+    Set i to 2
+    While i is below 512
+        If result of mem read u8 with (buf plus i) is not 0
+            Return 0
+        End if
+        Increase i by 1
+    End while
+
+    # Check Root Directory (Cluster 4 = p4_start + 4224, 2 sectors): 0x83, 0x81, 0x82, 6x(0x85,0xC0,0xC1), then 0x00
+    If result of pi usb disk read sector with (xst, p4 start plus 4224, buf) is 0
+        Return 0
+    End if
+    If result of mem read u8 with (buf) is not 131 or result of mem read u8 with (buf plus 1) is not 8 or result of mem read u8 with (buf plus 32) is not 129 or result of mem read u8 with (buf plus 64) is not 130
+        Return 0
+    End if
+    # Entries 3..14 in sector 0 are 4 folders (3,6,9,12) and entry 15 is 0x85 of folder 5
+    If result of mem read u8 with (buf plus 96) is not 133 or result of mem read u8 with (buf plus 192) is not 133 or result of mem read u8 with (buf plus 288) is not 133 or result of mem read u8 with (buf plus 384) is not 133 or result of mem read u8 with (buf plus 480) is not 133
+        Return 0
+    End if
+    If result of pi usb disk read sector with (xst, p4 start plus 4225, buf) is 0
+        Return 0
+    End if
+    # Sector 1: entry 0=0xC0, entry 1=0xC1 (end of folder 5), entries 2..4 = folder 6 (0x85,0xC0,0xC1), entries 5..15 = 0
+    If result of mem read u8 with (buf) is not 192 or result of mem read u8 with (buf plus 32) is not 193 or result of mem read u8 with (buf plus 64) is not 133 or result of mem read u8 with (buf plus 96) is not 192 or result of mem read u8 with (buf plus 128) is not 193
+        Return 0
+    End if
+    Set i to 160
+    While i is below 512
+        If result of mem read u8 with (buf plus i) is not 0
+            Return 0
+        End if
+        Increase i by 1
+    End while
+
+    # Check all 6 starter folder clusters (5..10) are empty (sector 0 all zeros)
+    Set f to 0
+    While f is below 6
+        If result of pi usb disk read sector with (xst, p4 start plus 4096 plus ((3 plus f) multiplied by 64), buf) is 0
+            Return 0
+        End if
+        If result of pi part sector blank with (buf) is 0
+            Return 0
+        End if
+        Increase f by 1
+    End while
+    Return 1
+End definition
+
+# Verify nothing exists beyond initial P4 (no GPT at LBA 1, no trailing data after 722944, no backup GPT at end).
+Define pi exp tail blank with xst as whole number and p4end as whole number and usable last as whole number and buf as whole number returning whole number
+    # Check LBA 1 (GPT header location)
+    If result of pi usb disk read sector with (xst, 1, buf) is 0
+        Return 0
+    End if
+    If result of pi part sector blank with (buf) is 0
+        Return 0
+    End if
+    # Check first 16 sectors immediately beyond initial P4
+    Set i to 0
+    While i is below 16
+        If p4end plus i is at most usable last
+            If result of pi usb disk read sector with (xst, p4end plus i, buf) is 0
+                Return 0
+            End if
+            If result of pi part sector blank with (buf) is 0
+                Return 0
+            End if
+        End if
+        Increase i by 1
+    End while
+    # Check next 1 MiB and 2 MiB boundaries beyond initial P4
+    If p4end plus 2048 is at most usable last
+        If result of pi usb disk read sector with (xst, p4end plus 2048, buf) is 0 or result of pi part sector blank with (buf) is 0
+            Return 0
+        End if
+    End if
+    If p4end plus 4096 is at most usable last
+        If result of pi usb disk read sector with (xst, p4end plus 4096, buf) is 0 or result of pi part sector blank with (buf) is 0
+            Return 0
+        End if
+    End if
+    # Check end-of-disk / backup GPT positions
+    If usable last is at least p4end plus 34
+        If result of pi usb disk read sector with (xst, usable last minus 33, buf) is 0 or result of pi part sector blank with (buf) is 0
+            Return 0
+        End if
+        If result of pi usb disk read sector with (xst, usable last minus 32, buf) is 0 or result of pi part sector blank with (buf) is 0
+            Return 0
+        End if
+        If result of pi usb disk read sector with (xst, usable last minus 1, buf) is 0 or result of pi part sector blank with (buf) is 0
+            Return 0
+        End if
+        If result of pi usb disk read sector with (xst, usable last, buf) is 0 or result of pi part sector blank with (buf) is 0
+            Return 0
+        End if
+    End if
+    Return 1
+End definition
+
+# Update Borealis ID block at P2+16 with new state & expanded_p4_sectors and recomputed CRC32, then write + sync.
+Define pi exp write id state with xst as whole number and id lba as whole number and id buf as whole number and new state as whole number and target p4 as whole number returning whole number
+    Run pi exp write u32le with (id buf plus 84), new state
+    Run mem write u64 with (id buf plus 88), target p4
+    Set csum to result of pi part crc32 bytes with (id buf, 104)
+    Run pi exp write u32le with (id buf plus 104), csum
+    If result of pi usb bot expand write with (xst, id lba, id buf) is 0
+        Return 0
+    End if
+    If result of pi usb bot expand sync with (xst, id lba, 1) is 0
+        Return 0
+    End if
+    Return 1
+End definition
+
+# Write a complete, fsck.exfat-clean exFAT filesystem into P4 starting at p4_start with target_p4 sectors.
+# Staging page layout (4096 bytes at page):
+#   page+0..511    : primary sector buffer
+#   page+512..1023 : secondary sector buffer (root sector 1)
+#   page+1024..1535: boot sector 0 copy
+Define pi exp write exfat with xst as whole number and p4 start as whole number and target p4 as whole number and serial as whole number and page as whole number returning whole number
+    # Select cluster size shift so Allocation Bitmap ALWAYS fits in 1 single cluster (Cluster 2)
+    Set spc sh to 12
+    If target p4 is at most 16777216
+        Set spc sh to 6
+    Otherwise if target p4 is at most 134217728
+        Set spc sh to 8
+    Otherwise if target p4 is at most 1073741824
+        Set spc sh to 10
+    End if
+    Set spc to result of bshl with (1, spc sh)
+    Set clus bytes to spc multiplied by 512
+
+    Set fat off to 2048
+    Set est clus to result of bshr with (target p4 minus fat off, spc sh)
+    Set raw fat len to result of idiv with ((est clus plus 2) multiplied by 4 plus 511, 512)
+    Set heap off to (result of idiv with (fat off plus raw fat len plus 2047, 2048)) multiplied by 2048
+    Set fat len to heap off minus fat off
+    Set clus cnt to result of bshr with (target p4 minus heap off, spc sh)
+    Set bm bytes to result of idiv with (clus cnt plus 7, 8)
+    If clus cnt is below 16 or bm bytes is greater than clus bytes
+        Return 0
+    End if
+
+    # Step 2a: Zero old 32 MiB P4 metadata sectors so no stale bytes can leak into new FAT or clusters
+    Run k clear mem with page, 512
+    If result of pi usb bot expand write with (xst, p4 start plus 4096, page) is 0
+        Return 0
+    End if
+    If result of pi usb bot expand write with (xst, p4 start plus 4160, page) is 0
+        Return 0
+    End if
+    If result of pi usb bot expand write with (xst, p4 start plus 4224, page) is 0
+        Return 0
+    End if
+    If result of pi usb bot expand write with (xst, p4 start plus 4225, page) is 0
+        Return 0
+    End if
+
+    # Step 2b: Write FAT sector 0 (entries 0..10: media, EOC, clusters 2..10 EOC)
+    Run k clear mem with page, 512
+    Run pi exp write u32le with page, 4294967288
+    Set i to 1
+    While i is below 11
+        Run pi exp write u32le with (page plus i multiplied by 4), 4294967295
+        Increase i by 1
+    End while
+    If result of pi usb bot expand write with (xst, p4 start plus fat off, page) is 0
+        Return 0
+    End if
+
+    # Step 2c: Write Allocation Bitmap sector 0 (Cluster 2): clusters 2..10 used (0xFF, 0x01)
+    Run k clear mem with page, 512
+    Run mem write u8 with page, 255
+    Run mem write u8 with (page plus 1), 1
+    If result of pi usb bot expand write with (xst, p4 start plus heap off, page) is 0
+        Return 0
+    End if
+
+    # Step 2d: Write ASCII Up-case Table (Cluster 3)
+    Set uc csum to result of pi exp build upcase with (page)
+    If result of pi usb bot expand write with (xst, p4 start plus heap off plus spc, page) is 0
+        Return 0
+    End if
+
+    # Step 2e: Build & write Root Directory (Cluster 4, 2 sectors: page+0..1023)
+    Run k clear mem with page, 1024
+    # Entry 0: 0x83 Volume Label "My Files" (8 chars)
+    Run mem write u8 with page, 131
+    Run mem write u8 with (page plus 1), 8
+    Run pi exp write u16le with (page plus 2), 77
+    Run pi exp write u16le with (page plus 4), 121
+    Run pi exp write u16le with (page plus 6), 32
+    Run pi exp write u16le with (page plus 8), 70
+    Run pi exp write u16le with (page plus 10), 105
+    Run pi exp write u16le with (page plus 12), 108
+    Run pi exp write u16le with (page plus 14), 101
+    Run pi exp write u16le with (page plus 16), 115
+    # Entry 1: 0x81 Allocation Bitmap (Cluster 2)
+    Run mem write u8 with (page plus 32), 129
+    Run pi exp write u32le with (page plus 52), 2
+    Run mem write u64 with (page plus 56), bm bytes
+    # Entry 2: 0x82 Up-case Table (Cluster 3)
+    Run mem write u8 with (page plus 64), 130
+    Run pi exp write u32le with (page plus 68), uc csum
+    Run pi exp write u32le with (page plus 84), 3
+    Run mem write u64 with (page plus 88), 256
+    # Entries 3..20: 6 starter folders at Clusters 5..10
+    Set f to 0
+    While f is below 6
+        Run pi exp write folder entry with (page plus 96 plus f multiplied by 96), f, (5 plus f), clus bytes
+        Increase f by 1
+    End while
+    Set root lba to p4 start plus heap off plus (2 multiplied by spc)
+    If result of pi usb bot expand write with (xst, root lba, page) is 0
+        Return 0
+    End if
+    If result of pi usb bot expand write with (xst, root lba plus 1, page plus 512) is 0
+        Return 0
+    End if
+
+    # Step 2f: Zero sector 0 of each of the 6 starter folder clusters (Clusters 5..10)
+    Run k clear mem with page, 512
+    Set f to 0
+    While f is below 6
+        If result of pi usb bot expand write with (xst, p4 start plus heap off plus ((3 plus f) multiplied by spc), page) is 0
+            Return 0
+        End if
+        Increase f by 1
+    End while
+
+    # Build Boot Sector 0 at page+1024 and compute Boot Checksum over sectors 0..10
+    Set bs to page plus 1024
+    Run k clear mem with bs, 512
+    Run mem write u8 with bs, 235
+    Run mem write u8 with (bs plus 1), 118
+    Run mem write u8 with (bs plus 2), 144
+    Run mem write u64 with (bs plus 3), 2314885754712905797
+    Run mem write u64 with (bs plus 64), p4 start
+    Run mem write u64 with (bs plus 72), target p4
+    Run pi exp write u32le with (bs plus 80), fat off
+    Run pi exp write u32le with (bs plus 84), fat len
+    Run pi exp write u32le with (bs plus 88), heap off
+    Run pi exp write u32le with (bs plus 92), clus cnt
+    Run pi exp write u32le with (bs plus 96), 4
+    Run pi exp write u32le with (bs plus 100), serial
+    Run pi exp write u16le with (bs plus 104), 256
+    Run pi exp write u16le with (bs plus 106), 0
+    Run mem write u8 with (bs plus 108), 9
+    Run mem write u8 with (bs plus 109), spc sh
+    Run mem write u8 with (bs plus 110), 1
+    Run mem write u8 with (bs plus 111), 128
+    Run mem write u8 with (bs plus 112), 0
+    Run mem write u8 with (bs plus 510), 85
+    Run mem write u8 with (bs plus 511), 170
+
+    # Compute Boot Checksum across sectors 0..10:
+    #   sector 0: bytes 0..511 skipping 106, 107, 112
+    #   sectors 1..8: 510 zeros + 0x55 0xAA
+    #   sectors 9..10: 512 zeros each
+    Set bcsum to 0
+    Set i to 0
+    While i is below 512
+        If i is not 106 and i is not 107 and i is not 112
+            Set bcsum to result of pi exp exfat csum32 step with (bcsum, result of mem read u8 with (bs plus i))
+        End if
+        Increase i by 1
+    End while
+    Set s to 1
+    While s is below 9
+        Set i to 0
+        While i is below 510
+            Set bcsum to result of pi exp exfat csum32 step with (bcsum, 0)
+            Increase i by 1
+        End while
+        Set bcsum to result of pi exp exfat csum32 step with (bcsum, 85)
+        Set bcsum to result of pi exp exfat csum32 step with (bcsum, 170)
+        Increase s by 1
+    End while
+    Set i to 0
+    While i is below 1024
+        Set bcsum to result of pi exp exfat csum32 step with (bcsum, 0)
+        Increase i by 1
+    End while
+
+    # Prepare Extended Boot Sector (page+0, 510 zeros + 0x55AA), Zero Sector (page+512), Checksum Sector (page+1536)
+    Run k clear mem with page, 1024
+    Run mem write u8 with (page plus 510), 85
+    Run mem write u8 with (page plus 511), 170
+    Set csbuf to page plus 1536
+    Set i to 0
+    While i is below 128
+        Run pi exp write u32le with (csbuf plus i multiplied by 4), bcsum
+        Increase i by 1
+    End while
+
+    # Step 2g: Write Backup Boot Region (p4_start + 12..23) + SYNC
+    If result of pi usb bot expand write with (xst, p4 start plus 12, bs) is 0
+        Return 0
+    End if
+    Set s to 1
+    While s is below 9
+        If result of pi usb bot expand write with (xst, p4 start plus 12 plus s, page) is 0
+            Return 0
+        End if
+        Increase s by 1
+    End while
+    If result of pi usb bot expand write with (xst, p4 start plus 21, page plus 512) is 0
+        Return 0
+    End if
+    If result of pi usb bot expand write with (xst, p4 start plus 22, page plus 512) is 0
+        Return 0
+    End if
+    If result of pi usb bot expand write with (xst, p4 start plus 23, csbuf) is 0
+        Return 0
+    End if
+    If result of pi usb bot expand sync with (xst, p4 start plus 12, 12) is 0
+        Return 0
+    End if
+
+    # Step 2h: Write Main Boot Region (p4_start + 0..11) + SYNC
+    If result of pi usb bot expand write with (xst, p4 start, bs) is 0
+        Return 0
+    End if
+    Set s to 1
+    While s is below 9
+        If result of pi usb bot expand write with (xst, p4 start plus s, page) is 0
+            Return 0
+        End if
+        Increase s by 1
+    End while
+    If result of pi usb bot expand write with (xst, p4 start plus 9, page plus 512) is 0
+        Return 0
+    End if
+    If result of pi usb bot expand write with (xst, p4 start plus 10, page plus 512) is 0
+        Return 0
+    End if
+    If result of pi usb bot expand write with (xst, p4 start plus 11, csbuf) is 0
+        Return 0
+    End if
+    If result of pi usb bot expand sync with (xst, p4 start, 12) is 0
+        Return 0
+    End if
+
+    Return 1
+End definition
+
+# Main First-Boot P4 Expansion Entry Point.
+# Writes final expand_state (ov+56) and expand_reason (ov+64) if ov != 0.
+# Returns: 2 = expanded (now or already), 1 = no growth needed (small drive), 0 = refused/not-applicable/error.
+Define pi borealis expand p4 with xst as whole number and ov as whole number returning whole number
+    Run mem write u64 with (xst plus 2752), 0
+    If ov is not 0
+        Run mem write u64 with (ov plus 56), 3
+        Run mem write u64 with (ov plus 64), 0
+    End if
+
+    # 1. Exclusive boot USB drive check
+    If result of pi usb notes media exclusive with (xst) is 0
+        If ov is not 0
+            Run mem write u64 with (ov plus 64), 1
+        End if
+        Return 0
+    End if
+
+    # 2. Open USB disk and check sector size
+    If result of pi usb disk open with (xst) is 0
+        If ov is not 0
+            Run mem write u64 with (ov plus 64), 2
+        End if
+        Return 0
+    End if
+    Set lastlba to result of mem read u64 with (xst plus 3168)
+    Set bsize to result of mem read u64 with (xst plus 3176)
+    Set over2t to result of mem read u64 with (xst plus 2744)
+    If bsize is not 512 or lastlba is below 722943
+        If ov is not 0
+            Run mem write u64 with (ov plus 56), 4
+            Run mem write u64 with (ov plus 64), 2
+        End if
+        Return 0
+    End if
+
+    # Cap usable sectors safely to MBR 32-bit 1 MiB-aligned ceiling (4294965248 sectors = ~2 TiB - 1 MiB)
+    Set usable secs to lastlba plus 1
+    If over2t is 1 or usable secs is greater than 4294965248
+        Set usable secs to 4294965248
+    End if
+    Set usable last to usable secs minus 1
+
+    # Allocate/reuse 4 KiB staging page at xst+2784
+    Set page to result of mem read u64 with (xst plus 2784)
+    If page is 0
+        Set arena to result of mem read u64 with (xst plus 400)
+        Set page to result of pi usb alloc pages with (arena, 1)
+        If page is 0
+            If ov is not 0
+                Run mem write u64 with (ov plus 64), 2
+            End if
+            Return 0
+        End if
+        Run mem write u64 with (xst plus 2784), page
+    End if
+
+    # page+2048: MBR copy, page+2560: Borealis ID block copy, page+3072: scratch
+    Set mbrbuf to page plus 2048
+    Set idbuf to page plus 2560
+    Set scratch to page plus 3072
+
+    # 3. Read and validate MBR
+    If result of pi usb disk read sector with (xst, 0, mbrbuf) is 0
+        If ov is not 0
+            Run mem write u64 with (ov plus 64), 2
+        End if
+        Return 0
+    End if
+    Set layout to result of pi part classify mbr with (mbrbuf, usable secs)
+    If layout is not 2
+        If ov is not 0
+            If layout is 1
+                Run mem write u64 with (ov plus 56), 4
+            Otherwise
+                Run mem write u64 with (ov plus 56), 3
+            End if
+            Run mem write u64 with (ov plus 64), 3
+        End if
+        Return 0
+    End if
+
+    # Verify exact expected Borealis partition table geometry (P1, P2, P3, P4 start)
+    Set mbr sig to result of pi usb fat le32 with (mbrbuf plus 440)
+    Set p1s to result of pi usb fat le32 with (mbrbuf plus 454)
+    Set p1l to result of pi usb fat le32 with (mbrbuf plus 458)
+    Set p2s to result of pi usb fat le32 with (mbrbuf plus 470)
+    Set p2l to result of pi usb fat le32 with (mbrbuf plus 474)
+    Set p3s to result of pi usb fat le32 with (mbrbuf plus 486)
+    Set p3l to result of pi usb fat le32 with (mbrbuf plus 490)
+    Set p4s to result of pi usb fat le32 with (mbrbuf plus 502)
+    Set p4l to result of pi usb fat le32 with (mbrbuf plus 506)
+    If p1s is not 2048 or p1l is not 262144 or p2s is not 264192 or p2l is not 131072 or p3s is not 395264 or p3l is not 262144 or p4s is not 657408
+        If ov is not 0
+            Run mem write u64 with (ov plus 64), 3
+        End if
+        Return 0
+    End if
+
+    # 4. Verify P2 VaultFS + Notes header
+    If result of pi usb disk read sector with (xst, p2s, scratch) is 0
+        If ov is not 0
+            Run mem write u64 with (ov plus 64), 4
+        End if
+        Return 0
+    End if
+    If result of mem read u64 with (scratch) is not 5500374358990736454 or result of mem read u64 with (scratch plus 8) is not 3555133634028527444 or result of mem read u64 with (scratch plus 16) is not 1 or result of mem read u64 with (scratch plus 24) is not p2l or result of mem read u64 with (scratch plus 32) is not 512 or result of mem read u64 with (scratch plus 40) is not 4995705084551580742 or result of mem read u64 with (scratch plus 48) is not 3555133634028527443
+        If ov is not 0
+            Run mem write u64 with (ov plus 64), 4
+        End if
+        Return 0
+    End if
+
+    # 5. Read P2+16 Borealis Identity Block and match running kernel Build ID
+    Set id lba to p2s plus 16
+    If result of pi usb disk read sector with (xst, id lba, idbuf) is 0
+        If ov is not 0
+            Run mem write u64 with (ov plus 64), 5
+        End if
+        Return 0
+    End if
+    If result of pi part id matches boot with (xst, idbuf) is 0
+        If ov is not 0
+            Run mem write u64 with (ov plus 64), 5
+        End if
+        Return 0
+    End if
+
+    # 6. Verify MBR disk signature matches Borealis Identity Block
+    If mbr sig is not result of pi usb fat le32 with (idbuf plus 40)
+        If ov is not 0
+            Run mem write u64 with (ov plus 64), 6
+        End if
+        Return 0
+    End if
+
+    Set id state to result of pi usb fat le32 with (idbuf plus 84)
+    Set p4 serial to result of pi usb fat le32 with (idbuf plus 80)
+
+    # Already expanded on a previous boot: leave untouched!
+    If id state is 2
+        If ov is not 0
+            Run mem write u64 with (ov plus 56), 2
+            Run mem write u64 with (ov plus 64), 0
+        End if
+        Return 2
+    End if
+    If id state is not 0 and id state is not 1
+        If ov is not 0
+            Run mem write u64 with (ov plus 64), 5
+        End if
+        Return 0
+    End if
+
+    # Compute 1 MiB-aligned target P4 size
+    Set target p4 to (result of idiv with (usable secs minus p4s, 2048)) multiplied by 2048
+    If target p4 is at most 65536 plus 32768
+        # Drive has <= 16 MiB free beyond initial 353 MiB image; keep small P4 cleanly
+        If ov is not 0
+            Run mem write u64 with (ov plus 56), 0
+            Run mem write u64 with (ov plus 64), 0
+        End if
+        Return 1
+    End if
+
+    # 7 & 8. Fresh image checks (state == 0): P4 must be initial 32 MiB, untouched, with nothing beyond it
+    If id state is 0
+        If p4l is not 65536
+            If ov is not 0
+                Run mem write u64 with (ov plus 64), 7
+            End if
+            Return 0
+        End if
+        If result of pi exp p4 untouched with (xst, p4s, p4 serial, scratch) is 0
+            If ov is not 0
+                Run mem write u64 with (ov plus 64), 7
+            End if
+            Return 0
+        End if
+        If result of pi exp tail blank with (xst, p4s plus 65536, usable last, scratch) is 0
+            If ov is not 0
+                Run mem write u64 with (ov plus 64), 8
+            End if
+            Return 0
+        End if
+    Otherwise
+        # Resuming interrupted expansion (state == 1): P4 len must be either initial 65536 or target_p4
+        If p4l is not 65536 and p4l is not target p4
+            If ov is not 0
+                Run mem write u64 with (ov plus 64), 3
+            End if
+            Return 0
+        End if
+    End if
+
+    # Authorize strictly-scoped expansion writes (LBA 0, P2+16, and P4 sectors only)
+    Run mem write u64 with (xst plus 2760), id lba
+    Run mem write u64 with (xst plus 2768), p4s
+    Run mem write u64 with (xst plus 2776), (p4s plus target p4)
+    Run mem write u64 with (xst plus 2752), 1
+
+    # Step 1: Journal expansion intent in P2+16 (state=1) + SYNC
+    If id state is 0
+        If result of pi exp write id state with (xst, id lba, idbuf, 1, target p4) is 0
+            Run mem write u64 with (xst plus 2752), 0
+            If ov is not 0
+                Run mem write u64 with (ov plus 64), 9
+            End if
+            Return 0
+        End if
+    End if
+
+    # Step 2: Write clean expanded exFAT filesystem into P4 (Backup Boot + SYNC, then Main Boot + SYNC)
+    If result of pi exp write exfat with (xst, p4s, target p4, p4 serial, page) is 0
+        Run mem write u64 with (xst plus 2752), 0
+        If ov is not 0
+            Run mem write u64 with (ov plus 64), 9
+        End if
+        Return 0
+    End if
+
+    # Step 3: Atomically update MBR LBA 0 P4 sector count (P1, P2, P3, disk sig preserved byte-for-byte) + SYNC
+    Run pi exp write u32le with (mbrbuf plus 506), target p4
+    If result of pi usb bot expand write with (xst, 0, mbrbuf) is 0 or result of pi usb bot expand sync with (xst, 0, 1) is 0
+        Run mem write u64 with (xst plus 2752), 0
+        If ov is not 0
+            Run mem write u64 with (ov plus 64), 9
+        End if
+        Return 0
+    End if
+
+    # Step 4: Mark expansion complete in P2+16 (state=2) + SYNC
+    If result of pi exp write id state with (xst, id lba, idbuf, 2, target p4) is 0
+        Run mem write u64 with (xst plus 2752), 0
+        If ov is not 0
+            Run mem write u64 with (ov plus 64), 9
+        End if
+        Return 0
+    End if
+
+    Run mem write u64 with (xst plus 2752), 0
+    If ov is not 0
+        Run mem write u64 with (ov plus 56), 2
+        Run mem write u64 with (ov plus 64), 0
+    End if
+    Run uart putln with "[FLOW-BOREALIS] P4_EXFAT_EXPANDED_OK"
+    Return 2
+End definition
+
+# Boot-time hook called right after USB controller init: expand P4 if eligible, then populate read-only overview.
+Define pi borealis storage boot with xst as whole number returning whole number
+    Set ov to result of pi part overview default addr
+    Run k clear mem with ov, 512
+    Set ex to result of pi borealis expand p4 with (xst, ov)
+    Set ok to result of pi part probe overview with (xst, ov)
+    Return ok
+End definition

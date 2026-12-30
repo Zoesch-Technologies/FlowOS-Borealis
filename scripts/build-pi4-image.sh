@@ -99,6 +99,8 @@ cat \
     kernel/media_avi_pi4.flow \
     kernel/media_render_pi4.flow \
     kernel/media_storage_pi4.flow \
+    kernel/borealis_partitions_pi4.flow \
+    kernel/borealis_expand_pi4.flow \
     kernel/vault_notes_pi4.flow \
     kernel/ui_cursor_pi4.flow \
     kernel/net_genet.flow \
@@ -165,61 +167,13 @@ initramfs flowwifi.bin 0x01000000
 EOF
 python3 -c 'from pathlib import Path; Path("build/bootfs/flowwifi.bin").write_bytes(bytes(112))'
 
-echo "=== [4/4] Packaging flashable microSD image (build/flowos-pi4.img, 128 MiB MBR: 64 MiB FAT32 + 63 MiB VaultFS) ==="
-rm -f build/flowos-pi4.img
-# 96 MiB = 196608 sectors (512 B each)
-# Partition 1: LBA 2048 .. 133119 (131072 sectors = 64 MiB), Type 0x0C (FAT32 LBA), Bootable
-# Partition 2: LBA 133120 .. 196607 (63488 sectors = 31 MiB), Type 0x83 (FlowOS VaultFS)
-dd if=/dev/zero of=build/flowos-pi4.img bs=1M count=128 status=none
-python3 - << 'PYEOF'
-import struct
-with open("build/flowos-pi4.img", "r+b") as f:
-    mbr = bytearray(512)
-    # Partition 1: Bootable (0x80), Type 0x0C (FAT32 LBA), start=2048, len=131072
-    p1 = struct.pack("<BBBBBBBBII", 0x80, 0xFE, 0xFF, 0xFF, 0x0C, 0xFE, 0xFF, 0xFF, 2048, 131072)
-    # Partition 2: Type 0x83 (FlowOS VaultFS), start=133120, len=63488
-    p2 = struct.pack("<BBBBBBBBII", 0x00, 0xFE, 0xFF, 0xFF, 0x83, 0xFE, 0xFF, 0xFF, 133120, 129024)
-    mbr[446:462] = p1
-    mbr[462:478] = p2
-    mbr[510:512] = bytes([0x55, 0xAA])
-    f.seek(0)
-    f.write(mbr)
-    # Write FlowOS VaultFS header magic at Partition 2 LBA 133120
-    f.seek(133120 * 512)
-    vault_hdr = b"FLOWVAULT_PI4_V1" + struct.pack("<QQQ", 1, 129024, 512)
-    # Explicitly reserved Notes journal format: two 4-sector slots in VaultFS.
-    # Old images without this marker are read-only for Notes.
-    vault_hdr += b"FLOWNOTES_PI4_V1" + struct.pack("<QQQQQ", 1, 1, 5, 4, 1536)
-    f.write(vault_hdr)
-PYEOF
-
-# Format Partition 1 (offset 2048 * 512 = 1048576, 131072 sectors) as FAT32
-mformat -i build/flowos-pi4.img@@1048576 -T 131072 -F -v FLOWOS_PI4 ::
-mmd -i build/flowos-pi4.img@@1048576 ::/firmware ::/firmware/brcm
-
-# Copy official Raspberry Pi 4 boot firmware + config.txt + kernel8.img
-mcopy -i build/flowos-pi4.img@@1048576 firmware/boot/start4.elf ::/start4.elf
-mcopy -i build/flowos-pi4.img@@1048576 firmware/boot/fixup4.dat ::/fixup4.dat
-mcopy -i build/flowos-pi4.img@@1048576 firmware/boot/bcm2711-rpi-4-b.dtb ::/bcm2711-rpi-4-b.dtb
-mcopy -i build/flowos-pi4.img@@1048576 firmware/boot/LICENCE.broadcom ::/LICENCE.broadcom
-mcopy -i build/flowos-pi4.img@@1048576 build/bootfs/config.txt ::/config.txt
-mcopy -i build/flowos-pi4.img@@1048576 build/bootfs/flowwifi.bin ::/flowwifi.bin
-mcopy -i build/flowos-pi4.img@@1048576 build/kernel8.img ::/kernel8.img
-mcopy -i build/flowos-pi4.img@@1048576 build/kernel8-uncached.img ::/kernel8-uncached.img
-
-# Copy official Broadcom CYW43455 Wi-Fi firmware blobs (both canonical Linux names and 8.3 bare-metal aliases)
-mcopy -i build/flowos-pi4.img@@1048576 "$WIFI_FW/brcmfmac43455-sdio.bin" ::/firmware/brcm/brcmfmac43455-sdio.bin
-mcopy -i build/flowos-pi4.img@@1048576 "$WIFI_FW/brcmfmac43455-sdio.txt" ::/firmware/brcm/brcmfmac43455-sdio.txt
-mcopy -i build/flowos-pi4.img@@1048576 "$WIFI_FW/brcmfmac43455-sdio.clm_blob" ::/firmware/brcm/brcmfmac43455-sdio.clm_blob
-mcopy -i build/flowos-pi4.img@@1048576 "$WIFI_FW/LICENCE.broadcom_bcm43xx" ::/firmware/brcm/LICENCE.broadcom_bcm43xx
-mcopy -i build/flowos-pi4.img@@1048576 "$WIFI_FW/brcmfmac43455-sdio.bin" ::/firmware/brcm/CY43455.BIN
-mcopy -i build/flowos-pi4.img@@1048576 "$WIFI_FW/brcmfmac43455-sdio.txt" ::/firmware/brcm/CY43455.TXT
-mcopy -i build/flowos-pi4.img@@1048576 "$WIFI_FW/brcmfmac43455-sdio.clm_blob" ::/firmware/brcm/CY43455.CLM
+echo "=== [4/4] Packaging flashable Borealis 4-partition MBR image (353 MiB: Boot + System + Recovery + My Files) ==="
+python3 scripts/build_borealis_image.py --wifi-fw "$WIFI_FW" --output build/flowos-pi4.img
 
 echo "=== FAT32 Boot Partition Contents ==="
 mdir -i build/flowos-pi4.img@@1048576 ::/
 mdir -i build/flowos-pi4.img@@1048576 ::/firmware/brcm/
 
-sha256sum build/kernel8.img build/flowos-pi4.img > build/SHA256SUMS.txt
+sha256sum build/kernel8.img build/kernel8-uncached.img build/flowos-pi4.img > build/SHA256SUMS.txt
 cat build/SHA256SUMS.txt
 echo "BUILD COMPLETE: build/flowos-pi4.img"

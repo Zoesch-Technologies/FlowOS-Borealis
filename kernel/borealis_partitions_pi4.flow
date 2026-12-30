@@ -1,0 +1,546 @@
+# FlowOS 2 Borealis — Partition Table Validator, Identity Check & Read-Only Overview API
+# Supports:
+#   - Borealis 4-partition MBR: P1 Boot (FAT32), P2 System (VaultFS), P3 Recovery (FAT32), P4 My Files (exFAT)
+#   - Legacy 2-partition MBR:   P1 Boot (FAT32), P2 System (VaultFS)
+# Read-only API for Settings and Files: names, sizes, free/used space from real on-disk metadata.
+# Zero format or delete controls.
+
+# Default physical address of kernel-embedded Borealis Build ID block (0x00EEF000)
+# Override pointer stored at xst+2792 (0 means use default 15659008).
+Define pi part boot id addr with xst as whole number returning whole number
+    Set ovr to result of mem read u64 with (xst plus 2792)
+    If ovr is not 0
+        Return ovr
+    End if
+    Return 15659008
+End definition
+
+# Default cached Partition Overview struct address (appbase + 57344 = 117497856, 512 bytes)
+Define pi part overview default addr returning whole number
+    Return 117497856
+End definition
+
+Define pi part crc32 octet with crc as whole number and val as whole number returning whole number
+    Set c to result of bxor with (crc, val)
+    Set i to 0
+    While i is below 8
+        Set bitval to result of band with (c, 1)
+        Set c to result of bshr with (c, 1)
+        If bitval is 1
+            Set c to result of bxor with (c, 3988292384)
+        End if
+        Increase i by 1
+    End while
+    Return c
+End definition
+
+Define pi part crc32 bytes with ptr as whole number and nbytes as whole number returning whole number
+    Set crc to 4294967295
+    Set i to 0
+    While i is below nbytes
+        Set crc to result of pi part crc32 octet with (crc, result of mem read u8 with (ptr plus i))
+        Increase i by 1
+    End while
+    Return result of bxor with (crc, 4294967295)
+End definition
+
+Define pi part sector blank with ptr as whole number returning whole number
+    Set i to 0
+    While i is below 512
+        If result of mem read u64 with (ptr plus i) is not 0
+            Return 0
+        End if
+        Increase i by 8
+    End while
+    Return 1
+End definition
+
+# Validate a 512-byte FLOWBOREALIS_ID1 block in RAM. Returns 1 if valid, 0 otherwise.
+Define pi part id block valid with blk as whole number returning whole number
+    If blk is 0
+        Return 0
+    End if
+    If result of mem read u64 with (blk) is not 4995142083058551878 or result of mem read u64 with (blk plus 8) is not 3550043080042826817
+        Return 0
+    End if
+    If result of mem read u64 with (blk plus 16) is not 1
+        Return 0
+    End if
+    If result of mem read u64 with (blk plus 24) is 0 or result of mem read u64 with (blk plus 32) is 0
+        Return 0
+    End if
+    If result of pi usb fat le32 with (blk plus 40) is 0
+        Return 0
+    End if
+    Set csum to result of pi part crc32 bytes with (blk, 104)
+    If csum is not result of pi usb fat le32 with (blk plus 104)
+        Return 0
+    End if
+    Set i to 108
+    While i is below 512
+        If result of mem read u8 with (blk plus i) is not 0
+            Return 0
+        End if
+        Increase i by 1
+    End while
+    Return 1
+End definition
+
+# Check whether on-disk ID block matches the running kernel's embedded Borealis Build ID.
+Define pi part id matches boot with xst as whole number and disk blk as whole number returning whole number
+    Set kblk to result of pi part boot id addr with (xst)
+    If result of pi part id block valid with (kblk) is 0
+        Return 0
+    End if
+    If result of pi part id block valid with (disk blk) is 0
+        Return 0
+    End if
+    If result of mem read u64 with (disk blk plus 24) is not result of mem read u64 with (kblk plus 24)
+        Return 0
+    End if
+    If result of mem read u64 with (disk blk plus 32) is not result of mem read u64 with (kblk plus 32)
+        Return 0
+    End if
+    If result of pi usb fat le32 with (disk blk plus 40) is not result of pi usb fat le32 with (kblk plus 40)
+        Return 0
+    End if
+    Return 1
+End definition
+
+# Classify MBR sector at mbrptr given disk total sectors (lastlba + 1).
+# Returns: 2 = Borealis 4-partition MBR, 1 = Legacy 2-partition MBR, 0 = unknown/invalid.
+Define pi part classify mbr with mbrptr as whole number and total secs as whole number returning whole number
+    If result of pi usb fat le16 with (mbrptr plus 510) is not 43605
+        Return 0
+    End if
+    Set p1b to result of mem read u8 with (mbrptr plus 446)
+    Set p1t to result of mem read u8 with (mbrptr plus 450)
+    Set p1s to result of pi usb fat le32 with (mbrptr plus 454)
+    Set p1l to result of pi usb fat le32 with (mbrptr plus 458)
+    Set p2b to result of mem read u8 with (mbrptr plus 462)
+    Set p2t to result of mem read u8 with (mbrptr plus 466)
+    Set p2s to result of pi usb fat le32 with (mbrptr plus 470)
+    Set p2l to result of pi usb fat le32 with (mbrptr plus 474)
+    Set p3b to result of mem read u8 with (mbrptr plus 478)
+    Set p3t to result of mem read u8 with (mbrptr plus 482)
+    Set p3s to result of pi usb fat le32 with (mbrptr plus 486)
+    Set p3l to result of pi usb fat le32 with (mbrptr plus 490)
+    Set p4b to result of mem read u8 with (mbrptr plus 494)
+    Set p4t to result of mem read u8 with (mbrptr plus 498)
+    Set p4s to result of pi usb fat le32 with (mbrptr plus 502)
+    Set p4l to result of pi usb fat le32 with (mbrptr plus 506)
+
+    # Check Legacy 2-partition layout (Astral / Borealis Alpha 1)
+    If p1b is 128 and p1t is 12 and p1s is 2048 and p1l is 131072 and p2b is 0 and p2t is 131 and p2s is 133120 and p2l is 129024
+        Set z to 1
+        Set i to 478
+        While i is below 510
+            If result of mem read u8 with (mbrptr plus i) is not 0
+                Set z to 0
+                Break
+            End if
+            Increase i by 1
+        End while
+        If z is 1 and total secs is at least 262144
+            Return 1
+        End if
+    End if
+
+    # Check Borealis 4-partition layout (1 MiB aligned, strictly ordered, non-overlapping)
+    If result of pi usb fat le32 with (mbrptr plus 440) is 0
+        Return 0
+    End if
+    If p1b is not 128 or p1t is not 12 or p2b is not 0 or p2t is not 131 or p3b is not 0 or p3t is not 12 or p4b is not 0 or p4t is not 7
+        Return 0
+    End if
+    If p1s is below 2048 or p1l is below 65536 or p2l is below 32768 or p3l is below 65536 or p4l is below 32768
+        Return 0
+    End if
+    If result of band with (p1s, 2047) is not 0 or result of band with (p1l, 2047) is not 0 or result of band with (p2s, 2047) is not 0 or result of band with (p2l, 2047) is not 0 or result of band with (p3s, 2047) is not 0 or result of band with (p3l, 2047) is not 0 or result of band with (p4s, 2047) is not 0 or result of band with (p4l, 2047) is not 0
+        Return 0
+    End if
+    If p2s is below p1s plus p1l or p3s is below p2s plus p2l or p4s is below p3s plus p3l
+        Return 0
+    End if
+    If p4s plus p4l is greater than total secs
+        Return 0
+    End if
+    Return 2
+End definition
+
+# Count zero bits in a single byte (for exFAT Allocation Bitmap free clusters)
+Define pi part popcount u8 with b as whole number returning whole number
+    Set cnt to 0
+    Set i to 0
+    While i is below 8
+        If result of band with (result of bshr with (b, i), 1) is 1
+            Increase cnt by 1
+        End if
+        Increase i by 1
+    End while
+    Return cnt
+End definition
+
+# Compute FAT32 free bytes using BPB + FSInfo sector. Writes free_bytes to outptr, returns 1 if valid.
+Define pi part probe fat32 free with xst as whole number and start lba as whole number and secs as whole number and scratch as whole number and outptr as whole number returning whole number
+    If result of pi usb disk read sector with (xst, start lba, scratch) is 0
+        Return 0
+    End if
+    If result of pi usb fat le16 with (scratch plus 510) is not 43605
+        Return 0
+    End if
+    Set bps to result of pi usb fat le16 with (scratch plus 11)
+    Set spc to result of mem read u8 with (scratch plus 13)
+    Set rsvd to result of pi usb fat le16 with (scratch plus 14)
+    Set nfats to result of mem read u8 with (scratch plus 16)
+    Set tot32 to result of pi usb fat le32 with (scratch plus 32)
+    Set fatsz to result of pi usb fat le32 with (scratch plus 36)
+    Set fsinfo to result of pi usb fat le16 with (scratch plus 48)
+    If bps is not 512 or spc is 0 or nfats is 0 or fatsz is 0 or tot32 is 0 or tot32 is greater than secs
+        Return 0
+    End if
+    Set data secs to tot32 minus rsvd minus (nfats multiplied by fatsz)
+    If data secs is at most 0
+        Return 0
+    End if
+    Set max clus to result of idiv with (data secs, spc)
+    If fsinfo is 0 or fsinfo is at least rsvd
+        Return 0
+    End if
+    If result of pi usb disk read sector with (xst, start lba plus fsinfo, scratch) is 0
+        Return 0
+    End if
+    # FSInfo signatures: 0x41615252 (1096897106), 0x61417272 (1631679090), 0xAA550000 (2857697280)
+    If result of pi usb fat le32 with (scratch) is not 1096897106 or result of pi usb fat le32 with (scratch plus 484) is not 1631679090 or result of pi usb fat le32 with (scratch plus 508) is not 2857697280
+        Return 0
+    End if
+    Set free clus to result of pi usb fat le32 with (scratch plus 488)
+    If free clus is 4294967295 or free clus is greater than max clus
+        Return 0
+    End if
+    Run mem write u64 with outptr, (free clus multiplied by spc multiplied by 512)
+    Return 1
+End definition
+
+# Compute VaultFS (P2 System) free bytes from validated header (reserved header + 8 Notes sectors + ID sector).
+Define pi part probe vaultfs free with xst as whole number and start lba as whole number and secs as whole number and scratch as whole number and outptr as whole number returning whole number
+    If result of pi usb disk read sector with (xst, start lba, scratch) is 0
+        Return 0
+    End if
+    If result of mem read u64 with (scratch) is not 5500374358990736454 or result of mem read u64 with (scratch plus 8) is not 3555133634028527444
+        Return 0
+    End if
+    If result of mem read u64 with (scratch plus 16) is not 1 or result of mem read u64 with (scratch plus 24) is not secs or result of mem read u64 with (scratch plus 32) is not 512
+        Return 0
+    End if
+    # Reserved sectors: header (1) + Notes slots A & B (8) + Borealis ID (1 at +16 -> 17 sectors reserved)
+    Set used secs to 17
+    If used secs is greater than secs
+        Set used secs to secs
+    End if
+    Run mem write u64 with outptr, ((secs minus used secs) multiplied by 512)
+    Return 1
+End definition
+
+# Compute exFAT (P4 My Files) free bytes from Boot Sector + Allocation Bitmap.
+Define pi part probe exfat free with xst as whole number and start lba as whole number and secs as whole number and scratch as whole number and outptr as whole number returning whole number
+    If result of pi usb disk read sector with (xst, start lba, scratch) is 0
+        Return 0
+    End if
+    If result of mem read u64 with (scratch plus 3) is not 2314885754712905797 or result of pi usb fat le16 with (scratch plus 510) is not 43605
+        Return 0
+    End if
+    Set vol len to result of mem read u64 with (scratch plus 72)
+    Set heap off to result of pi usb fat le32 with (scratch plus 88)
+    Set clus cnt to result of pi usb fat le32 with (scratch plus 92)
+    Set root clus to result of pi usb fat le32 with (scratch plus 96)
+    Set bps sh to result of mem read u8 with (scratch plus 108)
+    Set spc sh to result of mem read u8 with (scratch plus 109)
+    If bps sh is not 9 or spc sh is greater than 16 or vol len is 0 or vol len is greater than secs or clus cnt is 0 or root clus is below 2
+        Return 0
+    End if
+    Set spc to result of bshl with (1, spc sh)
+    # Find Allocation Bitmap entry (0x81) in Root Directory sector 0
+    Set root lba to start lba plus heap off plus ((root clus minus 2) multiplied by spc)
+    If result of pi usb disk read sector with (xst, root lba, scratch) is 0
+        Return 0
+    End if
+    Set bm clus to 0
+    Set bm len to 0
+    Set i to 0
+    While i is below 16
+        Set eoff to i multiplied by 32
+        Set etype to result of mem read u8 with (scratch plus eoff)
+        If etype is 0
+            Break
+        End if
+        If etype is 129
+            Set bm clus to result of pi usb fat le32 with (scratch plus eoff plus 20)
+            Set bm len to result of mem read u64 with (scratch plus eoff plus 24)
+            Break
+        End if
+        Increase i by 1
+    End while
+    If bm clus is below 2 or bm len is 0
+        Return 0
+    End if
+    Set need bytes to result of idiv with (clus cnt plus 7, 8)
+    If bm len is below need bytes
+        Return 0
+    End if
+    # Bound bitmap scan to 1024 sectors (512 KiB -> covers up to 4M clusters, i.e. >2 TiB)
+    Set bm secs to result of idiv with (need bytes plus 511, 512)
+    If bm secs is greater than 1024
+        Return 0
+    End if
+    Set bm base to start lba plus heap off plus ((bm clus minus 2) multiplied by spc)
+    Set used clus to 0
+    Set rem clus to clus cnt
+    Set s to 0
+    While s is below bm secs
+        If result of pi usb disk read sector with (xst, bm base plus s, scratch) is 0
+            Return 0
+        End if
+        Set bidx to 0
+        While bidx is below 512 and rem clus is greater than 0
+            Set bv to result of mem read u8 with (scratch plus bidx)
+            If rem clus is at least 8
+                If bv is not 0
+                    Set used clus to used clus plus result of pi part popcount u8 with (bv)
+                End if
+                Set rem clus to rem clus minus 8
+            Otherwise
+                Set mask to (result of bshl with (1, rem clus)) minus 1
+                Set used clus to used clus plus result of pi part popcount u8 with (result of band with (bv, mask))
+                Set rem clus to 0
+            End if
+            Increase bidx by 1
+        End while
+        Increase s by 1
+    End while
+    If used clus is greater than clus cnt
+        Set used clus to clus cnt
+    End if
+    Set free clus to clus cnt minus used clus
+    Run mem write u64 with outptr, (free clus multiplied by spc multiplied by 512)
+    Return 1
+End definition
+
+# Probe drive and fill Read-Only Partition Overview struct at ov (512 bytes).
+# Returns 1 on valid MBR overview, 0 on I/O or unknown disk.
+Define pi part probe overview with xst as whole number and ov as whole number returning whole number
+    If ov is 0
+        Return 0
+    End if
+    # Preserve expand_state (+56) and expand_reason (+64) if caller set them? Clear fresh and re-read from P2+16.
+    Set prev state to result of mem read u64 with (ov plus 56)
+    Set prev reason to result of mem read u64 with (ov plus 64)
+    Run k clear mem with ov, 512
+    Run mem write u64 with (ov plus 56), prev state
+    Run mem write u64 with (ov plus 64), prev reason
+
+    If result of pi usb disk open with (xst) is 0
+        Return 0
+    End if
+    Set lastlba to result of mem read u64 with (xst plus 3168)
+    Set bsize to result of mem read u64 with (xst plus 3176)
+    If bsize is not 512 or lastlba is below 4096
+        Return 0
+    End if
+    Set total secs to lastlba plus 1
+    Run mem write u64 with (ov plus 24), total secs
+    Run mem write u64 with (ov plus 32), (result of mem read u64 with (xst plus 2744))
+
+    Set scratch to xst plus 3584
+    If result of pi usb disk read sector with (xst, 0, scratch) is 0
+        Return 0
+    End if
+    Set layout to result of pi part classify mbr with (scratch, total secs)
+    Run mem write u64 with (ov plus 8), layout
+    Run mem write u64 with (ov plus 40), (result of pi usb fat le32 with (scratch plus 440))
+    If layout is 0
+        Return 0
+    End if
+
+    Set pcnt to 2
+    If layout is 2
+        Set pcnt to 4
+    End if
+    Run mem write u64 with (ov plus 16), pcnt
+
+    # Copy MBR entries first before scratch is reused for partition probes
+    Set i to 0
+    While i is below pcnt
+        Set ent to ov plus 128 plus (i multiplied by 96)
+        Set moff to 446 plus (i multiplied by 16)
+        Set act to result of mem read u8 with (scratch plus moff)
+        Set ptype to result of mem read u8 with (scratch plus moff plus 4)
+        Set pstart to result of pi usb fat le32 with (scratch plus moff plus 8)
+        Set plen to result of pi usb fat le32 with (scratch plus moff plus 12)
+        Run mem write u64 with ent, 1
+        Run mem write u64 with (ent plus 8), ptype
+        Run mem write u64 with (ent plus 32), pstart
+        Run mem write u64 with (ent plus 40), plen
+        Run mem write u64 with (ent plus 48), (plen multiplied by 512)
+        Run mem write u64 with (ent plus 80), act
+        If i is 0
+            Run mem write u64 with (ent plus 16), 1
+            Run mem write u64 with (ent plus 24), 1
+        Otherwise if i is 1
+            Run mem write u64 with (ent plus 16), 2
+            Run mem write u64 with (ent plus 24), 2
+        Otherwise if i is 2
+            Run mem write u64 with (ent plus 16), 1
+            Run mem write u64 with (ent plus 24), 3
+        Otherwise
+            Run mem write u64 with (ent plus 16), 3
+            Run mem write u64 with (ent plus 24), 4
+        End if
+        Increase i by 1
+    End while
+
+    # Probe real free space for each partition
+    Set i to 0
+    While i is below pcnt
+        Set ent to ov plus 128 plus (i multiplied by 96)
+        Set fsk to result of mem read u64 with (ent plus 16)
+        Set pstart to result of mem read u64 with (ent plus 32)
+        Set plen to result of mem read u64 with (ent plus 40)
+        Set totb to result of mem read u64 with (ent plus 48)
+        Set ok to 0
+        If fsk is 1
+            Set ok to result of pi part probe fat32 free with (xst, pstart, plen, scratch, ent plus 56)
+        Otherwise if fsk is 2
+            Set ok to result of pi part probe vaultfs free with (xst, pstart, plen, scratch, ent plus 56)
+        Otherwise if fsk is 3
+            Set ok to result of pi part probe exfat free with (xst, pstart, plen, scratch, ent plus 56)
+        End if
+        If ok is 1
+            Set freeb to result of mem read u64 with (ent plus 56)
+            If freeb is greater than totb
+                Set freeb to totb
+                Run mem write u64 with (ent plus 56), freeb
+            End if
+            Run mem write u64 with (ent plus 64), (totb minus freeb)
+            Run mem write u64 with (ent plus 72), 1
+        End if
+        Increase i by 1
+    End while
+
+    # Check Borealis Identity Block at P2 + 16 when layout is Borealis 4-partition
+    If layout is 2
+        Set p2start to result of mem read u64 with (ov plus 128 plus 96 plus 32)
+        If result of pi usb disk read sector with (xst, p2start plus 16, scratch) is 1
+            If result of pi part id matches boot with (xst, scratch) is 1
+                Run mem write u64 with (ov plus 48), 1
+                If prev state is 0
+                    Run mem write u64 with (ov plus 56), (result of pi usb fat le32 with (scratch plus 84))
+                End if
+            End if
+        End if
+    Otherwise
+        Run mem write u64 with (ov plus 56), 4
+    End if
+
+    Run mem write u64 with ov, 1
+    Return 1
+End definition
+
+# --- Read-Only Overview Getter API for Settings and Files ---
+Define pi part overview valid with ov as whole number returning whole number
+    If ov is 0
+        Return 0
+    End if
+    Return result of mem read u64 with (ov)
+End definition
+
+Define pi part overview layout with ov as whole number returning whole number
+    Return result of mem read u64 with (ov plus 8)
+End definition
+
+Define pi part overview count with ov as whole number returning whole number
+    Return result of mem read u64 with (ov plus 16)
+End definition
+
+Define pi part overview disk bytes with ov as whole number returning whole number
+    Return (result of mem read u64 with (ov plus 24)) multiplied by 512
+End definition
+
+Define pi part overview expand state with ov as whole number returning whole number
+    Return result of mem read u64 with (ov plus 56)
+End definition
+
+Define pi part overview expand reason with ov as whole number returning whole number
+    Return result of mem read u64 with (ov plus 64)
+End definition
+
+Define pi part entry ptr with ov as whole number and idx as whole number returning whole number
+    If ov is 0 or idx is below 0 or idx is at least 4
+        Return 0
+    End if
+    Return ov plus 128 plus (idx multiplied by 96)
+End definition
+
+Define pi part entry name id with ov as whole number and idx as whole number returning whole number
+    Set e to result of pi part entry ptr with (ov, idx)
+    If e is 0
+        Return 0
+    End if
+    Return result of mem read u64 with (e plus 24)
+End definition
+
+Define pi part entry fs kind with ov as whole number and idx as whole number returning whole number
+    Set e to result of pi part entry ptr with (ov, idx)
+    If e is 0
+        Return 0
+    End if
+    Return result of mem read u64 with (e plus 16)
+End definition
+
+Define pi part entry total bytes with ov as whole number and idx as whole number returning whole number
+    Set e to result of pi part entry ptr with (ov, idx)
+    If e is 0
+        Return 0
+    End if
+    Return result of mem read u64 with (e plus 48)
+End definition
+
+Define pi part entry free bytes with ov as whole number and idx as whole number returning whole number
+    Set e to result of pi part entry ptr with (ov, idx)
+    If e is 0
+        Return 0
+    End if
+    Return result of mem read u64 with (e plus 56)
+End definition
+
+Define pi part entry used bytes with ov as whole number and idx as whole number returning whole number
+    Set e to result of pi part entry ptr with (ov, idx)
+    If e is 0
+        Return 0
+    End if
+    Return result of mem read u64 with (e plus 64)
+End definition
+
+Define pi part entry free valid with ov as whole number and idx as whole number returning whole number
+    Set e to result of pi part entry ptr with (ov, idx)
+    If e is 0
+        Return 0
+    End if
+    Return result of mem read u64 with (e plus 72)
+End definition
+
+Define pi part entry start lba with ov as whole number and idx as whole number returning whole number
+    Set e to result of pi part entry ptr with (ov, idx)
+    If e is 0
+        Return 0
+    End if
+    Return result of mem read u64 with (e plus 32)
+End definition
+
+Define pi part entry sectors with ov as whole number and idx as whole number returning whole number
+    Set e to result of pi part entry ptr with (ov, idx)
+    If e is 0
+        Return 0
+    End if
+    Return result of mem read u64 with (e plus 40)
+End definition

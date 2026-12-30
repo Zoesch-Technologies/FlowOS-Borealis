@@ -675,9 +675,16 @@ Define pi usb disk open with xst as whole number returning whole number
     Set page to result of mem read u64 with (st plus 72)
     Set lastlba to result of pi usb be32 with (page plus 512)
     Set bsize to result of pi usb be32 with (page plus 516)
+    Set over2t to 0
+    If lastlba is 4294967295
+        Set over2t to 1
+        # Cap MBR-accessible last LBA to 1 MiB-aligned ceiling below 2^32 (4294965247 = 0xFFFFF7FF)
+        Set lastlba to 4294965247
+    End if
+    Run mem write u64 with (xst plus 2744), over2t
     Run mem write u64 with (st plus 96), lastlba
     Run mem write u64 with (st plus 104), bsize
-    If bsize is not 512 or lastlba is 4294967295 or lastlba is below 4096
+    If bsize is not 512 or lastlba is below 4096
         Run mem write u64 with (st plus 112), 12
         Return 0
     End if
@@ -705,8 +712,8 @@ End definition
 # Dedicated Notes write path. This is not part of the generic read-only
 # command allowlist. Build only WRITE(10) for one reserved Notes sector or
 # SYNCHRONIZE CACHE(10) for a verified four-sector inactive Notes slot.
-Define pi usb bot note cbw with buf as whole number and tag as whole number and lba as whole number and mode as whole number returning whole number
-    If lba is below 133121 or lba is greater than 133128
+Define pi usb bot note cbw with buf as whole number and tag as whole number and lba as whole number and mode as whole number and slota as whole number and slotb as whole number returning whole number
+    If slota is below 2048 or slotb is not slota plus 4 or lba is below slota or lba is greater than slotb plus 3
         Return 0
     End if
     If mode is 1
@@ -717,7 +724,7 @@ Define pi usb bot note cbw with buf as whole number and tag as whole number and 
         Run mem write u8 with (buf plus 15), 42
         Return 1
     End if
-    If mode is not 2 or (lba is not 133121 and lba is not 133125)
+    If mode is not 2 or (lba is not slota and lba is not slotb)
         Return 0
     End if
     If result of pi usb bot cbw with (buf, tag, 0, 0, 0) is 0
@@ -740,7 +747,9 @@ Define pi usb bot note packet with xst as whole number and lba as whole number a
     Set st to xst plus 3072
     Set ns to xst plus 2816
     Set slotbase to result of mem read u64 with (ns plus 40)
-    If result of pi usb notes media exclusive with (xst) is 0 or result of mem read u64 with (ns) is not 1 or result of mem read u64 with (ns plus 32) is not 1 or (slotbase is not 133121 and slotbase is not 133125) or lba is below slotbase or lba is greater than slotbase plus 3 or result of mem read u64 with (st plus 88) is not 1 or result of mem read u64 with (st plus 96) is below 262143 or result of mem read u64 with (st plus 168) is not 0
+    Set slota to result of mem read u64 with (ns plus 128)
+    Set slotb to result of mem read u64 with (ns plus 136)
+    If result of pi usb notes media exclusive with (xst) is 0 or result of mem read u64 with (ns) is not 1 or result of mem read u64 with (ns plus 32) is not 1 or slota is below 2048 or slotb is not slota plus 4 or (slotbase is not slota and slotbase is not slotb) or lba is below slotbase or lba is greater than slotbase plus 3 or result of mem read u64 with (st plus 88) is not 1 or result of mem read u64 with (st plus 96) is below 262143 or result of mem read u64 with (st plus 168) is not 0
         Return 0
     End if
     Set page to result of mem read u64 with (st plus 72)
@@ -748,7 +757,7 @@ Define pi usb bot note packet with xst as whole number and lba as whole number a
     If tag is greater than 4294967295
         Set tag to 1
     End if
-    If result of pi usb bot note cbw with (page, tag, lba, mode) is 0
+    If result of pi usb bot note cbw with (page, tag, lba, mode, slota, slotb) is 0
         Return 0
     End if
     Run mem write u64 with (st plus 80), tag
@@ -794,4 +803,94 @@ End definition
 
 Define pi usb bot note sync with xst as whole number and base lba as whole number returning whole number
     Return result of pi usb bot note packet with (xst, base lba, 0, 2)
+End definition
+
+# Strictly-gated first-boot Borealis P4 expansion write/sync path.
+# Authorizes ONLY: LBA 0 (MBR), validated P2+16 (Borealis ID block), or LBA inside [p4_start, p4_end_excl).
+# Refuses all writes when xst+2752 (expand_auth) != 1 or media is not exclusive.
+Define pi usb bot expand packet with xst as whole number and lba as whole number and src as whole number and count as whole number and mode as whole number returning whole number
+    Set st to xst plus 3072
+    If result of pi usb notes media exclusive with (xst) is 0 or result of mem read u64 with (xst plus 2752) is not 1 or result of mem read u64 with (st plus 88) is not 1 or result of mem read u64 with (st plus 168) is not 0
+        Return 0
+    End if
+    Set id lba to result of mem read u64 with (xst plus 2760)
+    Set p4s to result of mem read u64 with (xst plus 2768)
+    Set p4e to result of mem read u64 with (xst plus 2776)
+    Set allowed to 0
+    If lba is 0 or lba is id lba
+        Set allowed to 1
+    Otherwise if p4s is at least 657408 and lba is at least p4s and lba is below p4e
+        Set allowed to 1
+    End if
+    If allowed is 0 or lba is greater than result of mem read u64 with (st plus 96)
+        Return 0
+    End if
+    Set page to result of mem read u64 with (st plus 72)
+    Set tag to result of mem read u64 with (st plus 80) plus 1
+    If tag is greater than 4294967295
+        Set tag to 1
+    End if
+    If mode is 1
+        If src is 0
+            Return 0
+        End if
+        If result of pi usb bot cbw with (page, tag, 40, lba, 512) is 0
+            Return 0
+        End if
+        Run mem write u8 with (page plus 12), 0
+        Run mem write u8 with (page plus 15), 42
+    Otherwise if mode is 2
+        If result of pi usb bot cbw with (page, tag, 0, 0, 0) is 0
+            Return 0
+        End if
+        Run mem write u8 with (page plus 14), 10
+        Run mem write u8 with (page plus 15), 53
+        Run mem write u8 with (page plus 17), (result of band with (result of bshr with (lba, 24), 255))
+        Run mem write u8 with (page plus 18), (result of band with (result of bshr with (lba, 16), 255))
+        Run mem write u8 with (page plus 19), (result of band with (result of bshr with (lba, 8), 255))
+        Run mem write u8 with (page plus 20), (result of band with (lba, 255))
+        Run mem write u8 with (page plus 22), (result of band with (result of bshr with (count, 8), 255))
+        Run mem write u8 with (page plus 23), (result of band with (count, 255))
+    Otherwise
+        Return 0
+    End if
+    Run mem write u64 with (st plus 80), tag
+    Run k clear mem with (page plus 64), 16
+    Set nbytes to 0
+    If mode is 1
+        Run pi usb copy with (page plus 512), src, 512
+        Set nbytes to 512
+    End if
+    If result of pi usb bulk transfer with (xst, 0, page, 31) is 0 or result of mem read u64 with (st plus 128) is not 31
+        Set ign to result of pi usb bot recover with (xst)
+        Return 0
+    End if
+    Set actual to 0
+    If nbytes is 512
+        If result of pi usb bulk transfer with (xst, 0, page plus 512, 512) is 0
+            Set ign to result of pi usb bot recover with (xst)
+            Return 0
+        End if
+        Set actual to result of mem read u64 with (st plus 128)
+    End if
+    If result of pi usb bulk transfer with (xst, 1, page plus 64, 13) is 0 or result of mem read u64 with (st plus 128) is not 13
+        Set ign to result of pi usb bot recover with (xst)
+        Return 0
+    End if
+    Set verdict to result of pi usb bot csw with (page plus 64, tag, nbytes, actual)
+    If verdict is 1
+        Return 1
+    End if
+    If verdict is not 2
+        Set ign to result of pi usb bot recover with (xst)
+    End if
+    Return 0
+End definition
+
+Define pi usb bot expand write with xst as whole number and lba as whole number and src as whole number returning whole number
+    Return result of pi usb bot expand packet with (xst, lba, src, 1, 1)
+End definition
+
+Define pi usb bot expand sync with xst as whole number and base lba as whole number and count as whole number returning whole number
+    Return result of pi usb bot expand packet with (xst, base lba, 0, count, 2)
 End definition
