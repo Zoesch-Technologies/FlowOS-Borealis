@@ -84,6 +84,12 @@ Define js cvt num with vm as whole number and val as whole number returning whol
             # Date
             Return result of mem read u64 with (result of js obj data with (vm, hdl))
         End if
+        If knd is 2
+            Set prv to result of js obj get own with (vm, hdl, result of js str new lit with (vm, "__prim"))
+            If prv is not result of js val tdz
+                Return result of js cvt num with (vm, prv)
+            End if
+        End if
         # Try valueOf() then toString()
         Set sv to result of js cvt str with (vm, val)
         Set sh to result of js val payload with (sv)
@@ -159,6 +165,12 @@ Define js cvt str with vm as whole number and val as whole number returning whol
             Set buf to result of mem read u64 with (vm plus 448)
             Set nlen to result of js i64 fmt dec with (result of mem read u64 with (dp), buf)
             Return result of js str new bytes with (vm, buf, nlen)
+        End if
+        If knd is 2
+            Set prv to result of js obj get own with (vm, hdl, result of js str new lit with (vm, "__prim"))
+            If prv is not result of js val tdz
+                Return result of js cvt str with (vm, prv)
+            End if
         End if
         If knd is 16
             # RegExp /pat/flags
@@ -1911,6 +1923,20 @@ Define js vm exec frame with vm as whole number returning whole number
             If result of mem read u64 with (vm plus 56) is 0
                 Run js vm push with vm, (result of js val obj with (rarr))
             End if
+        Otherwise if op is 69
+            # OP_REQ_OBJ: peek top of stack; throw TypeError if null or undefined
+            Set rqv to result of js vm peek with (vm)
+            Set rqtg to result of js val tag with (rqv)
+            If rqtg is 65529 or rqtg is 65530
+                Run js vm throw msg with vm, 568, "TypeError: Cannot destructure property of undefined or null"
+            End if
+        Otherwise if op is 70
+            # OP_GEN_START: suspend generator right after synchronous parameter evaluation
+            If result of mem read u64 with (fp plus 48) is 4
+                Run mem write u64 with (fp plus 32), pc
+                Run mem write u64 with (fp plus 48), 98
+                Return result of js val undef
+            End if
         End if
 
         # Check pending exception (err_code == 2) -> unwind try_stack or propagate!
@@ -2341,6 +2367,31 @@ Define js vm call with vm as whole number and fnval as whole number and thval as
         Run mem write u64 with (gdp plus 56), 0
         Run js obj put data with vm, gh, gdp
         Run js obj put len with vm, gh, 64
+        # Bind 'arguments' in genv & synchronously evaluate generator parameter defaults up to OP_GEN_START
+        Set ok to result of js env def with (vm, genv, result of js str new lit with (vm, "arguments"), result of js val obj with (aarr), 4)
+        Set ftop to result of mem read u64 with (vm plus 216)
+        If ftop is at least 200
+            Run js vm throw msg with vm, 592, "RangeError: Maximum call stack size exceeded"
+            Return result of js val undef
+        End if
+        Set fp to (result of mem read u64 with (vm plus 208)) plus ftop multiplied by 64
+        Set spbase to result of mem read u64 with (vm plus 200)
+        Run mem write u64 with fp, fnval
+        Run mem write u64 with (fp plus 8), genv
+        Run mem write u64 with (fp plus 16), thval
+        Run mem write u64 with (fp plus 24), aarr
+        Run mem write u64 with (fp plus 32), 0
+        Run mem write u64 with (fp plus 40), spbase
+        Run mem write u64 with (fp plus 48), 4
+        Run mem write u64 with (vm plus 216), (ftop plus 1)
+        Set irv to result of js vm exec frame with (vm)
+        Run mem write u64 with (vm plus 216), ftop
+        Run mem write u64 with (vm plus 200), spbase
+        Run mem write u64 with (gdp plus 8), (result of mem read u64 with (fp plus 8))
+        Run mem write u64 with (gdp plus 16), (result of mem read u64 with (fp plus 32))
+        If result of mem read u64 with (vm plus 56) is not 0
+            Return result of js val undef
+        End if
         Return result of js val obj with (gh)
     End if
     # Call-stack depth check (max 200)

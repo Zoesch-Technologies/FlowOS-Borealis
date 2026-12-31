@@ -252,6 +252,7 @@ Define js cp cmp pat with cp as whole number and pat as whole number and vkind a
     End if
     If knd is 6
         # Object destructuring {k: p = def, ...rest}
+        Set t to result of js cp emit with (cp, 69, 0, 0)
         Set excl to result of js arr new with (vm, 4)
         Set cur to result of mem read u64 with (pat plus 8)
         While cur is not 0
@@ -356,6 +357,7 @@ Define js cp cmp func chunk with vm as whole number and fnnode as whole number a
     Set plst to result of mem read u64 with (fnnode plus 16)
     Set pidx to 0
     Set pcnt to 0
+    Set seendef to 0
     Set cur to plst
     While cur is not 0
         Set pn to result of mem read u64 with (cur)
@@ -363,24 +365,31 @@ Define js cp cmp func chunk with vm as whole number and fnnode as whole number a
         Set defn to result of mem read u64 with (pn plus 16)
         Set isr to result of mem read u64 with (pn plus 24)
         If isr is 1
+            Set seendef to 1
             Set t to result of js cp emit with (ncp, 62, 0, pidx)
             Run js cp cmp pat with ncp, pat, 2
         Otherwise
             Set t to result of js cp emit with (ncp, 61, 0, pidx)
             If defn is not 0
+                Set seendef to 1
+                Run js cp put fn nm with pat, defn
                 Set jskip to result of js cp emit with (ncp, 37, 0, 0)
                 Set t to result of js cp emit with (ncp, 6, 0, 0)
                 Run js cp cmp expr with ncp, defn
                 Run js cp patch with ncp, jskip, (result of mem read u64 with (ncp plus 16))
             End if
             Run js cp cmp pat with ncp, pat, 2
-            If defn is 0
+            If seendef is 0
                 Set pcnt to pcnt plus 1
             End if
         End if
         Set pidx to pidx plus 1
         Set cur to result of mem read u64 with (cur plus 8)
     End while
+    If result of band with (fflg, 4) is 4
+        # Suspend generator right after synchronous parameter evaluation!
+        Set t to result of js cp emit with (ncp, 70, 0, 0)
+    End if
     Set bdy to result of mem read u64 with (fnnode plus 24)
     If result of band with (fflg, 8) is 8
         # Arrow expression body

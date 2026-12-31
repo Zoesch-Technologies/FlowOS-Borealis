@@ -822,7 +822,7 @@ Define js bi arr with vm as whole number and nid as whole number and thv as whol
             If ai is greater than 0
                 Set acc to result of js str concat with (vm, acc, sep)
             End if
-            Set el to result of js arr get with (vm, ah, ai)
+            Set el to result of js vm get prop with (vm, thv, result of js val i32 with (ai), 0)
             If result of js val tag with (el) is not 65529 and result of js val tag with (el) is not 65530
                 Set acc to result of js str concat with (vm, acc, result of js cvt str with (vm, el))
             End if
@@ -862,7 +862,7 @@ Define js bi arr with vm as whole number and nid as whole number and thv as whol
             End if
         End if
         While ai is below alen
-            Set el to result of js arr get with (vm, ah, ai)
+            Set el to result of js vm get prop with (vm, thv, result of js val i32 with (ai), 0)
             If nid is 154
                 If result of js eq svz with (vm, el, a0) is 1
                     Return result of js val bool with (1)
@@ -959,7 +959,7 @@ Define js bi arr with vm as whole number and nid as whole number and thv as whol
         If nid is 166 or nid is 167
             Set ai to alen minus 1
             While ai is at least 0 and result of mem read u64 with (vm plus 56) is 0
-                Set el to result of js arr get with (vm, ah, ai)
+                Set el to result of js vm get prop with (vm, thv, result of js val i32 with (ai), 0)
                 Run mem write u64 with abuf, el
                 Run mem write u64 with (abuf plus 8), (result of js val i32 with (ai))
                 Run mem write u64 with (abuf plus 16), thv
@@ -977,9 +977,13 @@ Define js bi arr with vm as whole number and nid as whole number and thv as whol
             End if
             Return result of js val i32 with (0 minus 1)
         End if
+        If result of js val tag with (a0) is not 65533 or result of js obj kind with (vm, result of js val payload with (a0)) is not 4
+            Run js vm throw msg with vm, 568, "TypeError: Array callback is not a function"
+            Return result of js val undef
+        End if
         Set ai to 0
         While ai is below alen and result of mem read u64 with (vm plus 56) is 0
-            Set el to result of js arr get with (vm, ah, ai)
+            Set el to result of js vm get prop with (vm, thv, result of js val i32 with (ai), 0)
             Run mem write u64 with abuf, el
             Run mem write u64 with (abuf plus 8), (result of js val i32 with (ai))
             Run mem write u64 with (abuf plus 16), thv
@@ -1058,7 +1062,7 @@ Define js bi arr with vm as whole number and nid as whole number and thv as whol
         Set out to result of js arr new with (vm, alen)
         Set ai to 0
         While ai is below alen
-            Set el to result of js arr get with (vm, ah, ai)
+            Set el to result of js vm get prop with (vm, thv, result of js val i32 with (ai), 0)
             If result of js val tag with (el) is 65533 and result of js obj kind with (vm, result of js val payload with (el)) is 3
                 Set sh to result of js val payload with (el)
                 Set sl to result of js obj len with (vm, sh)
