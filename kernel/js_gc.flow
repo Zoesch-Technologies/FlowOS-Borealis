@@ -335,6 +335,15 @@ Define js gc collect with vm as whole number returning whole number
             Set ei to ei plus 1
         End while
     End if
+    # 1b. Mark 32-slot recent-handle nursery ring (vm+1032..1288)
+    Set rni to 0
+    While rni is below 32
+        Set rnh to result of mem read u64 with (vm plus 1032 plus rni multiplied by 8)
+        If rnh is not 0
+            Set wltop to result of js gc mark hdl with (vm, rnh, wlbase, wltop, wlcap)
+        End if
+        Set rni to rni plus 1
+    End while
     # 2. Mark explicit root stack
     Set rbase to result of mem read u64 with (vm plus 176)
     Set rtop to result of mem read u64 with (vm plus 184)
@@ -642,6 +651,9 @@ Define js handle alloc with vm as whole number and kind as whole number returnin
     Run js obj put len with vm, hdl, 0
     Run js obj put aux with vm, hdl, 0
     Run mem write u64 with (vm plus 112), ((result of mem read u64 with (vm plus 112)) plus 1)
+    Set rpos to result of mem read u64 with (vm plus 1024)
+    Run mem write u64 with (vm plus 1032 plus rpos multiplied by 8), hdl
+    Run mem write u64 with (vm plus 1024), (result of band with (rpos plus 1, 31))
     Return hdl
 End definition
 
@@ -963,7 +975,9 @@ Define js arr new with vm as whole number and initcap as whole number returning 
         Return 0
     End if
     If initcap is greater than 0
+        Run js root push with vm, (result of js val obj with (hdl))
         Set dp to result of js data alloc with (vm, initcap multiplied by 8)
+        Run js root pop with vm, 1
         If dp is 0
             Return 0
         End if
@@ -985,7 +999,9 @@ Define js arr ensure cap with vm as whole number and arrh as whole number and ne
     While ncap is below need
         Set ncap to ncap multiplied by 2
     End while
+    Run js root push with vm, (result of js val obj with (arrh))
     Set ndp to result of js data alloc with (vm, ncap multiplied by 8)
+    Run js root pop with vm, 1
     If ndp is 0
         Return 0
     End if
