@@ -1,0 +1,1250 @@
+# ==============================================================================
+# BorealisJS — Recursive-Descent & Pratt ECMAScript 2015-2023 AST Parser
+# Allocates 48-byte aligned AST nodes and 16-byte list cells in realm scratch.
+# ==============================================================================
+
+# Parser state (64 bytes at ps = scratch_base + 128):
+#   +0:  vm
+#   +8:  lx         (lexer ptr = scratch_base)
+#   +16: pool_base  (scratch_base + 36864)
+#   +24: pool_bump
+#   +32: pool_limit
+#   +40: depth      (recursion guard, max 128)
+#   +48: err        (1 on syntax error)
+#   +56: strict     (1 if strict mode)
+
+Define js ps init with ps as whole number and lx as whole number and vm as whole number
+    Run js clr mem with ps, 64
+    Run mem write u64 with ps, vm
+    Run mem write u64 with (ps plus 8), lx
+    Set sbase to result of mem read u64 with (vm plus 320)
+    Set ssize to result of mem read u64 with (vm plus 328)
+    Set pbase to sbase plus 36864
+    Set plim to ssize minus 36864 minus 65536
+    If ssize is at least 524288
+        Set plim to ssize minus 36864 minus 131072
+    End if
+    Run mem write u64 with (ps plus 16), pbase
+    Run mem write u64 with (ps plus 24), 8
+    Run mem write u64 with (ps plus 32), plim
+End definition
+
+Define js ps tok with ps as whole number returning whole number
+    Return result of mem read u64 with ((result of mem read u64 with (ps plus 8)) plus 40)
+End definition
+
+Define js ps tval with ps as whole number returning whole number
+    Return result of mem read u64 with ((result of mem read u64 with (ps plus 8)) plus 64)
+End definition
+
+Define js ps hadnl with ps as whole number returning whole number
+    Return result of mem read u64 with ((result of mem read u64 with (ps plus 8)) plus 72)
+End definition
+
+Define js ps tline with ps as whole number returning whole number
+    Return result of mem read u64 with ((result of mem read u64 with (ps plus 8)) plus 80)
+End definition
+
+Define js ps adv with ps as whole number returning whole number
+    Set lx to result of mem read u64 with (ps plus 8)
+    Set tk to result of js lx step with (lx)
+    If result of mem read u64 with (lx plus 88) is not 0
+        Run mem write u64 with (ps plus 48), 1
+    End if
+    Return tk
+End definition
+
+Define js ps fail with ps as whole number and msg as text
+    If result of mem read u64 with (ps plus 48) is 0
+        Run mem write u64 with (ps plus 48), 1
+        Run js put err msg with (result of mem read u64 with (ps)), 1, msg
+    End if
+End definition
+
+Define js ps expect with ps as whole number and want as whole number returning whole number
+    If result of js ps tok with (ps) is want
+        Set t to result of js ps adv with (ps)
+        Return 1
+    End if
+    Run js ps fail with ps, "SyntaxError: Unexpected token"
+    Return 0
+End definition
+
+# Automatic Semicolon Insertion (ASI)
+Define js ps semi with ps as whole number
+    Set tk to result of js ps tok with (ps)
+    If tk is 76
+        Set t to result of js ps adv with (ps)
+        Return
+    End if
+    If tk is 0 or tk is 73 or result of js ps hadnl with (ps) is 1
+        Return
+    End if
+    Run js ps fail with ps, "SyntaxError: Expected semicolon"
+End definition
+
+Define js ps node with ps as whole number and knd as whole number and pa as whole number and pb as whole number and pc as whole number and pd as whole number returning whole number
+    Set bump to result of mem read u64 with (ps plus 24)
+    Set plim to result of mem read u64 with (ps plus 32)
+    If bump plus 48 is greater than plim
+        Run js ps fail with ps, "SyntaxError: Script too large for parser arena"
+        Return 0
+    End if
+    Set ptr to (result of mem read u64 with (ps plus 16)) plus bump
+    Run mem write u64 with (ps plus 24), (bump plus 48)
+    Run mem write u64 with ptr, knd
+    Run mem write u64 with (ptr plus 8), pa
+    Run mem write u64 with (ptr plus 16), pb
+    Run mem write u64 with (ptr plus 24), pc
+    Run mem write u64 with (ptr plus 32), pd
+    Run mem write u64 with (ptr plus 40), (result of js ps tline with (ps))
+    Return ptr
+End definition
+
+Define js ps cons with ps as whole number and nd as whole number and tail as whole number returning whole number
+    Set bump to result of mem read u64 with (ps plus 24)
+    Set plim to result of mem read u64 with (ps plus 32)
+    If bump plus 16 is greater than plim
+        Run js ps fail with ps, "SyntaxError: Script too large for parser arena"
+        Return 0
+    End if
+    Set ptr to (result of mem read u64 with (ps plus 16)) plus bump
+    Run mem write u64 with (ps plus 24), (bump plus 16)
+    Run mem write u64 with ptr, nd
+    Run mem write u64 with (ptr plus 8), tail
+    Return ptr
+End definition
+
+Define js ps rev lst with head as whole number returning whole number
+    Set prev to 0
+    Set cur to head
+    While cur is not 0
+        Set nxt to result of mem read u64 with (cur plus 8)
+        Run mem write u64 with (cur plus 8), prev
+        Set prev to cur
+        Set cur to nxt
+    End while
+    Return prev
+End definition
+
+Define js ps chk id name with tk as whole number returning whole number
+    If tk is 1 or (tk is at least 20 and tk is at most 60)
+        Return 1
+    End if
+    Return 0
+End definition
+
+Define js ps snap lx with ps as whole number and dst as whole number
+    Run js copy mem with dst, (result of mem read u64 with (ps plus 8)), 96
+End definition
+
+Define js ps load lx with ps as whole number and src as whole number
+    Run js copy mem with (result of mem read u64 with (ps plus 8)), src, 96
+End definition
+
+Define js ps parse pat with ps as whole number returning whole number
+    Set tk to result of js ps tok with (ps)
+    If tk is 1 or tk is 54 or tk is 55 or tk is 56 or tk is 31
+        Set nv to result of js ps tval with (ps)
+        Set t to result of js ps adv with (ps)
+        Return result of js ps node with (ps, 2, nv, 0, 0, 0)
+    End if
+    If tk is 74
+        Set t to result of js ps adv with (ps)
+        Set lst to 0
+        Set cnt to 0
+        While result of js ps tok with (ps) is not 75 and result of js ps tok with (ps) is not 0 and result of mem read u64 with (ps plus 48) is 0
+            If result of js ps tok with (ps) is 77
+                Set lst to result of js ps cons with (ps, 0, lst)
+                Set cnt to cnt plus 1
+                Set t to result of js ps adv with (ps)
+            Otherwise
+                Set isr to 0
+                If result of js ps tok with (ps) is 79
+                    Set isr to 1
+                    Set t to result of js ps adv with (ps)
+                End if
+                Set sub to result of js ps parse pat with (ps)
+                Set defn to 0
+                If isr is 0 and result of js ps tok with (ps) is 92
+                    Set t to result of js ps adv with (ps)
+                    Set defn to result of js ps parse asgn with (ps)
+                End if
+                Set pn to result of js ps node with (ps, 18, sub, defn, isr, 0)
+                Set lst to result of js ps cons with (ps, pn, lst)
+                Set cnt to cnt plus 1
+                If result of js ps tok with (ps) is 77
+                    Set t to result of js ps adv with (ps)
+                Otherwise
+                    Break
+                End if
+            End if
+        End while
+        Set ok to result of js ps expect with (ps, 75)
+        Return result of js ps node with (ps, 5, result of js ps rev lst with (lst), cnt, 0, 0)
+    End if
+    If tk is 72
+        Set t to result of js ps adv with (ps)
+        Set lst to 0
+        Set cnt to 0
+        While result of js ps tok with (ps) is not 73 and result of js ps tok with (ps) is not 0 and result of mem read u64 with (ps plus 48) is 0
+            If result of js ps tok with (ps) is 79
+                Set t to result of js ps adv with (ps)
+                Set rp to result of js ps parse pat with (ps)
+                Set pn to result of js ps node with (ps, 7, 0, rp, 16, 0)
+                Set lst to result of js ps cons with (ps, pn, lst)
+                Set cnt to cnt plus 1
+            Otherwise
+                Set comp to 0
+                Set kn to 0
+                Set ptk to result of js ps tok with (ps)
+                If ptk is 74
+                    Set comp to 1
+                    Set t to result of js ps adv with (ps)
+                    Set kn to result of js ps parse asgn with (ps)
+                    Set ok to result of js ps expect with (ps, 75)
+                Otherwise if ptk is 3 or ptk is 2 or result of js ps chk id name with (ptk) is 1
+                    Set kn to result of js ps tval with (ps)
+                    Set t to result of js ps adv with (ps)
+                Otherwise
+                    Run js ps fail with ps, "SyntaxError: Invalid destructuring key"
+                    Break
+                End if
+                Set target to 0
+                If result of js ps tok with (ps) is 81
+                    Set t to result of js ps adv with (ps)
+                    Set target to result of js ps parse pat with (ps)
+                Otherwise
+                    Set target to result of js ps node with (ps, 2, kn, 0, 0, 0)
+                End if
+                Set defn to 0
+                If result of js ps tok with (ps) is 92
+                    Set t to result of js ps adv with (ps)
+                    Set defn to result of js ps parse asgn with (ps)
+                End if
+                Set vn to result of js ps node with (ps, 18, target, defn, 0, 0)
+                Set pn to result of js ps node with (ps, 7, kn, vn, comp, 0)
+                Set lst to result of js ps cons with (ps, pn, lst)
+                Set cnt to cnt plus 1
+            End if
+            If result of js ps tok with (ps) is 77
+                Set t to result of js ps adv with (ps)
+            Otherwise
+                Break
+            End if
+        End while
+        Set ok to result of js ps expect with (ps, 73)
+        Return result of js ps node with (ps, 6, result of js ps rev lst with (lst), cnt, 0, 0)
+    End if
+    Run js ps fail with ps, "SyntaxError: Expected identifier or destructuring pattern"
+    Return 0
+End definition
+
+Define js ps parse params with ps as whole number returning whole number
+    Set ok to result of js ps expect with (ps, 70)
+    Set lst to 0
+    While result of js ps tok with (ps) is not 71 and result of js ps tok with (ps) is not 0 and result of mem read u64 with (ps plus 48) is 0
+        Set isr to 0
+        If result of js ps tok with (ps) is 79
+            Set isr to 1
+            Set t to result of js ps adv with (ps)
+        End if
+        Set pat to result of js ps parse pat with (ps)
+        Set defn to 0
+        If isr is 0 and result of js ps tok with (ps) is 92
+            Set t to result of js ps adv with (ps)
+            Set defn to result of js ps parse asgn with (ps)
+        End if
+        Set pn to result of js ps node with (ps, 18, pat, defn, isr, 0)
+        Set lst to result of js ps cons with (ps, pn, lst)
+        If result of js ps tok with (ps) is 77
+            Set t to result of js ps adv with (ps)
+        Otherwise
+            Break
+        End if
+    End while
+    Set ok to result of js ps expect with (ps, 71)
+    Return result of js ps rev lst with (lst)
+End definition
+
+Define js ps parse block with ps as whole number returning whole number
+    Set ok to result of js ps expect with (ps, 72)
+    Set lst to 0
+    While result of js ps tok with (ps) is not 73 and result of js ps tok with (ps) is not 0 and result of mem read u64 with (ps plus 48) is 0
+        Set st to result of js ps parse stmt with (ps)
+        If st is not 0
+            Set lst to result of js ps cons with (ps, st, lst)
+        End if
+    End while
+    Set ok to result of js ps expect with (ps, 73)
+    Return result of js ps node with (ps, 30, result of js ps rev lst with (lst), 0, 0, 0)
+End definition
+
+Define js ps parse func body with ps as whole number and nm as whole number and flg as whole number returning whole number
+    Set params to result of js ps parse params with (ps)
+    Set body to result of js ps parse block with (ps)
+    Return result of js ps node with (ps, 14, nm, params, body, flg)
+End definition
+
+Define js ps parse class with ps as whole number and isdecl as whole number returning whole number
+    Set t to result of js ps adv with (ps)
+    Set nm to 0
+    If result of js ps tok with (ps) is 1
+        Set nm to result of js ps tval with (ps)
+        Set t to result of js ps adv with (ps)
+    End if
+    Set sup to 0
+    If result of js ps tok with (ps) is 49
+        Set t to result of js ps adv with (ps)
+        Set sup to result of js ps parse lhs with (ps)
+    End if
+    Set ok to result of js ps expect with (ps, 72)
+    Set lst to 0
+    While result of js ps tok with (ps) is not 73 and result of js ps tok with (ps) is not 0 and result of mem read u64 with (ps plus 48) is 0
+        If result of js ps tok with (ps) is 76
+            Set t to result of js ps adv with (ps)
+            Continue
+        End if
+        Set mflg to 0
+        Set fflg to 0
+        If result of js ps tok with (ps) is 50
+            Set mflg to result of bor with (mflg, 32)
+            Set t to result of js ps adv with (ps)
+        End if
+        If result of js ps tok with (ps) is 72 and result of band with (mflg, 32) is 32
+            Set sblk to result of js ps parse block with (ps)
+            Set sfn to result of js ps node with (ps, 14, 0, 0, sblk, 0)
+            Set mn to result of js ps node with (ps, 7, 0, sfn, 128, 0)
+            Set lst to result of js ps cons with (ps, mn, lst)
+            Continue
+        End if
+        If result of js ps tok with (ps) is 54
+            Set fflg to result of bor with (fflg, 2)
+            Set t to result of js ps adv with (ps)
+        End if
+        If result of js ps tok with (ps) is 86
+            Set fflg to result of bor with (fflg, 4)
+            Set t to result of js ps adv with (ps)
+        End if
+        Set vm to result of mem read u64 with (ps)
+        Set tk to result of js ps tok with (ps)
+        If tk is 1
+            Set kv to result of js ps tval with (ps)
+            Set kh to result of js val payload with (kv)
+            Set kd to result of js obj data with (vm, kh)
+            Set kl to result of js obj len with (vm, kh)
+            If result of js lx eq lit with (kd, kl, "get") is 1 or result of js lx eq lit with (kd, kl, "set") is 1
+                Set isg to result of js lx eq lit with (kd, kl, "get")
+                Set sav to (result of mem read u64 with (vm plus 320)) plus 256
+                Run js ps snap lx with ps, sav
+                Set nt to result of js ps adv with (ps)
+                If nt is not 70 and nt is not 92 and nt is not 76 and nt is not 73
+                    If isg is 1
+                        Set mflg to result of bor with (mflg, 2)
+                    Otherwise
+                        Set mflg to result of bor with (mflg, 4)
+                    End if
+                Otherwise
+                    Run js ps load lx with ps, sav
+                End if
+            End if
+        End if
+        Set kn to 0
+        Set tk to result of js ps tok with (ps)
+        If tk is 74
+            Set mflg to result of bor with (mflg, 1)
+            Set t to result of js ps adv with (ps)
+            Set kn to result of js ps parse asgn with (ps)
+            Set ok to result of js ps expect with (ps, 75)
+        Otherwise if tk is 10
+            Set mflg to result of bor with (mflg, 64)
+            Set kn to result of js ps tval with (ps)
+            Set t to result of js ps adv with (ps)
+        Otherwise if tk is 3 or tk is 2 or result of js ps chk id name with (tk) is 1
+            Set kn to result of js ps tval with (ps)
+            Set t to result of js ps adv with (ps)
+        Otherwise
+            Run js ps fail with ps, "SyntaxError: Invalid class member"
+            Break
+        End if
+        If result of js ps tok with (ps) is 70
+            Set mflg to result of bor with (mflg, 8)
+            Set fn to result of js ps parse func body with (ps, kn, fflg)
+            Set mn to result of js ps node with (ps, 7, kn, fn, mflg, 0)
+            Set lst to result of js ps cons with (ps, mn, lst)
+        Otherwise
+            Set initn to 0
+            If result of js ps tok with (ps) is 92
+                Set t to result of js ps adv with (ps)
+                Set initn to result of js ps parse asgn with (ps)
+            End if
+            Run js ps semi with ps
+            Set mn to result of js ps node with (ps, 7, kn, initn, mflg, 0)
+            Set lst to result of js ps cons with (ps, mn, lst)
+        End if
+    End while
+    Set ok to result of js ps expect with (ps, 73)
+    Return result of js ps node with (ps, 15, nm, sup, result of js ps rev lst with (lst), isdecl)
+End definition
+
+# Parse template literal (full or head + interpolated expressions + tail)
+Define js ps parse tpl with ps as whole number and tagn as whole number returning whole number
+    Set tk to result of js ps tok with (ps)
+    If tk is 4
+        Set sv to result of js ps tval with (ps)
+        Set t to result of js ps adv with (ps)
+        Set sn to result of js ps node with (ps, 1, sv, 0, 0, 0)
+        Set lst to result of js ps cons with (ps, sn, 0)
+        Return result of js ps node with (ps, 16, lst, tagn, 0, 0)
+    End if
+    Set lst to result of js ps cons with (ps, result of js ps node with (ps, 1, result of js ps tval with (ps), 0, 0, 0), 0)
+    Set t to result of js ps adv with (ps)
+    While result of mem read u64 with (ps plus 48) is 0
+        Set ex to result of js ps parse expr with (ps)
+        Set lst to result of js ps cons with (ps, ex, lst)
+        If result of js ps tok with (ps) is not 73
+            Run js ps fail with ps, "SyntaxError: Expected closing brace in template literal"
+            Break
+        End if
+        Set cont to result of js lx scan tpl cont with (result of mem read u64 with (ps plus 8))
+        Set lst to result of js ps cons with (ps, result of js ps node with (ps, 1, result of js ps tval with (ps), 0, 0, 0), lst)
+        If cont is 7
+            Set t to result of js ps adv with (ps)
+            Break
+        End if
+        If cont is not 6
+            Break
+        End if
+        Set t to result of js ps adv with (ps)
+    End while
+    Return result of js ps node with (ps, 16, result of js ps rev lst with (lst), tagn, 0, 0)
+End definition
+
+Define js ps parse primary with ps as whole number returning whole number
+    Set d to result of mem read u64 with (ps plus 40)
+    If d is at least 120
+        Run js ps fail with ps, "SyntaxError: Nesting depth limit exceeded"
+        Return 0
+    End if
+    Run mem write u64 with (ps plus 40), (d plus 1)
+    Set tk to result of js ps tok with (ps)
+    Set res to 0
+    If tk is 2 or tk is 3
+        Set res to result of js ps node with (ps, 1, result of js ps tval with (ps), 0, 0, 0)
+        Set t to result of js ps adv with (ps)
+    Otherwise if tk is 9
+        Set res to result of js ps node with (ps, 23, result of js ps tval with (ps), 0, 0, 0)
+        Set t to result of js ps adv with (ps)
+    Otherwise if tk is 51
+        Set res to result of js ps node with (ps, 1, result of js val bool with (1), 0, 0, 0)
+        Set t to result of js ps adv with (ps)
+    Otherwise if tk is 52
+        Set res to result of js ps node with (ps, 1, result of js val bool with (0), 0, 0, 0)
+        Set t to result of js ps adv with (ps)
+    Otherwise if tk is 53
+        Set res to result of js ps node with (ps, 1, result of js val null, 0, 0, 0)
+        Set t to result of js ps adv with (ps)
+    Otherwise if tk is 46
+        Set res to result of js ps node with (ps, 3, 0, 0, 0, 0)
+        Set t to result of js ps adv with (ps)
+    Otherwise if tk is 47
+        Set res to result of js ps node with (ps, 4, 0, 0, 0, 0)
+        Set t to result of js ps adv with (ps)
+    Otherwise if tk is 4 or tk is 5
+        Set res to result of js ps parse tpl with (ps, 0)
+    Otherwise if tk is 87 or tk is 96
+        Set rtk to result of js lx scan regex with (result of mem read u64 with (ps plus 8))
+        If rtk is 8
+            Set res to result of js ps node with (ps, 22, result of js ps tval with (ps), 0, 0, 0)
+            Set t to result of js ps adv with (ps)
+        Otherwise
+            Run mem write u64 with (ps plus 48), 1
+        End if
+    Otherwise if tk is 1 or tk is 31 or tk is 54 or tk is 55 or tk is 56
+        If tk is 54
+            Set vm to result of mem read u64 with (ps)
+            Set sav to (result of mem read u64 with (vm plus 320)) plus 384
+            Run js ps snap lx with ps, sav
+            Set nt to result of js ps adv with (ps)
+            If result of js ps hadnl with (ps) is 0 and nt is 23
+                Set t to result of js ps adv with (ps)
+                Set fflg to 2
+                If result of js ps tok with (ps) is 86
+                    Set fflg to 6
+                    Set t to result of js ps adv with (ps)
+                End if
+                Set nm to 0
+                If result of js ps tok with (ps) is 1
+                    Set nm to result of js ps tval with (ps)
+                    Set t to result of js ps adv with (ps)
+                End if
+                Set res to result of js ps parse func body with (ps, nm, fflg)
+                Run mem write u64 with (ps plus 40), d
+                Return res
+            End if
+            Run js ps load lx with ps, sav
+        End if
+        Set nv to result of js ps tval with (ps)
+        Set t to result of js ps adv with (ps)
+        Set res to result of js ps node with (ps, 2, nv, 0, 0, 0)
+    Otherwise if tk is 23
+        Set t to result of js ps adv with (ps)
+        Set fflg to 0
+        If result of js ps tok with (ps) is 86
+            Set fflg to 4
+            Set t to result of js ps adv with (ps)
+        End if
+        Set nm to 0
+        If result of js ps tok with (ps) is 1
+            Set nm to result of js ps tval with (ps)
+            Set t to result of js ps adv with (ps)
+        End if
+        Set res to result of js ps parse func body with (ps, nm, fflg)
+    Otherwise if tk is 48
+        Set res to result of js ps parse class with (ps, 0)
+    Otherwise if tk is 70
+        Set t to result of js ps adv with (ps)
+        Set res to result of js ps parse expr with (ps)
+        Set ok to result of js ps expect with (ps, 71)
+    Otherwise if tk is 74
+        Set t to result of js ps adv with (ps)
+        Set lst to 0
+        Set cnt to 0
+        While result of js ps tok with (ps) is not 75 and result of js ps tok with (ps) is not 0 and result of mem read u64 with (ps plus 48) is 0
+            If result of js ps tok with (ps) is 77
+                Set lst to result of js ps cons with (ps, 0, lst)
+                Set cnt to cnt plus 1
+                Set t to result of js ps adv with (ps)
+            Otherwise
+                If result of js ps tok with (ps) is 79
+                    Set t to result of js ps adv with (ps)
+                    Set sp to result of js ps node with (ps, 17, result of js ps parse asgn with (ps), 0, 0, 0)
+                    Set lst to result of js ps cons with (ps, sp, lst)
+                Otherwise
+                    Set lst to result of js ps cons with (ps, result of js ps parse asgn with (ps), lst)
+                End if
+                Set cnt to cnt plus 1
+                If result of js ps tok with (ps) is 77
+                    Set t to result of js ps adv with (ps)
+                Otherwise
+                    Break
+                End if
+            End if
+        End while
+        Set ok to result of js ps expect with (ps, 75)
+        Set res to result of js ps node with (ps, 5, result of js ps rev lst with (lst), cnt, 0, 0)
+    Otherwise if tk is 72
+        Set t to result of js ps adv with (ps)
+        Set lst to 0
+        Set cnt to 0
+        Set vm to result of mem read u64 with (ps)
+        While result of js ps tok with (ps) is not 73 and result of js ps tok with (ps) is not 0 and result of mem read u64 with (ps plus 48) is 0
+            If result of js ps tok with (ps) is 79
+                Set t to result of js ps adv with (ps)
+                Set sp to result of js ps parse asgn with (ps)
+                Set pn to result of js ps node with (ps, 7, 0, sp, 16, 0)
+                Set lst to result of js ps cons with (ps, pn, lst)
+                Set cnt to cnt plus 1
+            Otherwise
+                Set pflg to 0
+                Set fflg to 0
+                If result of js ps tok with (ps) is 54
+                    Set sav to (result of mem read u64 with (vm plus 320)) plus 512
+                    Run js ps snap lx with ps, sav
+                    Set nt to result of js ps adv with (ps)
+                    If nt is not 81 and nt is not 77 and nt is not 73 and nt is not 70
+                        Set fflg to 2
+                    Otherwise
+                        Run js ps load lx with ps, sav
+                    End if
+                End if
+                If result of js ps tok with (ps) is 86
+                    Set fflg to result of bor with (fflg, 4)
+                    Set t to result of js ps adv with (ps)
+                End if
+                If result of js ps tok with (ps) is 1
+                    Set kv to result of js ps tval with (ps)
+                    Set kh to result of js val payload with (kv)
+                    Set kd to result of js obj data with (vm, kh)
+                    Set kl to result of js obj len with (vm, kh)
+                    If result of js lx eq lit with (kd, kl, "get") is 1 or result of js lx eq lit with (kd, kl, "set") is 1
+                        Set isg to result of js lx eq lit with (kd, kl, "get")
+                        Set sav to (result of mem read u64 with (vm plus 320)) plus 512
+                        Run js ps snap lx with ps, sav
+                        Set nt to result of js ps adv with (ps)
+                        If nt is not 81 and nt is not 77 and nt is not 73 and nt is not 70
+                            If isg is 1
+                                Set pflg to 2
+                            Otherwise
+                                Set pflg to 4
+                            End if
+                        Otherwise
+                            Run js ps load lx with ps, sav
+                        End if
+                    End if
+                End if
+                Set kn to 0
+                Set ptk to result of js ps tok with (ps)
+                If ptk is 74
+                    Set pflg to result of bor with (pflg, 1)
+                    Set t to result of js ps adv with (ps)
+                    Set kn to result of js ps parse asgn with (ps)
+                    Set ok to result of js ps expect with (ps, 75)
+                Otherwise if ptk is 3 or ptk is 2 or result of js ps chk id name with (ptk) is 1
+                    Set kn to result of js ps tval with (ps)
+                    Set t to result of js ps adv with (ps)
+                Otherwise
+                    Run js ps fail with ps, "SyntaxError: Invalid object property"
+                    Break
+                End if
+                Set vn to 0
+                If result of js ps tok with (ps) is 70
+                    Set pflg to result of bor with (pflg, 8)
+                    Set vn to result of js ps parse func body with (ps, kn, fflg)
+                Otherwise if result of js ps tok with (ps) is 81
+                    Set t to result of js ps adv with (ps)
+                    Set vn to result of js ps parse asgn with (ps)
+                Otherwise
+                    Set vn to result of js ps node with (ps, 2, kn, 0, 0, 0)
+                End if
+                Set pn to result of js ps node with (ps, 7, kn, vn, pflg, 0)
+                Set lst to result of js ps cons with (ps, pn, lst)
+                Set cnt to cnt plus 1
+            End if
+            If result of js ps tok with (ps) is 77
+                Set t to result of js ps adv with (ps)
+            Otherwise
+                Break
+            End if
+        End while
+        Set ok to result of js ps expect with (ps, 73)
+        Set res to result of js ps node with (ps, 6, result of js ps rev lst with (lst), cnt, 0, 0)
+    Otherwise
+        Run js ps fail with ps, "SyntaxError: Unexpected token in expression"
+    End if
+    Run mem write u64 with (ps plus 40), d
+    Return res
+End definition
+
+Define js ps parse args with ps as whole number returning whole number
+    Set ok to result of js ps expect with (ps, 70)
+    Set lst to 0
+    While result of js ps tok with (ps) is not 71 and result of js ps tok with (ps) is not 0 and result of mem read u64 with (ps plus 48) is 0
+        If result of js ps tok with (ps) is 79
+            Set t to result of js ps adv with (ps)
+            Set sp to result of js ps node with (ps, 17, result of js ps parse asgn with (ps), 0, 0, 0)
+            Set lst to result of js ps cons with (ps, sp, lst)
+        Otherwise
+            Set lst to result of js ps cons with (ps, result of js ps parse asgn with (ps), lst)
+        End if
+        If result of js ps tok with (ps) is 77
+            Set t to result of js ps adv with (ps)
+        Otherwise
+            Break
+        End if
+    End while
+    Set ok to result of js ps expect with (ps, 71)
+    Return result of js ps rev lst with (lst)
+End definition
+
+Define js ps parse lhs with ps as whole number returning whole number
+    Set isnew to 0
+    If result of js ps tok with (ps) is 41
+        Set t to result of js ps adv with (ps)
+        If result of js ps tok with (ps) is 78
+            Set t to result of js ps adv with (ps)
+            Set t to result of js ps adv with (ps)
+            Return result of js ps node with (ps, 24, 0, 0, 0, 0)
+        End if
+        Set isnew to 1
+    End if
+    Set cur to result of js ps parse primary with (ps)
+    While result of mem read u64 with (ps plus 48) is 0
+        Set tk to result of js ps tok with (ps)
+        If tk is 78 or tk is 80
+            Set opt to 0
+            If tk is 80
+                Set opt to 2
+            End if
+            Set t to result of js ps adv with (ps)
+            Set ntk to result of js ps tok with (ps)
+            If opt is 2 and ntk is 74
+                Set t to result of js ps adv with (ps)
+                Set idx to result of js ps parse expr with (ps)
+                Set ok to result of js ps expect with (ps, 75)
+                Set cur to result of js ps node with (ps, 12, cur, idx, 3, 0)
+            Otherwise if opt is 2 and ntk is 70
+                Set args to result of js ps parse args with (ps)
+                Set cur to result of js ps node with (ps, 13, cur, args, 2, 0)
+            Otherwise if ntk is 10
+                Set pv to result of js ps tval with (ps)
+                Set t to result of js ps adv with (ps)
+                Set cur to result of js ps node with (ps, 12, cur, pv, result of bor with (opt, 4), 0)
+            Otherwise if result of js ps chk id name with (ntk) is 1
+                Set pv to result of js ps tval with (ps)
+                Set t to result of js ps adv with (ps)
+                Set cur to result of js ps node with (ps, 12, cur, pv, opt, 0)
+            Otherwise
+                Run js ps fail with ps, "SyntaxError: Expected property name"
+                Break
+            End if
+        Otherwise if tk is 74
+            Set t to result of js ps adv with (ps)
+            Set idx to result of js ps parse expr with (ps)
+            Set ok to result of js ps expect with (ps, 75)
+            Set cur to result of js ps node with (ps, 12, cur, idx, 1, 0)
+        Otherwise if tk is 70
+            Set args to result of js ps parse args with (ps)
+            If isnew is 1
+                Set cur to result of js ps node with (ps, 13, cur, args, 1, 0)
+                Set isnew to 0
+            Otherwise
+                Set cur to result of js ps node with (ps, 13, cur, args, 0, 0)
+            End if
+        Otherwise if tk is 4 or tk is 5
+            Set cur to result of js ps parse tpl with (ps, cur)
+        Otherwise
+            Break
+        End if
+    End while
+    If isnew is 1
+        Set cur to result of js ps node with (ps, 13, cur, 0, 1, 0)
+    End if
+    Return cur
+End definition
+
+Define js ps parse unary with ps as whole number returning whole number
+    Set tk to result of js ps tok with (ps)
+    If tk is 117 or tk is 116 or tk is 84 or tk is 85 or tk is 43 or tk is 44 or tk is 42 or tk is 90 or tk is 91
+        Set t to result of js ps adv with (ps)
+        Set sub to result of js ps parse unary with (ps)
+        Return result of js ps node with (ps, 8, tk, sub, 0, 0)
+    End if
+    If tk is 55
+        Set t to result of js ps adv with (ps)
+        Set sub to result of js ps parse unary with (ps)
+        Return result of js ps node with (ps, 21, sub, 0, 0, 0)
+    End if
+    Set cur to result of js ps parse lhs with (ps)
+    Set ntk to result of js ps tok with (ps)
+    If (ntk is 90 or ntk is 91) and result of js ps hadnl with (ps) is 0
+        Set t to result of js ps adv with (ps)
+        Return result of js ps node with (ps, 8, ntk, cur, 1, 0)
+    End if
+    Return cur
+End definition
+
+Define js ps bin prec with tk as whole number returning whole number
+    If tk is 120
+        Return 1
+    End if
+    If tk is 119
+        Return 2
+    End if
+    If tk is 118
+        Return 3
+    End if
+    If tk is 114
+        Return 4
+    End if
+    If tk is 115
+        Return 5
+    End if
+    If tk is 113
+        Return 6
+    End if
+    If tk is 99 or tk is 100 or tk is 101 or tk is 102
+        Return 7
+    End if
+    If tk is 103 or tk is 104 or tk is 105 or tk is 106 or tk is 30 or tk is 45
+        Return 8
+    End if
+    If tk is 107 or tk is 108 or tk is 109
+        Return 9
+    End if
+    If tk is 84 or tk is 85
+        Return 10
+    End if
+    If tk is 86 or tk is 87 or tk is 88
+        Return 11
+    End if
+    If tk is 89
+        Return 12
+    End if
+    Return 0
+End definition
+
+Define js ps parse bin with ps as whole number and minp as whole number returning whole number
+    Set lhs to result of js ps parse unary with (ps)
+    While result of mem read u64 with (ps plus 48) is 0
+        Set tk to result of js ps tok with (ps)
+        Set pr to result of js ps bin prec with (tk)
+        If pr is below minp or pr is 0
+            Break
+        End if
+        Set t to result of js ps adv with (ps)
+        Set nextp to pr plus 1
+        If tk is 89
+            Set nextp to pr
+        End if
+        Set rhs to result of js ps parse bin with (ps, nextp)
+        Set lhs to result of js ps node with (ps, 9, tk, lhs, rhs, 0)
+    End while
+    Return lhs
+End definition
+
+Define js ps try arrow with ps as whole number returning whole number
+    Set vm to result of mem read u64 with (ps)
+    Set tk to result of js ps tok with (ps)
+    Set isasync to 0
+    Set d to result of mem read u64 with (ps plus 40)
+    If d is at least 30
+        Return 0
+    End if
+    Set sav to (result of mem read u64 with (vm plus 320)) plus 640 plus d multiplied by 104
+    Run js ps snap lx with ps, sav
+    Run mem write u64 with (sav plus 96), (result of mem read u64 with (ps plus 24))
+    If tk is 54
+        Set nt to result of js ps adv with (ps)
+        If result of js ps hadnl with (ps) is 0 and (nt is 1 or nt is 70)
+            Set isasync to 2
+            Set tk to nt
+        Otherwise
+            Run js ps load lx with ps, sav
+            Return 0
+        End if
+    End if
+    If tk is 1
+        Set nv to result of js ps tval with (ps)
+        Set nt to result of js ps adv with (ps)
+        If nt is 83 and result of js ps hadnl with (ps) is 0
+            Set t to result of js ps adv with (ps)
+            Set pn to result of js ps node with (ps, 18, result of js ps node with (ps, 2, nv, 0, 0, 0), 0, 0, 0)
+            Set plst to result of js ps cons with (ps, pn, 0)
+            Set flg to result of bor with (1, isasync)
+            Set body to 0
+            If result of js ps tok with (ps) is 72
+                Set body to result of js ps parse block with (ps)
+            Otherwise
+                Set flg to result of bor with (flg, 8)
+                Set body to result of js ps parse asgn with (ps)
+            End if
+            Return result of js ps node with (ps, 14, 0, plst, body, flg)
+        End if
+        Run js ps load lx with ps, sav
+        Run mem write u64 with (ps plus 24), (result of mem read u64 with (sav plus 96))
+        Return 0
+    End if
+    If tk is 70
+        Set nest to 1
+        Set nt to result of js ps adv with (ps)
+        While nest is greater than 0 and nt is not 0
+            If nt is 70
+                Set nest to nest plus 1
+            Otherwise if nt is 71
+                Set nest to nest minus 1
+            End if
+            If nest is greater than 0
+                Set nt to result of js ps adv with (ps)
+            End if
+        End while
+        Set afterp to result of js ps adv with (ps)
+        If afterp is 83 and result of js ps hadnl with (ps) is 0
+            Run js ps load lx with ps, sav
+            If isasync is 2
+                Set t to result of js ps adv with (ps)
+            End if
+            Set plst to result of js ps parse params with (ps)
+            Set ok to result of js ps expect with (ps, 83)
+            Set flg to result of bor with (1, isasync)
+            Set body to 0
+            If result of js ps tok with (ps) is 72
+                Set body to result of js ps parse block with (ps)
+            Otherwise
+                Set flg to result of bor with (flg, 8)
+                Set body to result of js ps parse asgn with (ps)
+            End if
+            Return result of js ps node with (ps, 14, 0, plst, body, flg)
+        End if
+        Run js ps load lx with ps, sav
+        Run mem write u64 with (ps plus 24), (result of mem read u64 with (sav plus 96))
+        Return 0
+    End if
+    Run js ps load lx with ps, sav
+    Return 0
+End definition
+
+Define js ps chk asgn op with tk as whole number returning whole number
+    If (tk is at least 92 and tk is at most 98) or (tk is at least 110 and tk is at most 112) or (tk is at least 121 and tk is at most 126)
+        Return 1
+    End if
+    Return 0
+End definition
+
+Define js ps parse asgn with ps as whole number returning whole number
+    Set tk to result of js ps tok with (ps)
+    If tk is 56
+        Set t to result of js ps adv with (ps)
+        Set star to 0
+        If result of js ps tok with (ps) is 86 and result of js ps hadnl with (ps) is 0
+            Set star to 1
+            Set t to result of js ps adv with (ps)
+        End if
+        Set sub to 0
+        Set ntk to result of js ps tok with (ps)
+        If result of js ps hadnl with (ps) is 0 and ntk is not 76 and ntk is not 73 and ntk is not 71 and ntk is not 75 and ntk is not 77 and ntk is not 81 and ntk is not 0
+            Set sub to result of js ps parse asgn with (ps)
+        End if
+        Return result of js ps node with (ps, 20, sub, star, 0, 0)
+    End if
+    If tk is 1 or tk is 70 or tk is 54
+        Set arrfn to result of js ps try arrow with (ps)
+        If arrfn is not 0
+            Return arrfn
+        End if
+    End if
+    Set lhs to result of js ps parse bin with (ps, 1)
+    Set ntk to result of js ps tok with (ps)
+    If ntk is 82
+        Set t to result of js ps adv with (ps)
+        Set cons to result of js ps parse asgn with (ps)
+        Set ok to result of js ps expect with (ps, 81)
+        Set alt to result of js ps parse asgn with (ps)
+        Return result of js ps node with (ps, 11, lhs, cons, alt, 0)
+    End if
+    If result of js ps chk asgn op with (ntk) is 1
+        Set t to result of js ps adv with (ps)
+        Set rhs to result of js ps parse asgn with (ps)
+        Return result of js ps node with (ps, 10, ntk, lhs, rhs, 0)
+    End if
+    Return lhs
+End definition
+
+Define js ps parse expr with ps as whole number returning whole number
+    Set first to result of js ps parse asgn with (ps)
+    If result of js ps tok with (ps) is not 77
+        Return first
+    End if
+    Set lst to result of js ps cons with (ps, first, 0)
+    While result of js ps tok with (ps) is 77 and result of mem read u64 with (ps plus 48) is 0
+        Set t to result of js ps adv with (ps)
+        Set lst to result of js ps cons with (ps, result of js ps parse asgn with (ps), lst)
+    End while
+    Return result of js ps node with (ps, 19, result of js ps rev lst with (lst), 0, 0, 0)
+End definition
+
+Define js ps parse vardecl with ps as whole number and vkind as whole number and nosemi as whole number returning whole number
+    Set t to result of js ps adv with (ps)
+    Set lst to 0
+    While result of mem read u64 with (ps plus 48) is 0
+        Set pat to result of js ps parse pat with (ps)
+        Set initn to 0
+        If result of js ps tok with (ps) is 92
+            Set t to result of js ps adv with (ps)
+            Set initn to result of js ps parse asgn with (ps)
+        End if
+        Set dn to result of js ps node with (ps, 18, pat, initn, 0, 0)
+        Set lst to result of js ps cons with (ps, dn, lst)
+        If result of js ps tok with (ps) is 77
+            Set t to result of js ps adv with (ps)
+        Otherwise
+            Break
+        End if
+    End while
+    If nosemi is 0
+        Run js ps semi with ps
+    End if
+    Return result of js ps node with (ps, 31, result of js ps rev lst with (lst), vkind, 0, 0)
+End definition
+
+Define js ps parse stmt with ps as whole number returning whole number
+    Set d to result of mem read u64 with (ps plus 40)
+    If d is at least 120
+        Run js ps fail with ps, "SyntaxError: Statement nesting too deep"
+        Return 0
+    End if
+    Run mem write u64 with (ps plus 40), (d plus 1)
+    Set tk to result of js ps tok with (ps)
+    Set res to 0
+    If tk is 76
+        Set t to result of js ps adv with (ps)
+        Set res to result of js ps node with (ps, 45, 0, 0, 0, 0)
+    Otherwise if tk is 72
+        Set res to result of js ps parse block with (ps)
+    Otherwise if tk is 20
+        Set res to result of js ps parse vardecl with (ps, 1, 0)
+    Otherwise if tk is 21
+        Set res to result of js ps parse vardecl with (ps, 2, 0)
+    Otherwise if tk is 22
+        Set res to result of js ps parse vardecl with (ps, 3, 0)
+    Otherwise if tk is 23
+        Set t to result of js ps adv with (ps)
+        Set fflg to 16
+        If result of js ps tok with (ps) is 86
+            Set fflg to 20
+            Set t to result of js ps adv with (ps)
+        End if
+        Set nm to 0
+        If result of js ps tok with (ps) is 1
+            Set nm to result of js ps tval with (ps)
+            Set t to result of js ps adv with (ps)
+        End if
+        Set res to result of js ps parse func body with (ps, nm, fflg)
+    Otherwise if tk is 48
+        Set res to result of js ps parse class with (ps, 1)
+    Otherwise if tk is 25
+        Set t to result of js ps adv with (ps)
+        Set ok to result of js ps expect with (ps, 70)
+        Set tst to result of js ps parse expr with (ps)
+        Set ok to result of js ps expect with (ps, 71)
+        Set cons to result of js ps parse stmt with (ps)
+        Set alt to 0
+        If result of js ps tok with (ps) is 26
+            Set t to result of js ps adv with (ps)
+            Set alt to result of js ps parse stmt with (ps)
+        End if
+        Set res to result of js ps node with (ps, 33, tst, cons, alt, 0)
+    Otherwise if tk is 27
+        Set t to result of js ps adv with (ps)
+        Set ok to result of js ps expect with (ps, 70)
+        Set tst to result of js ps parse expr with (ps)
+        Set ok to result of js ps expect with (ps, 71)
+        Set bdy to result of js ps parse stmt with (ps)
+        Set res to result of js ps node with (ps, 34, tst, bdy, 0, 0)
+    Otherwise if tk is 28
+        Set t to result of js ps adv with (ps)
+        Set bdy to result of js ps parse stmt with (ps)
+        Set ok to result of js ps expect with (ps, 27)
+        Set ok to result of js ps expect with (ps, 70)
+        Set tst to result of js ps parse expr with (ps)
+        Set ok to result of js ps expect with (ps, 71)
+        If result of js ps tok with (ps) is 76
+            Set t to result of js ps adv with (ps)
+        End if
+        Set res to result of js ps node with (ps, 34, tst, bdy, 1, 0)
+    Otherwise if tk is 29
+        Set t to result of js ps adv with (ps)
+        If result of js ps tok with (ps) is 55
+            Set t to result of js ps adv with (ps)
+        End if
+        Set ok to result of js ps expect with (ps, 70)
+        Set initn to 0
+        Set isinof to 0
+        Set ioflg to 0
+        Set ptk to result of js ps tok with (ps)
+        If ptk is 20 or ptk is 21 or ptk is 22
+            Set vk to ptk minus 19
+            Set initn to result of js ps parse vardecl with (ps, vk, 1)
+            If result of js ps tok with (ps) is 30 or result of js ps tok with (ps) is 31
+                Set isinof to 1
+                If result of js ps tok with (ps) is 31
+                    Set ioflg to result of bor with (ioflg, 1)
+                End if
+                Set ioflg to result of bor with (ioflg, result of bshl with (1, vk))
+                Set t to result of js ps adv with (ps)
+                Set rhs to result of js ps parse expr with (ps)
+                Set ok to result of js ps expect with (ps, 71)
+                Set bdy to result of js ps parse stmt with (ps)
+                Set res to result of js ps node with (ps, 36, initn, rhs, bdy, ioflg)
+            End if
+        Otherwise if ptk is not 76
+            Set initn to result of js ps parse lhs with (ps)
+            If result of js ps tok with (ps) is 30 or result of js ps tok with (ps) is 31
+                Set isinof to 1
+                If result of js ps tok with (ps) is 31
+                    Set ioflg to 1
+                End if
+                Set t to result of js ps adv with (ps)
+                Set rhs to result of js ps parse expr with (ps)
+                Set ok to result of js ps expect with (ps, 71)
+                Set bdy to result of js ps parse stmt with (ps)
+                Set res to result of js ps node with (ps, 36, initn, rhs, bdy, ioflg)
+            Otherwise
+                Set ntk to result of js ps tok with (ps)
+                If result of js ps chk asgn op with (ntk) is 1
+                    Set t to result of js ps adv with (ps)
+                    Set initn to result of js ps node with (ps, 10, ntk, initn, result of js ps parse asgn with (ps), 0)
+                Otherwise if result of js ps bin prec with (ntk) is greater than 0
+                    Set t to result of js ps adv with (ps)
+                    Set initn to result of js ps node with (ps, 9, ntk, initn, result of js ps parse bin with (ps, 1), 0)
+                End if
+                While result of js ps tok with (ps) is 77
+                    Set t to result of js ps adv with (ps)
+                    Set initn to result of js ps node with (ps, 19, result of js ps cons with (ps, initn, result of js ps cons with (ps, result of js ps parse asgn with (ps), 0)), 0, 0, 0)
+                End while
+            End if
+        End if
+        If isinof is 0
+            Set ok to result of js ps expect with (ps, 76)
+            Set tst to 0
+            If result of js ps tok with (ps) is not 76
+                Set tst to result of js ps parse expr with (ps)
+            End if
+            Set ok to result of js ps expect with (ps, 76)
+            Set upd to 0
+            If result of js ps tok with (ps) is not 71
+                Set upd to result of js ps parse expr with (ps)
+            End if
+            Set ok to result of js ps expect with (ps, 71)
+            Set bdy to result of js ps parse stmt with (ps)
+            Set res to result of js ps node with (ps, 35, initn, tst, upd, bdy)
+        End if
+    Otherwise if tk is 24
+        Set t to result of js ps adv with (ps)
+        Set rv to 0
+        Set ntk to result of js ps tok with (ps)
+        If result of js ps hadnl with (ps) is 0 and ntk is not 76 and ntk is not 73 and ntk is not 0
+            Set rv to result of js ps parse expr with (ps)
+        End if
+        Run js ps semi with ps
+        Set res to result of js ps node with (ps, 37, rv, 0, 0, 0)
+    Otherwise if tk is 32
+        Set t to result of js ps adv with (ps)
+        Set lbl to 0
+        If result of js ps hadnl with (ps) is 0 and result of js ps tok with (ps) is 1
+            Set lbl to result of js ps tval with (ps)
+            Set t to result of js ps adv with (ps)
+        End if
+        Run js ps semi with ps
+        Set res to result of js ps node with (ps, 38, lbl, 0, 0, 0)
+    Otherwise if tk is 33
+        Set t to result of js ps adv with (ps)
+        Set lbl to 0
+        If result of js ps hadnl with (ps) is 0 and result of js ps tok with (ps) is 1
+            Set lbl to result of js ps tval with (ps)
+            Set t to result of js ps adv with (ps)
+        End if
+        Run js ps semi with ps
+        Set res to result of js ps node with (ps, 39, lbl, 0, 0, 0)
+    Otherwise if tk is 40
+        Set t to result of js ps adv with (ps)
+        Set tv to result of js ps parse expr with (ps)
+        Run js ps semi with ps
+        Set res to result of js ps node with (ps, 40, tv, 0, 0, 0)
+    Otherwise if tk is 37
+        Set t to result of js ps adv with (ps)
+        Set tb to result of js ps parse block with (ps)
+        Set cpat to 0
+        Set cb to 0
+        Set fb to 0
+        If result of js ps tok with (ps) is 38
+            Set t to result of js ps adv with (ps)
+            If result of js ps tok with (ps) is 70
+                Set t to result of js ps adv with (ps)
+                Set cpat to result of js ps parse pat with (ps)
+                Set ok to result of js ps expect with (ps, 71)
+            End if
+            Set cb to result of js ps parse block with (ps)
+        End if
+        If result of js ps tok with (ps) is 39
+            Set t to result of js ps adv with (ps)
+            Set fb to result of js ps parse block with (ps)
+        End if
+        Set res to result of js ps node with (ps, 41, tb, cpat, cb, fb)
+    Otherwise if tk is 34
+        Set t to result of js ps adv with (ps)
+        Set ok to result of js ps expect with (ps, 70)
+        Set disc to result of js ps parse expr with (ps)
+        Set ok to result of js ps expect with (ps, 71)
+        Set ok to result of js ps expect with (ps, 72)
+        Set clst to 0
+        While result of js ps tok with (ps) is not 73 and result of js ps tok with (ps) is not 0 and result of mem read u64 with (ps plus 48) is 0
+            Set ctest to 0
+            If result of js ps tok with (ps) is 35
+                Set t to result of js ps adv with (ps)
+                Set ctest to result of js ps parse expr with (ps)
+                Set ok to result of js ps expect with (ps, 81)
+            Otherwise if result of js ps tok with (ps) is 36
+                Set t to result of js ps adv with (ps)
+                Set ok to result of js ps expect with (ps, 81)
+            Otherwise
+                Run js ps fail with ps, "SyntaxError: Expected case or default in switch"
+                Break
+            End if
+            Set slst to 0
+            While result of js ps tok with (ps) is not 35 and result of js ps tok with (ps) is not 36 and result of js ps tok with (ps) is not 73 and result of js ps tok with (ps) is not 0 and result of mem read u64 with (ps plus 48) is 0
+                Set st to result of js ps parse stmt with (ps)
+                Set slst to result of js ps cons with (ps, st, slst)
+            End while
+            Set cn to result of js ps node with (ps, 43, ctest, result of js ps rev lst with (slst), 0, 0)
+            Set clst to result of js ps cons with (ps, cn, clst)
+        End while
+        Set ok to result of js ps expect with (ps, 73)
+        Set res to result of js ps node with (ps, 42, disc, result of js ps rev lst with (clst), 0, 0)
+    Otherwise if tk is 57
+        Set t to result of js ps adv with (ps)
+        Run js ps semi with ps
+        Set res to result of js ps node with (ps, 45, 0, 0, 0, 0)
+    Otherwise if tk is 58
+        Set t to result of js ps adv with (ps)
+        Set ok to result of js ps expect with (ps, 70)
+        Set wobj to result of js ps parse expr with (ps)
+        Set ok to result of js ps expect with (ps, 71)
+        Set wbdy to result of js ps parse stmt with (ps)
+        Set res to result of js ps node with (ps, 46, wobj, wbdy, 0, 0)
+    Otherwise
+        If tk is 54
+            Set vm to result of mem read u64 with (ps)
+            Set sav to (result of mem read u64 with (vm plus 320)) plus 256
+            Run js ps snap lx with ps, sav
+            Set nt to result of js ps adv with (ps)
+            If result of js ps hadnl with (ps) is 0 and nt is 23
+                Set t to result of js ps adv with (ps)
+                Set fflg to 18
+                If result of js ps tok with (ps) is 86
+                    Set fflg to 22
+                    Set t to result of js ps adv with (ps)
+                End if
+                Set nm to 0
+                If result of js ps tok with (ps) is 1
+                    Set nm to result of js ps tval with (ps)
+                    Set t to result of js ps adv with (ps)
+                End if
+                Set res to result of js ps parse func body with (ps, nm, fflg)
+                Run mem write u64 with (ps plus 40), d
+                Return res
+            End if
+            Run js ps load lx with ps, sav
+        End if
+        If tk is 1
+            Set vm to result of mem read u64 with (ps)
+            Set lblv to result of js ps tval with (ps)
+            Set sav to (result of mem read u64 with (vm plus 320)) plus 256
+            Run js ps snap lx with ps, sav
+            Set nt to result of js ps adv with (ps)
+            If nt is 81
+                Set t to result of js ps adv with (ps)
+                Set lst to result of js ps parse stmt with (ps)
+                Set res to result of js ps node with (ps, 44, lblv, lst, 0, 0)
+                Run mem write u64 with (ps plus 40), d
+                Return res
+            End if
+            Run js ps load lx with ps, sav
+        End if
+        Set ex to result of js ps parse expr with (ps)
+        Run js ps semi with ps
+        Set res to result of js ps node with (ps, 32, ex, 0, 0, 0)
+    End if
+    Run mem write u64 with (ps plus 40), d
+    Return res
+End definition
+
+Define js parse prog with vm as whole number and sptr as whole number and slen as whole number returning whole number
+    Set sbase to result of mem read u64 with (vm plus 320)
+    Set lx to sbase
+    Set ps to sbase plus 128
+    Run js lx init with lx, vm, sptr, slen
+    Run js ps init with ps, lx, vm
+    Set t to result of js ps adv with (ps)
+    Set lst to 0
+    While result of js ps tok with (ps) is not 0 and result of mem read u64 with (ps plus 48) is 0
+        Set st to result of js ps parse stmt with (ps)
+        If st is not 0
+            Set lst to result of js ps cons with (ps, st, lst)
+        End if
+    End while
+    If result of mem read u64 with (ps plus 48) is not 0
+        Return 0
+    End if
+    Return result of js ps node with (ps, 30, result of js ps rev lst with (lst), 1, 0, 0)
+End definition

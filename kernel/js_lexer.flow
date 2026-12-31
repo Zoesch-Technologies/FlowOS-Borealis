@@ -1,0 +1,994 @@
+# ==============================================================================
+# BorealisJS — Full ECMAScript 2015-2023 Lexer
+# Supports Unicode identifiers/escapes, strings, template literals, numbers
+# (dec/hex/bin/oct/sci/separators/BigInt), RegExp literals, #private names,
+# comments, line tracking, and newline tracking for Automatic Semicolon Insertion.
+# ==============================================================================
+
+# Lexer state (96 bytes at lx, 8-byte aligned):
+#   +0:  vm
+#   +8:  src_ptr
+#   +16: src_len
+#   +24: pos
+#   +32: line
+#   +40: tok_kind
+#   +48: tok_start
+#   +56: tok_len
+#   +64: tok_val   (JSVal for NUM/STR/IDENT/TPL/REGEX/BIGINT)
+#   +72: had_nl    (1 if newline appeared before current token)
+#   +80: tok_line
+#   +88: err       (1 if lexer syntax error)
+
+# Token kinds:
+#   0=EOF 1=IDENT 2=NUM 3=STR 4=TPL_FULL 5=TPL_HEAD 6=TPL_MID 7=TPL_TAIL
+#   8=REGEX 9=BIGINT 10=PRIVATE
+# Keywords (20..65):
+#   20=var 21=let 22=const 23=function 24=return 25=if 26=else 27=while 28=do
+#   29=for 30=in 31=of 32=break 33=continue 34=switch 35=case 36=default
+#   37=try 38=catch 39=finally 40=throw 41=new 42=delete 43=typeof 44=void
+#   45=instanceof 46=this 47=super 48=class 49=extends 50=static 51=true
+#   52=false 53=null 54=async 55=await 56=yield 57=debugger 58=with
+#   59=import 60=export
+# Punctuators (70..135):
+#   70=( 71=) 72={ 73=} 74=[ 75=] 76=; 77=, 78=. 79=... 80=?. 81=: 82=? 83==>
+#   84=+ 85=- 86=* 87=/ 88=% 89=** 90=++ 91=--
+#   92== 93=+= 94=-= 95=*= 96=/= 97=%= 98=**=
+#   99=== 100=!= 101==== 102=!== 103=< 104=<= 105=> 106=>=
+#   107=<< 108=>> 109=>>> 110=<<= 111=>>= 112=>>>=
+#   113=& 114=| 115=^ 116=~ 117=! 118=&& 119=|| 120=??
+#   121=&= 122=|= 123=^= 124=&&= 125=||= 126=??=
+
+Define js lx init with lx as whole number and vm as whole number and sptr as whole number and slen as whole number
+    Run js clr mem with lx, 96
+    Run mem write u64 with lx, vm
+    Run mem write u64 with (lx plus 8), sptr
+    Run mem write u64 with (lx plus 16), slen
+    Run mem write u64 with (lx plus 24), 0
+    Run mem write u64 with (lx plus 32), 1
+    # Skip hashbang #! on line 1
+    If slen is at least 2 and result of mem read u8 with (sptr) is 35 and result of mem read u8 with (sptr plus 1) is 33
+        Set p to 2
+        While p is below slen and result of mem read u8 with (sptr plus p) is not 10
+            Set p to p plus 1
+        End while
+        Run mem write u64 with (lx plus 24), p
+    End if
+End definition
+
+Define js lx chk id start with ch as whole number returning whole number
+    If (ch is at least 97 and ch is at most 122) or (ch is at least 65 and ch is at most 90) or ch is 95 or ch is 36 or ch is at least 128
+        Return 1
+    End if
+    Return 0
+End definition
+
+Define js lx chk id cont with ch as whole number returning whole number
+    If result of js lx chk id start with (ch) is 1 or (ch is at least 48 and ch is at most 57)
+        Return 1
+    End if
+    Return 0
+End definition
+
+Define js lx hex val with ch as whole number returning whole number
+    If ch is at least 48 and ch is at most 57
+        Return ch minus 48
+    End if
+    If ch is at least 97 and ch is at most 102
+        Return ch minus 87
+    End if
+    If ch is at least 65 and ch is at most 70
+        Return ch minus 55
+    End if
+    Return 0 minus 1
+End definition
+
+Define js lx utf8 emit with buf as whole number and pos as whole number and cp as whole number returning whole number
+    If cp is below 128
+        Run mem write u8 with (buf plus pos), cp
+        Return pos plus 1
+    End if
+    If cp is below 2048
+        Run mem write u8 with (buf plus pos), (result of bor with (192, result of bshr with (cp, 6)))
+        Run mem write u8 with (buf plus pos plus 1), (result of bor with (128, result of band with (cp, 63)))
+        Return pos plus 2
+    End if
+    If cp is below 65536
+        Run mem write u8 with (buf plus pos), (result of bor with (224, result of bshr with (cp, 12)))
+        Run mem write u8 with (buf plus pos plus 1), (result of bor with (128, result of band with (result of bshr with (cp, 6), 63)))
+        Run mem write u8 with (buf plus pos plus 2), (result of bor with (128, result of band with (cp, 63)))
+        Return pos plus 3
+    End if
+    Run mem write u8 with (buf plus pos), (result of bor with (240, result of bshr with (cp, 18)))
+    Run mem write u8 with (buf plus pos plus 1), (result of bor with (128, result of band with (result of bshr with (cp, 12), 63)))
+    Run mem write u8 with (buf plus pos plus 2), (result of bor with (128, result of band with (result of bshr with (cp, 6), 63)))
+    Run mem write u8 with (buf plus pos plus 3), (result of bor with (128, result of band with (cp, 63)))
+    Return pos plus 4
+End definition
+
+Define js lx eq lit with ptr as whole number and cnt as whole number and lit as text returning whole number
+    If cnt is not length of lit
+        Return 0
+    End if
+    Set idx to 0
+    While idx is below cnt
+        If result of mem read u8 with (ptr plus idx) is not byte (idx plus 1) of lit
+            Return 0
+        End if
+        Set idx to idx plus 1
+    End while
+    Return 1
+End definition
+
+Define js lx kw lookup with ptr as whole number and cnt as whole number returning whole number
+    If cnt is below 2 or cnt is greater than 10
+        Return 1
+    End if
+    Set c0 to result of mem read u8 with (ptr)
+    If c0 is 97
+        If result of js lx eq lit with (ptr, cnt, "async") is 1
+            Return 54
+        End if
+        If result of js lx eq lit with (ptr, cnt, "await") is 1
+            Return 55
+        End if
+    Otherwise if c0 is 98
+        If result of js lx eq lit with (ptr, cnt, "break") is 1
+            Return 32
+        End if
+    Otherwise if c0 is 99
+        If result of js lx eq lit with (ptr, cnt, "const") is 1
+            Return 22
+        End if
+        If result of js lx eq lit with (ptr, cnt, "class") is 1
+            Return 48
+        End if
+        If result of js lx eq lit with (ptr, cnt, "case") is 1
+            Return 35
+        End if
+        If result of js lx eq lit with (ptr, cnt, "catch") is 1
+            Return 38
+        End if
+        If result of js lx eq lit with (ptr, cnt, "continue") is 1
+            Return 33
+        End if
+    Otherwise if c0 is 100
+        If result of js lx eq lit with (ptr, cnt, "do") is 1
+            Return 28
+        End if
+        If result of js lx eq lit with (ptr, cnt, "default") is 1
+            Return 36
+        End if
+        If result of js lx eq lit with (ptr, cnt, "delete") is 1
+            Return 42
+        End if
+        If result of js lx eq lit with (ptr, cnt, "debugger") is 1
+            Return 57
+        End if
+    Otherwise if c0 is 101
+        If result of js lx eq lit with (ptr, cnt, "else") is 1
+            Return 26
+        End if
+        If result of js lx eq lit with (ptr, cnt, "extends") is 1
+            Return 49
+        End if
+        If result of js lx eq lit with (ptr, cnt, "export") is 1
+            Return 60
+        End if
+    Otherwise if c0 is 102
+        If result of js lx eq lit with (ptr, cnt, "for") is 1
+            Return 29
+        End if
+        If result of js lx eq lit with (ptr, cnt, "function") is 1
+            Return 23
+        End if
+        If result of js lx eq lit with (ptr, cnt, "false") is 1
+            Return 52
+        End if
+        If result of js lx eq lit with (ptr, cnt, "finally") is 1
+            Return 39
+        End if
+    Otherwise if c0 is 105
+        If result of js lx eq lit with (ptr, cnt, "if") is 1
+            Return 25
+        End if
+        If result of js lx eq lit with (ptr, cnt, "in") is 1
+            Return 30
+        End if
+        If result of js lx eq lit with (ptr, cnt, "instanceof") is 1
+            Return 45
+        End if
+        If result of js lx eq lit with (ptr, cnt, "import") is 1
+            Return 59
+        End if
+    Otherwise if c0 is 108
+        If result of js lx eq lit with (ptr, cnt, "let") is 1
+            Return 21
+        End if
+    Otherwise if c0 is 110
+        If result of js lx eq lit with (ptr, cnt, "new") is 1
+            Return 41
+        End if
+        If result of js lx eq lit with (ptr, cnt, "null") is 1
+            Return 53
+        End if
+    Otherwise if c0 is 111
+        If result of js lx eq lit with (ptr, cnt, "of") is 1
+            Return 31
+        End if
+    Otherwise if c0 is 114
+        If result of js lx eq lit with (ptr, cnt, "return") is 1
+            Return 24
+        End if
+    Otherwise if c0 is 115
+        If result of js lx eq lit with (ptr, cnt, "switch") is 1
+            Return 34
+        End if
+        If result of js lx eq lit with (ptr, cnt, "super") is 1
+            Return 47
+        End if
+        If result of js lx eq lit with (ptr, cnt, "static") is 1
+            Return 50
+        End if
+    Otherwise if c0 is 116
+        If result of js lx eq lit with (ptr, cnt, "this") is 1
+            Return 46
+        End if
+        If result of js lx eq lit with (ptr, cnt, "true") is 1
+            Return 51
+        End if
+        If result of js lx eq lit with (ptr, cnt, "try") is 1
+            Return 37
+        End if
+        If result of js lx eq lit with (ptr, cnt, "throw") is 1
+            Return 40
+        End if
+        If result of js lx eq lit with (ptr, cnt, "typeof") is 1
+            Return 43
+        End if
+    Otherwise if c0 is 118
+        If result of js lx eq lit with (ptr, cnt, "var") is 1
+            Return 20
+        End if
+        If result of js lx eq lit with (ptr, cnt, "void") is 1
+            Return 44
+        End if
+    Otherwise if c0 is 119
+        If result of js lx eq lit with (ptr, cnt, "while") is 1
+            Return 27
+        End if
+        If result of js lx eq lit with (ptr, cnt, "with") is 1
+            Return 58
+        End if
+    Otherwise if c0 is 121
+        If result of js lx eq lit with (ptr, cnt, "yield") is 1
+            Return 56
+        End if
+    End if
+    Return 1
+End definition
+
+# Decode escape sequence after backslash, writes UTF-8 to obuf+opos, updates lx pos, returns new opos
+Define js lx read escape with lx as whole number and obuf as whole number and opos as whole number and ocap as whole number returning whole number
+    Set sptr to result of mem read u64 with (lx plus 8)
+    Set slen to result of mem read u64 with (lx plus 16)
+    Set p to result of mem read u64 with (lx plus 24)
+    If p is at least slen
+        Return opos
+    End if
+    Set ch to result of mem read u8 with (sptr plus p)
+    Set p to p plus 1
+    If ch is 10
+        Run mem write u64 with (lx plus 32), ((result of mem read u64 with (lx plus 32)) plus 1)
+        Run mem write u64 with (lx plus 24), p
+        Return opos
+    End if
+    If ch is 13
+        If p is below slen and result of mem read u8 with (sptr plus p) is 10
+            Set p to p plus 1
+        End if
+        Run mem write u64 with (lx plus 32), ((result of mem read u64 with (lx plus 32)) plus 1)
+        Run mem write u64 with (lx plus 24), p
+        Return opos
+    End if
+    Set outc to ch
+    If ch is 110
+        Set outc to 10
+    Otherwise if ch is 114
+        Set outc to 13
+    Otherwise if ch is 116
+        Set outc to 9
+    Otherwise if ch is 98
+        Set outc to 8
+    Otherwise if ch is 102
+        Set outc to 12
+    Otherwise if ch is 118
+        Set outc to 11
+    Otherwise if ch is 48
+        Set outc to 0
+    Otherwise if ch is 120
+        If p plus 1 is below slen
+            Set h1 to result of js lx hex val with (result of mem read u8 with (sptr plus p))
+            Set h2 to result of js lx hex val with (result of mem read u8 with (sptr plus p plus 1))
+            If h1 is at least 0 and h2 is at least 0
+                Set p to p plus 2
+                Run mem write u64 with (lx plus 24), p
+                If opos plus 4 is at most ocap
+                    Return result of js lx utf8 emit with (obuf, opos, h1 multiplied by 16 plus h2)
+                End if
+                Return opos
+            End if
+        End if
+    Otherwise if ch is 117
+        If p is below slen and result of mem read u8 with (sptr plus p) is 123
+            Set p to p plus 1
+            Set cp to 0
+            While p is below slen and result of mem read u8 with (sptr plus p) is not 125
+                Set hv to result of js lx hex val with (result of mem read u8 with (sptr plus p))
+                If hv is below 0
+                    Break
+                End if
+                Set cp to cp multiplied by 16 plus hv
+                Set p to p plus 1
+            End while
+            If p is below slen and result of mem read u8 with (sptr plus p) is 125
+                Set p to p plus 1
+            End if
+            Run mem write u64 with (lx plus 24), p
+            If opos plus 4 is at most ocap
+                Return result of js lx utf8 emit with (obuf, opos, cp)
+            End if
+            Return opos
+        Otherwise if p plus 3 is below slen
+            Set h1 to result of js lx hex val with (result of mem read u8 with (sptr plus p))
+            Set h2 to result of js lx hex val with (result of mem read u8 with (sptr plus p plus 1))
+            Set h3 to result of js lx hex val with (result of mem read u8 with (sptr plus p plus 2))
+            Set h4 to result of js lx hex val with (result of mem read u8 with (sptr plus p plus 3))
+            If h1 is at least 0 and h2 is at least 0 and h3 is at least 0 and h4 is at least 0
+                Set cp to ((h1 multiplied by 16 plus h2) multiplied by 16 plus h3) multiplied by 16 plus h4
+                Set p to p plus 4
+                Run mem write u64 with (lx plus 24), p
+                If opos plus 4 is at most ocap
+                    Return result of js lx utf8 emit with (obuf, opos, cp)
+                End if
+                Return opos
+            End if
+        End if
+    End if
+    Run mem write u64 with (lx plus 24), p
+    If opos is below ocap
+        Run mem write u8 with (obuf plus opos), outc
+        Return opos plus 1
+    End if
+    Return opos
+End definition
+
+# Scan template literal continuation after '}' (returns T_TPL_MID=6 or T_TPL_TAIL=7)
+Define js lx scan tpl cont with lx as whole number returning whole number
+    Set vm to result of mem read u64 with (lx)
+    Set sptr to result of mem read u64 with (lx plus 8)
+    Set slen to result of mem read u64 with (lx plus 16)
+    Set p to result of mem read u64 with (lx plus 24)
+    Set obuf to (result of mem read u64 with (vm plus 320)) plus 4096
+    Set ocap to 32768
+    Set opos to 0
+    Set startp to p
+    Run mem write u64 with (lx plus 80), (result of mem read u64 with (lx plus 32))
+    While p is below slen
+        Set ch to result of mem read u8 with (sptr plus p)
+        If ch is 96
+            Set p to p plus 1
+            Run mem write u64 with (lx plus 24), p
+            Set sv to result of js str new bytes with (vm, obuf, opos)
+            Run mem write u64 with (lx plus 40), 7
+            Run mem write u64 with (lx plus 48), startp
+            Run mem write u64 with (lx plus 56), (p minus startp)
+            Run mem write u64 with (lx plus 64), sv
+            Return 7
+        End if
+        If ch is 36 and p plus 1 is below slen and result of mem read u8 with (sptr plus p plus 1) is 123
+            Set p to p plus 2
+            Run mem write u64 with (lx plus 24), p
+            Set sv to result of js str new bytes with (vm, obuf, opos)
+            Run mem write u64 with (lx plus 40), 6
+            Run mem write u64 with (lx plus 48), startp
+            Run mem write u64 with (lx plus 56), (p minus startp)
+            Run mem write u64 with (lx plus 64), sv
+            Return 6
+        End if
+        If ch is 92
+            Set p to p plus 1
+            Run mem write u64 with (lx plus 24), p
+            Set opos to result of js lx read escape with (lx, obuf, opos, ocap)
+            Set p to result of mem read u64 with (lx plus 24)
+        Otherwise
+            If ch is 10
+                Run mem write u64 with (lx plus 32), ((result of mem read u64 with (lx plus 32)) plus 1)
+            End if
+            If opos is below ocap
+                Run mem write u8 with (obuf plus opos), ch
+                Set opos to opos plus 1
+            End if
+            Set p to p plus 1
+        End if
+    End while
+    Run js put err msg with vm, 1, "SyntaxError: Unterminated template literal"
+    Run mem write u64 with (lx plus 88), 1
+    Run mem write u64 with (lx plus 40), 0
+    Return 0
+End definition
+
+# Re-scan current '/' or '/=' token as a RegExp literal /pattern/flags
+Define js lx scan regex with lx as whole number returning whole number
+    Set vm to result of mem read u64 with (lx)
+    Set sptr to result of mem read u64 with (lx plus 8)
+    Set slen to result of mem read u64 with (lx plus 16)
+    Set p to (result of mem read u64 with (lx plus 48)) plus 1
+    Set patstart to p
+    Set inclass to 0
+    While p is below slen
+        Set ch to result of mem read u8 with (sptr plus p)
+        If ch is 10 or ch is 13
+            Run js put err msg with vm, 1, "SyntaxError: Unterminated regular expression"
+            Run mem write u64 with (lx plus 88), 1
+            Return 0
+        End if
+        If ch is 92
+            Set p to p plus 2
+        Otherwise if ch is 91
+            Set inclass to 1
+            Set p to p plus 1
+        Otherwise if ch is 93
+            Set inclass to 0
+            Set p to p plus 1
+        Otherwise if ch is 47 and inclass is 0
+            Break
+        Otherwise
+            Set p to p plus 1
+        End if
+    End while
+    If p is at least slen
+        Run js put err msg with vm, 1, "SyntaxError: Unterminated regular expression"
+        Run mem write u64 with (lx plus 88), 1
+        Return 0
+    End if
+    Set patlen to p minus patstart
+    Set p to p plus 1
+    Set fstart to p
+    While p is below slen and result of js lx chk id cont with (result of mem read u8 with (sptr plus p)) is 1
+        Set p to p plus 1
+    End while
+    Set flen to p minus fstart
+    Run mem write u64 with (lx plus 24), p
+    Set obuf to (result of mem read u64 with (vm plus 320)) plus 4096
+    If patlen plus flen plus 2 is at most 32768
+        Run js copy mem with obuf, (sptr plus patstart), patlen
+        Run mem write u8 with (obuf plus patlen), 0
+        If flen is greater than 0
+            Run js copy mem with (obuf plus patlen plus 1), (sptr plus fstart), flen
+        End if
+        Set sv to result of js str new bytes with (vm, obuf, patlen plus 1 plus flen)
+        Run mem write u64 with (lx plus 40), 8
+        Run mem write u64 with (lx plus 56), (p minus patstart plus 1)
+        Run mem write u64 with (lx plus 64), sv
+        Return 8
+    End if
+    Return 0
+End definition
+
+# Advance to next token, returns tok_kind
+Define js lx step with lx as whole number returning whole number
+    Set vm to result of mem read u64 with (lx)
+    Set sptr to result of mem read u64 with (lx plus 8)
+    Set slen to result of mem read u64 with (lx plus 16)
+    Set p to result of mem read u64 with (lx plus 24)
+    Set line to result of mem read u64 with (lx plus 32)
+    Set hadnl to 0
+    While p is below slen
+        Set ch to result of mem read u8 with (sptr plus p)
+        If ch is 32 or ch is 9 or ch is 11 or ch is 12
+            Set p to p plus 1
+        Otherwise if ch is 10
+            Set hadnl to 1
+            Set line to line plus 1
+            Set p to p plus 1
+        Otherwise if ch is 13
+            Set hadnl to 1
+            Set line to line plus 1
+            Set p to p plus 1
+            If p is below slen and result of mem read u8 with (sptr plus p) is 10
+                Set p to p plus 1
+            End if
+        Otherwise if ch is 47 and p plus 1 is below slen
+            Set ch2 to result of mem read u8 with (sptr plus p plus 1)
+            If ch2 is 47
+                Set p to p plus 2
+                While p is below slen and result of mem read u8 with (sptr plus p) is not 10 and result of mem read u8 with (sptr plus p) is not 13
+                    Set p to p plus 1
+                End while
+            Otherwise if ch2 is 42
+                Set p to p plus 2
+                While p plus 1 is below slen
+                    Set cc to result of mem read u8 with (sptr plus p)
+                    If cc is 10
+                        Set hadnl to 1
+                        Set line to line plus 1
+                    End if
+                    If cc is 42 and result of mem read u8 with (sptr plus p plus 1) is 47
+                        Set p to p plus 2
+                        Break
+                    End if
+                    Set p to p plus 1
+                End while
+            Otherwise
+                Break
+            End if
+        Otherwise if ch is 239 and p plus 2 is below slen and result of mem read u8 with (sptr plus p plus 1) is 187 and result of mem read u8 with (sptr plus p plus 2) is 191
+            Set p to p plus 3
+        Otherwise
+            Break
+        End if
+    End while
+    Run mem write u64 with (lx plus 32), line
+    Run mem write u64 with (lx plus 72), hadnl
+    Run mem write u64 with (lx plus 80), line
+    Run mem write u64 with (lx plus 48), p
+    If p is at least slen
+        Run mem write u64 with (lx plus 24), p
+        Run mem write u64 with (lx plus 40), 0
+        Run mem write u64 with (lx plus 56), 0
+        Return 0
+    End if
+    Set ch to result of mem read u8 with (sptr plus p)
+    If ch is 35
+        Set p to p plus 1
+        Set idst to p
+        While p is below slen and result of js lx chk id cont with (result of mem read u8 with (sptr plus p)) is 1
+            Set p to p plus 1
+        End while
+        Run mem write u64 with (lx plus 24), p
+        Set sv to result of js str new bytes with (vm, sptr plus idst minus 1, p minus idst plus 1)
+        Run mem write u64 with (lx plus 40), 10
+        Run mem write u64 with (lx plus 56), (p minus idst plus 1)
+        Run mem write u64 with (lx plus 64), sv
+        Return 10
+    End if
+    If result of js lx chk id start with (ch) is 1 or (ch is 92 and p plus 1 is below slen and result of mem read u8 with (sptr plus p plus 1) is 117)
+        Set obuf to (result of mem read u64 with (vm plus 320)) plus 4096
+        Set opos to 0
+        Set hasesc to 0
+        Set idst to p
+        While p is below slen
+            Set cc to result of mem read u8 with (sptr plus p)
+            If result of js lx chk id cont with (cc) is 1
+                If opos is below 1024
+                    Run mem write u8 with (obuf plus opos), cc
+                    Set opos to opos plus 1
+                End if
+                Set p to p plus 1
+            Otherwise if cc is 92 and p plus 1 is below slen and result of mem read u8 with (sptr plus p plus 1) is 117
+                Set hasesc to 1
+                Set p to p plus 1
+                Run mem write u64 with (lx plus 24), p
+                Set opos to result of js lx read escape with (lx, obuf, opos, 1024)
+                Set p to result of mem read u64 with (lx plus 24)
+            Otherwise
+                Break
+            End if
+        End while
+        Run mem write u64 with (lx plus 24), p
+        Set kw to 1
+        If hasesc is 0
+            Set kw to result of js lx kw lookup with (obuf, opos)
+        End if
+        Set sv to result of js str new bytes with (vm, obuf, opos)
+        Run mem write u64 with (lx plus 40), kw
+        Run mem write u64 with (lx plus 56), (p minus idst)
+        Run mem write u64 with (lx plus 64), sv
+        Return kw
+    End if
+    If ch is 34 or ch is 39
+        Set qch to ch
+        Set p to p plus 1
+        Set obuf to (result of mem read u64 with (vm plus 320)) plus 4096
+        Set ocap to 32768
+        Set opos to 0
+        Set st to p minus 1
+        While p is below slen
+            Set cc to result of mem read u8 with (sptr plus p)
+            If cc is qch
+                Set p to p plus 1
+                Run mem write u64 with (lx plus 24), p
+                Set sv to result of js str new bytes with (vm, obuf, opos)
+                Run mem write u64 with (lx plus 40), 3
+                Run mem write u64 with (lx plus 56), (p minus st)
+                Run mem write u64 with (lx plus 64), sv
+                Return 3
+            End if
+            If cc is 92
+                Set p to p plus 1
+                Run mem write u64 with (lx plus 24), p
+                Set opos to result of js lx read escape with (lx, obuf, opos, ocap)
+                Set p to result of mem read u64 with (lx plus 24)
+            Otherwise if cc is 10 or cc is 13
+                Run js put err msg with vm, 1, "SyntaxError: Unterminated string literal"
+                Run mem write u64 with (lx plus 88), 1
+                Return 0
+            Otherwise
+                If opos is below ocap
+                    Run mem write u8 with (obuf plus opos), cc
+                    Set opos to opos plus 1
+                End if
+                Set p to p plus 1
+            End if
+        End while
+        Run js put err msg with vm, 1, "SyntaxError: Unterminated string literal"
+        Run mem write u64 with (lx plus 88), 1
+        Return 0
+    End if
+    If ch is 96
+        Set p to p plus 1
+        Set obuf to (result of mem read u64 with (vm plus 320)) plus 4096
+        Set ocap to 32768
+        Set opos to 0
+        Set st to p minus 1
+        While p is below slen
+            Set cc to result of mem read u8 with (sptr plus p)
+            If cc is 96
+                Set p to p plus 1
+                Run mem write u64 with (lx plus 24), p
+                Set sv to result of js str new bytes with (vm, obuf, opos)
+                Run mem write u64 with (lx plus 40), 4
+                Run mem write u64 with (lx plus 56), (p minus st)
+                Run mem write u64 with (lx plus 64), sv
+                Return 4
+            End if
+            If cc is 36 and p plus 1 is below slen and result of mem read u8 with (sptr plus p plus 1) is 123
+                Set p to p plus 2
+                Run mem write u64 with (lx plus 24), p
+                Set sv to result of js str new bytes with (vm, obuf, opos)
+                Run mem write u64 with (lx plus 40), 5
+                Run mem write u64 with (lx plus 56), (p minus st)
+                Run mem write u64 with (lx plus 64), sv
+                Return 5
+            End if
+            If cc is 92
+                Set p to p plus 1
+                Run mem write u64 with (lx plus 24), p
+                Set opos to result of js lx read escape with (lx, obuf, opos, ocap)
+                Set p to result of mem read u64 with (lx plus 24)
+            Otherwise
+                If cc is 10
+                    Run mem write u64 with (lx plus 32), ((result of mem read u64 with (lx plus 32)) plus 1)
+                End if
+                If opos is below ocap
+                    Run mem write u8 with (obuf plus opos), cc
+                    Set opos to opos plus 1
+                End if
+                Set p to p plus 1
+            End if
+        End while
+        Run js put err msg with vm, 1, "SyntaxError: Unterminated template literal"
+        Run mem write u64 with (lx plus 88), 1
+        Return 0
+    End if
+    Set isnum to 0
+    If ch is at least 48 and ch is at most 57
+        Set isnum to 1
+    Otherwise if ch is 46 and p plus 1 is below slen
+        Set c2 to result of mem read u8 with (sptr plus p plus 1)
+        If c2 is at least 48 and c2 is at most 57
+            Set isnum to 1
+        End if
+    End if
+    If isnum is 1
+        Set obuf to (result of mem read u64 with (vm plus 320)) plus 4096
+        Set opos to 0
+        Set st to p
+        Set isbi to 0
+        If ch is 48 and p plus 1 is below slen
+            Set c2 to result of mem read u8 with (sptr plus p plus 1)
+            If c2 is 120 or c2 is 88 or c2 is 98 or c2 is 66 or c2 is 111 or c2 is 79
+                Run mem write u8 with (obuf plus opos), ch
+                Run mem write u8 with (obuf plus opos plus 1), c2
+                Set opos to 2
+                Set p to p plus 2
+                While p is below slen
+                    Set cc to result of mem read u8 with (sptr plus p)
+                    If result of js lx hex val with (cc) is at least 0
+                        If opos is below 200
+                            Run mem write u8 with (obuf plus opos), cc
+                            Set opos to opos plus 1
+                        End if
+                        Set p to p plus 1
+                    Otherwise if cc is 95
+                        Set p to p plus 1
+                    Otherwise
+                        Break
+                    End if
+                End while
+                If p is below slen and result of mem read u8 with (sptr plus p) is 110
+                    Set isbi to 1
+                    Set p to p plus 1
+                End if
+                Run mem write u64 with (lx plus 24), p
+                If isbi is 1
+                    Set sv to result of js str new bytes with (vm, obuf, opos)
+                    Run mem write u64 with (lx plus 40), 9
+                    Run mem write u64 with (lx plus 64), sv
+                    Return 9
+                End if
+                Set fv to result of js str parse f64 with (obuf, opos)
+                Run mem write u64 with (lx plus 40), 2
+                Run mem write u64 with (lx plus 56), (p minus st)
+                Run mem write u64 with (lx plus 64), (result of js val box f64 with (fv))
+                Return 2
+            End if
+        End if
+        While p is below slen
+            Set cc to result of mem read u8 with (sptr plus p)
+            If (cc is at least 48 and cc is at most 57) or cc is 46
+                If opos is below 200
+                    Run mem write u8 with (obuf plus opos), cc
+                    Set opos to opos plus 1
+                End if
+                Set p to p plus 1
+            Otherwise if cc is 95
+                Set p to p plus 1
+            Otherwise
+                Break
+            End if
+        End while
+        If p is below slen and (result of mem read u8 with (sptr plus p) is 101 or result of mem read u8 with (sptr plus p) is 69)
+            Run mem write u8 with (obuf plus opos), 101
+            Set opos to opos plus 1
+            Set p to p plus 1
+            If p is below slen and (result of mem read u8 with (sptr plus p) is 43 or result of mem read u8 with (sptr plus p) is 45)
+                Run mem write u8 with (obuf plus opos), (result of mem read u8 with (sptr plus p))
+                Set opos to opos plus 1
+                Set p to p plus 1
+            End if
+            While p is below slen
+                Set cc to result of mem read u8 with (sptr plus p)
+                If cc is at least 48 and cc is at most 57
+                    If opos is below 200
+                        Run mem write u8 with (obuf plus opos), cc
+                        Set opos to opos plus 1
+                    End if
+                    Set p to p plus 1
+                Otherwise if cc is 95
+                    Set p to p plus 1
+                Otherwise
+                    Break
+                End if
+            End while
+        End if
+        If p is below slen and result of mem read u8 with (sptr plus p) is 110
+            Set isbi to 1
+            Set p to p plus 1
+        End if
+        Run mem write u64 with (lx plus 24), p
+        If isbi is 1
+            Set sv to result of js str new bytes with (vm, obuf, opos)
+            Run mem write u64 with (lx plus 40), 9
+            Run mem write u64 with (lx plus 64), sv
+            Return 9
+        End if
+        Set fv to result of js str parse f64 with (obuf, opos)
+        Run mem write u64 with (lx plus 40), 2
+        Run mem write u64 with (lx plus 56), (p minus st)
+        Run mem write u64 with (lx plus 64), (result of js val box f64 with (fv))
+        Return 2
+    End if
+    Set c2 to 0
+    Set c3 to 0
+    If p plus 1 is below slen
+        Set c2 to result of mem read u8 with (sptr plus p plus 1)
+    End if
+    If p plus 2 is below slen
+        Set c3 to result of mem read u8 with (sptr plus p plus 2)
+    End if
+    Set tk to 0
+    Set adv to 1
+    If ch is 40
+        Set tk to 70
+    Otherwise if ch is 41
+        Set tk to 71
+    Otherwise if ch is 123
+        Set tk to 72
+    Otherwise if ch is 125
+        Set tk to 73
+    Otherwise if ch is 91
+        Set tk to 74
+    Otherwise if ch is 93
+        Set tk to 75
+    Otherwise if ch is 59
+        Set tk to 76
+    Otherwise if ch is 44
+        Set tk to 77
+    Otherwise if ch is 58
+        Set tk to 81
+    Otherwise if ch is 126
+        Set tk to 116
+    Otherwise if ch is 46
+        If c2 is 46 and c3 is 46
+            Set tk to 79
+            Set adv to 3
+        Otherwise
+            Set tk to 78
+        End if
+    Otherwise if ch is 63
+        If c2 is 46 and not (c3 is at least 48 and c3 is at most 57)
+            Set tk to 80
+            Set adv to 2
+        Otherwise if c2 is 63
+            If c3 is 61
+                Set tk to 126
+                Set adv to 3
+            Otherwise
+                Set tk to 120
+                Set adv to 2
+            End if
+        Otherwise
+            Set tk to 82
+        End if
+    Otherwise if ch is 43
+        If c2 is 43
+            Set tk to 90
+            Set adv to 2
+        Otherwise if c2 is 61
+            Set tk to 93
+            Set adv to 2
+        Otherwise
+            Set tk to 84
+        End if
+    Otherwise if ch is 45
+        If c2 is 45
+            Set tk to 91
+            Set adv to 2
+        Otherwise if c2 is 61
+            Set tk to 94
+            Set adv to 2
+        Otherwise
+            Set tk to 85
+        End if
+    Otherwise if ch is 42
+        If c2 is 42
+            If c3 is 61
+                Set tk to 98
+                Set adv to 3
+            Otherwise
+                Set tk to 89
+                Set adv to 2
+            End if
+        Otherwise if c2 is 61
+            Set tk to 95
+            Set adv to 2
+        Otherwise
+            Set tk to 86
+        End if
+    Otherwise if ch is 47
+        If c2 is 61
+            Set tk to 96
+            Set adv to 2
+        Otherwise
+            Set tk to 87
+        End if
+    Otherwise if ch is 37
+        If c2 is 61
+            Set tk to 97
+            Set adv to 2
+        Otherwise
+            Set tk to 88
+        End if
+    Otherwise if ch is 61
+        If c2 is 61
+            If c3 is 61
+                Set tk to 101
+                Set adv to 3
+            Otherwise
+                Set tk to 99
+                Set adv to 2
+            End if
+        Otherwise if c2 is 62
+            Set tk to 83
+            Set adv to 2
+        Otherwise
+            Set tk to 92
+        End if
+    Otherwise if ch is 33
+        If c2 is 61
+            If c3 is 61
+                Set tk to 102
+                Set adv to 3
+            Otherwise
+                Set tk to 100
+                Set adv to 2
+            End if
+        Otherwise
+            Set tk to 117
+        End if
+    Otherwise if ch is 60
+        If c2 is 60
+            If c3 is 61
+                Set tk to 110
+                Set adv to 3
+            Otherwise
+                Set tk to 107
+                Set adv to 2
+            End if
+        Otherwise if c2 is 61
+            Set tk to 104
+            Set adv to 2
+        Otherwise
+            Set tk to 103
+        End if
+    Otherwise if ch is 62
+        If c2 is 62
+            If c3 is 62
+                If p plus 3 is below slen and result of mem read u8 with (sptr plus p plus 3) is 61
+                    Set tk to 112
+                    Set adv to 4
+                Otherwise
+                    Set tk to 109
+                    Set adv to 3
+                End if
+            Otherwise if c3 is 61
+                Set tk to 111
+                Set adv to 3
+            Otherwise
+                Set tk to 108
+                Set adv to 2
+            End if
+        Otherwise if c2 is 61
+            Set tk to 106
+            Set adv to 2
+        Otherwise
+            Set tk to 105
+        End if
+    Otherwise if ch is 38
+        If c2 is 38
+            If c3 is 61
+                Set tk to 124
+                Set adv to 3
+            Otherwise
+                Set tk to 118
+                Set adv to 2
+            End if
+        Otherwise if c2 is 61
+            Set tk to 121
+            Set adv to 2
+        Otherwise
+            Set tk to 113
+        End if
+    Otherwise if ch is 124
+        If c2 is 124
+            If c3 is 61
+                Set tk to 125
+                Set adv to 3
+            Otherwise
+                Set tk to 119
+                Set adv to 2
+            End if
+        Otherwise if c2 is 61
+            Set tk to 122
+            Set adv to 2
+        Otherwise
+            Set tk to 114
+        End if
+    Otherwise if ch is 94
+        If c2 is 61
+            Set tk to 123
+            Set adv to 2
+        Otherwise
+            Set tk to 115
+        End if
+    Otherwise
+        Run js put err msg with vm, 1, "SyntaxError: Unexpected character"
+        Run mem write u64 with (lx plus 88), 1
+        Set tk to 0
+    End if
+    Run mem write u64 with (lx plus 24), (p plus adv)
+    Run mem write u64 with (lx plus 40), tk
+    Run mem write u64 with (lx plus 56), adv
+    Return tk
+End definition
