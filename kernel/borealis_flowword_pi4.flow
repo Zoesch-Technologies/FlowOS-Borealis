@@ -4123,13 +4123,13 @@ Define fw draw popups with ctx as whole number and x as whole number and y as wh
     # Ribbon Dropdown Popups
     Set pop to result of mem read u64 with (b plus 80)
     If pop is 1
-        # Font family dropdown with live preview, two columns of 18 rows
+        # Font family dropdown with live preview, three columns of 12 rows
         Set fc to result of fw font count
-        Set rows to result of idiv with (fc plus 1, 2)
+        Set rows to result of idiv with (fc plus 2, 3)
         Set px to x plus 136
         Set py to y plus 66
-        Set pw to 440
-        Set ph to rows multiplied by 26 plus 12
+        Set pw to 660
+        Set ph to rows multiplied by 30 plus 40
         Run bwm fill rrect clip with ctx, px, py, pw, ph, 8, (result of bwm col with (6)), 255, cx0, cy0, cx1, cy1
         Run bwm border rrect clip with ctx, px, py, pw, ph, 8, (result of bwm col with (9)), 200, cx0, cy0, cx1, cy1
         Set pname to (result of fw flist base) plus 44300
@@ -4138,19 +4138,22 @@ Define fw draw popups with ctx as whole number and x as whole number and y as wh
         While fi is below fc
             Set col to result of idiv with (fi, rows)
             Set row to fi minus col multiplied by rows
-            Set ix to px plus 6 plus col multiplied by 214
-            Set iy to py plus 6 plus row multiplied by 26
+            Set ix to px plus 6 plus col multiplied by 216
+            Set iy to py plus 6 plus row multiplied by 30
             If fi is curf
-                Run bwm fill rrect clip with ctx, ix, iy, 208, 24, 6, (result of bwm col with (9)), 48, cx0, cy0, cx1, cy1
+                Run bwm fill rrect clip with ctx, ix, iy, 210, 28, 6, (result of bwm col with (9)), 48, cx0, cy0, cx1, cy1
             End if
             Set pnl to result of fw picker name copy with (fi, pname)
-            Set pclip to result of fw min2 with (ix plus 206, cx1)
+            Set pclip to result of fw min2 with (ix plus 208, cx1)
+            # Keep tall display and script faces inside their own row.
+            Set prtop to result of fw max2 with (iy, cy0)
+            Set prbot to result of fw min2 with (iy plus 29, cy1)
             Set pdrawn to 0
             If fi is greater than 0
-                Set pdrawn to result of fw bfnt draw cstr with (ctx, (ix plus 8), (iy plus 2), (fi minus 1), 18, pname, pnl, (result of bwm col with (0)), cx0, cy0, pclip, cy1)
+                Set pdrawn to result of fw bfnt draw cstr with (ctx, (ix plus 8), (iy plus 5), (fi minus 1), 16, pname, pnl, (result of bwm col with (0)), cx0, cy0, pclip, cy1)
             End if
             If pdrawn is 0
-                Set dfa to result of fw draw cstr clip with (ctx, (ix plus 8), (iy plus 3), 1, pname, pnl, (result of bwm col with (0)), cx0, cy0, pclip, cy1)
+                Set dfa to result of fw draw cstr clip with (ctx, (ix plus 8), (iy plus 5), 1, pname, pnl, (result of bwm col with (0)), cx0, cy0, pclip, cy1)
             End if
             Increase fi by 1
         End while
@@ -4585,16 +4588,16 @@ Define fw click with slot as whole number and rx as whole number and ry as whole
     Set pop to result of mem read u64 with (b plus 80)
     If pop is 1
         Set fc to result of fw font count
-        Set rows to result of idiv with (fc plus 1, 2)
-        If rx is at least 136 and rx is below 576 and ry is at least 72 and ry is below 72 plus rows multiplied by 26
-            Set col to result of idiv with (rx minus 142, 214)
-            If col is greater than 1
-                Set col to 1
+        Set rows to result of idiv with (fc plus 2, 3)
+        If rx is at least 136 and rx is below 796 and ry is at least 72 and ry is below 72 plus rows multiplied by 30
+            Set col to result of idiv with (rx minus 142, 216)
+            If col is greater than 2
+                Set col to 2
             End if
             If col is below 0
                 Set col to 0
             End if
-            Set fi to col multiplied by rows plus result of idiv with (ry minus 72, 26)
+            Set fi to col multiplied by rows plus result of idiv with (ry minus 72, 30)
             If fi is below fc
                 Run fw apply span mod with 3, fi
                 Run fw sync wm dirty with slot
