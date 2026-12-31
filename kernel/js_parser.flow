@@ -145,7 +145,28 @@ End definition
 Define js ps parse pat with ps as whole number returning whole number
     Set tk to result of js ps tok with (ps)
     If tk is 1 or tk is 54 or tk is 55 or tk is 56 or tk is 31
+        Set pctx to result of mem read u64 with (ps plus 56)
         Set nv to result of js ps tval with (ps)
+        If tk is 55 and (result of band with (pctx, 32) is 32 or result of band with (pctx, 256) is 256)
+            Run js ps fail with ps, "SyntaxError: 'await' cannot be used as a binding identifier in an async function or static block"
+        End if
+        If tk is 56 and (result of band with (pctx, 16) is 16 or result of band with (pctx, 64) is 64)
+            Run js ps fail with ps, "SyntaxError: 'yield' cannot be used as a binding identifier in a generator or strict context"
+        End if
+        If tk is 1 and (result of band with (pctx, 32) is 32 or result of band with (pctx, 256) is 256)
+            Set pvm to result of mem read u64 with (ps)
+            Set nvh to result of js val payload with (nv)
+            If result of js lx eq lit with (result of js obj data with (pvm, nvh), result of js obj len with (pvm, nvh), "await") is 1
+                Run js ps fail with ps, "SyntaxError: Escaped 'await' cannot be used as a binding identifier here"
+            End if
+        End if
+        If tk is 1 and (result of band with (pctx, 16) is 16 or result of band with (pctx, 64) is 64)
+            Set pvm to result of mem read u64 with (ps)
+            Set nvh to result of js val payload with (nv)
+            If result of js lx eq lit with (result of js obj data with (pvm, nvh), result of js obj len with (pvm, nvh), "yield") is 1
+                Run js ps fail with ps, "SyntaxError: Escaped 'yield' cannot be used as a binding identifier here"
+            End if
+        End if
         Set t to result of js ps adv with (ps)
         Return result of js ps node with (ps, 2, nv, 0, 0, 0)
     End if
@@ -363,8 +384,18 @@ Define js ps chk has use strict with vm as whole number and body as whole number
 End definition
 
 Define js ps parse func body with ps as whole number and nm as whole number and flg as whole number returning whole number
+    Set oldctx to result of mem read u64 with (ps plus 56)
+    Set nctx to result of bor with (result of band with (oldctx, 65), 2)
+    If result of band with (flg, 4) is 4
+        Set nctx to result of bor with (nctx, 16)
+    End if
+    If result of band with (flg, 2) is 2
+        Set nctx to result of bor with (nctx, 32)
+    End if
+    Run mem write u64 with (ps plus 56), nctx
     Set params to result of js ps parse params with (ps)
     Set body to result of js ps parse block with (ps)
+    Run mem write u64 with (ps plus 56), oldctx
     If result of js ps chk non simple params with (params) is 1 and result of js ps chk has use strict with (result of mem read u64 with (ps), body) is 1
         Run js ps fail with ps, "SyntaxError: Illegal 'use strict' directive in function with non-simple parameter list"
     End if
@@ -391,6 +422,8 @@ Define js ps parse class with ps as whole number and isdecl as whole number retu
         Set sup to result of js ps parse lhs with (ps)
     End if
     Set ok to result of js ps expect with (ps, 72)
+    Set clsctx to result of mem read u64 with (ps plus 56)
+    Run mem write u64 with (ps plus 56), (result of bor with (clsctx, 65))
     Set lst to 0
     While result of js ps tok with (ps) is not 73 and result of js ps tok with (ps) is not 0 and result of mem read u64 with (ps plus 48) is 0
         If result of js ps tok with (ps) is 76
@@ -404,7 +437,10 @@ Define js ps parse class with ps as whole number and isdecl as whole number retu
             Set t to result of js ps adv with (ps)
         End if
         If result of js ps tok with (ps) is 72 and result of band with (mflg, 32) is 32
+            Set sbctx to result of mem read u64 with (ps plus 56)
+            Run mem write u64 with (ps plus 56), (result of bor with (65, 256))
             Set sblk to result of js ps parse block with (ps)
+            Run mem write u64 with (ps plus 56), sbctx
             Set sfn to result of js ps node with (ps, 14, 0, 0, sblk, 0)
             Set mn to result of js ps node with (ps, 7, 0, sfn, 128, 0)
             Set lst to result of js ps cons with (ps, mn, lst)
@@ -479,6 +515,7 @@ Define js ps parse class with ps as whole number and isdecl as whole number retu
             Set lst to result of js ps cons with (ps, mn, lst)
         End if
     End while
+    Run mem write u64 with (ps plus 56), clsctx
     Set ok to result of js ps expect with (ps, 73)
     Return result of js ps node with (ps, 15, nm, sup, result of js ps rev lst with (lst), isdecl)
 End definition
@@ -1235,6 +1272,9 @@ Define js ps parse stmt with ps as whole number returning whole number
             Set res to result of js ps node with (ps, 35, initn, tst, upd, bdy)
         End if
     Otherwise if tk is 24
+        If result of band with (result of mem read u64 with (ps plus 56), 2) is 0
+            Run js ps fail with ps, "SyntaxError: Illegal return statement"
+        End if
         Set t to result of js ps adv with (ps)
         Set rv to 0
         Set ntk to result of js ps tok with (ps)
@@ -1244,6 +1284,9 @@ Define js ps parse stmt with ps as whole number returning whole number
         Run js ps semi with ps
         Set res to result of js ps node with (ps, 37, rv, 0, 0, 0)
     Otherwise if tk is 32
+        If result of band with (result of mem read u64 with (ps plus 56), 256) is 256 and result of band with (result of mem read u64 with (ps plus 56), 12) is 0
+            Run js ps fail with ps, "SyntaxError: Illegal break statement in static initialization block"
+        End if
         Set t to result of js ps adv with (ps)
         Set lbl to 0
         If result of js ps hadnl with (ps) is 0 and result of js ps tok with (ps) is 1
@@ -1253,6 +1296,9 @@ Define js ps parse stmt with ps as whole number returning whole number
         Run js ps semi with ps
         Set res to result of js ps node with (ps, 38, lbl, 0, 0, 0)
     Otherwise if tk is 33
+        If result of band with (result of mem read u64 with (ps plus 56), 256) is 256 and result of band with (result of mem read u64 with (ps plus 56), 4) is 0
+            Run js ps fail with ps, "SyntaxError: Illegal continue statement in static initialization block"
+        End if
         Set t to result of js ps adv with (ps)
         Set lbl to 0
         If result of js ps hadnl with (ps) is 0 and result of js ps tok with (ps) is 1

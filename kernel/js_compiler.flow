@@ -1172,12 +1172,25 @@ Define js cp cmp expr with cp as whole number and nd as whole number
     End if
     If knd is 20
         # yield / yield*
+        If result of mem read u64 with (nd plus 16) is 1 and result of mem read u64 with (nd plus 8) is not 0
+            # yield* expr: iterate via lazy OP_ITER_INIT(flg=1) / OP_ITER_NEXT / OP_YIELD
+            Run js cp cmp expr with cp, (result of mem read u64 with (nd plus 8))
+            Set t to result of js cp emit with (cp, 45, 1, 0)
+            Set yltop to result of mem read u64 with (cp plus 16)
+            Set yjdone to result of js cp emit with (cp, 46, 0, 0)
+            Set t to result of js cp emit with (cp, 47, 0, 0)
+            Set t to result of js cp emit with (cp, 6, 0, 0)
+            Set t to result of js cp emit with (cp, 35, 0, yltop)
+            Run js cp patch with cp, yjdone, (result of mem read u64 with (cp plus 16))
+            Set t to result of js cp emit with (cp, 2, 0, 0)
+            Return
+        End if
         If result of mem read u64 with (nd plus 8) is not 0
             Run js cp cmp expr with cp, (result of mem read u64 with (nd plus 8))
         Otherwise
             Set t to result of js cp emit with (cp, 2, 0, 0)
         End if
-        Set t to result of js cp emit with (cp, 47, result of mem read u64 with (nd plus 16), 0)
+        Set t to result of js cp emit with (cp, 47, 0, 0)
         Return
     End if
     If knd is 21

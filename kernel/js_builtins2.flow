@@ -649,6 +649,20 @@ Define js bi proxy with vm as whole number and nid as whole number and argv as w
     If nid is 428
         Return result of js bi obj with (vm, 109, result of js val undef, argv, 1)
     End if
+    If nid is 422
+        # Proxy.revocable(target, handler)
+        Set pv to result of js bi proxy with (vm, 420, argv, argc)
+        If result of mem read u64 with (vm plus 56) is not 0
+            Return result of js val undef
+        End if
+        Set ro to result of js obj new with (vm, result of mem read u64 with (vm plus 512))
+        Set ok to result of js obj put lit with (vm, ro, "proxy", pv)
+        Set ok to result of js obj put lit with (vm, ro, "revoke", result of js func new native with (vm, "revoke", 423, 0))
+        Return result of js val obj with (ro)
+    End if
+    If nid is 423
+        Return result of js val undef
+    End if
     Return result of js val undef
 End definition
 
@@ -1786,7 +1800,9 @@ Define js builtins init with vm as whole number
     Set ok to result of js obj put lit with (vm, pws, "constructor", wsctor)
     Set ok to result of js obj put lit with (vm, gobj, "WeakSet", wsctor)
 
-    Set ok to result of js obj put lit with (vm, gobj, "Proxy", result of js func new native with (vm, "Proxy", 420, 2))
+    Set prxctor to result of js func new native with (vm, "Proxy", 420, 2)
+    Run js def method with vm, (result of js ensure aux obj with (vm, result of js val payload with (prxctor))), "revocable", 422, 2
+    Set ok to result of js obj put lit with (vm, gobj, "Proxy", prxctor)
     Set robj to result of js obj new with (vm, pobj)
     Run js def method with vm, robj, "get", 421, 2
     Run js def method with vm, robj, "set", 422, 3
