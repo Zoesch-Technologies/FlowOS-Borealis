@@ -499,6 +499,7 @@ End definition
 
 # Advance to next token, returns tok_kind
 Define js lx step with lx as whole number returning whole number
+    Run mem write u64 with (lx plus 104), 0
     Set vm to result of mem read u64 with (lx)
     Set sptr to result of mem read u64 with (lx plus 8)
     Set slen to result of mem read u64 with (lx plus 16)
@@ -620,6 +621,7 @@ Define js lx step with lx as whole number returning whole number
                 Break
             End if
         End while
+        Run mem write u64 with (lx plus 104), hasesc
         Run mem write u64 with (lx plus 24), p
         Set kw to 1
         If hasesc is 0

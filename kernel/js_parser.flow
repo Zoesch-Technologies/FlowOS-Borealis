@@ -308,6 +308,10 @@ Define js ps parse pat with ps as whole number returning whole number
                         Run js ps fail with ps, "SyntaxError: Expected ':' in object pattern"
                         Break
                     End if
+                    If result of js ps chk reserved id with (result of mem read u64 with (ps), kn) is 1
+                        Run js ps fail with ps, "SyntaxError: Unexpected reserved word in object pattern"
+                        Break
+                    End if
                     Set target to result of js ps node with (ps, 2, kn, 0, 0, 0)
                 End if
                 Set defn to 0
@@ -500,23 +504,44 @@ Define js ps parse block with ps as whole number returning whole number
     Return result of js ps node with (ps, 30, result of js ps rev lst with (lst), 0, 0, 0)
 End definition
 
+Define js ps chk pat dups with ps as whole number and pat as whole number and dpa as whole number
+    If pat is 0 or result of mem read u64 with (ps plus 48) is not 0
+        Return
+    End if
+    Set vm to result of mem read u64 with (ps)
+    Set pknd to result of mem read u64 with (pat)
+    If pknd is 2
+        Set pnm to result of mem read u64 with (pat plus 8)
+        If result of js ps arr has str with (vm, dpa, pnm) is 1
+            Run js ps fail with ps, "SyntaxError: Duplicate parameter name not allowed in this context"
+            Return
+        End if
+        Set t to result of js arr push with (vm, dpa, pnm)
+        Return
+    End if
+    If pknd is 18 or pknd is 19
+        Run js ps chk pat dups with ps, (result of mem read u64 with (pat plus 8)), dpa
+        Return
+    End if
+    If pknd is 7
+        Run js ps chk pat dups with ps, (result of mem read u64 with (pat plus 16)), dpa
+        Return
+    End if
+    If pknd is 5 or pknd is 6
+        Set ecur to result of mem read u64 with (pat plus 8)
+        While ecur is not 0 and result of mem read u64 with (ps plus 48) is 0
+            Run js ps chk pat dups with ps, (result of mem read u64 with (ecur)), dpa
+            Set ecur to result of mem read u64 with (ecur plus 8)
+        End while
+    End if
+End definition
+
 Define js ps chk dup params with ps as whole number and plst as whole number
     Set vm to result of mem read u64 with (ps)
     Set dpa to result of js arr new with (vm, 8)
     Set pcur to plst
-    While pcur is not 0
-        Set ppn to result of mem read u64 with (pcur)
-        If ppn is not 0
-            Set ppat to result of mem read u64 with (ppn plus 8)
-            If ppat is not 0 and result of mem read u64 with (ppat) is 2
-                Set pnm to result of mem read u64 with (ppat plus 8)
-                If result of js ps arr has str with (vm, dpa, pnm) is 1
-                    Run js ps fail with ps, "SyntaxError: Duplicate parameter name not allowed in this context"
-                    Return
-                End if
-                Set t to result of js arr push with (vm, dpa, pnm)
-            End if
-        End if
+    While pcur is not 0 and result of mem read u64 with (ps plus 48) is 0
+        Run js ps chk pat dups with ps, (result of mem read u64 with (pcur)), dpa
         Set pcur to result of mem read u64 with (pcur plus 8)
     End while
 End definition
@@ -620,6 +645,8 @@ Define js ps parse class with ps as whole number and isdecl as whole number retu
     Run mem write u64 with (ps plus 56), (result of bor with (clsctx, 65))
     Set lst to 0
     Set hasctor to 0
+    Set prva to result of js arr new with (result of mem read u64 with (ps), 4)
+    Set prvk to result of js arr new with (result of mem read u64 with (ps), 4)
     While result of js ps tok with (ps) is not 73 and result of js ps tok with (ps) is not 0 and result of mem read u64 with (ps plus 48) is 0
         If result of js ps tok with (ps) is 76
             Set t to result of js ps adv with (ps)
@@ -656,7 +683,7 @@ Define js ps parse class with ps as whole number and isdecl as whole number retu
             Set kh to result of js val payload with (kv)
             Set kd to result of js obj data with (vm, kh)
             Set kl to result of js obj len with (vm, kh)
-            If result of js lx eq lit with (kd, kl, "get") is 1 or result of js lx eq lit with (kd, kl, "set") is 1
+            If result of mem read u64 with ((result of mem read u64 with (ps plus 8)) plus 104) is 0 and (result of js lx eq lit with (kd, kl, "get") is 1 or result of js lx eq lit with (kd, kl, "set") is 1)
                 Set isg to result of js lx eq lit with (kd, kl, "get")
                 Set sav to (result of mem read u64 with (vm plus 320)) plus 256
                 Run js ps snap lx with ps, sav
@@ -705,6 +732,28 @@ Define js ps parse class with ps as whole number and isdecl as whole number retu
             If result of js lx eq lit with (pkd, pkl, "#constructor") is 1
                 Run js ps fail with ps, "SyntaxError: Classes may not have a private element named '#constructor'"
             End if
+            If pkl is greater than 0 and result of mem read u8 with (pkd) is 35
+                Set pcurk to result of band with (mflg, 38)
+                Set prvn to result of js obj len with (cvm3, prva)
+                Set prvi to 0
+                While prvi is below prvn
+                    If result of js str eq with (cvm3, result of js arr get with (cvm3, prva, prvi), kn) is 1
+                        Set poldk to result of js val i32 get with (result of js arr get with (cvm3, prvk, prvi))
+                        Set prvd to 1
+                        If result of band with (poldk, 32) is result of band with (pcurk, 32)
+                            If (result of band with (poldk, 6) is 2 and result of band with (pcurk, 6) is 4) or (result of band with (poldk, 6) is 4 and result of band with (pcurk, 6) is 2)
+                                Set prvd to 0
+                            End if
+                        End if
+                        If prvd is 1
+                            Run js ps fail with ps, "SyntaxError: Duplicate private element in class"
+                        End if
+                    End if
+                    Set prvi to prvi plus 1
+                End while
+                Set t to result of js arr push with (cvm3, prva, kn)
+                Set t to result of js arr push with (cvm3, prvk, result of js val i32 with (pcurk))
+            End if
             If result of js ps tok with (ps) is not 70 and result of js lx eq lit with (pkd, pkl, "constructor") is 1
                 Run js ps fail with ps, "SyntaxError: Classes may not have a field named 'constructor'"
             End if
@@ -738,6 +787,9 @@ Define js ps parse class with ps as whole number and isdecl as whole number retu
                 Run mem write u64 with (ps plus 56), (result of bor with (fic, 512))
                 Set initn to result of js ps parse asgn with (ps)
                 Run mem write u64 with (ps plus 56), fic
+            End if
+            If result of js ps tok with (ps) is not 76 and result of js ps tok with (ps) is not 73 and result of js ps hadnl with (ps) is 0
+                Run js ps fail with ps, "SyntaxError: Expected semicolon after class field"
             End if
             Run js ps semi with ps
             Set mn to result of js ps node with (ps, 7, kn, initn, mflg, 0)
@@ -1313,6 +1365,7 @@ Define js ps try arrow with ps as whole number returning whole number
             End if
             Set plst to result of js ps parse params with (ps)
             Set ok to result of js ps expect with (ps, 83)
+            Run js ps chk dup params with ps, plst
             Set flg to result of bor with (1, isasync)
             Set aoldctx to result of mem read u64 with (ps plus 56)
             Set anctx to result of bor with (result of band with (aoldctx, 1601), 2)
@@ -1768,7 +1821,7 @@ Define js ps parse stmt with ps as whole number returning whole number
                     End if
                 End if
                 Set t to result of js ps adv with (ps)
-                Set lst to result of js ps parse stmt with (ps)
+                Set lst to result of js ps parse sub stmt with (ps)
                 Set res to result of js ps node with (ps, 44, lblv, lst, 0, 0)
                 Run mem write u64 with (ps plus 40), d
                 Return res
