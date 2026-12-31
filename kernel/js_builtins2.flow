@@ -1245,6 +1245,11 @@ Define js bi misc with vm as whole number and nid as whole number and thv as who
         Run mem write u64 with (vm plus 440), (d plus 1)
         Set rv to result of js vm eval buf with (vm, result of js obj data with (vm, sh), result of js obj len with (vm, sh))
         Run mem write u64 with (vm plus 440), d
+        If result of mem read u64 with (vm plus 56) is 1
+            Run mem write u64 with (vm plus 56), 0
+            Run js vm throw msg with vm, 584, "SyntaxError: Invalid syntax in eval"
+            Return result of js val undef
+        End if
         Return rv
     End if
     If nid is 501

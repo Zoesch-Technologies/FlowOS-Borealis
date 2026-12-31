@@ -193,6 +193,13 @@ Define js ps parse pat with ps as whole number returning whole number
         If tk is 1 and result of js ps chk reserved id with (result of mem read u64 with (ps), nv) is 1
             Run js ps fail with ps, "SyntaxError: Unexpected reserved word as binding identifier"
         End if
+        If tk is 1 and result of band with (pctx, 1) is 1
+            Set evm to result of mem read u64 with (ps)
+            Set exh to result of js val payload with (nv)
+            If result of js lx eq lit with (result of js obj data with (evm, exh), result of js obj len with (evm, exh), "eval") is 1 or result of js lx eq lit with (result of js obj data with (evm, exh), result of js obj len with (evm, exh), "arguments") is 1
+                Run js ps fail with ps, "SyntaxError: Unexpected eval or arguments in strict mode"
+            End if
+        End if
         If tk is 1 and (result of band with (pctx, 32) is 32 or result of band with (pctx, 256) is 256)
             Set pvm to result of mem read u64 with (ps)
             Set nvh to result of js val payload with (nv)
@@ -1166,6 +1173,16 @@ Define js ps parse asgn with ps as whole number returning whole number
         Return result of js ps node with (ps, 11, lhs, cons, alt, 0)
     End if
     If result of js ps chk asgn op with (ntk) is 1
+        If result of band with (result of mem read u64 with (ps plus 56), 1) is 1 and lhs is not 0 and result of mem read u64 with (lhs) is 2
+            Set anv to result of mem read u64 with (lhs plus 8)
+            If result of js val tag with (anv) is 65534
+                Set avm to result of mem read u64 with (ps)
+                Set anh to result of js val payload with (anv)
+                If result of js lx eq lit with (result of js obj data with (avm, anh), result of js obj len with (avm, anh), "eval") is 1 or result of js lx eq lit with (result of js obj data with (avm, anh), result of js obj len with (avm, anh), "arguments") is 1
+                    Run js ps fail with ps, "SyntaxError: Assignment to eval or arguments in strict mode"
+                End if
+            End if
+        End if
         Set t to result of js ps adv with (ps)
         Set rhs to result of js ps parse asgn with (ps)
         Return result of js ps node with (ps, 10, ntk, lhs, rhs, 0)
@@ -1208,6 +1225,14 @@ Define js ps parse vardecl with ps as whole number and vkind as whole number and
         Run js ps semi with ps
     End if
     Return result of js ps node with (ps, 31, result of js ps rev lst with (lst), vkind, 0, 0)
+End definition
+
+Define js ps parse iter stmt with ps as whole number returning whole number
+    If result of js ps tok with (ps) is 23
+        Run js ps fail with ps, "SyntaxError: Function declaration cannot appear in a loop or with body"
+        Return 0
+    End if
+    Return result of js ps parse sub stmt with (ps)
 End definition
 
 Define js ps parse sub stmt with ps as whole number returning whole number
@@ -1298,11 +1323,11 @@ Define js ps parse stmt with ps as whole number returning whole number
         Set ok to result of js ps expect with (ps, 70)
         Set tst to result of js ps parse expr with (ps)
         Set ok to result of js ps expect with (ps, 71)
-        Set bdy to result of js ps parse sub stmt with (ps)
+        Set bdy to result of js ps parse iter stmt with (ps)
         Set res to result of js ps node with (ps, 34, tst, bdy, 0, 0)
     Otherwise if tk is 28
         Set t to result of js ps adv with (ps)
-        Set bdy to result of js ps parse sub stmt with (ps)
+        Set bdy to result of js ps parse iter stmt with (ps)
         Set ok to result of js ps expect with (ps, 27)
         Set ok to result of js ps expect with (ps, 70)
         Set tst to result of js ps parse expr with (ps)
@@ -1333,7 +1358,7 @@ Define js ps parse stmt with ps as whole number returning whole number
                 Set t to result of js ps adv with (ps)
                 Set rhs to result of js ps parse expr with (ps)
                 Set ok to result of js ps expect with (ps, 71)
-                Set bdy to result of js ps parse sub stmt with (ps)
+                Set bdy to result of js ps parse iter stmt with (ps)
                 Set res to result of js ps node with (ps, 36, initn, rhs, bdy, ioflg)
             End if
         Otherwise if ptk is not 76
@@ -1349,7 +1374,7 @@ Define js ps parse stmt with ps as whole number returning whole number
                 Set t to result of js ps adv with (ps)
                 Set rhs to result of js ps parse expr with (ps)
                 Set ok to result of js ps expect with (ps, 71)
-                Set bdy to result of js ps parse sub stmt with (ps)
+                Set bdy to result of js ps parse iter stmt with (ps)
                 Set res to result of js ps node with (ps, 36, initn, rhs, bdy, ioflg)
             Otherwise
                 Set ntk to result of js ps tok with (ps)
@@ -1379,7 +1404,7 @@ Define js ps parse stmt with ps as whole number returning whole number
                 Set upd to result of js ps parse expr with (ps)
             End if
             Set ok to result of js ps expect with (ps, 71)
-            Set bdy to result of js ps parse sub stmt with (ps)
+            Set bdy to result of js ps parse iter stmt with (ps)
             Set res to result of js ps node with (ps, 35, initn, tst, upd, bdy)
         End if
     Otherwise if tk is 24
@@ -1482,7 +1507,7 @@ Define js ps parse stmt with ps as whole number returning whole number
         Set ok to result of js ps expect with (ps, 70)
         Set wobj to result of js ps parse expr with (ps)
         Set ok to result of js ps expect with (ps, 71)
-        Set wbdy to result of js ps parse sub stmt with (ps)
+        Set wbdy to result of js ps parse iter stmt with (ps)
         Set res to result of js ps node with (ps, 46, wobj, wbdy, 0, 0)
     Otherwise
         If tk is 54
@@ -1540,8 +1565,24 @@ Define js parse prog with vm as whole number and sptr as whole number and slen a
     Run js ps init with ps, lx, vm
     Set t to result of js ps adv with (ps)
     Set lst to 0
+    Set dirchk to 1
     While result of js ps tok with (ps) is not 0 and result of mem read u64 with (ps plus 48) is 0
         Set st to result of js ps parse stmt with (ps)
+        If dirchk is 1
+            If st is not 0 and result of mem read u64 with (st) is 32
+                Set dex to result of mem read u64 with (st plus 8)
+                If dex is not 0 and result of mem read u64 with (dex) is 1 and result of js val tag with (result of mem read u64 with (dex plus 8)) is 65534
+                    Set dsh to result of js val payload with (result of mem read u64 with (dex plus 8))
+                    If result of js lx eq lit with (result of js obj data with (vm, dsh), result of js obj len with (vm, dsh), "use strict") is 1
+                        Run mem write u64 with (ps plus 56), (result of bor with (result of mem read u64 with (ps plus 56), 1))
+                    End if
+                Otherwise
+                    Set dirchk to 0
+                End if
+            Otherwise
+                Set dirchk to 0
+            End if
+        End if
         If st is not 0
             Set lst to result of js ps cons with (ps, st, lst)
         End if
