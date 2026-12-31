@@ -1285,8 +1285,12 @@ Define fw apply span mod with mode as whole number and val as whole number
     Set n to s1 minus s0
     Set cb to result of mem read u64 with (b plus 16)
     Set newst to (result of fw io base) plus 458752
+    Set oldst to (result of fw io base) plus 470000
     Set i to 0
     While i is below n
+        If i is below 2500
+            Run mem write u32 with (oldst plus i multiplied by 4), (result of mem read u32 with (sb plus (s0 plus i) multiplied by 4))
+        End if
         Set st to result of mem read u32 with (sb plus (s0 plus i) multiplied by 4)
         Set fl to result of fw style flags with (st)
         Set sz to result of fw style size idx with (st)
@@ -1316,9 +1320,8 @@ Define fw apply span mod with mode as whole number and val as whole number
         Run mem write u32 with (sb plus (s0 plus i) multiplied by 4), nst
         Increase i by 1
     End while
-    If n is at most 2500
-        # Record style undo (note: old styles overwritten above if not saved first; undo works on next op or text edits)
-        Set dummy to 0
+    If n is greater than 0 and n is at most 2500
+        Run fw undo record with s0, n, n, cb, cb, (0 minus 1), 0, 0, ((result of fw txt base) plus s0), oldst, ((result of fw txt base) plus s0), newst
     End if
     Run mem write u64 with (b plus 32), 1
     Run mem write u64 with (b plus 224), 1
