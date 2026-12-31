@@ -671,6 +671,46 @@ Define js bi func with vm as whole number and nid as whole number and thv as who
 End definition
 
 # --- Array Builtins (140..189) ---
+Define js arr has idx with vm as whole number and thv as whole number and idx as whole number returning whole number
+    If result of js val tag with (thv) is not 65533
+        Return 0
+    End if
+    Set hdl to result of js val payload with (thv)
+    Set knd to result of js obj kind with (vm, hdl)
+    If knd is 3
+        Set alen to result of js obj len with (vm, hdl)
+        If idx is at least 0 and idx is below alen
+            Set dp to result of js obj data with (vm, hdl)
+            If result of mem read u64 with (dp plus idx multiplied by 8) is not result of js val tdz
+                Return 1
+            End if
+        End if
+        Set axh to result of js obj aux with (vm, hdl)
+        If axh is not 0
+            Set sk to result of js cvt str with (vm, result of js val i32 with (idx))
+            If result of js prop find own with (vm, axh, sk) is at least 0
+                Return 1
+            End if
+        End if
+    End if
+    Set sk to result of js cvt str with (vm, result of js val i32 with (idx))
+    Set cur to 0
+    If knd is 2
+        Set cur to hdl
+    Otherwise
+        Set cur to result of js get proto hdl with (vm, thv)
+    End if
+    Set hops to 0
+    While cur is not 0 and hops is below 32
+        If result of js prop find own with (vm, cur, sk) is at least 0
+            Return 1
+        End if
+        Set cur to result of js obj aux with (vm, cur)
+        Set hops to hops plus 1
+    End while
+    Return 0
+End definition
+
 Define js bi arr with vm as whole number and nid as whole number and thv as whole number and argv as whole number and argc as whole number returning whole number
     Set a0 to result of js arg get with (argv, argc, 0)
     Set a1 to result of js arg get with (argv, argc, 1)
@@ -1072,11 +1112,28 @@ Define js bi arr with vm as whole number and nid as whole number and thv as whol
         End if
         Set ai to 0
         While ai is below alen and result of mem read u64 with (vm plus 56) is 0
+            Set hpres to 1
+            If nid is 157 or nid is 158 or nid is 159 or nid is 162 or nid is 163
+                Set hpres to result of js arr has idx with (vm, thv, ai)
+            End if
+            If hpres is 0
+                If nid is 158
+                    Set t to result of js arr push with (vm, out, result of js val tdz)
+                End if
+                Set ai to ai plus 1
+                Continue
+            End if
             Set el to result of js vm get prop with (vm, thv, result of js val i32 with (ai), 0)
+            If result of mem read u64 with (vm plus 56) is not 0
+                Return result of js val undef
+            End if
             Run mem write u64 with abuf, el
             Run mem write u64 with (abuf plus 8), (result of js val i32 with (ai))
             Run mem write u64 with (abuf plus 16), thv
             Set rv to result of js vm call with (vm, a0, thisArg, abuf, 3)
+            If result of mem read u64 with (vm plus 56) is not 0
+                Return result of js val undef
+            End if
             If nid is 158
                 Set t to result of js arr push with (vm, out, rv)
             Otherwise if nid is 159
@@ -1118,6 +1175,10 @@ Define js bi arr with vm as whole number and nid as whole number and thv as whol
     End if
     If nid is 160 or nid is 161
         # reduce(160) / reduceRight(161)
+        If result of js val tag with (a0) is not 65533 or result of js obj kind with (vm, result of js val payload with (a0)) is not 4
+            Run js vm throw msg with vm, 568, "TypeError: Array.prototype.reduce callback is not a function"
+            Return result of js val undef
+        End if
         Set abuf to (result of mem read u64 with (vm plus 448)) plus 128
         Set acc to result of js val undef
         Set ai to 0
@@ -1129,19 +1190,34 @@ Define js bi arr with vm as whole number and nid as whole number and thv as whol
         If argc is at least 2
             Set acc to a1
         Otherwise
-            If alen is 0
+            Set kpres to 0
+            While ai is at least 0 and ai is below alen and kpres is 0 and result of mem read u64 with (vm plus 56) is 0
+                If result of js arr has idx with (vm, thv, ai) is 1
+                    Set acc to result of js vm get prop with (vm, thv, result of js val i32 with (ai), 0)
+                    Set kpres to 1
+                End if
+                Set ai to ai plus step
+            End while
+            If result of mem read u64 with (vm plus 56) is not 0
+                Return result of js val undef
+            End if
+            If kpres is 0
                 Run js vm throw msg with vm, 568, "TypeError: Reduce of empty array with no initial value"
                 Return result of js val undef
             End if
-            Set acc to result of js arr get with (vm, ah, ai)
-            Set ai to ai plus step
         End if
         While ai is at least 0 and ai is below alen and result of mem read u64 with (vm plus 56) is 0
-            Run mem write u64 with abuf, acc
-            Run mem write u64 with (abuf plus 8), (result of js arr get with (vm, ah, ai))
-            Run mem write u64 with (abuf plus 16), (result of js val i32 with (ai))
-            Run mem write u64 with (abuf plus 24), thv
-            Set acc to result of js vm call with (vm, a0, result of js val undef, abuf, 4)
+            If result of js arr has idx with (vm, thv, ai) is 1
+                Set el to result of js vm get prop with (vm, thv, result of js val i32 with (ai), 0)
+                If result of mem read u64 with (vm plus 56) is not 0
+                    Return result of js val undef
+                End if
+                Run mem write u64 with abuf, acc
+                Run mem write u64 with (abuf plus 8), el
+                Run mem write u64 with (abuf plus 16), (result of js val i32 with (ai))
+                Run mem write u64 with (abuf plus 24), thv
+                Set acc to result of js vm call with (vm, a0, result of js val undef, abuf, 4)
+            End if
             Set ai to ai plus step
         End while
         Return acc
@@ -1475,8 +1551,49 @@ Define js bi str with vm as whole number and nid as whole number and thv as whol
     If nid is 222
         # split(sep, limit)
         Set out to result of js arr new with (vm, 8)
+        Set slim to 4294967295
+        If argc is at least 2 and result of js val tag with (a1) is not 65529
+            Set slim to result of js f64 out i64 with (result of js cvt num with (vm, a1))
+            If slim is at most 0
+                Return result of js val obj with (out)
+            End if
+        End if
         If argc is 0 or result of js val tag with (a0) is 65529
             Set t to result of js arr push with (vm, out, sv)
+            Return result of js val obj with (out)
+        End if
+        If result of js val tag with (a0) is 65533 and result of js obj kind with (vm, result of js val payload with (a0)) is 16
+            Set rh to result of js val payload with (a0)
+            Set rdp to result of js obj data with (vm, rh)
+            Set rph to result of js val payload with (result of mem read u64 with (rdp))
+            Set rpptr to result of js obj data with (vm, rph)
+            Set rplen to result of js obj len with (vm, rph)
+            Set rflg to result of mem read u64 with (rdp plus 8)
+            Set rs to (result of mem read u64 with (vm plus 320)) plus 1024
+            Set st to 0
+            Set pos to 0
+            Set scnt to 0
+            While pos is at most slen and scnt is below slim
+                Set ms to result of js re exec raw with (vm, rpptr, rplen, rflg, sptr, slen, pos)
+                If ms is below 0
+                    Break
+                End if
+                Set me to result of mem read u64 with (rs plus 192)
+                If ms is me and me is st
+                    Set pos to pos plus 1
+                    Continue
+                End if
+                Set t to result of js arr push with (vm, out, result of js str new bytes with (vm, sptr plus st, ms minus st))
+                Set scnt to scnt plus 1
+                Set st to me
+                Set pos to me
+                If ms is me
+                    Set pos to pos plus 1
+                End if
+            End while
+            If scnt is below slim
+                Set t to result of js arr push with (vm, out, result of js str new bytes with (vm, sptr plus st, slen minus st))
+            End if
             Return result of js val obj with (out)
         End if
         Set sepv to result of js cvt str with (vm, a0)
