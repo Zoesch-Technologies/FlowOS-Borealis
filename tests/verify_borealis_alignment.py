@@ -36,6 +36,17 @@ FILES = [
     "kernel/vault_notes_pi4.flow",
     "kernel/emmc2_bcm2711.flow",
     "kernel/fat32_usb_pi4.flow",
+    "kernel/js_platform_arm64.flow",
+    "kernel/js_mem.flow",
+    "kernel/js_gc.flow",
+    "kernel/js_lexer.flow",
+    "kernel/js_parser.flow",
+    "kernel/js_compiler.flow",
+    "kernel/js_regexp.flow",
+    "kernel/js_vm.flow",
+    "kernel/js_builtins.flow",
+    "kernel/js_builtins2.flow",
+    "kernel/js_embed.flow",
 ]
 WIDTH = {"u16": 2, "u32": 4, "u64": 8}
 

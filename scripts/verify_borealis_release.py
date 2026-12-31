@@ -147,6 +147,7 @@ def suites():
         shell_suite("file_operations", "verify_borealis_fileops.sh", 13, "PASS CRASH_COPY:"),
         shell_suite("partitions", "verify_borealis_partitions.sh", 21, "ALL 6 BOREALIS PARTITION STAGES PASSED"),
         shell_suite("usb_fat32", "verify_usb_fat32.sh", 19, "FAT_VECTOR_DONE"),
+        shell_suite("js_engine", "verify_borealis_js.sh", 30, "BOREALIS_JS_DONE"),
         ("alignment", [sys.executable, "tests/verify_borealis_alignment.py"], 1, "PASS alignment regression"),
         ("legacy_usb", [sys.executable, "tests/verify_borealis_legacy_usb.py"], 9, "PASS older USB drive was not modified"),
         ("files_e2e", [sys.executable, "tests/verify_borealis_files_e2e.py"], 3, "ALL BOOTED E2E & 7 SCREENSHOTS COMPLETE!"),

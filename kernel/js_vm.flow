@@ -944,6 +944,23 @@ Define js promise settle with vm as whole number and ph as whole number and st a
     If result of mem read u64 with (dp) is not 0
         Return
     End if
+    # Promises/A+ unwrapping: resolving with another Promise adopts its state
+    If st is 1 and result of js val tag with (val) is 65533
+        Set vh to result of js val payload with (val)
+        If result of js obj kind with (vm, vh) is 15 and vh is not ph
+            Set vdp to result of js obj data with (vm, vh)
+            Set vst to result of mem read u64 with (vdp)
+            If vst is 0
+                Set vrarr to result of mem read u64 with (vdp plus 16)
+                Set t to result of js arr push with (vm, vrarr, result of js val undef)
+                Set t to result of js arr push with (vm, vrarr, result of js val undef)
+                Set t to result of js arr push with (vm, vrarr, result of js val obj with (ph))
+                Return
+            End if
+            Set st to vst
+            Set val to result of mem read u64 with (vdp plus 8)
+        End if
+    End if
     Run mem write u64 with dp, st
     Run mem write u64 with (dp plus 8), val
     Set rarr to result of mem read u64 with (dp plus 16)
@@ -1320,10 +1337,10 @@ Define js vm exec frame with vm as whole number returning whole number
             Set thv to 0
             If op is 30
                 Set cal to result of mem read u64 with (vbase plus basepos multiplied by 8)
-                Set thv to result of mem read u64 with (vbase plus (basepos plus 1) multiplied by 8)
+                Set thv to result of mem read u64 with (vbase plus basepos multiplied by 8 plus 8)
             Otherwise
                 Set thv to result of mem read u64 with (vbase plus basepos multiplied by 8)
-                Set cal to result of mem read u64 with (vbase plus (basepos plus 1) multiplied by 8)
+                Set cal to result of mem read u64 with (vbase plus basepos multiplied by 8 plus 8)
             End if
             # Copy args into temporary heap array if needed, pop frame args
             Set rv to result of js val undef

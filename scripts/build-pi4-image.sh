@@ -133,6 +133,17 @@ cat \
     "${BOREALIS_TEST_DISK_MOD:-kernel/borealis_test_disk_off.flow}" \
     kernel/borealis_usb_csw_hook_off.flow \
     kernel/borealis_apps_pi4.flow kernel/borealis_apps2_pi4.flow \
+    kernel/js_platform_arm64.flow \
+    kernel/js_mem.flow \
+    kernel/js_gc.flow \
+    kernel/js_lexer.flow \
+    kernel/js_parser.flow \
+    kernel/js_compiler.flow \
+    kernel/js_regexp.flow \
+    kernel/js_vm.flow \
+    kernel/js_builtins.flow \
+    kernel/js_builtins2.flow \
+    kernel/js_embed.flow \
     kernel/mmu_mode_cached.flow \
     kernel/flow_kernel_pi4.flow \
     > build/pi4/kernel_pi4_all.flow

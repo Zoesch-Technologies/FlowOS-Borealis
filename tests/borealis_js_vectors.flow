@@ -1,0 +1,119 @@
+# BorealisJS AArch64 Raspberry Pi 4 QEMU Verification Suite
+Define js qcheck with label as text and actual as whole number and want as whole number
+    If actual is want
+        Run uart puts with "PASS "
+    Otherwise
+        Run uart puts with "FAIL "
+    End if
+    Run uart putln with label
+End definition
+
+Define js qeval eq with vm as whole number and label as text and code as text and expect as text
+    Set slen to length of code
+    Set sbuf to (result of mem read u64 with (vm plus 448)) plus 1024
+    Set i to 0
+    While i is below slen
+        Run mem write u8 with (sbuf plus i), (byte (i plus 1) of code)
+        Set i to i plus 1
+    End while
+    Set rv to result of js realm eval with (vm, sbuf, slen)
+    If result of js realm err code with (vm) is not 0
+        Run uart puts with "FAIL "
+        Run uart putln with label
+        Run mem write u64 with (vm plus 56), 0
+        Return
+    End if
+    Set sv to result of js cvt str with (vm, rv)
+    Set sh to result of js val payload with (sv)
+    Set ptr to result of js obj data with (vm, sh)
+    Set rlen to result of js obj len with (vm, sh)
+    Set elen to length of expect
+    Set ok to 1
+    If rlen is not elen
+        Set ok to 0
+    Otherwise
+        Set j to 0
+        While j is below elen
+            If result of mem read u8 with (ptr plus j) is not (byte (j plus 1) of expect)
+                Set ok to 0
+                Break
+            End if
+            Set j to j plus 1
+        End while
+    End if
+    Run js qcheck with label, ok, 1
+End definition
+
+Define kernel main
+    Run pi uart0 init
+    Run uart putln with "BOREALIS_JS_START"
+    Set vm1 to result of js realm create with (33554432, 16777216, 8388608, 500000)
+    Set r1ok to 0
+    If vm1 is not 0
+        Set r1ok to 1
+    End if
+    Run js qcheck with "realm1 created", r1ok, 1
+    Run js realm put tz with vm1, (0 minus 360)
+    Run js realm put clock with vm1, 1735603200000
+
+    Run js qeval eq with vm1, "arith exponent", "1 + 2 * 3 + (4 ** 2)", "23"
+    Run js qeval eq with vm1, "closure arrow", "function mk(x){ return (y) => x + y; } mk(10)(32);", "42"
+    Run js qeval eq with vm1, "class extends getter", "class A { constructor(v){ this.v = v; } get dbl(){ return this.v * 2; } } class B extends A { inc(){ return this.dbl + 1; } } new B(20).inc();", "41"
+    Run js qeval eq with vm1, "array map filter reduce", "[1,2,3,4].map(x => x*x).filter(x => x > 4).reduce((a,b) => a+b, 0)", "25"
+    Run js qeval eq with vm1, "destr spread defaults", "const [a, ...r] = [10, 20, 30]; const {x, y=5} = {x: 7}; a + r[1] + x + y;", "52"
+    Run js qeval eq with vm1, "template opt nullish", "const o = {a: {b: 9}}; const n = null; `${o?.a?.b ?? 0}-${n?.x ?? 7}`;", "9-7"
+    Run js qeval eq with vm1, "json roundtrip", "JSON.stringify(JSON.parse('{\"k\":[1,true,null,\"hi\"]}'))", "{\"k\":[1,true,null,\"hi\"]}"
+    Run js qeval eq with vm1, "regexp named group", "/(?<w>[a-z]+)-(\\d+)/i.exec('FOO-123').groups.w", "FOO"
+    Run js qeval eq with vm1, "map set", "let m = new Map([['a',1],['b',2]]); let s = new Set([1,2,2,3]); m.get('b') + s.size;", "5"
+    Run js qeval eq with vm1, "typedarray dataview", "let ab = new ArrayBuffer(8); let dv = new DataView(ab); dv.setInt32(0, 0x12345678, true); let u8 = new Uint8Array(ab); u8[0] + u8[3];", "138"
+    Run js qeval eq with vm1, "generator for of", "function* g(){ yield 10; yield 20; return 30; } let sum = 0; for (let v of g()) sum += v; sum;", "30"
+    Run js qeval eq with vm1, "proxy trap", "let p = new Proxy({a: 5}, { get(t, k){ return (t[k] || 0) * 10; } }); p.a;", "50"
+
+    Run js qeval eq with vm1, "promise schedule", "let pout = 0; Promise.resolve(21).then(x => x * 2).then(x => { pout = x; }); pout;", "0"
+    Run js qeval eq with vm1, "promise settled", "pout", "42"
+
+    Run js qeval eq with vm1, "console log", "console.log('hello', 7); 1;", "1"
+    Set cok to 0
+    If result of js realm console len with (vm1) is at least 7
+        Set cok to 1
+    End if
+    Run js qcheck with "console captured", cok, 1
+    Run js qeval eq with vm1, "dom events", "let d = document.createElement('div'); d.setAttribute('id', 'box1'); document.body.appendChild(d); let hit = 0; d.addEventListener('ping', e => { hit = e.detail; }); document.getElementById('box1').dispatchEvent(new CustomEvent('ping', {detail: 99})); hit;", "99"
+    Run js qeval eq with vm1, "url params", "let u = new URL('https://borealis.local:8080/watch?v=abc&t=12#top'); u.hostname + ':' + u.port + ':' + u.searchParams.get('v');", "borealis.local:8080:abc"
+    Run js qeval eq with vm1, "text encoder decoder", "let te = new TextEncoder(); let td = new TextDecoder(); td.decode(te.encode('FlowOS'));", "FlowOS"
+    Run js qeval eq with vm1, "base64 atob btoa", "atob(btoa('BorealisJS'))", "BorealisJS"
+    Run js qeval eq with vm1, "localStorage", "localStorage.setItem('theme', 'dark'); localStorage.getItem('theme') + ':' + localStorage.length;", "dark:1"
+
+    Run js qeval eq with vm1, "timer schedule", "let tval = 0; setTimeout(() => { tval = 77; }, 50); tval;", "0"
+    Set fired to result of js realm tick timers with (vm1, 1735603200100)
+    Run js qcheck with "timer fired", fired, 1
+    Run js qeval eq with vm1, "timer ran", "tval", "77"
+
+    Run js qeval eq with vm1, "fetch enqueue", "let ftxt = ''; fetch('https://example.com/a').then(r => r.text()).then(t => { ftxt = t; }); 1;", "1"
+    Run js qcheck with "net pending", (result of js realm net pending with (vm1)), 1
+    Set bbuf to (result of mem read u64 with (vm1 plus 448)) plus 1536
+    Run mem write u8 with bbuf, 79
+    Run mem write u8 with (bbuf plus 1), 75
+    Set comp to result of js realm net complete with (vm1, 0, 200, bbuf, 2)
+    Run js qeval eq with vm1, "fetch resolved", "ftxt", "OK"
+
+    Set gcr to result of js realm gc with (vm1)
+    Run js realm put budget with vm1, 5000
+    Set lcode to "while(true){}"
+    Set lbuf to (result of mem read u64 with (vm1 plus 448)) plus 1024
+    Set li to 0
+    While li is below 13
+        Run mem write u8 with (lbuf plus li), (byte (li plus 1) of lcode)
+        Set li to li plus 1
+    End while
+    Set lrv to result of js realm eval with (vm1, lbuf, 13)
+    Run js qcheck with "step budget timeout", (result of js realm err code with (vm1)), 3
+
+    Set vm2 to result of js realm create with (67108864, 16777216, 8388608, 500000)
+    Run js qeval eq with vm2, "realm isolation", "typeof pout", "undefined"
+    Run js realm destroy with vm2
+    Run js realm destroy with vm1
+    Run uart putln with "BOREALIS_JS_DONE"
+    While 1 is 1
+    End while
+End definition
