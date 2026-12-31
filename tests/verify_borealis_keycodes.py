@@ -53,6 +53,8 @@ def main():
         eq(f"xhci hid modified ascii with ({usage}, 0, 1)", ord(letter)-96, f"USB Ctrl+{letter.upper()}")
     eq("xhci hid modified ascii with (22, 1, 1)", 249, "USB Ctrl+Shift+S")
     eq("xhci hid modified ascii with (22, 1, 0)", ord("S"), "USB Shift+S")
+    for usage, char in [(84,"/"),(85,"*"),(86,"-"),(87,"+"),(88,"\r"),*[(i, str(i-88)) for i in range(89,98)],(98,"0"),(99,"."),(103,"=")]:
+        eq(f"xhci hid usage ascii with ({usage}, 0)", ord(char), f"USB numeric keypad usage {usage}")
 
     call("Run bfiles ensure init")
     call("Set tab to result of bfiles tab ptr with (0)")

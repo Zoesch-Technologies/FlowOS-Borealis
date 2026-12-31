@@ -15,11 +15,11 @@ Define ota kbuf max returning whole number
 End definition
 
 Define ota current ver returning whole number
-    Return 2026123104
+    Return 2026123105
 End definition
 
 Define ota current label returning text
-    Return "borealis-full-20261231-perf2"
+    Return "borealis-full-20261231-network-bootstrap"
 End definition
 
 Define ota host name returning text

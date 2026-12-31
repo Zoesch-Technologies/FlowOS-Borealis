@@ -1410,6 +1410,35 @@ Define xhci hid usage ascii with usage as whole number and shift as whole number
         End if
         Return 47
     End if
+    # Numeric keypad: map ordinary digit usages independently of Num Lock LEDs.
+    # This is especially important for numeric Wi-Fi credentials.
+    If usage is at least 89 and usage is at most 97
+        Return usage minus 40
+    End if
+    If usage is 98
+        Return 48
+    End if
+    If usage is 84
+        Return 47
+    End if
+    If usage is 85
+        Return 42
+    End if
+    If usage is 86
+        Return 45
+    End if
+    If usage is 87
+        Return 43
+    End if
+    If usage is 88
+        Return 13
+    End if
+    If usage is 99
+        Return 46
+    End if
+    If usage is 103
+        Return 61
+    End if
     # Arrow keys: Right(79)->246, Left(80)->245, Down(81)->244, Up(82)->243
     If usage is 79
         Return 246

@@ -82,6 +82,7 @@ cat \
     kernel/wifi_scan_radio.flow \
     kernel/wifi_open_candidate.flow \
     kernel/net_tcp_pi4.flow \
+    kernel/net_native_stream.flow \
     kernel/net_services_codec.flow \
     kernel/portal_codec.flow \
     kernel/portal_json.flow \

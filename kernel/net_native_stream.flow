@@ -1,0 +1,313 @@
+# Native Wi-Fi IPv4 TCP stream adapter, shared by OTA and FlowBrowser.
+# Caller-owned 16 KiB workspace, aligned and disjoint from packet/HTTP buffers:
+# +0 wifi state, +8 wifi work, +16 local ip, +24 gateway, +32 mask,
+# +40 DNS server, +48 link generation, +64 local MAC, +72 next-hop MAC,
+# +128 TCP meta (128), +256 DNS query (256), +13312 DNS parser scratch (1088),
+# +1024 TX Ethernet (2048), +3072 RX Ethernet (1024),
+# +4096 TCP control block (9216, including 8192-byte RX ring).
+# The desktop owns one synchronous stream at a time; bounded absolute deadlines.
+# No TLS trust, entropy or certificate policy is established by this adapter.
+Define nstr wifi valid with st as whole number returning whole number
+    Set ws to result of mem read u64 with (st)
+    Set wk to result of mem read u64 with (st plus 8)
+    If ws is 0 or wk is 0
+        Return 0
+    End if
+    If result of wifi recovery usable with (ws, wk, (result of wifi recovery now)) is 0 or result of mem read u64 with (ws plus 56) is not 3
+        Return 0
+    End if
+    If result of mem read u64 with (ws plus 96) is not result of mem read u64 with (st plus 16)
+        Return 0
+    End if
+    Set rctx to result of wifi recovery context with (wk)
+    If rctx is 0 or result of mem read u64 with (rctx plus 512) is not result of mem read u64 with (st plus 48)
+        Return 0
+    End if
+    Return 1
+End definition
+
+Define nstr init with st as whole number and ws as whole number and wk as whole number returning whole number
+    Run net clear bytes with st, 16384
+    If ws is 0 or wk is 0
+        Return 0
+    End if
+    If result of wifi recovery usable with (ws, wk, (result of wifi recovery now)) is 0 or result of mem read u64 with (ws plus 56) is not 3
+        Return 0
+    End if
+    Set rctx to result of wifi recovery context with (wk)
+    If rctx is 0
+        Return 0
+    End if
+    Set lease to rctx plus 128
+    Set localip to result of mem read u64 with (ws plus 96)
+    Set dnsip to result of mem read u64 with (lease plus 24)
+    Set gw to result of mem read u64 with (lease plus 16)
+    If dnsip is 0
+        Set dnsip to gw
+    End if
+    If localip is 0 or dnsip is 0
+        Return 0
+    End if
+    Run mem write u64 with st, ws
+    Run mem write u64 with (st plus 8), wk
+    Run mem write u64 with (st plus 16), localip
+    Run mem write u64 with (st plus 24), gw
+    Run mem write u64 with (st plus 32), (result of mem read u64 with (lease plus 8))
+    Run mem write u64 with (st plus 40), dnsip
+    Run mem write u64 with (st plus 48), (result of mem read u64 with (rctx plus 512))
+    Run net copy bytes with (st plus 64), (wk plus 873472), 6
+    Run brcm services cancel with wk
+    Return 1
+End definition
+
+Define nstr send frame with st as whole number and n as whole number returning whole number
+    If n is below 42 or n is greater than 496 or result of nstr wifi valid with (st) is 0
+        Return 0
+    End if
+    Return result of brcm ethernet send with ((result of mem read u64 with (st)), (result of mem read u64 with (st plus 8)), (st plus 1024), n)
+End definition
+
+# Radio boundary: one validated Ethernet frame or zero. Handle link events.
+Define nstr receive frame with st as whole number returning whole number
+    If result of nstr wifi valid with (st) is 0
+        Return 0 minus 1
+    End if
+    Set ws to result of mem read u64 with (st)
+    Set wk to result of mem read u64 with (st plus 8)
+    Set got to result of brcm services receive frame with (ws, wk)
+    If got is at most 0
+        Return got
+    End if
+    Set rx to wk plus 860160
+    Set chan to result of band with (result of mem read u8 with (rx plus 5), 15)
+    If chan is 1
+        Run brcm services link event with ws, rx, got
+        Return 0
+    End if
+    If chan is not 2
+        Return 0
+    End if
+    Set off to result of brcm ethernet start with (rx, got)
+    If off is below 0 or got minus off is below 42 or got minus off is greater than 1024
+        Return 0
+    End if
+    Set n to got minus off
+    Run net copy bytes with (st plus 3072), (rx plus off), n
+    Return n
+End definition
+
+Define nstr arp service with st as whole number and n as whole number
+    Set outn to result of net arp response frame with ((st plus 1024), 2048, (st plus 3072), n, (st plus 64), (result of mem read u64 with (st plus 16)))
+    If outn is at least 42
+        Set ig to result of nstr send frame with (st, outn)
+    End if
+End definition
+
+Define nstr route hop with st as whole number and ip as whole number returning whole number
+    Set mask to result of mem read u64 with (st plus 32)
+    Set own to result of mem read u64 with (st plus 16)
+    If result of band with (ip, mask) is result of band with (own, mask)
+        Return ip
+    End if
+    Return result of mem read u64 with (st plus 24)
+End definition
+
+Define nstr arp resolve with st as whole number and ip as whole number returning whole number
+    Set attempt to 0
+    While attempt is below 3
+        If result of nstr wifi valid with (st) is 0
+            Return 0
+        End if
+        Set n to result of net arp build with ((st plus 1024), 2048, (st plus 64), (result of mem read u64 with (st plus 16)), ip)
+        If n is below 42
+            Return 0
+        End if
+        Set ig to result of nstr send frame with (st, n)
+        Set due to (result of pi timer us) plus 1000000
+        While result of pi timer us is below due
+            Set got to result of nstr receive frame with (st)
+            If got is below 0
+                Return 0
+            End if
+            If got is greater than 0
+                If result of net arp reply with ((st plus 3072), got, (st plus 64), (result of mem read u64 with (st plus 16)), ip, (st plus 72)) is 1
+                    Return 1
+                End if
+                Run nstr arp service with st, got
+            End if
+        End while
+        Increase attempt by 1
+    End while
+    Return 0
+End definition
+
+Define nstr resolve with st as whole number and host as whole number and hlen as whole number returning whole number
+    Set dns to result of mem read u64 with (st plus 40)
+    Set hop to result of nstr route hop with (st, dns)
+    If result of nstr arp resolve with (st, hop) is 0
+        Return 0
+    End if
+    Set qid to result of band with (result of arm cntpct, 65535)
+    Set sport to 52000 plus result of band with (qid, 4095)
+    Set qlen to result of net dns host query with ((st plus 256), 256, host, hlen, qid)
+    If qlen is below 12
+        Return 0
+    End if
+    Set attempt to 0
+    While attempt is below 3
+        Set n to result of net udp build with ((st plus 1024), 2048, (st plus 64), (st plus 72), (result of mem read u64 with (st plus 16)), dns, sport, 53, qid, (st plus 256), qlen)
+        If n is below 42
+            Return 0
+        End if
+        Set ig to result of nstr send frame with (st, n)
+        Set due to (result of pi timer us) plus 1500000
+        While result of pi timer us is below due
+            Set got to result of nstr receive frame with (st)
+            If got is below 0
+                Return 0
+            End if
+            If got is greater than 0
+                Set resolved to result of net dns validated udp with ((st plus 3072), got, dns, (result of mem read u64 with (st plus 16)), sport, (st plus 256), qlen, (st plus 13312))
+                If resolved is not 0
+                    Return resolved
+                End if
+                Run nstr arp service with st, got
+            End if
+        End while
+        Increase attempt by 1
+    End while
+    Return 0
+End definition
+
+Define nstr pump with st as whole number returning whole number
+    If result of nstr wifi valid with (st) is 0
+        Return 0
+    End if
+    Set tcp to st plus 4096
+    Set now to result of pi timer us
+    Set n to result of net tcp output frame with (tcp, now, (st plus 1024), 2048, (st plus 64), (st plus 72))
+    If n is greater than 0
+        If result of nstr send frame with (st, n) is 0
+            Return 0
+        End if
+    End if
+    Set got to result of nstr receive frame with (st)
+    If got is below 0
+        Return 0
+    End if
+    If got is greater than 0
+        Run nstr arp service with st, got
+        Set ig to result of net tcp receive with (tcp, (st plus 3072), got, (st plus 128), now)
+    End if
+    Return 1
+End definition
+
+Define nstr connect with st as whole number and ws as whole number and wk as whole number and host as whole number and hlen as whole number and port as whole number returning whole number
+    If port is below 1 or port is greater than 65535 or hlen is below 1 or hlen is greater than 253
+        Return 0
+    End if
+    If result of nstr init with (st, ws, wk) is 0
+        Return 0
+    End if
+    Set ip to result of nstr resolve with (st, host, hlen)
+    If ip is 0
+        Return 0
+    End if
+    If result of nstr arp resolve with (st, (result of nstr route hop with (st, ip))) is 0
+        Return 0
+    End if
+    Set tcp to st plus 4096
+    Set iss to result of band with (result of arm cntpct, 4294967295)
+    Set lport to 56000 plus result of band with (iss, 4095)
+    Set now to result of pi timer us
+    If result of net tcp init with (tcp, (result of mem read u64 with (st plus 16)), ip, lport, port, iss, now) is 0
+        Return 0
+    End if
+    Set due to now plus 12000000
+    While result of pi timer us is below due
+        If result of nstr pump with (st) is 0
+            Return 0
+        End if
+        Set state to result of net tcp state with (tcp)
+        If state is 2
+            Return 1
+        End if
+        If state is not 1
+            Return 0
+        End if
+    End while
+    Return 0
+End definition
+
+Define nstr send with st as whole number and ptr as whole number and n as whole number returning whole number
+    If n is below 0 or n is greater than 1048576
+        Return 0
+    End if
+    Set tcp to st plus 4096
+    Set off to 0
+    Set due to (result of pi timer us) plus 30000000
+    While result of pi timer us is below due
+        If result of nstr pump with (st) is 0
+            Return 0
+        End if
+        Set phase to result of net tcp state with (tcp)
+        If off is n and result of mem read u64 with (tcp plus 64) is 0 and (phase is 2 or phase is 6)
+            Return 1
+        End if
+        If phase is not 2
+            Return 0
+        End if
+        Set room to result of net tcp can send with (tcp)
+        If room is greater than 0 and off is below n
+            Set take to n minus off
+            If take is greater than room
+                Set take to room
+            End if
+            If result of net tcp queue data with (tcp, (ptr plus off), take) is 0
+                Return 0
+            End if
+            Increase off by take
+        End if
+    End while
+    Return 0
+End definition
+
+Define nstr recv with st as whole number and dst as whole number and cap as whole number returning whole number
+    If cap is below 1 or cap is greater than 8192
+        Return 0 minus 1
+    End if
+    Set tcp to st plus 4096
+    Set due to (result of pi timer us) plus 15000000
+    While result of pi timer us is below due
+        Set taken to result of net tcp take with (tcp, dst, cap)
+        If taken is greater than 0
+            Return taken
+        End if
+        Set state to result of net tcp state with (tcp)
+        If state is 6 or state is 9
+            Return 0
+        End if
+        If state is not 2 or result of nstr pump with (st) is 0
+            Return 0 minus 1
+        End if
+    End while
+    Return 0 minus 1
+End definition
+
+Define nstr close with st as whole number
+    Set tcp to st plus 4096
+    Set due to (result of pi timer us) plus 2000000
+    Set fin to 0
+    While result of pi timer us is below due
+        Set state to result of net tcp state with (tcp)
+        If state is 0 or state is 9 or state is 10 or state is 8
+            Return
+        End if
+        If fin is 0
+            Set fin to result of net tcp queue fin with (tcp)
+        End if
+        If result of nstr pump with (st) is 0
+            Return
+        End if
+    End while
+End definition

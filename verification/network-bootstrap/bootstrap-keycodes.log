@@ -1,0 +1,130 @@
+PASS no remaining old arrow-code references in the kernel
+PASS USB up
+PASS USB modified up
+PASS serial up
+PASS USB down
+PASS USB modified down
+PASS serial down
+PASS USB left
+PASS USB modified left
+PASS serial left
+PASS USB right
+PASS USB modified right
+PASS serial right
+PASS USB Ctrl+Q
+PASS USB Ctrl+R
+PASS USB Ctrl+S
+PASS USB Ctrl+T
+PASS USB Ctrl+O
+PASS USB Ctrl+N
+PASS USB Ctrl+W
+PASS USB Ctrl+A
+PASS USB Ctrl+S
+PASS USB Ctrl+Shift+S
+PASS USB Shift+S
+PASS USB numeric keypad usage 84
+PASS USB numeric keypad usage 85
+PASS USB numeric keypad usage 86
+PASS USB numeric keypad usage 87
+PASS USB numeric keypad usage 88
+PASS USB numeric keypad usage 89
+PASS USB numeric keypad usage 90
+PASS USB numeric keypad usage 91
+PASS USB numeric keypad usage 92
+PASS USB numeric keypad usage 93
+PASS USB numeric keypad usage 94
+PASS USB numeric keypad usage 95
+PASS USB numeric keypad usage 96
+PASS USB numeric keypad usage 97
+PASS USB numeric keypad usage 98
+PASS USB numeric keypad usage 99
+PASS USB numeric keypad usage 103
+PASS Files ignores Ctrl+Q
+PASS Files selection unchanged by Ctrl+Q
+PASS Files ignores Ctrl+R
+PASS Files selection unchanged by Ctrl+R
+PASS Files ignores Ctrl+S
+PASS Files selection unchanged by Ctrl+S
+PASS Files ignores Ctrl+T
+PASS Files selection unchanged by Ctrl+T
+PASS Files up handled
+PASS Files up moves selection
+PASS Files down handled
+PASS Files down moves selection
+PASS desktop focus ignores control 17
+PASS desktop focus unchanged by control 17
+PASS desktop focus ignores control 18
+PASS desktop focus unchanged by control 18
+PASS desktop focus ignores control 19
+PASS desktop focus unchanged by control 19
+PASS desktop focus ignores control 20
+PASS desktop focus unchanged by control 20
+PASS desktop focus down
+PASS desktop focus right
+PASS desktop focus left
+PASS desktop focus up
+PASS desktop focus returns upward
+PASS Wi-Fi ignores control 17
+PASS Wi-Fi unchanged by control 17
+PASS Wi-Fi ignores control 18
+PASS Wi-Fi unchanged by control 18
+PASS Wi-Fi ignores control 19
+PASS Wi-Fi unchanged by control 19
+PASS Wi-Fi ignores control 20
+PASS Wi-Fi unchanged by control 20
+PASS Wi-Fi up handled
+PASS Wi-Fi up moves selection
+PASS Wi-Fi down handled
+PASS Wi-Fi down moves selection
+PASS app 8 left handled
+PASS app 8 left moves caret
+PASS app 8 left preserves content
+PASS app 8 left keeps document saved
+PASS app 8 right handled
+PASS app 8 right moves caret
+PASS app 8 right preserves content
+PASS app 8 right keeps document saved
+PASS app 8 up handled
+PASS app 8 up moves caret
+PASS app 8 up preserves content
+PASS app 8 up keeps document saved
+PASS app 8 down handled
+PASS app 8 down moves caret
+PASS app 8 down preserves content
+PASS app 8 down keeps document saved
+PASS app 8 control 17 is not navigation
+PASS app 8 control 18 is not navigation
+PASS app 8 control 20 is not navigation
+PASS app 8 typing marks document unsaved
+PASS app 11 left handled
+PASS app 11 left moves caret
+PASS app 11 left preserves content
+PASS app 11 left keeps document saved
+PASS app 11 right handled
+PASS app 11 right moves caret
+PASS app 11 right preserves content
+PASS app 11 right keeps document saved
+PASS app 11 up handled
+PASS app 11 up moves caret
+PASS app 11 up preserves content
+PASS app 11 up keeps document saved
+PASS app 11 down handled
+PASS app 11 down moves caret
+PASS app 11 down preserves content
+PASS app 11 down keeps document saved
+PASS app 11 control 17 is not navigation
+PASS app 11 control 18 is not navigation
+PASS app 11 control 20 is not navigation
+PASS app 11 control 19 is not navigation
+PASS app 11 typing marks document unsaved
+PASS Notes ignores control or arrow 17
+PASS Notes ignores control or arrow 18
+PASS Notes ignores control or arrow 19
+PASS Notes ignores control or arrow 20
+PASS Notes ignores control or arrow 243
+PASS Notes ignores control or arrow 244
+PASS Notes ignores control or arrow 245
+PASS Notes ignores control or arrow 246
+DOC_WRITES 0
+DOC_TEST_DONE
+BOREALIS_KEYCODES_DONE

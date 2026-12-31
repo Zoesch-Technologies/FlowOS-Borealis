@@ -1,0 +1,178 @@
+# Test-only packet radio model for the actual DNS/ARP/TCP stream and OTA HTTP collector.
+# Only the Wi-Fi hardware boundary and validated lease installation are substituted.
+Define fixture base returning whole number
+    Return 50331648
+End definition
+
+Define fixture eq with tag as text and got as whole number and want as whole number
+    If got is want
+        Run uart puts with "PASS "
+    Otherwise
+        Run uart puts with "FAIL "
+    End if
+    Run uart puts with tag
+    If got is not want
+        Run uart puts with " actual="
+        Run uart put dec with got
+        Run uart puts with " expected="
+        Run uart put dec with want
+    End if
+    Run uart putln with ""
+End definition
+
+Define nstr wifi valid with st as whole number returning whole number
+    Return 1
+End definition
+
+Define nstr init with st as whole number and ws as whole number and wk as whole number returning whole number
+    Run net clear bytes with st, 16384
+    Set fb to result of fixture base
+    Run net clear bytes with fb, 16384
+    Run mem write u64 with st, ws
+    Run mem write u64 with (st plus 8), wk
+    Run mem write u64 with (st plus 16), 3221225986
+    Run mem write u64 with (st plus 24), 3221225985
+    Run mem write u64 with (st plus 32), 4294967040
+    Run mem write u64 with (st plus 40), 3221226037
+    Run mem write u8 with (st plus 64), 2
+    Run mem write u8 with (st plus 69), 10
+    Run mem write u8 with (fb plus 80), 2
+    Run mem write u8 with (fb plus 85), 22
+    Return 1
+End definition
+
+Define nstr receive frame with st as whole number returning whole number
+    Set fb to result of fixture base
+    Set n to result of mem read u64 with (fb)
+    If n is greater than 0
+        Run net copy bytes with (st plus 3072), (fb plus 1024), n
+        Run mem write u64 with fb, 0
+    End if
+    Return n
+End definition
+
+Define nstr send frame with st as whole number and n as whole number returning whole number
+    Set fb to result of fixture base
+    Set tx to st plus 1024
+    Set outp to fb plus 1024
+    Set remote mac to fb plus 80
+    Set own mac to st plus 64
+    Set ownip to result of mem read u64 with (st plus 16)
+    Set outn to 0
+    If result of net read be16 with (tx plus 12) is 2054
+        Set target to result of sha256 rd be32 with (tx plus 38)
+        Set outn to result of net arp response frame with (outp, 2048, tx, n, remote mac, target)
+    Otherwise if result of mem read u8 with (tx plus 23) is 17
+        Set hostq to tx plus 42
+        Set qlen to (result of net read be16 with (tx plus 38)) minus 8
+        Set dp to fb plus 4096
+        Run net copy bytes with dp, hostq, qlen
+        Run net write be16 with (dp plus 2), 33152
+        Run net write be16 with (dp plus 6), 1
+        Set ans to dp plus qlen
+        Run net write be16 with ans, 49164
+        Run net write be16 with (ans plus 2), 1
+        Run net write be16 with (ans plus 4), 1
+        Run sha256 wr be32 with (ans plus 6), 30
+        Run net write be16 with (ans plus 10), 4
+        Run sha256 wr be32 with (ans plus 12), 3325256714
+        Set outn to result of net udp build with (outp, 2048, remote mac, own mac, 3221226037, ownip, 53, (result of net read be16 with (tx plus 34)), 123, dp, (qlen plus 16))
+    Otherwise if result of mem read u8 with (tx plus 23) is 6
+        Set port to result of net read be16 with (tx plus 34)
+        Set flags to result of mem read u8 with (tx plus 47)
+        Set seq to result of sha256 rd be32 with (tx plus 38)
+        Set tcphead to result of bshr with ((result of mem read u8 with (tx plus 46)), 4) multiplied by 4
+        Set size to n minus 34 minus tcphead
+        Set serverseq to result of mem read u64 with (fb plus 8)
+        If result of band with (flags, 2) is 2
+            Set serverseq to 3000
+            Set outn to result of net tcp wire build with (outp, 2048, remote mac, own mac, 3325256714, ownip, 80, port, serverseq, (result of net serial advance with (seq, 1)), 18, 4096, 1, 0, 0)
+            Run mem write u64 with (fb plus 8), 3001
+        Otherwise if size is greater than 0
+            Set prev to result of mem read u64 with (fb plus 16)
+            Run net copy bytes with (fb plus 8192 plus prev), (tx plus 34 plus tcphead), size
+            Increase prev by size
+            Run mem write u64 with (fb plus 16), prev
+            Run mem write u64 with (fb plus 24), ((result of mem read u64 with (fb plus 24)) plus 1)
+            Set ack to result of net serial advance with (seq, size)
+            If result of net http header boundary with ((fb plus 8192), prev) is greater than 0 and result of mem read u64 with (fb plus 32) is 0
+                Set pp to fb plus 6144
+                Set plen to result of ota put str with (pp, 0, "HTTP/1.0 200 OK")
+                Run mem write u8 with (pp plus plen), 13
+                Run mem write u8 with (pp plus plen plus 1), 10
+                Increase plen by 2
+                Set plen to result of ota put str with (pp, plen, "Content-Length: 7")
+                Run mem write u8 with (pp plus plen), 13
+                Run mem write u8 with (pp plus plen plus 1), 10
+                Run mem write u8 with (pp plus plen plus 2), 13
+                Run mem write u8 with (pp plus plen plus 3), 10
+                Increase plen by 4
+                Set plen to result of ota put str with (pp, plen, "FLOW_OK")
+                Set outn to result of net tcp wire build with (outp, 2048, remote mac, own mac, 3325256714, ownip, 80, port, serverseq, ack, 25, 4096, 2, pp, plen)
+                Run mem write u64 with (fb plus 8), (result of net serial advance with (serverseq, (plen plus 1)))
+                Run mem write u64 with (fb plus 32), 1
+            Otherwise
+                Set outn to result of net tcp wire build with (outp, 2048, remote mac, own mac, 3325256714, ownip, 80, port, serverseq, ack, 16, 4096, 2, 0, 0)
+            End if
+        Otherwise if result of band with (flags, 1) is 1
+            Set outn to result of net tcp wire build with (outp, 2048, remote mac, own mac, 3325256714, ownip, 80, port, serverseq, (result of net serial advance with (seq, 1)), 16, 4096, 3, 0, 0)
+        End if
+    End if
+    Run mem write u64 with fb, outn
+    Return 1
+End definition
+
+Define kernel main
+    Run pi uart0 init
+    Set ws to 33554432
+    Set wk to 34603008
+    Set sc to 35651584
+    Set hostp to sc plus 16384
+    Set hlen to result of ota put str with (hostp, 0, "example.com")
+    Set ok to result of nstr connect with (sc, ws, wk, hostp, hlen, 80)
+    Run fixture eq with "real ARP DNS TCP handshake over modeled radio", ok, 1
+    Set data to hostp plus 512
+    Set i to 0
+    While i is below 500
+        Run mem write u8 with (data plus i), 65
+        Increase i by 1
+    End while
+    Set rs to result of nstr send with (sc, data, 500)
+    Run fixture eq with "positive send capacity used for multi-segment write", rs, 1
+    Set fb to result of fixture base
+    Run fixture eq with "TCP payload delivered across two segments", (result of mem read u64 with (fb plus 16)), 500
+    Run fixture eq with "TCP MSS 440 honored", (result of mem read u64 with (fb plus 24)), 2
+    Run mem write u64 with (ws plus 56), 3
+    Run mem write u64 with (ws plus 96), 3221225986
+    Run mem write u64 with ((result of ota base) plus 32), 0
+    Set pathp to hostp plus 1024
+    Set pathlen to result of ota put str with (pathp, 0, "/manifest.json")
+    Set dst to hostp plus 2048
+    Run mem write u8 with (dst plus 16), 99
+    Set got to result of ota wifi http get with (ws, wk, pathp, pathlen, dst, 16)
+    Run fixture eq with "real OTA HTTP over DNS ARP TCP packet model", got, 7
+    Run uart puts with "DBG request bytes "
+    Run uart put dec with (result of mem read u64 with (fb plus 16))
+    Run uart puts with " response generated "
+    Run uart put dec with (result of mem read u64 with (fb plus 32))
+    Run uart puts with " status "
+    Run uart put dec with (result of mem read u64 with ((result of ota base) plus 160))
+    Run uart puts with " bodygot "
+    Run uart put dec with (result of mem read u64 with ((result of ota base) plus 24))
+    Run uart puts with " offset "
+    Run uart put dec with (result of mem read u64 with ((result of ota base) plus 184))
+    Run uart puts with " TCP state "
+    Run uart put dec with (result of net tcp state with ((result of ota http base) plus 32768 plus 4096))
+    Run uart putln with ""
+    Set want to hostp plus 3072
+    Set nw to result of ota put str with (want, 0, "FLOW_OK")
+    Run fixture eq with "exact OTA response payload", (result of net compare bytes with (dst, want, nw)), 1
+    Run fixture eq with "bounded HTTP buffer guard", (result of mem read u8 with (dst plus 16)), 99
+    # Receiver cap smaller than response must reject, never truncate signed data.
+    Set got2 to result of ota wifi http get with (ws, wk, pathp, pathlen, dst, 5)
+    Run fixture eq with "oversize response refused", got2, (0 minus 1)
+    Run uart putln with "NATIVE_STREAM_DONE"
+    While 1 is 1
+        Run cpu pause
+    End while
+End definition

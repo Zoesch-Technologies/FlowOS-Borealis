@@ -1,0 +1,43 @@
+Borealis UI bundle (BOREUI01, Borealis Sans) staged at 0xD00000; bundle=1110340 bytes (end 0xE0F144, margin=855740 bytes)
+BOREALIS_WIFI_SOUND_START
+PASS Audio diag RAM disjoint from WM
+PASS Wi-Fi diag RAM disjoint from WM
+PASS Wi-Fi scan+UI RAM disjoint from WM
+PASS Borealis WM init succeeds
+PASS Shared Light theme unaffected by diag writes
+PASS State 0 = Unavailable when radio absent
+PASS State 4 = Ready when stage 6
+PASS State 1 = Scanning when scan active
+PASS State 5 = Needs attention on scan error
+PASS State 2 = Connecting while joining
+PASS State 3 = Connected when link 3
+PASS Topbar Wi-Fi dot is green when connected
+PASS Settings window opens
+PASS Scan button click handled
+PASS Scan button queues wifi action 2
+PASS Next scroll button handled
+PASS Scroll Next advances firstrow to 5
+PASS Open network row click handled
+PASS Open network enters mode 3 explicit confirmation
+PASS Cancel returns from open confirmation to list
+PASS Scroll Prev returns to firstrow 0
+PASS WPA2 network enters mode 1 password entry
+PASS Password starts hidden
+PASS Show password button handled
+PASS Password visibility enabled
+PASS Hide password button remasks
+PASS Password length tracks 8 typed chars
+PASS Enter submits password and queues join action 3
+PASS Password reveal reset after submit
+PASS Password buffer completely wiped to zero after submit
+PASS Password length cleared to 0 after submit
+PASS Sound Test startup sound click handled
+PASS Sound Stop button click handled
+[FLOW-PI4] WIFI_SCAN_STOP reason=19
+PASS Wi-Fi scan servicing ran on every drag iteration
+PASS Sound servicing ran on every drag iteration
+PASS USB servicing ran on every drag iteration
+PASS Window moved smoothly during interleaved drag + scan
+PASS Dark and Light renders of Wi-Fi, Sound, and Diagnostics completed cleanly
+BOREALIS_WIFI_SOUND_DONE
+qemu-system-aarch64: terminating on signal 15 from pid 16 (timeout)

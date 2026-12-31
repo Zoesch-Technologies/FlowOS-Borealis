@@ -1,13 +1,14 @@
 # Native Wi-Fi menu. Driver state appbase+786432 (16KiB); UI +802816 (4KiB).
 # UI +0 mode 0 list,1 WPA2 local password,2 joining,3 explicit open confirm.
 # +8 first row, +16 selected, +24 generation, +32 length, +40 last edit,
-# +48 message, +56 focused row, +64..127 password, +128 auth, +256 viewport.
+# +48 message, +56 focused row, +64..127 password, +128 auth, +136 reveal password (session only), +256 viewport.
 # Action 0 no action,1 redraw,2 scan,3 join,4 Home,13..16 Settings,22 Advanced,
 # 24 explicit portal check (disabled until real portal adapter wired).
 Define ui wifi wipe with us as whole number
     Run net clear bytes with (us plus 64), 64
     Run mem write u64 with (us plus 32), 0
     Run mem write u64 with (us plus 40), 0
+    Run mem write u64 with (us plus 136), 0
 End definition
 
 Define ui wifi init with us as whole number
@@ -116,6 +117,7 @@ Define ui wifi submit with us as whole number and ss as whole number returning w
         Run mem write u64 with (us plus 48), 1
         Return 1
     End if
+    Run mem write u64 with (us plus 136), 0
     Run mem write u64 with us, 2
     Run mem write u64 with (us plus 48), 0
     Return 3

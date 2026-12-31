@@ -148,6 +148,13 @@ Define kernel main
     Set cwpa to result of bws settings wifi click with (248, 764, 620, 320, (254 plus 10))
     Run bws check with (result of bapp eq with ((result of mem read u64 with (us)), 1)), "WPA2 network enters mode 1 password entry"
 
+    Run bws check with (result of bapp eq with ((result of mem read u64 with (us plus 136)), 0)), "Password starts hidden"
+    Set showr to result of bws settings wifi click with (248, 764, 620, 280, 435)
+    Run bws check with showr, "Show password button handled"
+    Run bws check with (result of bapp eq with ((result of mem read u64 with (us plus 136)), 1)), "Password visibility enabled"
+    Set hider to result of bws settings wifi click with (248, 764, 620, 280, 435)
+    Run bws check with (result of bapp eq with ((result of mem read u64 with (us plus 136)), 0)), "Hide password button remasks"
+    Set showr to result of bws settings wifi click with (248, 764, 620, 280, 435)
     # Type 8-char password via bws settings wifi key and submit with Enter (13)
     Set ki to 0
     While ki is below 8
@@ -159,6 +166,7 @@ Define kernel main
     Run bws check with (result of bapp eq with ((result of mem read u64 with (appbase plus 806904)), 3)), "Enter submits password and queues join action 3"
     # Complete join -> ui wifi complete wipes password bytes to zero
     Run ui wifi complete with us, 1
+    Run bws check with (result of bapp eq with ((result of mem read u64 with (us plus 136)), 0)), "Password reveal reset after submit"
     Set zok to 1
     Set zi to 0
     While zi is below 64

@@ -122,6 +122,31 @@ Define bws draw masked clip with ctx as whole number and x as whole number and y
     Return cx
 End definition
 
+# Render only the visible tail of a locally revealed password; never log it.
+Define bws draw password clip with ctx as whole number and us as whole number and x as whole number and y as whole number and n as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number returning whole number
+    Set first to 0
+    If n is greater than 24
+        Set first to n minus 24
+    End if
+    If n is below 1 or n is greater than 63
+        Return x
+    End if
+    Set hex24 to result of bwm col with (0)
+    Set sr to result of band with (result of bshr with (hex24, 16), 255)
+    Set sg to result of band with (result of bshr with (hex24, 8), 255)
+    Set sb to result of band with (hex24, 255)
+    Set cx to x
+    Set i to first
+    While i is below n and cx is below cx1 minus 10
+        Set ch to result of mem read u8 with (us plus 64 plus i)
+        If ch is at least 32 and ch is at most 126
+            Increase cx by result of bui draw glyph clip with (ctx, cx, y, 1, ch, sr, sg, sb, cx0, cy0, cx1, cy1)
+        End if
+        Increase i by 1
+    End while
+    Return cx
+End definition
+
 # Draw 4-bar Wi-Fi signal icon (20x16 px) using theme colours
 Define bws signal bars with dbm as whole number returning whole number
     If dbm is at least (0 minus 55)
@@ -332,14 +357,16 @@ Define bws settings wifi draw with ctx as whole number and px as whole number an
         If rec is not 0
             Set d2 to result of bui draw str clip with (ctx, (px plus 18), (cy plus 60), 2, "Connect to:", (result of bwm col with (1)), cx0, cy0, rx1, cy1)
             Set d3 to result of bws draw ssid clip with (ctx, (d2 plus 8), (cy plus 60), 2, rec, (result of bwm col with (0)), cx0, cy0, rx1, cy1)
-            Set d4 to result of bui draw str clip with (ctx, (px plus 18), (cy plus 90), 0, "Use 8 to 63 characters. The password is hidden as you type.", (result of bwm col with (1)), cx0, cy0, rx1, cy1)
+            Set d4 to result of bui draw str clip with (ctx, (px plus 18), (cy plus 90), 0, "Use 8 to 63 characters. Show/Hide changes visibility.", (result of bwm col with (1)), cx0, cy0, rx1, cy1)
             Set tfw to pw minus 36
             If tfw is greater than 460
                 Set tfw to 460
             End if
             Run bui comp textfield with ctx, (px plus 18), (cy plus 120), tfw, 40, "", 1, cx0, cy0, cx1, cy1
             Set plen to result of mem read u64 with (us plus 32)
-            If plen is greater than 0
+            If plen is greater than 0 and result of mem read u64 with (us plus 136) is 1
+                Set d5 to result of bws draw password clip with (ctx, us, (px plus 30), (cy plus 130), plen, cx0, cy0, (result of bui comp min2 with ((px plus 18 plus tfw minus 10), cx1)), cy1)
+            Otherwise if plen is greater than 0
                 Set d5 to result of bws draw masked clip with (ctx, (px plus 30), (cy plus 130), 1, plen, (result of bwm col with (0)), cx0, cy0, (result of bui comp min2 with ((px plus 18 plus tfw minus 10), cx1)), cy1)
             Otherwise
                 Set d5 to result of bui draw str clip with (ctx, (px plus 30), (cy plus 130), 1, "Type password and press Enter...", (result of bwm col with (1)), cx0, cy0, (result of bui comp min2 with ((px plus 18 plus tfw minus 10), cx1)), cy1)
@@ -350,6 +377,11 @@ Define bws settings wifi draw with ctx as whole number and px as whole number an
             End if
             Run bui comp button with ctx, (px plus 18), (cy plus 176), 132, 36, "Connect", cstyle, cx0, cy0, cx1, cy1
             Run bui comp button with ctx, (px plus 162), (cy plus 176), 110, 36, "Cancel", 0, cx0, cy0, cx1, cy1
+            Set vlabel to "Show password"
+            If result of mem read u64 with (us plus 136) is 1
+                Set vlabel to "Hide password"
+            End if
+            Run bui comp button with ctx, (px plus 18), (cy plus 220), 164, 36, vlabel, 0, cx0, cy0, cx1, cy1
             Return
         End if
     End if
@@ -507,6 +539,15 @@ Define bws settings wifi click with px as whole number and pw as whole number an
     Set mode to result of mem read u64 with (us)
     # Mode 1: Password entry Connect / Cancel buttons
     If mode is 1
+        If rx is at least (px plus 18) and rx is below (px plus 182) and ry is at least (cy plus 220) and ry is below (cy plus 256)
+            Set reveal to 0
+            If result of mem read u64 with (us plus 136) is 0
+                Set reveal to 1
+            End if
+            Run mem write u64 with (us plus 136), reveal
+            Run mem write u64 with (us plus 40), (result of pi timer us)
+            Return 1
+        End if
         If rx is at least (px plus 18) and rx is below (px plus 150) and ry is at least (cy plus 176) and ry is below (cy plus 212)
             Set sres to result of ui wifi submit with (us, scan st)
             If sres is 3
