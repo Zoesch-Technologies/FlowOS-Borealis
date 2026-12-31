@@ -1879,7 +1879,11 @@ Define bwm handle key with ctx as whole number and ch as whole number returning 
         Set appid to result of mem read u64 with (wp plus 16)
         Set changed to result of bwm app key with (foc, appid, ch)
         If changed is 1
-            Run bwm damage window with foc
+            If appid is 11 and result of fw damage partial is 1
+                Run fw damage apply with foc
+            Otherwise
+                Run bwm damage window with foc
+            End if
             Set d4 to result of bwm render frame with (ctx, 0)
         End if
         Return 0

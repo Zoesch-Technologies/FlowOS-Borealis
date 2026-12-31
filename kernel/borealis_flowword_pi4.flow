@@ -2418,6 +2418,231 @@ Define fw io export txt returning whole number
 End definition
 
 
+
+# ==================== PARTIAL REDRAW PLANNING ====================
+# Header fields used (client coordinates, relative to the app client area):
+#   +456 damage mode: 0 full window, 1 partial rectangles below
+#   +464 band top, +472 band bottom (document area strip, full client width)
+#   +480 extra strips: 1 status bar, 2 ribbon and quick access strip, 4 title bar
+#   +488..+576 snapshot taken before a key is handled
+
+Define fw canvas origin returning whole number
+    If result of mem read u64 with ((result of fw base) plus 128) is 1
+        Return 140
+    End if
+    Return 118
+End definition
+
+Define fw para sig returning whole number
+    Set b to result of fw base
+    Set cp to result of fw char para with (result of mem read u64 with (b plus 16))
+    Return result of mem read u64 with ((result of fw para base) plus cp multiplied by 32 plus 16)
+End definition
+
+Define fw line doc top with li as whole number returning whole number
+    Set lp to (result of fw line base) plus li multiplied by 32
+    Set meta to result of mem read u64 with (lp plus 16)
+    Set pg to result of band with (result of bshr with (meta, 16), 65535)
+    Set pyoff to result of band with (result of mem read u64 with (lp plus 24), 4294967295)
+    Return 20 plus pg multiplied by ((result of fw page height) plus 24) plus pyoff
+End definition
+
+Define fw line px height with li as whole number returning whole number
+    Set lp to (result of fw line base) plus li multiplied by 32
+    Return result of band with (result of bshr with (result of mem read u64 with (lp plus 16), 32), 65535)
+End definition
+
+Define fw line para index with li as whole number returning whole number
+    Set lp to (result of fw line base) plus li multiplied by 32
+    Return result of band with (result of mem read u64 with (lp plus 16), 65535)
+End definition
+
+Define fw snap before
+    Set b to result of fw base
+    If result of mem read u64 with (b plus 224) is 1
+        Run fw layout
+    End if
+    Run mem write u64 with (b plus 456), 0
+    Run mem write u64 with (b plus 488), (result of mem read u64 with (b plus 16))
+    Run mem write u64 with (b plus 496), (result of mem read u64 with (b plus 24))
+    Run mem write u64 with (b plus 504), (result of mem read u64 with (b plus 88))
+    Run mem write u64 with (b plus 512), (result of mem read u64 with (b plus 32))
+    Run mem write u64 with (b plus 520), (result of mem read u64 with (b plus 8))
+    Run mem write u64 with (b plus 528), (result of mem read u64 with (b plus 208))
+    Run mem write u64 with (b plus 536), (result of mem read u64 with (b plus 200))
+    Set sig to result of mem read u64 with (b plus 152)
+    Set sig to sig multiplied by 64 plus result of mem read u64 with (b plus 160)
+    Set sig to sig multiplied by 64 plus result of mem read u64 with (b plus 168)
+    Set sig to sig multiplied by 64 plus result of mem read u64 with (b plus 176)
+    Set sig to sig multiplied by 64 plus result of mem read u64 with (b plus 184)
+    Run mem write u64 with (b plus 544), sig
+    Run mem write u64 with (b plus 552), (result of fw para sig)
+    Set ui to result of mem read u64 with (b plus 48)
+    Set ui to ui multiplied by 16 plus result of mem read u64 with (b plus 56)
+    Set ui to ui multiplied by 16 plus result of mem read u64 with (b plus 64)
+    Set ui to ui multiplied by 16 plus result of mem read u64 with (b plus 80) plus 8
+    Set ui to ui multiplied by 16 plus result of mem read u64 with (b plus 40)
+    Set ui to ui multiplied by 4096 plus result of mem read u64 with (b plus 368) plus 8
+    Run mem write u64 with (b plus 560), ui
+    Run mem write u64 with (b plus 568), (result of mem read u64 with (b plus 96))
+    Run mem write u64 with (b plus 576), (result of fw char line with (result of mem read u64 with (b plus 16)))
+End definition
+
+Define fw plan damage with handled as whole number returning whole number
+    Set b to result of fw base
+    Run mem write u64 with (b plus 456), 0
+    If handled is not 1
+        Return handled
+    End if
+    If result of mem read u64 with (b plus 224) is 1
+        Run fw layout
+    End if
+    # Anything that can change the ribbon, dialogs, zoom, scrolling or selections repaints fully.
+    If result of mem read u64 with (b plus 48) is not 0 or result of mem read u64 with (b plus 64) is not 0 or result of mem read u64 with (b plus 80) is not 0
+        Return handled
+    End if
+    If result of mem read u64 with (b plus 368) is at least 0
+        Return handled
+    End if
+    If result of fw has sel is 1
+        Return handled
+    End if
+    Set oldanc to result of mem read u64 with (b plus 496)
+    If oldanc is at least 0 and oldanc is not result of mem read u64 with (b plus 488)
+        Return handled
+    End if
+    If result of mem read u64 with (b plus 88) is not result of mem read u64 with (b plus 504)
+        Return handled
+    End if
+    If result of mem read u64 with (b plus 208) is not result of mem read u64 with (b plus 528)
+        Return handled
+    End if
+    If result of mem read u64 with (b plus 96) is not result of mem read u64 with (b plus 568)
+        Return handled
+    End if
+    Set ui to result of mem read u64 with (b plus 48)
+    Set ui to ui multiplied by 16 plus result of mem read u64 with (b plus 56)
+    Set ui to ui multiplied by 16 plus result of mem read u64 with (b plus 64)
+    Set ui to ui multiplied by 16 plus result of mem read u64 with (b plus 80) plus 8
+    Set ui to ui multiplied by 16 plus result of mem read u64 with (b plus 40)
+    Set ui to ui multiplied by 4096 plus result of mem read u64 with (b plus 368) plus 8
+    If ui is not result of mem read u64 with (b plus 560)
+        Return handled
+    End if
+    Set lc to result of mem read u64 with (b plus 200)
+    If lc is below 1
+        Return handled
+    End if
+    Set extra to 1
+    If result of mem read u64 with (b plus 32) is not result of mem read u64 with (b plus 512)
+        Set extra to extra plus 6
+    End if
+    Set sig to result of mem read u64 with (b plus 152)
+    Set sig to sig multiplied by 64 plus result of mem read u64 with (b plus 160)
+    Set sig to sig multiplied by 64 plus result of mem read u64 with (b plus 168)
+    Set sig to sig multiplied by 64 plus result of mem read u64 with (b plus 176)
+    Set sig to sig multiplied by 64 plus result of mem read u64 with (b plus 184)
+    If sig is not result of mem read u64 with (b plus 544)
+        Set extra to extra plus 2
+    End if
+    If result of fw para sig is not result of mem read u64 with (b plus 552)
+        Set extra to extra plus 2
+    End if
+    Set origin to result of fw canvas origin
+    Set sc to result of mem read u64 with (b plus 88)
+    Set oldli to result of mem read u64 with (b plus 576)
+    If oldli is at least lc
+        Set oldli to lc minus 1
+    End if
+    Set newli to result of fw char line with (result of mem read u64 with (b plus 16))
+    Set y0 to 0
+    Set y1 to 0
+    If lc is not result of mem read u64 with (b plus 536)
+        # Line breaks changed: everything below the earlier of the two caret lines may have moved.
+        Set li to result of fw min2 with (oldli, newli)
+        Set y0 to origin plus (result of fw line doc top with (li)) minus sc minus 4
+        Set y1 to result of mem read u64 with (b plus 344) minus 28
+    Otherwise
+        # Same line structure: repaint the paragraphs touched by the old and new caret lines.
+        Set pa to result of fw line para index with (oldli)
+        Set pb2 to result of fw line para index with (newli)
+        Set lo to result of fw min2 with (pa, pb2)
+        Set hi to result of fw max2 with (pa, pb2)
+        Set li to 0
+        Set seen to 0
+        While li is below lc
+            Set lp2 to result of fw line para index with (li)
+            If lp2 is at least lo and lp2 is at most hi
+                Set t0 to origin plus (result of fw line doc top with (li)) minus sc
+                Set t1 to t0 plus (result of fw line px height with (li))
+                If seen is 0
+                    Set y0 to t0
+                    Set y1 to t1
+                    Set seen to 1
+                Otherwise
+                    Set y0 to result of fw min2 with (y0, t0)
+                    Set y1 to result of fw max2 with (y1, t1)
+                End if
+            End if
+            Increase li by 1
+        End while
+        If seen is 0
+            Return handled
+        End if
+        # Include paragraph spacing below and the caret width.
+        Set y0 to y0 minus 4
+        Set y1 to y1 plus 16
+    End if
+    If y0 is below origin
+        Set y0 to origin
+    End if
+    Run mem write u64 with (b plus 456), 1
+    Run mem write u64 with (b plus 464), y0
+    Run mem write u64 with (b plus 472), y1
+    Run mem write u64 with (b plus 480), extra
+    Return handled
+End definition
+
+Define fw key with slot as whole number and ch as whole number returning whole number
+    Run fw init
+    Run fw snap before
+    Set handled to result of fw key inner with (slot, ch)
+    Return result of fw plan damage with (handled)
+End definition
+
+Define fw damage partial returning whole number
+    Return result of mem read u64 with ((result of fw base) plus 456)
+End definition
+
+Define fw damage apply with slot as whole number
+    Set b to result of fw base
+    Set wp to result of bwm slot ptr with (slot)
+    Set wx to result of mem read u64 with (wp plus 32)
+    Set wy to result of mem read u64 with (wp plus 40)
+    Set ww to result of mem read u64 with (wp plus 48)
+    Set wh to result of mem read u64 with (wp plus 56)
+    Set cx to wx plus 1
+    Set cy to wy plus (result of bwm titlebar h)
+    Set chh to wh minus (result of bwm titlebar h) minus 6
+    Set extra to result of mem read u64 with (b plus 480)
+    Set y0 to cy plus (result of mem read u64 with (b plus 464))
+    Set y1 to cy plus (result of mem read u64 with (b plus 472))
+    If y1 is greater than cy plus chh minus 28
+        Set y1 to cy plus chh minus 28
+    End if
+    Run bwm damage rect with cx, y0, (cx plus ww minus 2), y1
+    If result of band with (extra, 1) is not 0
+        Run bwm damage rect with cx, (cy plus chh minus 28), (cx plus ww minus 2), (cy plus chh)
+    End if
+    If result of band with (extra, 2) is not 0
+        Run bwm damage rect with cx, cy, (cx plus ww minus 2), (cy plus result of fw canvas origin)
+    End if
+    If result of band with (extra, 4) is not 0
+        Run bwm damage window with slot
+    End if
+    Run mem write u64 with (b plus 456), 0
+End definition
+
 # ==================== NAVIGATION & KEYBOARD ====================
 
 Define fw char line with pos as whole number returning whole number
@@ -2562,7 +2787,7 @@ Define fw sync wm dirty with slot as whole number
     Run mem write u64 with (wp plus 120), (result of mem read u64 with ((result of fw base) plus 32))
 End definition
 
-Define fw key with slot as whole number and ch as whole number returning whole number
+Define fw key inner with slot as whole number and ch as whole number returning whole number
     Run fw init
     Set b to result of fw base
     # Esc closes popups, Find bar, or Backstage first
