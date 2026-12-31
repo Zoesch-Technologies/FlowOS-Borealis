@@ -662,7 +662,7 @@ End definition
 
 Define fw draw new confirm with ctx as whole number and x as whole number and y as whole number and w as whole number and h as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
     Set b to result of fw base
-    If result of mem read u64 with (b plus 688) is not 1
+    If result of mem read u64 with (b plus 688) is not 1 or result of mem read u64 with (b plus 48) is not 0
         Return
     End if
     Run bui fill alpha rect clip with ctx, x, y, w, h, 0, 120, cx0, cy0, cx1, cy1
@@ -683,7 +683,7 @@ End definition
 # Returns 1 when the prompt consumed the click.
 Define fw new confirm click with slot as whole number and rx as whole number and ry as whole number and w as whole number and h as whole number returning whole number
     Set b to result of fw base
-    If result of mem read u64 with (b plus 688) is not 1
+    If result of mem read u64 with (b plus 688) is not 1 or result of mem read u64 with (b plus 48) is not 0
         Return 0
     End if
     Set dw to 470
@@ -3291,7 +3291,7 @@ End definition
 Define fw key inner with slot as whole number and ch as whole number returning whole number
     Run fw init
     Set b to result of fw base
-    If result of mem read u64 with (b plus 688) is 1
+    If result of mem read u64 with (b plus 688) is 1 and result of mem read u64 with (b plus 48) is 0
         If ch is 27
             Run mem write u64 with (b plus 688), 0
         End if
@@ -4431,6 +4431,11 @@ Define fw draw with ctx as whole number and slot as whole number and x as whole 
             Run bwm fill rrect clip with ctx, (dfn plus 8), (y plus 12), 8, 8, 4, (result of bwm col with (9)), 255, cx0, cy0, cx1, cy1
         End if
     End if
+    # Compact Editing group in the top strip when the ribbon is too narrow for Find / Replace.
+    If (1111) is greater than w and tab is 0 and w is at least 860
+        Run fw draw btn with ctx, (x plus w minus 172), (y plus 4), 70, 24, "Find", 0, 0, cx0, cy0, cx1, cy1
+        Run fw draw btn with ctx, (x plus w minus 98), (y plus 4), 86, 24, "Replace", 0, 0, cx0, cy0, cx1, cy1
+    End if
 
     # 2. Ribbon Body (86px: y+32 .. y+118)
     Set ry to y plus 32
@@ -4797,6 +4802,18 @@ Define fw click with slot as whole number and rx as whole number and ry as whole
             Set r to result of fw redo
             Run fw sync wm dirty with slot
             Return 1
+        End if
+        If result of mem read u64 with (b plus 40) is 0 and w is below 1111 and w is at least 860
+            If rx is at least w minus 172 and rx is below w minus 102
+                Run mem write u64 with (b plus 64), 1
+                Run mem write u64 with (b plus 72), 0
+                Return 1
+            End if
+            If rx is at least w minus 98 and rx is below w minus 12
+                Run mem write u64 with (b plus 64), 2
+                Run mem write u64 with (b plus 72), 0
+                Return 1
+            End if
         End if
         Return 1
     End if
