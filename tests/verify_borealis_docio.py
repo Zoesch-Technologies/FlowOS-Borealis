@@ -491,10 +491,16 @@ def e2e_tests():
             self.s.ser.sendall(data)
             self.s.drain(delay)
         def launch(self):
-            self.key(b"\x1b[29~")
-            self.key(b"flowcode", .3)
-            self.key(b"\r", .8)
-            self.s.window(8)
+            for _ in range(4):
+                if self.win():
+                    return
+                self.key(b"\x1b[29~", .4)
+                self.key(b"flowcode", .5)
+                self.key(b"\r", 1.0)
+                if self.win():
+                    return
+                self.key(b"\x1b", .3)
+            raise AssertionError("FlowCode window did not open")
         def win(self):
             for i in range(8):
                 p = WM+512+i*256
@@ -574,8 +580,17 @@ def e2e_tests():
     ui=UI(disk)
     try:
         initial=ui.text()
-        ui.key(b"# E2E ")
+        typed=initial
+        ui.key(b"# E2E ", .6)
         typed=ui.text()
+        # If the first keys were dropped, wait once more before typing again so a
+        # late delivery cannot be duplicated by an immediate retry.
+        if b"# E2E " not in typed:
+            ui.s.drain(1.0)
+            typed=ui.text()
+        if b"# E2E " not in typed:
+            ui.key(b"# E2E ", .8)
+            typed=ui.text()
         check(ui.dirty()==1 and typed!=initial and b"# E2E " in typed,"booted FlowCode accepts typed text")
         ui.key(b"\x13",.5)
         check(ui.dialog()==1,"Ctrl+S opens Save dialog for new document")
