@@ -1059,3 +1059,15 @@ End definition
 Define bnet fetch range with url ptr as whole number and url len as whole number and rstart as whole number and rend as whole number returning whole number
     Return result of bnet fetch ex with (url ptr, url len, 0, 0, 0, rstart, rend)
 End definition
+
+Define bnet http fhttps returning whole number
+    Return result of mem read u64 with ((result of bbro http base) plus 16)
+End definition
+
+Define bnet http final url ptr returning whole number
+    Return (result of bbro http base) plus 576
+End definition
+
+Define bnet http final url len returning whole number
+    Return result of mem read u64 with ((result of bbro http base) plus 24)
+End definition

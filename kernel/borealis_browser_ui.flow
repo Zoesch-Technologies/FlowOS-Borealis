@@ -1,0 +1,952 @@
+# ==============================================================================
+# FlowOS 2 Borealis — Native Web Browser UI (Safari/Chrome-Style Borealis Glass)
+#
+# Full tabbed browser window (appid = 5) built in 100% Flow:
+#   - Up to 6 tabs (+ new tab, x close tab, active tab title)
+#   - Navigation bar: Back (<), Forward (>), Reload (R), Security Lock icon,
+#     editable Address / Search bar, Bookmark star (*), History/Bookmarks drawer
+#   - Certificate Details popover (click Lock icon): verified hostname,
+#     TLS 1.3 cipher suite, verified Root CA, certificate validity, 146 Mozilla CAs
+#   - Certificate Warning page (never silently bypasses invalid/expired/untrusted certs)
+#   - Borealis New Tab page (flowos://newtab) with quick-launch cards & bookmarks
+#   - Interactive HTML5/CSS/inline PNG+JPEG/BorealisJS viewport with clickable
+#     links, forms, scrolling, find-in-page, and <video>/<audio> placeholder boxes
+#
+# State Layout at bbro state base (0x0A000000, 64 KiB):
+#   +0     (512 B)  : Global UI header
+#       +0   : inited (1)
+#       +8   : active_tab (0..5)
+#       +16  : tab_count (1..6)
+#       +24  : addr_focused (0/1)
+#       +32  : addr_len (0..380)
+#       +40  : show_cert_pop (0/1)
+#       +48  : show_drawer (0=none, 1=bookmarks, 2=history)
+#       +56  : show_find (0/1)
+#       +64  : find_len (0..64)
+#       +72  : focus_form (-1 or 0..63)
+#       +80  : last_vx, +88: last_vy, +96: last_vw, +104: last_vh
+#       +112 : bookmark_count (0..32)
+#       +120 : history_count (0..32)
+#       +128 : loading_pct (0..100)
+#       +136 : status_kind (0=newtab, 1=ok_https, 2=ok_http, 3=cert_warn, 4=net_err)
+#       +144 : last_err_code
+#       +152 : content_h
+#       +160 : addr_buf[384]
+#   +544   (128 B)  : find_buf[64] + scratch
+#   +1024  (3072 B) : 6 Tabs * 512 B each:
+#       +0   : active (1/0)
+#       +8   : url_len
+#       +16  : title_len
+#       +24  : scroll_y
+#       +32  : status_kind
+#       +40  : err_code
+#       +48  : hist_pos (0..7)
+#       +56  : hist_cnt (0..8)
+#       +64  : url[256]
+#       +320 : title[128]
+#   +6144  (16 KiB) : Per-tab back/forward history (6 tabs * 8 slots * 256 B)
+#   +24576 (8 KiB)  : Bookmarks (32 * 256 B: +0 title_len, +8 url_len, +16 title[64], +80 url[176])
+#   +32768 (8 KiB)  : Global History (32 * 256 B: +0 title_len, +8 url_len, +16 title[64], +80 url[176])
+#   (+4096 used by bbro js hdr, +49152 used by bnet cookie jar)
+# ==============================================================================
+
+Define bbro ui hdr returning whole number
+    Return result of bbro state base
+End definition
+
+Define bbro tab ptr with idx as whole number returning whole number
+    Return (result of bbro state base) plus 1024 plus (idx times 512)
+End definition
+
+Define bbro tab hist ptr with tidx as whole number and hidx as whole number returning whole number
+    Return (result of bbro state base) plus 6144 plus ((tidx times 8 plus hidx) times 256)
+End definition
+
+Define bbro bmark ptr with idx as whole number returning whole number
+    Return (result of bbro state base) plus 24576 plus (idx times 256)
+End definition
+
+Define bbro ghist ptr with idx as whole number returning whole number
+    Return (result of bbro state base) plus 32768 plus (idx times 256)
+End definition
+
+Define bbro put bmark lit with title as text and url as text
+    Set hdr to result of bbro ui hdr
+    Set cnt to result of mem read u64 with (hdr plus 112)
+    If cnt is at least 32
+        Return
+    End if
+    Set bp to result of bbro bmark ptr with (cnt)
+    Run bnet clr bytes with bp, 256
+    Set tl to result of bnet put lit with ((bp plus 16), title)
+    Set ul to result of bnet put lit with ((bp plus 80), url)
+    Run mem write u64 with (bp plus 0), tl
+    Run mem write u64 with (bp plus 8), ul
+    Run mem write u64 with (hdr plus 112), (cnt plus 1)
+End definition
+
+Define bbro push ghist with tp as whole number and tlen as whole number and up as whole number and ulen as whole number
+    Set hdr to result of bbro ui hdr
+    Set cnt to result of mem read u64 with (hdr plus 120)
+    Set slot to cnt
+    If slot is at least 32
+        Set slot to 31
+    Otherwise
+        Run mem write u64 with (hdr plus 120), (cnt plus 1)
+    End if
+    Set hp to result of bbro ghist ptr with (slot)
+    Run bnet clr bytes with hp, 256
+    Set tl to tlen
+    If tl is greater than 62
+        Set tl to 62
+    End if
+    Set ul to ulen
+    If ul is greater than 174
+        Set ul to 174
+    End if
+    Run bnet copy bytes with (hp plus 16), tp, tl
+    Run bnet copy bytes with (hp plus 80), up, ul
+    Run mem write u64 with (hp plus 0), tl
+    Run mem write u64 with (hp plus 8), ul
+End definition
+
+Define bbro ensure init
+    Set hdr to result of bbro ui hdr
+    If (result of mem read u64 with (hdr plus 0)) is 1
+        Return
+    End if
+    Run bnet clr bytes with hdr, 4096
+    Run bnet clr bytes with (hdr plus 6144), 34816
+    Run mem write u64 with (hdr plus 0), 1
+    Run mem write u64 with (hdr plus 8), 0
+    Run mem write u64 with (hdr plus 16), 1
+    Run mem write u64 with (hdr plus 72), (0 minus 1)
+
+    # Init Root CA Store, NTP clock, and BorealisJS bridge
+    Run ca store init with (result of bbro ca base)
+    Set tls st to result of bbro tls base
+    Run bntp init with (tls st plus 1152)
+    Run bbro js init
+    Run bdom clear
+
+    # Seed Tab 0 with flowos://newtab
+    Set t0 to result of bbro tab ptr with (0)
+    Run mem write u64 with (t0 plus 0), 1
+    Set u0 to result of bnet put lit with ((t0 plus 64), "flowos://newtab")
+    Set ti0 to result of bnet put lit with ((t0 plus 320), "New Tab")
+    Run mem write u64 with (t0 plus 8), u0
+    Run mem write u64 with (t0 plus 16), ti0
+    Run mem write u64 with (t0 plus 32), 0
+    Run mem write u64 with (hdr plus 32), u0
+    Run bnet copy bytes with (hdr plus 160), (t0 plus 64), u0
+
+    # Default clean Borealis bookmarks
+    Run bbro put bmark lit with "Example Domain", "https://example.com/"
+    Run bbro put bmark lit with "Wikipedia - Raspberry Pi", "https://en.wikipedia.org/wiki/Raspberry_Pi"
+    Run bbro put bmark lit with "CNN Lite News", "https://lite.cnn.com/"
+    Run bbro put bmark lit with "Hacker News", "https://news.ycombinator.com/"
+    Run bbro put bmark lit with "DuckDuckGo Search", "https://html.duckduckgo.com/html/?q=raspberry+pi"
+End definition
+
+# Navigate active tab to raw input url_ptr[0..url_len) (URL, search query, or flowos://newtab).
+# push_hist=1 pushes onto back/forward stack; push_hist=0 is used by Back/Forward/Reload.
+Define bbro ui navigate with url ptr as whole number and url len as whole number and push hist as whole number
+    Run bbro ensure init
+    Set hdr to result of bbro ui hdr
+    Set tidx to result of mem read u64 with (hdr plus 8)
+    Set tp to result of bbro tab ptr with (tidx)
+
+    Run mem write u64 with (hdr plus 40), 0
+    Run mem write u64 with (hdr plus 48), 0
+    Run mem write u64 with (hdr plus 72), (0 minus 1)
+    Run mem write u64 with (tp plus 24), 0
+
+    # Copy normalized URL into addr_buf and tab url
+    Set parsed to (result of bbro scratch base) plus 20000
+    Set fullu to (result of bbro scratch base) plus 20600
+    Set flen to result of bnet parse input with (url ptr, url len, parsed, fullu, 380)
+    If flen is greater than 254
+        Set flen to 254
+    End if
+    Run bnet copy bytes with (hdr plus 160), fullu, flen
+    Run mem write u8 with (hdr plus 160 plus flen), 0
+    Run mem write u64 with (hdr plus 32), flen
+    Run bnet copy bytes with (tp plus 64), fullu, flen
+    Run mem write u8 with (tp plus 64 plus flen), 0
+    Run mem write u64 with (tp plus 8), flen
+
+    # Push onto per-tab back/forward history
+    If push hist is 1
+        Set hcnt to result of mem read u64 with (tp plus 56)
+        Set hpos to result of mem read u64 with (tp plus 48)
+        Set npos to 0
+        If hcnt is greater than 0
+            Set npos to hpos plus 1
+        End if
+        If npos is at least 8
+            Set npos to 7
+        End if
+        Set hslot to result of bbro tab hist ptr with (tidx, npos)
+        Run bnet copy bytes with hslot, fullu, flen
+        Run mem write u8 with (hslot plus flen), 0
+        Run mem write u64 with (tp plus 48), npos
+        Run mem write u64 with (tp plus 56), (npos plus 1)
+    End if
+
+    Set sch to result of mem read u64 with (parsed plus 0)
+    If sch is 3
+        # flowos://newtab
+        Run bdom clear
+        Set tl0 to result of bnet put lit with ((tp plus 320), "New Tab")
+        Run mem write u64 with (tp plus 16), tl0
+        Run mem write u64 with (tp plus 32), 0
+        Run mem write u64 with (hdr plus 136), 0
+        Run mem write u64 with (hdr plus 144), 0
+        Run bwm damage full
+        Return
+    End if
+
+    # Ensure transport + SNTP time sync: if no hardware NIC link, probe QEMU UART bridge once
+    Set tls st to result of bbro tls base
+    If (result of bntp synced with ((tls st plus 1152))) is 0
+        Run mem write u64 with (tls st plus 72), 1
+        Set okntp to result of btls sync ntp with (tls st)
+    End if
+
+    Run mem write u64 with (hdr plus 128), 35
+    Set code to result of bnet get url with (fullu, flen)
+    Run mem write u64 with (hdr plus 128), 100
+
+    # Sync final URL after redirects
+    Set fu ptr to result of bnet http final url ptr
+    Set fu len to result of bnet http final url len
+    If fu len is greater than 0 and fu len is below 254
+        Run bnet copy bytes with (hdr plus 160), fu ptr, fu len
+        Run mem write u8 with (hdr plus 160 plus fu len), 0
+        Run mem write u64 with (hdr plus 32), fu len
+        Run bnet copy bytes with (tp plus 64), fu ptr, fu len
+        Run mem write u8 with (tp plus 64 plus fu len), 0
+        Run mem write u64 with (tp plus 8), fu len
+    End if
+
+    If code is below 0
+        # Certificate / TLS error (-1..-9) or network error (-10..-14)
+        Run bdom clear
+        Run mem write u64 with (tp plus 40), code
+        Run mem write u64 with (hdr plus 144), code
+        If code is at least (0 minus 9)
+            Set tl1 to result of bnet put lit with ((tp plus 320), "Security Warning")
+            Run mem write u64 with (tp plus 16), tl1
+            Run mem write u64 with (tp plus 32), 3
+            Run mem write u64 with (hdr plus 136), 3
+        Otherwise
+            Set tl2 to result of bnet put lit with ((tp plus 320), "Connection Error")
+            Run mem write u64 with (tp plus 16), tl2
+            Run mem write u64 with (tp plus 32), 4
+            Run mem write u64 with (hdr plus 136), 4
+        End if
+        Run bwm damage full
+        Return
+    End if
+
+    # Parse HTML5 + CSS + inline BorealisJS scripts!
+    Set bptr to result of bnet http body ptr
+    Set blen to result of bnet http body len
+    Run bdom parse html with bptr, blen, (tp plus 64), (result of mem read u64 with (tp plus 8)), 1
+
+    # Copy parsed <title> (or fallback to hostname) into tab title
+    Set dh to result of bdom hdr
+    Set ptlen to result of mem read u64 with (dh plus 24)
+    If ptlen is greater than 0
+        If ptlen is greater than 120
+            Set ptlen to 120
+        End if
+        Run bnet copy bytes with (tp plus 320), ((result of bdom str base) plus (result of mem read u64 with (dh plus 16))), ptlen
+        Run mem write u64 with (tp plus 16), ptlen
+    Otherwise
+        Set hlen to result of mem read u64 with (parsed plus 16)
+        If hlen is greater than 120
+            Set hlen to 120
+        End if
+        Run bnet copy bytes with (tp plus 320), (parsed plus 32), hlen
+        Run mem write u64 with (tp plus 16), hlen
+    End if
+
+    Set skind to 2
+    If (result of bnet http fhttps) is 1
+        Set skind to 1
+    End if
+    Run mem write u64 with (tp plus 32), skind
+    Run mem write u64 with (tp plus 40), code
+    Run mem write u64 with (hdr plus 136), skind
+    Run mem write u64 with (hdr plus 144), code
+    Run bbro push ghist with (tp plus 320), (result of mem read u64 with (tp plus 16)), (tp plus 64), (result of mem read u64 with (tp plus 8))
+    Run bwm damage full
+End definition
+
+# Switch active tab (0..tab_count-1)
+Define bbro ui select tab with idx as whole number
+    Set hdr to result of bbro ui hdr
+    Set cnt to result of mem read u64 with (hdr plus 16)
+    If idx is below 0 or idx is at least cnt
+        Return
+    End if
+    Run mem write u64 with (hdr plus 8), idx
+    Set tp to result of bbro tab ptr with (idx)
+    Set ulen to result of mem read u64 with (tp plus 8)
+    Run bnet copy bytes with (hdr plus 160), (tp plus 64), ulen
+    Run mem write u8 with (hdr plus 160 plus ulen), 0
+    Run mem write u64 with (hdr plus 32), ulen
+    Run bbro ui navigate with (tp plus 64), ulen, 0
+End definition
+
+# Open a new tab (up to 6)
+Define bbro ui new tab
+    Set hdr to result of bbro ui hdr
+    Set cnt to result of mem read u64 with (hdr plus 16)
+    If cnt is at least 6
+        Return
+    End if
+    Set tp to result of bbro tab ptr with (cnt)
+    Run bnet clr bytes with tp, 512
+    Run mem write u64 with (tp plus 0), 1
+    Set u0 to result of bnet put lit with ((tp plus 64), "flowos://newtab")
+    Set ti0 to result of bnet put lit with ((tp plus 320), "New Tab")
+    Run mem write u64 with (tp plus 8), u0
+    Run mem write u64 with (tp plus 16), ti0
+    Run mem write u64 with (hdr plus 16), (cnt plus 1)
+    Run mem write u64 with (hdr plus 8), cnt
+    Run bbro ui navigate with (tp plus 64), u0, 1
+End definition
+
+# Close tab idx (always keeps at least 1 tab)
+Define bbro ui close tab with idx as whole number
+    Set hdr to result of bbro ui hdr
+    Set cnt to result of mem read u64 with (hdr plus 16)
+    If cnt is at most 1
+        Set ubuf to (result of bbro scratch base) plus 21200
+        Set ul to result of bnet put lit with (ubuf, "flowos://newtab")
+        Run bbro ui navigate with ubuf, ul, 1
+        Return
+    End if
+    # Shift subsequent tabs left
+    Set k to idx
+    While k plus 1 is below cnt
+        Run bnet copy bytes with (result of bbro tab ptr with (k)), (result of bbro tab ptr with (k plus 1)), 512
+        Increase k by 1
+    End while
+    Set ncnt to cnt minus 1
+    Run mem write u64 with (hdr plus 16), ncnt
+    Set cur to result of mem read u64 with (hdr plus 8)
+    If cur is at least ncnt
+        Set cur to ncnt minus 1
+    End if
+    Run bbro ui select tab with cur
+End definition
+
+# Draw the Borealis New Tab page (flowos://newtab)
+Define bbro draw newtab with ctx as whole number and vx as whole number and vy as whole number and vw as whole number and vh as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
+    Set d0 to result of bui draw str clip with (ctx, (vx plus 32), (vy plus 24), (result of bwm font face with (4)), "Borealis Browser", (result of bwm col with (0)), cx0, cy0, cx1, cy1)
+    Set d1 to result of bui draw str clip with (ctx, (vx plus 32), (vy plus 66), (result of bwm font face with (1)), "Type a website or search query above, or pick a quick destination below.", (result of bwm col with (2)), cx0, cy0, cx1, cy1)
+
+    # Quick-launch cards (5 clean Borealis cards)
+    Set hdr to result of bbro ui hdr
+    Set bcnt to result of mem read u64 with (hdr plus 112)
+    Set cw to result of idiv with ((vw minus 88), 2)
+    If cw is below 200
+        Set cw to vw minus 64
+    End if
+    Set bi to 0
+    While bi is below bcnt and bi is below 6
+        Set bp to result of bbro bmark ptr with (bi)
+        Set col idx to result of band with (bi, 1)
+        Set row idx to result of bshr with (bi, 1)
+        Set bx to vx plus 32 plus (col idx times (cw plus 24))
+        Set cdy to vy plus 108 plus (row idx times 76)
+        If cdy plus 64 is below (vy plus vh)
+            Run bui fill alpha rect clip with ctx, bx, cdy, cw, 62, (result of bwm col with (5)), 245, cx0, cy0, cx1, cy1
+            Run bui comp rect border with ctx, bx, cdy, cw, 62, (result of bwm col with (8)), 100, cx0, cy0, cx1, cy1
+            Set igdl to result of bbro draw mem line with (ctx, (bp plus 16), (result of mem read u64 with (bp plus 0)), (bx plus 16), (cdy plus 12), (result of bwm font face with (2)), (result of bwm col with (0)), cx0, cy0, (result of bui comp min2 with ((bx plus cw minus 12), cx1)), cy1)
+            Set igdl to result of bbro draw mem line with (ctx, (bp plus 80), (result of mem read u64 with (bp plus 8)), (bx plus 16), (cdy plus 36), (result of bwm font face with (0)), (result of bwm col with (9)), cx0, cy0, (result of bui comp min2 with ((bx plus cw minus 12), cx1)), cy1)
+        End if
+        Increase bi by 1
+    End while
+End definition
+
+# Draw Certificate Warning page (never silently bypasses invalid certs)
+Define bbro draw cert warn with ctx as whole number and vx as whole number and vy as whole number and vw as whole number and vh as whole number and errcode as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
+    Set px to vx plus 36
+    Set pw to vw minus 72
+    Run bui fill alpha rect clip with ctx, px, (vy plus 32), pw, 224, (result of bwm col with (5)), 250, cx0, cy0, cx1, cy1
+    Run bui comp rect border with ctx, px, (vy plus 32), pw, 224, (result of bwm col with (15)), 200, cx0, cy0, cx1, cy1
+    Set d0 to result of bui draw str clip with (ctx, (px plus 24), (vy plus 54), (result of bwm font face with (3)), "Your connection is not private", (result of bwm col with (15)), cx0, cy0, cx1, cy1)
+    Set reason to "This site's security certificate could not be verified."
+    If errcode is (0 minus 1)
+        Set reason to "Untrusted certificate issuer (not signed by a trusted Mozilla Root CA)."
+    Otherwise if errcode is (0 minus 2)
+        Set reason to "This website's security certificate has expired."
+    Otherwise if errcode is (0 minus 3)
+        Set reason to "This website's security certificate is not yet valid."
+    Otherwise if errcode is (0 minus 4)
+        Set reason to "Certificate hostname mismatch — this certificate belongs to a different domain."
+    Otherwise if errcode is (0 minus 5)
+        Set reason to "Certificate signature verification failed."
+    Otherwise if errcode is (0 minus 6)
+        Set reason to "System clock is not synced via NTP; TLS certificate dates cannot be trusted."
+    End if
+    Set d1 to result of bui draw str clip with (ctx, (px plus 24), (vy plus 96), (result of bwm font face with (1)), reason, (result of bwm col with (0)), cx0, cy0, (result of bui comp min2 with ((px plus pw minus 24), cx1)), cy1)
+    Set d2 to result of bui draw str clip with (ctx, (px plus 24), (vy plus 130), (result of bwm font face with (0)), "Borealis blocked this page to protect your privacy.", (result of bwm col with (2)), cx0, cy0, cx1, cy1)
+    Run bui comp button with ctx, (px plus 24), (vy plus 180), 184, 38, "Back to Safety", 1, cx0, cy0, cx1, cy1
+End definition
+
+# Draw Certificate Details Popover (opened by clicking the Lock icon)
+Define bbro draw cert popover with ctx as whole number and px as whole number and py as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
+    Set pw to 368
+    Set ph to 198
+    Run bui fill alpha rect clip with ctx, px, py, pw, ph, (result of bwm col with (4)), 252, cx0, cy0, cx1, cy1
+    Run bui comp rect border with ctx, px, py, pw, ph, (result of bwm col with (9)), 180, cx0, cy0, cx1, cy1
+    Set d0 to result of bui draw str clip with (ctx, (px plus 16), (py plus 14), (result of bwm font face with (2)), "Connection is secure", (result of bwm col with (14)), cx0, cy0, cx1, cy1)
+    Set d1 to result of bui draw str clip with (ctx, (px plus 16), (py plus 44), (result of bwm font face with (0)), "Protocol: TLS 1.3 (X25519)", (result of bwm col with (1)), cx0, cy0, cx1, cy1)
+
+    Set tls st to result of bbro tls base
+    Set cipher to result of mem read u64 with (tls st plus 16)
+    Set cname to "ChaCha20-Poly1305 / SHA-256"
+    If cipher is 4865
+        Set cname to "AES-128-GCM / SHA-256"
+    Otherwise if cipher is 4866
+        Set cname to "AES-256-GCM / SHA-384"
+    End if
+    Set d2 to result of bui draw str clip with (ctx, (px plus 16), (py plus 70), (result of bwm font face with (0)), cname, (result of bwm col with (0)), cx0, cy0, cx1, cy1)
+
+    # Verified Root CA name from bundled Mozilla Root CA store
+    Set d3 to result of bui draw str clip with (ctx, (px plus 16), (py plus 100), (result of bwm font face with (0)), "Verified Root CA:", (result of bwm col with (2)), cx0, cy0, cx1, cy1)
+    Set caidx to result of mem read u64 with (tls st plus 104)
+    Set cas to result of bbro ca base
+    If caidx is at least 0 and caidx is below 146
+        Set np to cas plus 64 plus (caidx times 640) plus 16
+        # Measure CA label up to NUL (max 44 chars)
+        Set nl to 0
+        While nl is below 44 and (result of mem read u8 with (np plus nl)) is not 0
+            Increase nl by 1
+        End while
+        Set igdl to result of bbro draw mem line with (ctx, np, nl, (px plus 16), (py plus 124), (result of bwm font face with (1)), (result of bwm col with (0)), cx0, cy0, (result of bui comp min2 with ((px plus pw minus 12), cx1)), cy1)
+    Otherwise
+        Set d4 to result of bui draw str clip with (ctx, (px plus 16), (py plus 124), (result of bwm font face with (1)), "Mozilla Root CA Store (146 CAs)", (result of bwm col with (0)), cx0, cy0, cx1, cy1)
+    End if
+    Set d5 to result of bui draw str clip with (ctx, (px plus 16), (py plus 158), (result of bwm font face with (0)), "Certificate chain, hostname & dates valid.", (result of bwm col with (14)), cx0, cy0, cx1, cy1)
+End definition
+
+# Main Browser Window Draw Entry Point (called from bapp2 browser draw)
+Define bbro ui draw with ctx as whole number and slot as whole number and x as whole number and y as whole number and w as whole number and h as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
+    Run bbro ensure init
+    Set hdr to result of bbro ui hdr
+    Set tidx to result of mem read u64 with (hdr plus 8)
+    Set tcnt to result of mem read u64 with (hdr plus 16)
+    Set tp to result of bbro tab ptr with (tidx)
+
+    # 1. Tab Bar (height 36 px)
+    Run bui fill alpha rect clip with ctx, x, y, w, 36, (result of bwm col with (3)), 255, cx0, cy0, cx1, cy1
+    Set tabw to result of idiv with ((w minus 56), tcnt)
+    If tabw is greater than 190
+        Set tabw to 190
+    End if
+    If tabw is below 96
+        Set tabw to 96
+    End if
+    Set ti to 0
+    While ti is below tcnt
+        Set tpi to result of bbro tab ptr with (ti)
+        Set tx to x plus 8 plus (ti times (tabw plus 4))
+        Set bg to result of bwm col with (5)
+        If ti is tidx
+            Set bg to result of bwm col with (4)
+        End if
+        Run bui fill alpha rect clip with ctx, tx, (y plus 4), tabw, 30, bg, 255, cx0, cy0, cx1, cy1
+        If ti is tidx
+            Run bui fill alpha rect clip with ctx, tx, (y plus 4), tabw, 2, (result of bwm col with (9)), 240, cx0, cy0, cx1, cy1
+        End if
+        Set igdl to result of bbro draw mem line with (ctx, (tpi plus 320), (result of mem read u64 with (tpi plus 16)), (tx plus 10), (y plus 10), (result of bwm font face with (0)), (result of bwm col with (0)), cx0, cy0, (result of bui comp min2 with ((tx plus tabw minus 24), cx1)), cy1)
+        Set dx to result of bui draw str clip with (ctx, (tx plus tabw minus 18), (y plus 10), (result of bwm font face with (0)), "x", (result of bwm col with (2)), cx0, cy0, cx1, cy1)
+        Increase ti by 1
+    End while
+    # New Tab '+' button
+    Set plusx to x plus 10 plus (tcnt times (tabw plus 4))
+    If tcnt is below 6 and plusx plus 32 is below (x plus w)
+        Run bui fill alpha rect clip with ctx, plusx, (y plus 6), 28, 26, (result of bwm col with (5)), 230, cx0, cy0, cx1, cy1
+        Set dp to result of bui draw str clip with (ctx, (plusx plus 9), (y plus 9), (result of bwm font face with (1)), "+", (result of bwm col with (0)), cx0, cy0, cx1, cy1)
+    End if
+
+    # 2. Navigation & Address Toolbar (y + 36, height 48 px)
+    Set ty to y plus 36
+    Run bui fill alpha rect clip with ctx, x, ty, w, 48, (result of bwm col with (4)), 255, cx0, cy0, cx1, cy1
+    Run bui fill alpha rect clip with ctx, x, (ty plus 47), w, 1, (result of bwm col with (8)), 64, cx0, cy0, cx1, cy1
+
+    # Back / Forward / Reload buttons
+    Run bui comp button with ctx, (x plus 10), (ty plus 7), 32, 34, "<", 0, cx0, cy0, cx1, cy1
+    Run bui comp button with ctx, (x plus 46), (ty plus 7), 32, 34, ">", 0, cx0, cy0, cx1, cy1
+    Run bui comp button with ctx, (x plus 82), (ty plus 7), 32, 34, "R", 0, cx0, cy0, cx1, cy1
+
+    # Lock / Security indicator button (x + 122, w = 34)
+    Set skind to result of mem read u64 with (tp plus 32)
+    Set lock col to result of bwm col with (2)
+    Set lock lbl to "o"
+    If skind is 1
+        Set lock col to result of bwm col with (14)
+        Set lock lbl to "L"
+    Otherwise if skind is 3
+        Set lock col to result of bwm col with (15)
+        Set lock lbl to "!"
+    End if
+    Run bui fill alpha rect clip with ctx, (x plus 122), (ty plus 7), 34, 34, (result of bwm col with (6)), 255, cx0, cy0, cx1, cy1
+    Run bui comp rect border with ctx, (x plus 122), (ty plus 7), 34, 34, lock col, 160, cx0, cy0, cx1, cy1
+    Set dl to result of bui draw str clip with (ctx, (x plus 134), (ty plus 14), (result of bwm font face with (2)), lock lbl, lock col, cx0, cy0, cx1, cy1)
+
+    # Editable Address / Search Bar
+    Set abx to x plus 160
+    Set abw to w minus 258
+    If abw is below 120
+        Set abw to 120
+    End if
+    Set abdr to result of bwm col with (8)
+    If (result of mem read u64 with (hdr plus 24)) is 1
+        Set abdr to result of bwm col with (9)
+    End if
+    Run bui fill alpha rect clip with ctx, abx, (ty plus 7), abw, 34, (result of bwm col with (6)), 255, cx0, cy0, cx1, cy1
+    Run bui comp rect border with ctx, abx, (ty plus 7), abw, 34, abdr, 170, cx0, cy0, cx1, cy1
+    Set alen to result of mem read u64 with (hdr plus 32)
+    Set drawnw to result of bbro draw mem line with (ctx, (hdr plus 160), alen, (abx plus 10), (ty plus 14), (result of bwm font face with (1)), (result of bwm col with (0)), cx0, cy0, (result of bui comp min2 with ((abx plus abw minus 10), cx1)), cy1)
+    If (result of mem read u64 with (hdr plus 24)) is 1
+        Run bui fill alpha rect clip with ctx, (abx plus 12 plus drawnw), (ty plus 12), 2, 22, (result of bwm col with (9)), 255, cx0, cy0, cx1, cy1
+    End if
+
+    # Bookmark Star '*' and Bookmarks Drawer 'B' buttons
+    Run bui comp button with ctx, (x plus w minus 90), (ty plus 7), 38, 34, "*", 0, cx0, cy0, cx1, cy1
+    Run bui comp button with ctx, (x plus w minus 48), (ty plus 7), 38, 34, "B", 0, cx0, cy0, cx1, cy1
+
+    # 3. Viewport (y + 84 .. y + h)
+    Set vx to x
+    Set vy to y plus 84
+    Set vw to w
+    Set vh to h minus 84
+    Run mem write u64 with (hdr plus 80), vx
+    Run mem write u64 with (hdr plus 88), vy
+    Run mem write u64 with (hdr plus 96), vw
+    Run mem write u64 with (hdr plus 104), vh
+
+    Run bui fill alpha rect clip with ctx, vx, vy, vw, vh, (result of bwm col with (3)), 255, cx0, cy0, cx1, cy1
+
+    If skind is 0
+        Run bbro draw newtab with ctx, vx, vy, vw, vh, cx0, cy0, cx1, cy1
+    Otherwise if skind is 3
+        Run bbro draw cert warn with ctx, vx, vy, vw, vh, (result of mem read u64 with (tp plus 40)), cx0, cy0, cx1, cy1
+    Otherwise if skind is 4
+        Run bui comp card with ctx, (vx plus 32), (vy plus 32), (vw minus 64), 156, "Unable to load page", cx0, cy0, cx1, cy1
+        Set de to result of bui draw str clip with (ctx, (vx plus 50), (vy plus 86), (result of bwm font face with (1)), "Check your Wi-Fi or Ethernet connection and try reloading.", (result of bwm col with (1)), cx0, cy0, cx1, cy1)
+        Run bui comp button with ctx, (vx plus 50), (vy plus 126), 130, 36, "Try Again", 1, cx0, cy0, cx1, cy1
+    Otherwise
+        # Render parsed HTML5/CSS/Image/Media DOM!
+        Set scry to result of mem read u64 with (tp plus 24)
+        Set fform to result of mem read u64 with (hdr plus 72)
+        Set flen to 0
+        If (result of mem read u64 with (hdr plus 56)) is 1
+            Set flen to result of mem read u64 with (hdr plus 64)
+        End if
+        Set ch to result of bbro render dom with (ctx, vx, vy, (vw minus 14), vh, scry, fform, (hdr plus 544), flen, cx0, cy0, cx1, cy1)
+        Run mem write u64 with (hdr plus 152), ch
+        Run bui comp scrollbar with ctx, (vx plus vw minus 10), (vy plus 4), (vh minus 8), ch, vh, scry, cx0, cy0, cx1, cy1
+    End if
+
+    # 4. Certificate Details Popover (if open)
+    If (result of mem read u64 with (hdr plus 40)) is 1
+        Run bbro draw cert popover with ctx, (x plus 120), (ty plus 44), cx0, cy0, cx1, cy1
+    End if
+
+    # 5. Bookmarks Drawer (if open)
+    If (result of mem read u64 with (hdr plus 48)) is 1
+        Set dw to 310
+        Set dx0 to x plus w minus dw minus 8
+        Set dy0 to ty plus 44
+        Set dh to vh minus 16
+        If dh is greater than 340
+            Set dh to 340
+        End if
+        Run bui fill alpha rect clip with ctx, dx0, dy0, dw, dh, (result of bwm col with (4)), 252, cx0, cy0, cx1, cy1
+        Run bui comp rect border with ctx, dx0, dy0, dw, dh, (result of bwm col with (8)), 160, cx0, cy0, cx1, cy1
+        Set dbt to result of bui draw str clip with (ctx, (dx0 plus 14), (dy0 plus 12), (result of bwm font face with (2)), "Bookmarks", (result of bwm col with (0)), cx0, cy0, cx1, cy1)
+        Set bcnt to result of mem read u64 with (hdr plus 112)
+        Set bi2 to 0
+        While bi2 is below bcnt and bi2 is below 7
+            Set bp2 to result of bbro bmark ptr with (bi2)
+            Set ry to dy0 plus 44 plus (bi2 times 40)
+            Run bui fill alpha rect clip with ctx, (dx0 plus 10), ry, (dw minus 20), 34, (result of bwm col with (5)), 235, cx0, cy0, cx1, cy1
+            Set igdl to result of bbro draw mem line with (ctx, (bp2 plus 16), (result of mem read u64 with (bp2 plus 0)), (dx0 plus 18), (ry plus 8), (result of bwm font face with (0)), (result of bwm col with (0)), cx0, cy0, (result of bui comp min2 with ((dx0 plus dw minus 16), cx1)), cy1)
+            Increase bi2 by 1
+        End while
+    End if
+End definition
+
+# Click handler (rx, ry relative to browser window client area)
+Define bbro ui click with rx as whole number and ry as whole number and w as whole number and h as whole number returning whole number
+    Run bbro ensure init
+    Set hdr to result of bbro ui hdr
+    Set tidx to result of mem read u64 with (hdr plus 8)
+    Set tcnt to result of mem read u64 with (hdr plus 16)
+    Set tp to result of bbro tab ptr with (tidx)
+
+    # 1. Tab Bar clicks (ry in 0..36)
+    If ry is below 36
+        Set tabw to result of idiv with ((w minus 56), tcnt)
+        If tabw is greater than 190
+            Set tabw to 190
+        End if
+        If tabw is below 96
+            Set tabw to 96
+        End if
+        Set ti to 0
+        While ti is below tcnt
+            Set tx to 8 plus (ti times (tabw plus 4))
+            If rx is at least tx and rx is below (tx plus tabw)
+                If rx is at least (tx plus tabw minus 24)
+                    Run bbro ui close tab with ti
+                Otherwise
+                    Run bbro ui select tab with ti
+                End if
+                Return 1
+            End if
+            Increase ti by 1
+        End while
+        Set plusx to 10 plus (tcnt times (tabw plus 4))
+        If rx is at least plusx and rx is below (plusx plus 32)
+            Run bbro ui new tab
+            Return 1
+        End if
+        Return 1
+    End if
+
+    # 2. Navigation Toolbar clicks (ry in 36..84)
+    If ry is below 84
+        Run mem write u64 with (hdr plus 24), 0
+        Run mem write u64 with (hdr plus 72), (0 minus 1)
+        # Back '<'
+        If rx is at least 10 and rx is below 42
+            Set hpos to result of mem read u64 with (tp plus 48)
+            If hpos is greater than 0
+                Set npos to hpos minus 1
+                Run mem write u64 with (tp plus 48), npos
+                Set hp to result of bbro tab hist ptr with (tidx, npos)
+                Set hl to 0
+                While hl is below 254 and (result of mem read u8 with (hp plus hl)) is not 0
+                    Increase hl by 1
+                End while
+                Run bbro ui navigate with hp, hl, 0
+            End if
+            Return 1
+        End if
+        # Forward '>'
+        If rx is at least 46 and rx is below 78
+            Set hpos to result of mem read u64 with (tp plus 48)
+            Set hcnt to result of mem read u64 with (tp plus 56)
+            If hpos plus 1 is below hcnt
+                Set npos to hpos plus 1
+                Run mem write u64 with (tp plus 48), npos
+                Set hp to result of bbro tab hist ptr with (tidx, npos)
+                Set hl to 0
+                While hl is below 254 and (result of mem read u8 with (hp plus hl)) is not 0
+                    Increase hl by 1
+                End while
+                Run bbro ui navigate with hp, hl, 0
+            End if
+            Return 1
+        End if
+        # Reload 'R'
+        If rx is at least 82 and rx is below 114
+            Run bbro ui navigate with (tp plus 64), (result of mem read u64 with (tp plus 8)), 0
+            Return 1
+        End if
+        # Lock Icon -> Toggle Certificate Details Popover
+        If rx is at least 122 and rx is below 156
+            Set curp to result of mem read u64 with (hdr plus 40)
+            If curp is 1
+                Run mem write u64 with (hdr plus 40), 0
+            Otherwise
+                Run mem write u64 with (hdr plus 40), 1
+                Run mem write u64 with (hdr plus 48), 0
+            End if
+            Run bwm damage full
+            Return 1
+        End if
+        # Bookmark Star '*' -> Save current page to Bookmarks
+        If rx is at least (w minus 90) and rx is below (w minus 52)
+            Set bcnt to result of mem read u64 with (hdr plus 112)
+            If bcnt is below 32
+                Set bp to result of bbro bmark ptr with (bcnt)
+                Run bnet clr bytes with bp, 256
+                Set tl to result of mem read u64 with (tp plus 16)
+                If tl is greater than 62
+                    Set tl to 62
+                End if
+                Set ul to result of mem read u64 with (tp plus 8)
+                If ul is greater than 174
+                    Set ul to 174
+                End if
+                Run bnet copy bytes with (bp plus 16), (tp plus 320), tl
+                Run bnet copy bytes with (bp plus 80), (tp plus 64), ul
+                Run mem write u64 with (bp plus 0), tl
+                Run mem write u64 with (bp plus 8), ul
+                Run mem write u64 with (hdr plus 112), (bcnt plus 1)
+            End if
+            Return 1
+        End if
+        # Bookmarks Drawer 'B'
+        If rx is at least (w minus 48) and rx is below (w minus 10)
+            Set curd to result of mem read u64 with (hdr plus 48)
+            If curd is 1
+                Run mem write u64 with (hdr plus 48), 0
+            Otherwise
+                Run mem write u64 with (hdr plus 48), 1
+                Run mem write u64 with (hdr plus 40), 0
+            End if
+            Run bwm damage full
+            Return 1
+        End if
+        # Address bar click -> focus for typing
+        If rx is at least 160 and rx is below (w minus 94)
+            Run mem write u64 with (hdr plus 24), 1
+            Run mem write u64 with (hdr plus 40), 0
+            Run mem write u64 with (hdr plus 48), 0
+            Run bwm damage full
+            Return 1
+        End if
+        Return 1
+    End if
+
+    # Dismiss cert popover on viewport click
+    If (result of mem read u64 with (hdr plus 40)) is 1
+        Run mem write u64 with (hdr plus 40), 0
+        Run bwm damage full
+        Return 1
+    End if
+
+    # Bookmarks drawer item click
+    If (result of mem read u64 with (hdr plus 48)) is 1
+        Set dw to 310
+        Set dx0 to w minus dw minus 8
+        If rx is at least dx0 and ry is at least 124
+            Set bidx to result of idiv with ((ry minus 124), 40)
+            Set bcnt to result of mem read u64 with (hdr plus 112)
+            If bidx is at least 0 and bidx is below bcnt and bidx is below 7
+                Set bp to result of bbro bmark ptr with (bidx)
+                Run mem write u64 with (hdr plus 48), 0
+                Run bbro ui navigate with (bp plus 80), (result of mem read u64 with (bp plus 8)), 1
+                Return 1
+            End if
+        End if
+        Run mem write u64 with (hdr plus 48), 0
+        Run bwm damage full
+        Return 1
+    End if
+
+    Run mem write u64 with (hdr plus 24), 0
+    Set skind to result of mem read u64 with (tp plus 32)
+    Set vry to ry minus 84
+
+    # New Tab quick-launch card clicks
+    If skind is 0
+        Set bcnt to result of mem read u64 with (hdr plus 112)
+        Set cw to result of idiv with ((w minus 88), 2)
+        If cw is below 200
+            Set cw to w minus 64
+        End if
+        Set bi to 0
+        While bi is below bcnt and bi is below 6
+            Set col idx to result of band with (bi, 1)
+            Set row idx to result of bshr with (bi, 1)
+            Set bx to 32 plus (col idx times (cw plus 24))
+            Set cdy to 108 plus (row idx times 76)
+            If rx is at least bx and rx is below (bx plus cw) and vry is at least cdy and vry is below (cdy plus 62)
+                Set bp to result of bbro bmark ptr with (bi)
+                Run bbro ui navigate with (bp plus 80), (result of mem read u64 with (bp plus 8)), 1
+                Return 1
+            End if
+            Increase bi by 1
+        End while
+        Return 1
+    End if
+
+    # Cert Warning "Back to Safety" button
+    If skind is 3
+        If rx is at least 60 and rx is below 244 and vry is at least 180 and vry is below 218
+            Set ubuf to (result of bbro scratch base) plus 21200
+            Set ul to result of bnet put lit with (ubuf, "flowos://newtab")
+            Run bbro ui navigate with ubuf, ul, 1
+            Return 1
+        End if
+        Return 1
+    End if
+
+    # Connection error "Try Again" button
+    If skind is 4
+        If rx is at least 50 and rx is below 180 and vry is at least 126 and vry is below 162
+            Run bbro ui navigate with (tp plus 64), (result of mem read u64 with (tp plus 8)), 0
+            Return 1
+        End if
+        Return 1
+    End if
+
+    # Screen coordinates for DOM hit testing
+    Set mx to (result of mem read u64 with (hdr plus 80)) plus rx
+    Set my to (result of mem read u64 with (hdr plus 88)) plus vry
+
+    # Hit-test Form Controls first
+    Set fhit to result of bbro hit test form with (mx, my)
+    If fhit is at least 0
+        Set fp to result of bdom form ptr with (fhit)
+        Set fkind to result of mem read u64 with (fp plus 0)
+        If fkind is 2
+            # Submit button -> find first text input value and navigate!
+            Set ubuf to (result of bbro scratch base) plus 21400
+            Set hdom to result of bdom hdr
+            Set fcnt to result of mem read u64 with (hdom plus 72)
+            Set qlen to 0
+            Set qptr to 0
+            Set fi to 0
+            While fi is below fcnt
+                Set fpi to result of bdom form ptr with (fi)
+                If (result of mem read u64 with (fpi plus 0)) is 1 and (result of mem read u64 with (fpi plus 8)) is greater than 0
+                    Set qptr to fpi plus 352
+                    Set qlen to result of mem read u64 with (fpi plus 8)
+                    Break
+                End if
+                Increase fi by 1
+            End while
+            If qlen is greater than 0
+                Run bbro ui navigate with qptr, qlen, 1
+            End if
+        Otherwise
+            Run mem write u64 with (hdr plus 72), fhit
+            Run bwm damage full
+        End if
+        Return 1
+    End if
+
+    # Hit-test Clickable Links!
+    Set lhit to result of bbro hit test link with (mx, my)
+    If lhit is at least 0
+        Set np to result of bdom node ptr with (lhit)
+        Set hlen to result of mem read u64 with (np plus 32)
+        If hlen is greater than 0
+            Set hp to (result of bdom str base) plus (result of mem read u64 with (np plus 24))
+            Set ubuf to (result of bbro scratch base) plus 21600
+            Set rlen to result of bnet resolve url with (((result of bbro http base) plus 64), hp, hlen, ubuf, 380)
+            If rlen is greater than 0
+                Run bbro ui navigate with ubuf, rlen, 1
+            End if
+        End if
+        Return 1
+    End if
+    Return 1
+End definition
+
+# Keyboard handler (ch = ASCII char or control code)
+Define bbro ui key with ch as whole number returning whole number
+    Run bbro ensure init
+    Set hdr to result of bbro ui hdr
+    Set tidx to result of mem read u64 with (hdr plus 8)
+    Set tp to result of bbro tab ptr with (tidx)
+
+    # Ctrl+L (12) -> focus & clear address bar
+    If ch is 12
+        Run mem write u64 with (hdr plus 24), 1
+        Run mem write u64 with (hdr plus 32), 0
+        Run bwm damage full
+        Return 1
+    End if
+
+    # Address bar typing
+    If (result of mem read u64 with (hdr plus 24)) is 1
+        Set alen to result of mem read u64 with (hdr plus 32)
+        If ch is 13 or ch is 10
+            Run mem write u64 with (hdr plus 24), 0
+            Run bbro ui navigate with (hdr plus 160), alen, 1
+            Return 1
+        Otherwise if ch is 8 or ch is 127
+            If alen is greater than 0
+                Decrease alen by 1
+                Run mem write u64 with (hdr plus 32), alen
+                Run mem write u8 with (hdr plus 160 plus alen), 0
+                Run bwm damage full
+            End if
+            Return 1
+        Otherwise if ch is 27
+            Run mem write u64 with (hdr plus 24), 0
+            Run bwm damage full
+            Return 1
+        Otherwise if ch is at least 32 and ch is at most 126
+            If alen is below 250
+                Run mem write u8 with (hdr plus 160 plus alen), ch
+                Increase alen by 1
+                Run mem write u8 with (hdr plus 160 plus alen), 0
+                Run mem write u64 with (hdr plus 32), alen
+                Run bwm damage full
+            End if
+            Return 1
+        End if
+        Return 1
+    End if
+
+    # Focused form input typing
+    Set fidx to result of mem read u64 with (hdr plus 72)
+    If fidx is at least 0 and fidx is below 64
+        Set fp to result of bdom form ptr with (fidx)
+        Set vlen to result of mem read u64 with (fp plus 8)
+        If ch is 13 or ch is 10
+            Run mem write u64 with (hdr plus 72), (0 minus 1)
+            If vlen is greater than 0
+                Run bbro ui navigate with (fp plus 352), vlen, 1
+            End if
+            Return 1
+        Otherwise if ch is 8 or ch is 127
+            If vlen is greater than 0
+                Decrease vlen by 1
+                Run mem write u64 with (fp plus 8), vlen
+                Run mem write u8 with (fp plus 352 plus vlen), 0
+                Run bwm damage full
+            End if
+            Return 1
+        Otherwise if ch is at least 32 and ch is at most 126
+            If vlen is below 250
+                Run mem write u8 with (fp plus 352 plus vlen), ch
+                Increase vlen by 1
+                Run mem write u8 with (fp plus 352 plus vlen), 0
+                Run mem write u64 with (fp plus 8), vlen
+                Run bwm damage full
+            End if
+            Return 1
+        End if
+    End if
+
+    # Page scrolling (j/k or space)
+    Set scry to result of mem read u64 with (tp plus 24)
+    Set chmax to (result of mem read u64 with (hdr plus 152)) minus (result of mem read u64 with (hdr plus 104))
+    If chmax is below 0
+        Set chmax to 0
+    End if
+    If ch is 32 or ch is 106
+        Increase scry by 120
+        If scry is greater than chmax
+            Set scry to chmax
+        End if
+        Run mem write u64 with (tp plus 24), scry
+        Run bwm damage full
+        Return 1
+    Otherwise if ch is 107
+        Decrease scry by 120
+        If scry is below 0
+            Set scry to 0
+        End if
+        Run mem write u64 with (tp plus 24), scry
+        Run bwm damage full
+        Return 1
+    End if
+    Return 0
+End definition

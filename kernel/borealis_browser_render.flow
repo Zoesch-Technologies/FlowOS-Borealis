@@ -7,7 +7,7 @@
 # highlighting, and the clean <video>/<audio> placeholder hook.
 #
 # Media Plug-in Point (Next Phase — Video Playback):
-#   bbro render media box(ctx, np, bx, by, bw, bh, cx0, cy0, cx1, cy1)
+#   bbro render media box(ctx, np, bx, my0, bw, bh, cx0, cy0, cx1, cy1)
 #   - np+0  = kind (12=VIDEO, 13=AUDIO)
 #   - np+24 = src URL offset in text pool, np+32 = src URL length
 #   - np+64 = width_hint, np+72 = height_hint
@@ -63,7 +63,7 @@ Define bbro blit img clip with ctx as whole number and pix as whole number and i
     End if
     Set py to y0
     While py is below y1
-        Set sy to ((py minus dy) times ih) divided by dh
+        Set sy to result of idiv with (((py minus dy) times ih), dh)
         If sy is at least ih
             Set sy to ih minus 1
         End if
@@ -71,7 +71,7 @@ Define bbro blit img clip with ctx as whole number and pix as whole number and i
         Set srow to pix plus (sy times iw times 4)
         Set px to x0
         While px is below x1
-            Set sx to ((px minus dx) times iw) divided by dw
+            Set sx to result of idiv with (((px minus dx) times iw), dw)
             If sx is at least iw
                 Set sx to iw minus 1
             End if
@@ -85,14 +85,14 @@ Define bbro blit img clip with ctx as whole number and pix as whole number and i
 End definition
 
 # Clean <video>/<audio> placeholder box hook (next-phase video player plugs in here)
-Define bbro render media box with ctx as whole number and np as whole number and bx as whole number and by as whole number and bw as whole number and bh as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
+Define bbro render media box with ctx as whole number and np as whole number and bx as whole number and my0 as whole number and bw as whole number and bh as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
     Set kind to result of mem read u64 with (np plus 0)
     # Dark glass Borealis card with subtle aurora border
-    Run bui fill alpha rect clip with ctx, bx, by, bw, bh, (result of bwm col with (5)), 240, cx0, cy0, cx1, cy1
-    Run bui comp rect border with ctx, bx, by, bw, bh, (result of bwm col with (9)), 140, cx0, cy0, cx1, cy1
+    Run bui fill alpha rect clip with ctx, bx, my0, bw, bh, (result of bwm col with (5)), 240, cx0, cy0, cx1, cy1
+    Run bui comp rect border with ctx, bx, my0, bw, bh, (result of bwm col with (9)), 140, cx0, cy0, cx1, cy1
     # Centered play badge circle/pill
-    Set midx to bx plus (bw divided by 2)
-    Set midy to by plus (bh divided by 2)
+    Set midx to bx plus (result of idiv with (bw, 2))
+    Set midy to my0 plus (result of idiv with (bh, 2))
     Run bui fill alpha rect clip with ctx, (midx minus 24), (midy minus 30), 48, 36, (result of bwm col with (9)), 210, cx0, cy0, cx1, cy1
     Set d0 to result of bui draw str clip with (ctx, (midx minus 6), (midy minus 22), (result of bwm font face with (2)), ">", 16777215, cx0, cy0, cx1, cy1)
     If kind is 12
@@ -120,7 +120,7 @@ Define bbro fetch inline images with max imgs as whole number
                 Set sp to tbase plus (result of mem read u64 with (np plus 24))
                 # Only fetch .png / .jpg / .jpeg (skip data: and .svg)
                 If (result of bnet starts ci lit with (sp, slen, "data:")) is 0
-                    Set rlen to result of bnet resolve url with (burl, blen, sp, slen, ubuf, 512)
+                    Set rlen to result of bnet resolve url with (((result of bbro http base) plus 64), sp, slen, ubuf, 512)
                     If rlen is greater than 8
                         Set code to result of bnet get url with (ubuf, rlen)
                         If code is 200
@@ -231,11 +231,11 @@ Define bbro render dom with ctx as whole number and vx as whole number and vy as
                 Set dw to iw
                 Set dh to ih
                 If dw is greater than maxw
-                    Set dh to (ih times maxw) divided by iw
+                    Set dh to result of idiv with ((ih times maxw), iw)
                     Set dw to maxw
                 End if
                 If dh is greater than 280
-                    Set dw to (dw times 280) divided by dh
+                    Set dw to result of idiv with ((dw times 280), dh)
                     Set dh to 280
                 End if
                 If cury plus dh is greater than ry0 and cury is below ry1
@@ -248,7 +248,7 @@ Define bbro render dom with ctx as whole number and vx as whole number and vy as
                 If alen is greater than 0
                     If cury plus 22 is greater than ry0 and cury is below ry1
                         Set aoff to result of mem read u64 with (np plus 8)
-                        Run bbro draw mem line with ctx, (tbase plus aoff), alen, curx, cury, (result of bwm font face with (0)), (result of bwm col with (2)), cx0, ry0, rx1, ry1
+                        Set igdl to result of bbro draw mem line with (ctx, (tbase plus aoff), alen, curx, cury, (result of bwm font face with (0)), (result of bwm col with (2)), cx0, ry0, rx1, ry1)
                     End if
                     Increase cury by 22
                 End if
@@ -310,19 +310,19 @@ Define bbro render dom with ctx as whole number and vx as whole number and vy as
                         Run bui comp rect border with ctx, curx, cury, bw, 34, bdr, 180, cx0, ry0, rx1, ry1
                         Set vlen to result of mem read u64 with (fp plus 8)
                         If vlen is greater than 0
-                            Run bbro draw mem line with ctx, (fp plus 352), vlen, (curx plus 10), (cury plus 8), (result of bwm font face with (1)), (result of bwm col with (0)), cx0, ry0, (result of bui comp min2 with ((curx plus bw minus 8), rx1)), ry1
+                            Set igdl to result of bbro draw mem line with (ctx, (fp plus 352), vlen, (curx plus 10), (cury plus 8), (result of bwm font face with (1)), (result of bwm col with (0)), cx0, ry0, (result of bui comp min2 with ((curx plus bw minus 8), rx1)), ry1)
                         Otherwise
                             Set plen to result of mem read u64 with (np plus 104)
                             If plen is greater than 0
                                 Set poff to result of mem read u64 with (np plus 96)
-                                Run bbro draw mem line with ctx, (tbase plus poff), plen, (curx plus 10), (cury plus 8), (result of bwm font face with (1)), (result of bwm col with (2)), cx0, ry0, (result of bui comp min2 with ((curx plus bw minus 8), rx1)), ry1
+                                Set igdl to result of bbro draw mem line with (ctx, (tbase plus poff), plen, (curx plus 10), (cury plus 8), (result of bwm font face with (1)), (result of bwm col with (2)), cx0, ry0, (result of bui comp min2 with ((curx plus bw minus 8), rx1)), ry1)
                             End if
                         End if
                     Otherwise
                         Run bui fill alpha rect clip with ctx, curx, cury, bw, 34, (result of bwm col with (9)), 230, cx0, ry0, rx1, ry1
                         Set vlen2 to result of mem read u64 with (fp plus 8)
                         If vlen2 is greater than 0
-                            Run bbro draw mem line with ctx, (fp plus 352), vlen2, (curx plus 14), (cury plus 8), (result of bwm font face with (2)), 16777215, cx0, ry0, (result of bui comp min2 with ((curx plus bw minus 8), rx1)), ry1
+                            Set igdl to result of bbro draw mem line with (ctx, (fp plus 352), vlen2, (curx plus 14), (cury plus 8), (result of bwm font face with (2)), 16777215, cx0, ry0, (result of bui comp min2 with ((curx plus bw minus 8), rx1)), ry1)
                         Otherwise
                             Set ds to result of bui draw str clip with (ctx, (curx plus 18), (cury plus 8), (result of bwm font face with (2)), "Submit", 16777215, cx0, ry0, rx1, ry1)
                         End if
