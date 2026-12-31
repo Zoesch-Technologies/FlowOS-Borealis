@@ -66,15 +66,16 @@ Define js realm destroy with vm as whole number
 End definition
 
 Define js realm put tz with vm as whole number and offmin as whole number
-    Run mem write u64 with (vm plus 384), offmin
+    Run mem write u64 with (vm plus 288), offmin
 End definition
 
 Define js realm put clock with vm as whole number and nowms as whole number
-    Run mem write u64 with (vm plus 392), nowms
+    Run mem write u64 with (vm plus 280), nowms
 End definition
 
 Define js realm put budget with vm as whole number and maxst as whole number
-    Run mem write u64 with (vm plus 368), maxst
+    Run mem write u64 with (vm plus 40), maxst
+    Run mem write u64 with (vm plus 48), maxst
 End definition
 
 Define js realm eval with vm as whole number and sptr as whole number and slen as whole number returning whole number
@@ -82,7 +83,7 @@ Define js realm eval with vm as whole number and sptr as whole number and slen a
 End definition
 
 Define js realm call with vm as whole number and fnv as whole number and thv as whole number and argv as whole number and argc as whole number returning whole number
-    Run mem write u64 with (vm plus 376), 0
+    Run mem write u64 with (vm plus 48), (result of mem read u64 with (vm plus 40))
     Set rv to result of js vm call with (vm, fnv, thv, argv, argc)
     If result of mem read u64 with (vm plus 56) is 0
         Set d to result of js vm drain microtasks with (vm)
@@ -99,15 +100,15 @@ Define js realm err val with vm as whole number returning whole number
 End definition
 
 Define js realm err msg with vm as whole number returning whole number
-    Return vm plus 72
+    Return result of mem read u64 with (vm plus 368)
 End definition
 
 Define js realm console ptr with vm as whole number returning whole number
-    Return result of mem read u64 with (vm plus 264)
+    Return result of mem read u64 with (vm plus 344)
 End definition
 
 Define js realm console len with vm as whole number returning whole number
-    Return result of mem read u64 with (vm plus 272)
+    Return result of mem read u64 with (vm plus 352)
 End definition
 
 Define js realm drain microtasks with vm as whole number returning whole number
@@ -141,7 +142,7 @@ Define js realm def host fn with vm as whole number and objh as whole number and
 End definition
 
 Define js realm tick timers with vm as whole number and nowms as whole number returning whole number
-    Run mem write u64 with (vm plus 392), nowms
+    Run mem write u64 with (vm plus 280), nowms
     Set ttbl to result of mem read u64 with (vm plus 768)
     If ttbl is 0
         Return 0
@@ -164,7 +165,7 @@ Define js realm tick timers with vm as whole number and nowms as whole number re
                 Otherwise
                     Run mem write u64 with (ep plus 40), 0
                 End if
-                Run mem write u64 with (vm plus 376), 0
+                Run mem write u64 with (vm plus 48), (result of mem read u64 with (vm plus 40))
                 If knd is 3
                     Set abuf to (result of mem read u64 with (vm plus 448)) plus 128
                     Run mem write u64 with abuf, (result of js val box f64 with (result of js f64 cvt i64 with (nowms)))
@@ -245,14 +246,14 @@ Define js realm net complete with vm as whole number and slot as whole number an
 End definition
 
 Define js con emit ch8 with vm as whole number and ch as whole number
-    Set cptr to result of mem read u64 with (vm plus 264)
-    Set clen to result of mem read u64 with (vm plus 272)
-    Set ccap to result of mem read u64 with (vm plus 280)
+    Set cptr to result of mem read u64 with (vm plus 344)
+    Set clen to result of mem read u64 with (vm plus 352)
+    Set ccap to result of mem read u64 with (vm plus 360)
     If cptr is 0 or clen is at least ccap
         Return
     End if
     Run mem write u8 with (cptr plus clen), ch
-    Run mem write u64 with (vm plus 272), (clen plus 1)
+    Run mem write u64 with (vm plus 352), (clen plus 1)
 End definition
 
 Define js con emit ch8s with vm as whole number and ptr as whole number and cnt as whole number
@@ -488,7 +489,7 @@ Define js host builtin dispatch with vm as whole number and nid as whole number 
         End if
         Set tid to result of mem read u64 with (vm plus 776)
         Run mem write u64 with (vm plus 776), (tid plus 1)
-        Set nowms to result of mem read u64 with (vm plus 392)
+        Set nowms to result of mem read u64 with (vm plus 280)
         Set delay to 0
         If nid is 612
             Set delay to 16
@@ -523,7 +524,7 @@ Define js host builtin dispatch with vm as whole number and nid as whole number 
         Return result of js val undef
     End if
     If nid is 614
-        Return result of js val box f64 with (result of js f64 cvt i64 with (result of mem read u64 with (vm plus 392)))
+        Return result of js val box f64 with (result of js f64 cvt i64 with (result of mem read u64 with (vm plus 280)))
     End if
 
     If nid is 620

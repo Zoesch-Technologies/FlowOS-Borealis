@@ -1048,6 +1048,9 @@ Define js ps parse stmt with ps as whole number returning whole number
                 Set res to result of js ps node with (ps, 36, initn, rhs, bdy, ioflg)
             End if
         Otherwise if ptk is not 76
+            If ptk is 117 or ptk is 116 or ptk is 84 or ptk is 85 or ptk is 43 or ptk is 44 or ptk is 42 or ptk is 90 or ptk is 91
+                Set initn to result of js ps parse expr with (ps)
+            Otherwise
             Set initn to result of js ps parse lhs with (ps)
             If result of js ps tok with (ps) is 30 or result of js ps tok with (ps) is 31
                 Set isinof to 1
@@ -1072,6 +1075,7 @@ Define js ps parse stmt with ps as whole number returning whole number
                     Set t to result of js ps adv with (ps)
                     Set initn to result of js ps node with (ps, 19, result of js ps cons with (ps, initn, result of js ps cons with (ps, result of js ps parse asgn with (ps), 0)), 0, 0, 0)
                 End while
+            End if
             End if
         End if
         If isinof is 0

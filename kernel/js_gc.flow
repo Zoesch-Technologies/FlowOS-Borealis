@@ -295,7 +295,7 @@ Define js gc collect with vm as whole number returning whole number
     Set wltop to result of js gc mark hdl with (vm, result of mem read u64 with (vm plus 312), wlbase, wltop, wlcap)
     Set wltop to result of js gc mark val with (vm, result of mem read u64 with (vm plus 64), wlbase, wltop, wlcap)
     Set poff to 512
-    While poff is below 856
+    While poff is below 736
         Set pv to result of mem read u64 with (vm plus poff)
         If pv is not 0
             If result of js chk gc handle with (pv) is 1
@@ -306,6 +306,35 @@ Define js gc collect with vm as whole number returning whole number
         End if
         Set poff to poff plus 8
     End while
+    # Mark embed storage & document handles (+784, +792, +800)
+    Set wltop to result of js gc mark hdl with (vm, result of mem read u64 with (vm plus 784), wlbase, wltop, wlcap)
+    Set wltop to result of js gc mark hdl with (vm, result of mem read u64 with (vm plus 792), wlbase, wltop, wlcap)
+    Set wltop to result of js gc mark hdl with (vm, result of mem read u64 with (vm plus 800), wlbase, wltop, wlcap)
+    # Mark active embed timers (+768) and pending net queue (+808)
+    Set etbl to result of mem read u64 with (vm plus 768)
+    If etbl is not 0
+        Set ei to 0
+        While ei is below 64
+            Set eep to etbl plus ei multiplied by 48
+            If result of mem read u64 with (eep plus 40) is 1
+                Set wltop to result of js gc mark val with (vm, result of mem read u64 with (eep plus 32), wlbase, wltop, wlcap)
+            End if
+            Set ei to ei plus 1
+        End while
+    End if
+    Set enq to result of mem read u64 with (vm plus 808)
+    If enq is not 0
+        Set ei to 0
+        While ei is below 16
+            Set eep to enq plus ei multiplied by 48
+            If result of mem read u64 with (eep plus 40) is 1
+                Set wltop to result of js gc mark val with (vm, result of mem read u64 with (eep plus 16), wlbase, wltop, wlcap)
+                Set wltop to result of js gc mark val with (vm, result of mem read u64 with (eep plus 24), wlbase, wltop, wlcap)
+                Set wltop to result of js gc mark val with (vm, result of mem read u64 with (eep plus 32), wlbase, wltop, wlcap)
+            End if
+            Set ei to ei plus 1
+        End while
+    End if
     # 2. Mark explicit root stack
     Set rbase to result of mem read u64 with (vm plus 176)
     Set rtop to result of mem read u64 with (vm plus 184)
@@ -669,12 +698,13 @@ Define js str new lit with vm as whole number and txt as text returning whole nu
         End while
         Return result of js str new bytes with (vm, nb, slen)
     End if
-    Set hdl to result of js handle alloc with (vm, 1)
-    If hdl is 0
-        Return result of js val undef
-    End if
     Set dp to result of js data alloc with (vm, slen plus 1)
     If dp is 0
+        Return result of js val undef
+    End if
+    Set hdl to result of js handle alloc with (vm, 1)
+    If hdl is 0
+        Run js data free with vm, dp
         Return result of js val undef
     End if
     Set idx to 0
@@ -1178,7 +1208,9 @@ Define js realm init mem with arena as whole number and asize as whole number an
     Set cur to cur plus 65536
     # Scratch slab (for AST/compiler/GC worklist: 256 KiB if small arena, 1 MiB if >= 8 MiB)
     Set scsz to 262144
-    If avail is at least 8388608
+    If avail is at least 16777216
+        Set scsz to 4194304
+    Otherwise if avail is at least 8388608
         Set scsz to 1048576
     End if
     Run mem write u64 with (base plus 320), cur
@@ -1207,7 +1239,7 @@ Define js realm init mem with arena as whole number and asize as whole number an
         Set efflim to dlim
     End if
     Run mem write u64 with (base plus 24), efflim
-    Run mem write u64 with (base plus 152), 524288
+    Run mem write u64 with (base plus 152), 4194304
     # Step budget, clock, PRNG
     Set effb to budget
     If effb is at most 0

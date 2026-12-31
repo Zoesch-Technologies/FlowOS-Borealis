@@ -745,12 +745,13 @@ Define js bi buf with vm as whole number and nid as whole number and thv as whol
             Run js vm throw msg with vm, 592, "RangeError: Invalid ArrayBuffer length"
             Return result of js val undef
         End if
-        Set abh to result of js handle alloc with (vm, 8)
-        If abh is 0
-            Return result of js val undef
-        End if
         Set bptr to result of js data alloc with (vm, blen plus 8)
         If bptr is 0
+            Return result of js val undef
+        End if
+        Set abh to result of js handle alloc with (vm, 8)
+        If abh is 0
+            Run js data free with vm, bptr
             Return result of js val undef
         End if
         Run js obj put data with vm, abh, bptr
@@ -1469,8 +1470,13 @@ Define js builtins init with vm as whole number
     Set ok to result of js obj put lit with (vm, naux, "NEGATIVE_INFINITY", result of js f64 ninf)
     Set ok to result of js obj put lit with (vm, pnum, "constructor", numctor)
     Set ok to result of js obj put lit with (vm, gobj, "Number", numctor)
-    Set ok to result of js obj put lit with (vm, gobj, "Boolean", result of js func new native with (vm, "Boolean", 257, 1))
+    Set boolctor to result of js func new native with (vm, "Boolean", 257, 1)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (boolctor))) plus 64), (result of js val obj with (pbool))
+    Set ok to result of js obj put lit with (vm, pbool, "constructor", boolctor)
+    Set ok to result of js obj put lit with (vm, gobj, "Boolean", boolctor)
     Set symctor to result of js func new native with (vm, "Symbol", 258, 0)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (symctor))) plus 64), (result of js val obj with (psym))
+    Set ok to result of js obj put lit with (vm, psym, "constructor", symctor)
     Set syaux to result of js ensure aux obj with (vm, result of js val payload with (symctor))
     Set ok to result of js obj put lit with (vm, syaux, "iterator", symit)
     Set ok to result of js obj put lit with (vm, syaux, "toStringTag", symtag)
@@ -1533,6 +1539,7 @@ Define js builtins init with vm as whole number
     Run js def method with vm, pdt, "getMilliseconds", 329, 0
     Run js def method with vm, pdt, "toISOString", 330, 0
     Set dtctor to result of js func new native with (vm, "Date", 310, 1)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (dtctor))) plus 64), (result of js val obj with (pdt))
     Set dtaux to result of js ensure aux obj with (vm, result of js val payload with (dtctor))
     Run js def method with vm, dtaux, "now", 311, 0
     Set ok to result of js obj put lit with (vm, pdt, "constructor", dtctor)
@@ -1555,6 +1562,7 @@ Define js builtins init with vm as whole number
     Run js def method with vm, ppr, "catch", 365, 1
     Run js def method with vm, ppr, "finally", 366, 1
     Set prctor to result of js func new native with (vm, "Promise", 360, 1)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (prctor))) plus 64), (result of js val obj with (ppr))
     Set praux to result of js ensure aux obj with (vm, result of js val payload with (prctor))
     Run js def method with vm, praux, "resolve", 361, 1
     Run js def method with vm, praux, "reject", 362, 1
@@ -1570,12 +1578,18 @@ Define js builtins init with vm as whole number
     Run js def method with vm, pmap, "clear", 385, 0
     Run js def method with vm, pmap, "forEach", 386, 1
     Run js def method with vm, pmap, "entries", 387, 0
-    Set ok to result of js obj put lit with (vm, gobj, "Map", result of js func new native with (vm, "Map", 380, 0))
+    Set mapctor to result of js func new native with (vm, "Map", 380, 0)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (mapctor))) plus 64), (result of js val obj with (pmap))
+    Set ok to result of js obj put lit with (vm, pmap, "constructor", mapctor)
+    Set ok to result of js obj put lit with (vm, gobj, "Map", mapctor)
     Run js def method with vm, pwm, "get", 381, 1
     Run js def method with vm, pwm, "set", 382, 2
     Run js def method with vm, pwm, "has", 383, 1
     Run js def method with vm, pwm, "delete", 384, 1
-    Set ok to result of js obj put lit with (vm, gobj, "WeakMap", result of js func new native with (vm, "WeakMap", 388, 0))
+    Set wmctor to result of js func new native with (vm, "WeakMap", 388, 0)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (wmctor))) plus 64), (result of js val obj with (pwm))
+    Set ok to result of js obj put lit with (vm, pwm, "constructor", wmctor)
+    Set ok to result of js obj put lit with (vm, gobj, "WeakMap", wmctor)
 
     Run js def method with vm, pset, "add", 391, 1
     Run js def method with vm, pset, "has", 392, 1
@@ -1583,11 +1597,17 @@ Define js builtins init with vm as whole number
     Run js def method with vm, pset, "clear", 385, 0
     Run js def method with vm, pset, "forEach", 394, 1
     Run js def method with vm, pset, "values", 395, 0
-    Set ok to result of js obj put lit with (vm, gobj, "Set", result of js func new native with (vm, "Set", 390, 0))
+    Set setctor to result of js func new native with (vm, "Set", 390, 0)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (setctor))) plus 64), (result of js val obj with (pset))
+    Set ok to result of js obj put lit with (vm, pset, "constructor", setctor)
+    Set ok to result of js obj put lit with (vm, gobj, "Set", setctor)
     Run js def method with vm, pws, "add", 391, 1
     Run js def method with vm, pws, "has", 392, 1
     Run js def method with vm, pws, "delete", 393, 1
-    Set ok to result of js obj put lit with (vm, gobj, "WeakSet", result of js func new native with (vm, "WeakSet", 398, 0))
+    Set wsctor to result of js func new native with (vm, "WeakSet", 398, 0)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (wsctor))) plus 64), (result of js val obj with (pws))
+    Set ok to result of js obj put lit with (vm, pws, "constructor", wsctor)
+    Set ok to result of js obj put lit with (vm, gobj, "WeakSet", wsctor)
 
     Set ok to result of js obj put lit with (vm, gobj, "Proxy", result of js func new native with (vm, "Proxy", 420, 2))
     Set robj to result of js obj new with (vm, pobj)
@@ -1604,21 +1624,40 @@ Define js builtins init with vm as whole number
     # 12. ArrayBuffer, TypedArrays, DataView
     Run js def method with vm, pab, "slice", 442, 2
     Set abctor to result of js func new native with (vm, "ArrayBuffer", 440, 1)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (abctor))) plus 64), (result of js val obj with (pab))
     Set abaux to result of js ensure aux obj with (vm, result of js val payload with (abctor))
     Run js def method with vm, abaux, "isView", 441, 1
     Set ok to result of js obj put lit with (vm, pab, "constructor", abctor)
     Set ok to result of js obj put lit with (vm, gobj, "ArrayBuffer", abctor)
     Run js def method with vm, pta, "subarray", 452, 2
     Run js def method with vm, pta, "set", 453, 2
-    Set ok to result of js obj put lit with (vm, gobj, "Int8Array", result of js func new native with (vm, "Int8Array", 443, 1))
-    Set ok to result of js obj put lit with (vm, gobj, "Uint8Array", result of js func new native with (vm, "Uint8Array", 444, 1))
-    Set ok to result of js obj put lit with (vm, gobj, "Uint8ClampedArray", result of js func new native with (vm, "Uint8ClampedArray", 445, 1))
-    Set ok to result of js obj put lit with (vm, gobj, "Int16Array", result of js func new native with (vm, "Int16Array", 446, 1))
-    Set ok to result of js obj put lit with (vm, gobj, "Uint16Array", result of js func new native with (vm, "Uint16Array", 447, 1))
-    Set ok to result of js obj put lit with (vm, gobj, "Int32Array", result of js func new native with (vm, "Int32Array", 448, 1))
-    Set ok to result of js obj put lit with (vm, gobj, "Uint32Array", result of js func new native with (vm, "Uint32Array", 449, 1))
-    Set ok to result of js obj put lit with (vm, gobj, "Float32Array", result of js func new native with (vm, "Float32Array", 450, 1))
-    Set ok to result of js obj put lit with (vm, gobj, "Float64Array", result of js func new native with (vm, "Float64Array", 451, 1))
+    Set ta443c to result of js func new native with (vm, "Int8Array", 443, 1)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (ta443c))) plus 64), (result of js val obj with (pta))
+    Set ok to result of js obj put lit with (vm, gobj, "Int8Array", ta443c)
+    Set ta444c to result of js func new native with (vm, "Uint8Array", 444, 1)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (ta444c))) plus 64), (result of js val obj with (pta))
+    Set ok to result of js obj put lit with (vm, gobj, "Uint8Array", ta444c)
+    Set ta445c to result of js func new native with (vm, "Uint8ClampedArray", 445, 1)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (ta445c))) plus 64), (result of js val obj with (pta))
+    Set ok to result of js obj put lit with (vm, gobj, "Uint8ClampedArray", ta445c)
+    Set ta446c to result of js func new native with (vm, "Int16Array", 446, 1)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (ta446c))) plus 64), (result of js val obj with (pta))
+    Set ok to result of js obj put lit with (vm, gobj, "Int16Array", ta446c)
+    Set ta447c to result of js func new native with (vm, "Uint16Array", 447, 1)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (ta447c))) plus 64), (result of js val obj with (pta))
+    Set ok to result of js obj put lit with (vm, gobj, "Uint16Array", ta447c)
+    Set ta448c to result of js func new native with (vm, "Int32Array", 448, 1)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (ta448c))) plus 64), (result of js val obj with (pta))
+    Set ok to result of js obj put lit with (vm, gobj, "Int32Array", ta448c)
+    Set ta449c to result of js func new native with (vm, "Uint32Array", 449, 1)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (ta449c))) plus 64), (result of js val obj with (pta))
+    Set ok to result of js obj put lit with (vm, gobj, "Uint32Array", ta449c)
+    Set ta450c to result of js func new native with (vm, "Float32Array", 450, 1)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (ta450c))) plus 64), (result of js val obj with (pta))
+    Set ok to result of js obj put lit with (vm, gobj, "Float32Array", ta450c)
+    Set ta451c to result of js func new native with (vm, "Float64Array", 451, 1)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (ta451c))) plus 64), (result of js val obj with (pta))
+    Set ok to result of js obj put lit with (vm, gobj, "Float64Array", ta451c)
     Run js def method with vm, pdv, "getInt8", 455, 1
     Run js def method with vm, pdv, "getUint8", 456, 1
     Run js def method with vm, pdv, "getInt16", 457, 2
@@ -1635,7 +1674,10 @@ Define js builtins init with vm as whole number
     Run js def method with vm, pdv, "setUint32", 468, 3
     Run js def method with vm, pdv, "setFloat32", 469, 3
     Run js def method with vm, pdv, "setFloat64", 470, 3
-    Set ok to result of js obj put lit with (vm, gobj, "DataView", result of js func new native with (vm, "DataView", 454, 1))
+    Set dvctor to result of js func new native with (vm, "DataView", 454, 1)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (dvctor))) plus 64), (result of js val obj with (pdv))
+    Set ok to result of js obj put lit with (vm, pdv, "constructor", dvctor)
+    Set ok to result of js obj put lit with (vm, gobj, "DataView", dvctor)
 
     # 13. Generator, Error hierarchy, Globals
     Run js def method with vm, pgen, "next", 480, 1

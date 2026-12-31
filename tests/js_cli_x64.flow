@@ -21,7 +21,7 @@ End definition
 
 Set b to result of bss addr
 Set arena to result of mem read u64 with (b minus 1069056)
-Set sbuf to arena plus 65536
+Set sbuf to arena plus 8388608
 Set slen to 0
 Ask "" and save the answer as nstr
 Set nlines to 0
@@ -37,18 +37,27 @@ Set li to 0
 While li is below nlines
     Ask "" and save the answer as line
     Set ll to length of line
-    Set ci to 0
-    While ci is below ll
-        Run mem write u8 with (sbuf plus slen), (byte (ci plus 1) of line)
+    If ll is greater than 0 and (byte 1 of line) is 1
+        Set ci to 1
+        While ci is below ll
+            Run mem write u8 with (sbuf plus slen), (byte (ci plus 1) of line)
+            Set slen to slen plus 1
+            Set ci to ci plus 1
+        End while
+    Otherwise
+        Set ci to 0
+        While ci is below ll
+            Run mem write u8 with (sbuf plus slen), (byte (ci plus 1) of line)
+            Set slen to slen plus 1
+            Set ci to ci plus 1
+        End while
+        Run mem write u8 with (sbuf plus slen), 10
         Set slen to slen plus 1
-        Set ci to ci plus 1
-    End while
-    Run mem write u8 with (sbuf plus slen), 10
-    Set slen to slen plus 1
+    End if
     Set li to li plus 1
 End while
 
-Set vm to result of js realm create with (arena plus 2097152, 33554432, 16777216, 4000000)
+Set vm to result of js realm create with (arena plus 10485760, 33554432, 16777216, 4000000)
 Set rv to result of js realm eval with (vm, sbuf, slen)
 Set ec to result of js realm err code with (vm)
 Display "JS_EC"
@@ -72,6 +81,11 @@ Otherwise if ec is 2
     Run js cli emit chs with (result of js obj data with (vm, sh)), (result of js obj len with (vm, sh))
     Display "JS_ERR_END"
 Otherwise
+    Set lxptr to result of mem read u64 with (vm plus 320)
+    Display "JS_ERR_POS"
+    Display (result of mem read u64 with (lxptr plus 48))
+    Display "JS_ERR_TOK"
+    Display (result of mem read u64 with (lxptr plus 40))
     Set mp to result of js realm err msg with (vm)
     Set ml to 0
     While ml is below 120 and result of mem read u8 with (mp plus ml) is not 0

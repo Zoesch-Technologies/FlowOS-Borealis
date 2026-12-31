@@ -2296,7 +2296,7 @@ End definition
 Define js vm eval buf with vm as whole number and sptr as whole number and slen as whole number returning whole number
     Run mem write u64 with (vm plus 56), 0
     Run mem write u64 with (vm plus 64), (result of js val undef)
-    Run mem write u64 with (vm plus 376), 0
+    Run mem write u64 with (vm plus 48), (result of mem read u64 with (vm plus 40))
     Set ast to result of js parse prog with (vm, sptr, slen)
     If ast is 0
         Return result of js val undef

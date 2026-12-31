@@ -21,8 +21,13 @@ def decode_sec(out: str, b: str, e: str) -> str:
     return bytes(bs).decode("utf-8", errors="replace")
 
 def run_js(code: str, timeout: float = 10.0) -> dict:
-    lines = code.splitlines()
-    payload = f"{len(lines)}\n" + "\n".join(lines) + "\n"
+    chunks = []
+    for ln in code.splitlines():
+        while len(ln) > 2000:
+            chunks.append("\x01" + ln[:2000])
+            ln = ln[2000:]
+        chunks.append(ln)
+    payload = f"{len(chunks)}\n" + "\n".join(chunks) + "\n"
     t0 = time.perf_counter()
     try:
         p = subprocess.run([str(CLI)], input=payload.encode("utf-8", errors="replace"), stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
