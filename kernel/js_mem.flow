@@ -949,6 +949,25 @@ Define js f64 log fn with fval as whole number returning whole number
     Return result of js f64 sum with (lnm, result of js f64 mul with (result of js f64 cvt i64 with (e), result of js f64 ln2))
 End definition
 
+Define js f64 chk odd int with fval as whole number returning whole number
+    If result of js f64 chk nan with (fval) is 1 or result of js f64 chk inf with (fval) is 1
+        Return 0
+    End if
+    Set tf to result of js f64 trunc with (fval)
+    If result of js f64 cmp with (fval, tf) is not 0
+        Return 0
+    End if
+    # If |fval| >= 2^53, all IEEE-754 integers are even
+    If result of js f64 exp with (fval) is at least 1076
+        Return 0
+    End if
+    Set iv to result of js f64 out i64 with (fval)
+    If result of band with (iv, 1) is 1
+        Return 1
+    End if
+    Return 0
+End definition
+
 Define js f64 pow fn with bx as whole number and ey as whole number returning whole number
     If result of js f64 chk nan with (ey) is 1
         Return result of js f64 nan
@@ -959,8 +978,56 @@ Define js f64 pow fn with bx as whole number and ey as whole number returning wh
     If result of js f64 chk nan with (bx) is 1
         Return result of js f64 nan
     End if
-    # Fast integer exponent path
+    Set eypos to 1
+    If result of js f64 sign with (ey) is 1
+        Set eypos to 0
+    End if
+    Set bxneg to result of js f64 sign with (bx)
+    Set isodd to result of js f64 chk odd int with (ey)
+    # 1. exp is +/-Infinity
+    If result of js f64 chk inf with (ey) is 1
+        Set abx to result of js f64 abs with (bx)
+        Set c1 to result of js f64 cmp with (abx, result of js f64 unit)
+        If c1 is 0
+            Return result of js f64 nan
+        End if
+        If (c1 is 1 and eypos is 1) or (c1 is (0 minus 1) and eypos is 0)
+            Return result of js f64 pinf
+        End if
+        Return 0
+    End if
+    # 2. base is +/-Infinity
+    If result of js f64 chk inf with (bx) is 1
+        If eypos is 1
+            If bxneg is 1 and isodd is 1
+                Return result of js f64 ninf
+            End if
+            Return result of js f64 pinf
+        End if
+        If bxneg is 1 and isodd is 1
+            Return result of js f64 nzro
+        End if
+        Return 0
+    End if
+    # 3. base is +/-0
+    If result of js f64 chk zro with (bx) is 1
+        If eypos is 1
+            If bxneg is 1 and isodd is 1
+                Return result of js f64 nzro
+            End if
+            Return 0
+        End if
+        If bxneg is 1 and isodd is 1
+            Return result of js f64 ninf
+        End if
+        Return result of js f64 pinf
+    End if
+    # 4. negative finite base with non-integer exponent -> NaN
     Set ty to result of js f64 trunc with (ey)
+    If bxneg is 1 and result of js f64 cmp with (ey, ty) is not 0
+        Return result of js f64 nan
+    End if
+    # 5. Fast integer exponent path
     If result of js f64 cmp with (ey, ty) is 0
         Set yi to result of js f64 out i64 with (ey)
         If yi is at least 0 minus 1024 and yi is at most 1024
@@ -985,16 +1052,15 @@ Define js f64 pow fn with bx as whole number and ey as whole number returning wh
             Return res
         End if
     End if
-    If result of js f64 sign with (bx) is 1
-        Return result of js f64 nan
+    # 6. General finite path: exp(ey * ln(|bx|)), negate if bx < 0 and ey is odd int
+    Set abx to result of js f64 abs with (bx)
+    Set lnb to result of js f64 log fn with (abx)
+    Set prd to result of js f64 mul with (ey, lnb)
+    Set res to result of js f64 exp fn with (prd)
+    If bxneg is 1 and isodd is 1
+        Return result of js f64 neg with (res)
     End if
-    If result of js f64 chk zro with (bx) is 1
-        If result of js f64 sign with (ey) is 1
-            Return result of js f64 pinf
-        End if
-        Return 0
-    End if
-    Return result of js f64 exp fn with (result of js f64 mul with (ey, result of js f64 log fn with (bx)))
+    Return res
 End definition
 
 Define js f64 sin fn with fval as whole number returning whole number

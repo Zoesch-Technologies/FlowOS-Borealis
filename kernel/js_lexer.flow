@@ -318,21 +318,33 @@ Define js lx read escape with lx as whole number and obuf as whole number and op
                 Return opos
             End if
         End if
+        Run mem write u64 with (lx plus 88), 1
+        Run mem write u64 with (lx plus 24), p
+        Return opos
     Otherwise if ch is 117
         If p is below slen and result of mem read u8 with (sptr plus p) is 123
             Set p to p plus 1
             Set cp to 0
+            Set hd to 0
+            Set badu to 0
             While p is below slen and result of mem read u8 with (sptr plus p) is not 125
                 Set hv to result of js lx hex val with (result of mem read u8 with (sptr plus p))
                 If hv is below 0
+                    Set badu to 1
                     Break
                 End if
-                Set cp to cp multiplied by 16 plus hv
+                If cp is at most 1114111
+                    Set cp to cp multiplied by 16 plus hv
+                End if
+                Set hd to hd plus 1
                 Set p to p plus 1
             End while
-            If p is below slen and result of mem read u8 with (sptr plus p) is 125
-                Set p to p plus 1
+            If badu is 1 or hd is 0 or p is at least slen or result of mem read u8 with (sptr plus p) is not 125 or cp is greater than 1114111
+                Run mem write u64 with (lx plus 88), 1
+                Run mem write u64 with (lx plus 24), p
+                Return opos
             End if
+            Set p to p plus 1
             Run mem write u64 with (lx plus 24), p
             If opos plus 4 is at most ocap
                 Return result of js lx utf8 emit with (obuf, opos, cp)
@@ -344,7 +356,7 @@ Define js lx read escape with lx as whole number and obuf as whole number and op
             Set h3 to result of js lx hex val with (result of mem read u8 with (sptr plus p plus 2))
             Set h4 to result of js lx hex val with (result of mem read u8 with (sptr plus p plus 3))
             If h1 is at least 0 and h2 is at least 0 and h3 is at least 0 and h4 is at least 0
-                Set cp to ((h1 multiplied by 16 plus h2) multiplied by 16 plus h3) multiplied by 16 plus h4
+                Set cp to h1 multiplied by 4096 plus h2 multiplied by 256 plus h3 multiplied by 16 plus h4
                 Set p to p plus 4
                 Run mem write u64 with (lx plus 24), p
                 If opos plus 4 is at most ocap
@@ -353,6 +365,9 @@ Define js lx read escape with lx as whole number and obuf as whole number and op
                 Return opos
             End if
         End if
+        Run mem write u64 with (lx plus 88), 1
+        Run mem write u64 with (lx plus 24), p
+        Return opos
     End if
     Run mem write u64 with (lx plus 24), p
     If opos is below ocap

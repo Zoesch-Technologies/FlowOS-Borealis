@@ -1195,6 +1195,12 @@ Define js ps parse bin with ps as whole number and minp as whole number returnin
         If pr is below minp or pr is 0
             Break
         End if
+        If tk is 89 and lhs is not 0 and result of mem read u64 with (lhs) is 8
+            Set uo to result of mem read u64 with (lhs plus 8)
+            If uo is not 90 and uo is not 91
+                Run js ps fail with ps, "SyntaxError: Unary operator used immediately before exponentiation expression"
+            End if
+        End if
         Set t to result of js ps adv with (ps)
         Set nextp to pr plus 1
         If tk is 89
