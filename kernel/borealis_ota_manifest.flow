@@ -15,11 +15,11 @@ Define ota kbuf max returning whole number
 End definition
 
 Define ota current ver returning whole number
-    Return 2026123101
+    Return 2026123102
 End definition
 
 Define ota current label returning text
-    Return "borealis-full-20261231-ota"
+    Return "borealis-full-20261231-ota-key2"
 End definition
 
 Define ota host name returning text
@@ -32,70 +32,70 @@ End definition
 
 Define ota pubkey fill with dst as whole number
     Run mem write u8 with (dst plus 0), 4
-    Run mem write u8 with (dst plus 1), 177
-    Run mem write u8 with (dst plus 2), 80
-    Run mem write u8 with (dst plus 3), 10
-    Run mem write u8 with (dst plus 4), 225
-    Run mem write u8 with (dst plus 5), 65
-    Run mem write u8 with (dst plus 6), 163
-    Run mem write u8 with (dst plus 7), 83
-    Run mem write u8 with (dst plus 8), 164
-    Run mem write u8 with (dst plus 9), 100
-    Run mem write u8 with (dst plus 10), 139
-    Run mem write u8 with (dst plus 11), 222
-    Run mem write u8 with (dst plus 12), 94
-    Run mem write u8 with (dst plus 13), 66
-    Run mem write u8 with (dst plus 14), 249
-    Run mem write u8 with (dst plus 15), 248
-    Run mem write u8 with (dst plus 16), 155
-    Run mem write u8 with (dst plus 17), 24
-    Run mem write u8 with (dst plus 18), 159
-    Run mem write u8 with (dst plus 19), 215
-    Run mem write u8 with (dst plus 20), 16
-    Run mem write u8 with (dst plus 21), 84
-    Run mem write u8 with (dst plus 22), 180
-    Run mem write u8 with (dst plus 23), 12
-    Run mem write u8 with (dst plus 24), 146
-    Run mem write u8 with (dst plus 25), 33
-    Run mem write u8 with (dst plus 26), 102
-    Run mem write u8 with (dst plus 27), 187
-    Run mem write u8 with (dst plus 28), 199
-    Run mem write u8 with (dst plus 29), 48
-    Run mem write u8 with (dst plus 30), 235
-    Run mem write u8 with (dst plus 31), 78
-    Run mem write u8 with (dst plus 32), 51
-    Run mem write u8 with (dst plus 33), 65
-    Run mem write u8 with (dst plus 34), 231
-    Run mem write u8 with (dst plus 35), 193
-    Run mem write u8 with (dst plus 36), 236
-    Run mem write u8 with (dst plus 37), 75
-    Run mem write u8 with (dst plus 38), 113
-    Run mem write u8 with (dst plus 39), 189
-    Run mem write u8 with (dst plus 40), 232
-    Run mem write u8 with (dst plus 41), 102
-    Run mem write u8 with (dst plus 42), 73
-    Run mem write u8 with (dst plus 43), 26
-    Run mem write u8 with (dst plus 44), 174
-    Run mem write u8 with (dst plus 45), 21
-    Run mem write u8 with (dst plus 46), 169
-    Run mem write u8 with (dst plus 47), 84
-    Run mem write u8 with (dst plus 48), 2
-    Run mem write u8 with (dst plus 49), 124
-    Run mem write u8 with (dst plus 50), 67
-    Run mem write u8 with (dst plus 51), 60
-    Run mem write u8 with (dst plus 52), 150
-    Run mem write u8 with (dst plus 53), 88
-    Run mem write u8 with (dst plus 54), 31
-    Run mem write u8 with (dst plus 55), 193
-    Run mem write u8 with (dst plus 56), 205
-    Run mem write u8 with (dst plus 57), 195
-    Run mem write u8 with (dst plus 58), 33
-    Run mem write u8 with (dst plus 59), 229
-    Run mem write u8 with (dst plus 60), 176
-    Run mem write u8 with (dst plus 61), 4
-    Run mem write u8 with (dst plus 62), 24
-    Run mem write u8 with (dst plus 63), 119
-    Run mem write u8 with (dst plus 64), 37
+    Run mem write u8 with (dst plus 1), 18
+    Run mem write u8 with (dst plus 2), 24
+    Run mem write u8 with (dst plus 3), 148
+    Run mem write u8 with (dst plus 4), 74
+    Run mem write u8 with (dst plus 5), 14
+    Run mem write u8 with (dst plus 6), 191
+    Run mem write u8 with (dst plus 7), 30
+    Run mem write u8 with (dst plus 8), 42
+    Run mem write u8 with (dst plus 9), 119
+    Run mem write u8 with (dst plus 10), 183
+    Run mem write u8 with (dst plus 11), 20
+    Run mem write u8 with (dst plus 12), 64
+    Run mem write u8 with (dst plus 13), 82
+    Run mem write u8 with (dst plus 14), 49
+    Run mem write u8 with (dst plus 15), 149
+    Run mem write u8 with (dst plus 16), 175
+    Run mem write u8 with (dst plus 17), 60
+    Run mem write u8 with (dst plus 18), 19
+    Run mem write u8 with (dst plus 19), 171
+    Run mem write u8 with (dst plus 20), 60
+    Run mem write u8 with (dst plus 21), 64
+    Run mem write u8 with (dst plus 22), 94
+    Run mem write u8 with (dst plus 23), 241
+    Run mem write u8 with (dst plus 24), 105
+    Run mem write u8 with (dst plus 25), 4
+    Run mem write u8 with (dst plus 26), 67
+    Run mem write u8 with (dst plus 27), 151
+    Run mem write u8 with (dst plus 28), 15
+    Run mem write u8 with (dst plus 29), 187
+    Run mem write u8 with (dst plus 30), 34
+    Run mem write u8 with (dst plus 31), 193
+    Run mem write u8 with (dst plus 32), 105
+    Run mem write u8 with (dst plus 33), 153
+    Run mem write u8 with (dst plus 34), 223
+    Run mem write u8 with (dst plus 35), 128
+    Run mem write u8 with (dst plus 36), 249
+    Run mem write u8 with (dst plus 37), 209
+    Run mem write u8 with (dst plus 38), 178
+    Run mem write u8 with (dst plus 39), 124
+    Run mem write u8 with (dst plus 40), 190
+    Run mem write u8 with (dst plus 41), 236
+    Run mem write u8 with (dst plus 42), 231
+    Run mem write u8 with (dst plus 43), 154
+    Run mem write u8 with (dst plus 44), 206
+    Run mem write u8 with (dst plus 45), 14
+    Run mem write u8 with (dst plus 46), 181
+    Run mem write u8 with (dst plus 47), 203
+    Run mem write u8 with (dst plus 48), 30
+    Run mem write u8 with (dst plus 49), 15
+    Run mem write u8 with (dst plus 50), 116
+    Run mem write u8 with (dst plus 51), 84
+    Run mem write u8 with (dst plus 52), 139
+    Run mem write u8 with (dst plus 53), 28
+    Run mem write u8 with (dst plus 54), 163
+    Run mem write u8 with (dst plus 55), 114
+    Run mem write u8 with (dst plus 56), 33
+    Run mem write u8 with (dst plus 57), 28
+    Run mem write u8 with (dst plus 58), 211
+    Run mem write u8 with (dst plus 59), 223
+    Run mem write u8 with (dst plus 60), 101
+    Run mem write u8 with (dst plus 61), 130
+    Run mem write u8 with (dst plus 62), 190
+    Run mem write u8 with (dst plus 63), 252
+    Run mem write u8 with (dst plus 64), 231
 End definition
 
 Define ota mem clr with ptr as whole number and cnt as whole number

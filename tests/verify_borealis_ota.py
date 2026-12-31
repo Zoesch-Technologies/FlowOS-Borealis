@@ -17,6 +17,7 @@ import hashlib
 import http.server
 import json
 import os
+import re
 import shutil
 import socketserver
 import struct
@@ -238,25 +239,29 @@ def main_with_fixture(key_path: Path, pubkey: bytes) -> int:
     kernel_test_img = build(WORK, test_program(), usb_model=True, ota_fixture_pubkey=pubkey, ota_mbox_model=True)
     check(kernel_test_img.is_file(), "Compiled AArch64 OTA test kernel")
 
+    match = re.search(r"Define ota current ver returning whole number\s+Return (\d+)", (ROOT / "kernel/borealis_ota_manifest.flow").read_text())
+    if not match:
+        raise ValueError("Cannot determine embedded OTA version")
+    current = int(match.group(1))
     # Prepare synthetic 65536-byte test kernels
     k_v2 = b"FLOWOS_KERNEL_V2_" + bytes((i * 31 + 7) & 0xFF for i in range(65536 - 17))
     k_v3 = b"FLOWOS_KERNEL_V3_" + bytes((i * 53 + 11) & 0xFF for i in range(65536 - 17))
 
-    m_v2 = build_signed_manifest(k_v2, 2026123102, "borealis-full-20261231-ota-v2", "Second release", KEY_PATH)
+    m_v2 = build_signed_manifest(k_v2, (current + 1), "borealis-full-20261231-ota-v2", "Second release", KEY_PATH)
     m_v2_bytes = json.dumps(m_v2).encode()
 
     # 1. Valid manifest (v2 > v1)
     r = run(kernel_test_img, WORK, mode=1, first=m_v2_bytes)
     code, ver = parse_result(r.log)
-    check(code == 1 and ver == 2026123102, "Valid ECDSA P-256 signed manifest accepted", f"got {code}, {ver}")
+    check(code == 1 and ver == (current + 1), "Valid ECDSA P-256 signed manifest accepted", f"got {code}, {ver}")
 
-    # 2. Up-to-date manifest (v == current 2026123101)
-    m_same = build_signed_manifest(k_v2, 2026123101, "borealis-full-20261231-ota", "Same version", KEY_PATH)
+    # 2. Up-to-date manifest (v == current current)
+    m_same = build_signed_manifest(k_v2, current, "borealis-full-20261231-ota", "Same version", KEY_PATH)
     code, _ = parse_result(run(kernel_test_img, WORK, mode=1, first=json.dumps(m_same).encode()).log)
     check(code == 2, "Current version manifest reports up to date", f"got {code}")
 
     # 3. Downgrade refusal (v < current, validly signed!)
-    m_old = build_signed_manifest(k_v2, 2026123100, "borealis-full-20261230-old", "Older release", KEY_PATH)
+    m_old = build_signed_manifest(k_v2, (current - 1), "borealis-full-20261230-old", "Older release", KEY_PATH)
     code, _ = parse_result(run(kernel_test_img, WORK, mode=1, first=json.dumps(m_old).encode()).log)
     check(code == -4, "Signed downgrade manifest refused", f"got {code}")
 
@@ -266,7 +271,7 @@ def main_with_fixture(key_path: Path, pubkey: bytes) -> int:
     check(code == -3, "Tampered manifest notes rejected by ECDSA", f"got {code}")
 
     # 5. Tampered version -> bad signature (-3)
-    m_t2 = dict(m_v2); m_t2["version"] = 2026123199
+    m_t2 = dict(m_v2); m_t2["version"] = (current + 98)
     code, _ = parse_result(run(kernel_test_img, WORK, mode=1, first=json.dumps(m_t2).encode()).log)
     check(code == -3, "Tampered manifest version rejected by ECDSA", f"got {code}")
 
@@ -279,7 +284,7 @@ def main_with_fixture(key_path: Path, pubkey: bytes) -> int:
     wrong_key = WORK / "wrong_key.pem"
     wpriv = ec.generate_private_key(ec.SECP256R1())
     wrong_key.write_bytes(wpriv.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
-    m_wrong = build_signed_manifest(k_v2, 2026123102, "wrong-key", "Wrong key", wrong_key)
+    m_wrong = build_signed_manifest(k_v2, (current + 1), "wrong-key", "Wrong key", wrong_key)
     wrong_key.unlink()
     code, _ = parse_result(run(kernel_test_img, WORK, mode=1, first=json.dumps(m_wrong).encode()).log)
     check(code == -3, "Manifest signed with wrong ECDSA key rejected", f"got {code}")
@@ -341,16 +346,16 @@ def main_with_fixture(key_path: Path, pubkey: bytes) -> int:
     ok, errc = parse_result(r_mismatch.log)
     check(ok == 0 and errc == 12 and r_mismatch.disk == d_mismatch, "Config/state mismatch refuses install without disk writes")
 
-    # 16. Simulated FAILED trial boot (boots old version 2026123101 instead of 2026123102)
-    r_rb = run(kernel_test_img, WORK, mode=5, disk=disk1, option=2026123101)
+    # 16. Simulated FAILED trial boot (boots old version current instead of (current + 1))
+    r_rb = run(kernel_test_img, WORK, mode=5, disk=disk1, option=current)
     rv, act_ts = parse_result(r_rb.log)
     check(rv == 3 and act_ts == 2, "Failed trial boot detected as automatic rollback (state=2, active=A)", f"got rv={rv}, act_ts={act_ts}")
     p1_rb = WORK / "p1_after_rb.fat32"
     extract_p1(r_rb.disk, p1_start, p1_secs, p1_rb)
     check("kernel=kernel8.img" in (mread_p1(p1_rb, "CONFIG.TXT") or b"").decode(), "CONFIG.TXT remains on Slot A after rollback")
 
-    # 17. Simulated SUCCESSFUL trial boot (boots new version 2026123102)
-    r_ok = run(kernel_test_img, WORK, mode=5, disk=disk1, option=2026123102)
+    # 17. Simulated SUCCESSFUL trial boot (boots new version (current + 1))
+    r_ok = run(kernel_test_img, WORK, mode=5, disk=disk1, option=(current + 1))
     rv, act_ts = parse_result(r_ok.log)
     check(rv == 2 and act_ts == 10, "Successful trial boot committed Slot B permanently (active=B, state=0)", f"got rv={rv}, act_ts={act_ts}")
     disk2 = r_ok.disk
@@ -361,7 +366,7 @@ def main_with_fixture(key_path: Path, pubkey: bytes) -> int:
     check("kernel=kern8b.img" in (mread_p1(p1_2, "CONFIG.TXT") or b"").decode(), "CONFIG.TXT permanently updated to kernel=kern8b.img")
 
     # 18. Second OTA update (Slot B -> Slot A) + commit
-    m_v3 = build_signed_manifest(k_v3, 2026123103, "borealis-full-20261231-ota-v3", "Third release", KEY_PATH)
+    m_v3 = build_signed_manifest(k_v3, (current + 2), "borealis-full-20261231-ota-v3", "Third release", KEY_PATH)
     r_inst2 = run(kernel_test_img, WORK, mode=4, disk=disk2, first=json.dumps(m_v3).encode(), second=k_v3)
     ok, errc = parse_result(r_inst2.log)
     check(ok == 1 and errc == 0, "Second OTA update Slot B -> Slot A succeeded", f"got ok={ok}, err={errc}")
@@ -371,7 +376,7 @@ def main_with_fixture(key_path: Path, pubkey: bytes) -> int:
     check(mread_p1(p1_3, "KERN8B.IMG") == k_v2, "Active Slot B KERN8B.IMG untouched during B->A install")
     check("kernel=kern8b.img" in (mread_p1(p1_3, "CONFIG.TXT") or b"").decode(), "CONFIG.TXT stays on Slot B until v3 trial succeeds")
     check("kernel=kernel8.img" in (mread_p1(p1_3, "TRYBOOT.TXT") or b"").decode(), "TRYBOOT.TXT points to Slot A for v3 trial")
-    r_ok2 = run(kernel_test_img, WORK, mode=5, disk=r_inst2.disk, option=2026123103)
+    r_ok2 = run(kernel_test_img, WORK, mode=5, disk=r_inst2.disk, option=(current + 2))
     rv, act_ts = parse_result(r_ok2.log)
     check(rv == 2 and act_ts == 0, "Second trial boot committed Slot A permanently (active=A, state=0)", f"got rv={rv}, act_ts={act_ts}")
 
@@ -408,8 +413,8 @@ def main_with_fixture(key_path: Path, pubkey: bytes) -> int:
     srv_dir = WORK / "http-srv"
     srv_dir.mkdir(parents=True, exist_ok=True)
     (srv_dir / "manifest.json").write_bytes(m_v2_bytes)
-    (srv_dir / "releases" / "2026123102").mkdir(parents=True, exist_ok=True)
-    (srv_dir / "releases" / "2026123102" / "kernel8.img").write_bytes(k_v2)
+    (srv_dir / "releases" / str(current + 1)).mkdir(parents=True, exist_ok=True)
+    (srv_dir / "releases" / str(current + 1) / "kernel8.img").write_bytes(k_v2)
 
     class QuietHandler(http.server.SimpleHTTPRequestHandler):
         def __init__(self, *a, **kw):

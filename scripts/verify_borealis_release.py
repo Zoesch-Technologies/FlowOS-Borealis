@@ -291,7 +291,9 @@ def expected_files(recovery=False):
 def scan_kernel(data, label):
     for marker in FORBIDDEN:
         require(marker not in data, f"{label} contains test-only marker {marker.decode()}")
-    require(b"borealis-full-20261231-ota" in data, f"{label} does not contain the expected release version")
+    source = (ROOT / "kernel/borealis_ota_manifest.flow").read_text()
+    expected = re.search(r'Define ota current label returning text\s+Return "([^"]+)"', source)
+    require(expected and expected.group(1).encode() in data, f"{label} does not contain the expected release version")
 
 
 def verify_source(sources):

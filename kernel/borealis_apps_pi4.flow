@@ -407,7 +407,7 @@ Define bapp settings draw with ctx as whole number and slot as whole number and 
         Run bui comp card with ctx, px, (y plus 72), pw, 188, "FlowOS 2 Borealis", cx0, cy0, cx1, cy1
         Set abr to result of bui comp min2 with ((px plus pw minus 18), cx1)
         Set d2 to result of bui draw str clip with (ctx, (px plus 18), (y plus 124), 1, "Device: Raspberry Pi 4 Model B", (result of bwm col with (0)), cx0, cy0, abr, cy1)
-        Set d3 to result of bui draw str clip with (ctx, (px plus 18), (y plus 164), 1, "Version: borealis-full-20261231-ota", (result of bwm col with (1)), cx0, cy0, abr, cy1)
+        Set d3 to result of bui draw str clip with (ctx, (px plus 18), (y plus 164), 1, (result of ota current label), (result of bwm col with (1)), cx0, cy0, abr, cy1)
         Set d4 to result of bui draw str clip with (ctx, (px plus 18), (y plus 206), 0, "MIT License - Lucas John Zoesch", (result of bwm col with (2)), cx0, cy0, abr, cy1)
     Otherwise if tab is 7
         Run bapp settings storage draw with ctx, px, y, pw, h, cx0, cy0, cx1, cy1
