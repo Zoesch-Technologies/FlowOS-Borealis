@@ -1,0 +1,968 @@
+# ==============================================================================
+# FlowOS 2 Borealis Browser — Tolerant HTML5 + CSS Parser & Image Cache
+#
+# Uses bbro dom base (0x0A160000, 2 MiB) and bbro img base (0x0A360000, 4 MiB).
+#
+# DOM Arena Layout (bbro dom base, 2 MiB):
+#   +0        (512 B)  : DOM header
+#       +0  : node_count (0..2048)
+#       +8  : text_used  (0..524288)
+#       +16 : title_off  (offset in text pool)
+#       +24 : title_len
+#       +32 : bg_color   (24-bit RGB or -1 for theme default)
+#       +40 : fg_color   (24-bit RGB or -1 for theme default)
+#       +48 : link_count (0..512)
+#       +56 : img_count  (0..12)
+#       +64 : media_count (count of <video>/<audio> placeholders)
+#       +72 : form_count  (count of <input>/<button> controls, 0..64)
+#       +80 : css_rule_count (0..128)
+#       +88 : base_url_len
+#       +128: base_url[384]
+#   +512      (256 KiB): Nodes table — 2048 nodes * 128 bytes each:
+#       +0  : kind
+#             1=TEXT, 2=H1, 3=H2, 4=H3, 5=P, 6=DIV/BLOCK, 7=LI, 8=A,
+#             9=BR, 10=HR, 11=IMG, 12=VIDEO, 13=AUDIO, 14=INPUT,
+#             15=BUTTON, 16=PRE/CODE, 17=BLOCKQUOTE, 18=TR/TD_SEP
+#       +8  : text_off   (offset in text pool)
+#       +16 : text_len
+#       +24 : href_off   (for A/IMG/VIDEO/FORM action)
+#       +32 : href_len
+#       +40 : fg_col     (-1 = inherit/theme)
+#       +48 : bg_col     (-1 = none)
+#       +56 : flags      (bit0=bold, bit1=italic, bit2=underline, bit3=center,
+#                         bit4=monospace, bit5=hidden, bit6=submit_btn, bit7=list_bullet)
+#       +64 : width_hint (px or 0)
+#       +72 : height_hint (px or 0)
+#       +80 : img_slot   (-1 or 0..11 for decoded inline image)
+#       +88 : form_idx   (-1 or 0..63 for form control state)
+#       +96 : extra_off  (e.g. input name/placeholder in text pool)
+#       +104: extra_len
+#       +112: font_sz    (0=default, 1=small, 2=body, 3=h3, 4=h2, 5=h1)
+#       +120: reserved
+#   +262656   (32 KiB) : CSS rules table — 128 rules * 128 B (+0 tag_hash, +8 fg, +16 bg, +24 flags)
+#   +295424   (64 KiB) : Form inputs state — 64 controls * 1024 B:
+#       +0  : kind (1=text, 2=submit, 3=password)
+#       +8  : val_len
+#       +16 : name_len
+#       +24 : action_len
+#       +32 : name[64]
+#       +96 : action[256]
+#       +352: val[256]
+#       +608: box_x, +616: box_y, +624: box_w, +632: box_h (last rendered screen rect)
+#   +360960   (64 KiB) : Link hitboxes — 512 * 64 B (+0 x, +8 y, +16 w, +24 h, +32 node_idx)
+#   +426496   (512 KiB): Text pool (decoded UTF-8/ASCII text, hrefs, alt text)
+#
+# Decoded Image Cache (bbro img base = 0x0A360000, 4 MiB):
+#   +0        (4096 B) : 12 image slot headers * 64 B (+0 ok, +8 w, +16 h, +24 pix_ptr, +32 url_hash)
+#   +4096     (3.9 MiB): 12 * 320 KiB ARGB32 pixel buffers (up to 320x256 scaled)
+# ==============================================================================
+
+Define bdom hdr returning whole number
+    Return result of bbro dom base
+End definition
+
+Define bdom nodes base returning whole number
+    Return (result of bbro dom base) plus 512
+End definition
+
+Define bdom css base returning whole number
+    Return (result of bbro dom base) plus 262656
+End definition
+
+Define bdom forms base returning whole number
+    Return (result of bbro dom base) plus 295424
+End definition
+
+Define bdom links base returning whole number
+    Return (result of bbro dom base) plus 360960
+End definition
+
+Define bdom str base returning whole number
+    Return (result of bbro dom base) plus 426496
+End definition
+
+Define bdom clear
+    Set h to result of bdom hdr
+    Run bnet clr bytes with h, 512
+    Run mem write u64 with (h plus 32), (0 minus 1)
+    Run mem write u64 with (h plus 40), (0 minus 1)
+    # Clear image cache headers
+    Run bnet clr bytes with (result of bbro img base), 1024
+End definition
+
+Define bdom node ptr with idx as whole number returning whole number
+    Return (result of bdom nodes base) plus (idx times 128)
+End definition
+
+Define bdom form ptr with idx as whole number returning whole number
+    Return (result of bdom forms base) plus (idx times 1024)
+End definition
+
+Define bdom link ptr with idx as whole number returning whole number
+    Return (result of bdom links base) plus (idx times 64)
+End definition
+
+Define bdom img slot ptr with slot as whole number returning whole number
+    Return (result of bbro img base) plus (slot times 64)
+End definition
+
+Define bdom img pix ptr with slot as whole number returning whole number
+    Return (result of bbro img base) plus 4096 plus (slot times 327680)
+End definition
+
+# Append raw byte to text pool (returns 1 if appended)
+Define bdom str put ch with ch as whole number returning whole number
+    Set h to result of bdom hdr
+    Set used to result of mem read u64 with (h plus 8)
+    If used is at least 524000
+        Return 0
+    End if
+    Run mem write u8 with ((result of bdom str base) plus used), ch
+    Run mem write u64 with (h plus 8), (used plus 1)
+    Return 1
+End definition
+
+# Append raw bytes to text pool, returns start offset in text pool
+Define bdom str put raw with src as whole number and slen as whole number returning whole number
+    Set h to result of bdom hdr
+    Set start to result of mem read u64 with (h plus 8)
+    Set i to 0
+    While i is below slen
+        If (result of bdom str put ch with ((result of mem read u8 with (src plus i)))) is 0
+            Break
+        End if
+        Increase i by 1
+    End while
+    Return start
+End definition
+
+# Append HTML-entity-decoded text to text pool (collapses whitespace if collapse=1).
+# Returns decoded byte length; start offset is read before calling via bdom hdr+8.
+Define bdom str put decoded with src as whole number and slen as whole number and collapse as whole number returning whole number
+    Set h to result of bdom hdr
+    Set start to result of mem read u64 with (h plus 8)
+    Set i to 0
+    Set prevsp to 0
+    While i is below slen
+        Set c to result of mem read u8 with (src plus i)
+        # HTML entity decode: &...;
+        If c is 38
+            Set semi to 0 minus 1
+            Set k to 1
+            While k is below 10 and (i plus k) is below slen
+                Set ec to result of mem read u8 with (src plus i plus k)
+                If ec is 59
+                    Set semi to i plus k
+                    Break
+                End if
+                If ec is 32 or ec is 60 or ec is 38
+                    Break
+                End if
+                Increase k by 1
+            End while
+            If semi is greater than i
+                Set ep to src plus i plus 1
+                Set elen to semi minus i minus 1
+                Set rep to 0
+                If (result of bnet eq ci lit with (ep, elen, "amp")) is 1
+                    Set rep to 38
+                Otherwise if (result of bnet eq ci lit with (ep, elen, "lt")) is 1
+                    Set rep to 60
+                Otherwise if (result of bnet eq ci lit with (ep, elen, "gt")) is 1
+                    Set rep to 62
+                Otherwise if (result of bnet eq ci lit with (ep, elen, "quot")) is 1
+                    Set rep to 34
+                Otherwise if (result of bnet eq ci lit with (ep, elen, "apos")) is 1
+                    Set rep to 39
+                Otherwise if (result of bnet eq ci lit with (ep, elen, "nbsp")) is 1
+                    Set rep to 32
+                Otherwise if (result of bnet eq ci lit with (ep, elen, "mdash")) is 1 or (result of bnet eq ci lit with (ep, elen, "ndash")) is 1
+                    Set rep to 45
+                Otherwise if (result of bnet eq ci lit with (ep, elen, "rsquo")) is 1 or (result of bnet eq ci lit with (ep, elen, "lsquo")) is 1
+                    Set rep to 39
+                Otherwise if (result of bnet eq ci lit with (ep, elen, "rdquo")) is 1 or (result of bnet eq ci lit with (ep, elen, "ldquo")) is 1
+                    Set rep to 34
+                Otherwise if (result of bnet eq ci lit with (ep, elen, "middot")) is 1 or (result of bnet eq ci lit with (ep, elen, "bull")) is 1
+                    Set rep to 42
+                Otherwise if (result of bnet eq ci lit with (ep, elen, "copy")) is 1
+                    Set rep to 99
+                Otherwise if elen is at least 2 and (result of mem read u8 with (ep)) is 35
+                    # Numeric entity &#NNN; or &#xHH;
+                    Set code to 0
+                    If (result of mem read u8 with (ep plus 1)) is 120 or (result of mem read u8 with (ep plus 1)) is 88
+                        Set hx to 2
+                        While hx is below elen
+                            Set hv to result of btls hex val with ((result of mem read u8 with (ep plus hx)))
+                            If hv is below 0
+                                Break
+                            End if
+                            Set code to (code times 16) plus hv
+                            Increase hx by 1
+                        End while
+                    Otherwise
+                        Set code to result of btls parse dec with ((ep plus 1), (ep plus elen))
+                    End if
+                    If code is at least 32 and code is at most 126
+                        Set rep to code
+                    Otherwise if code is 160
+                        Set rep to 32
+                    Otherwise if code is 8211 or code is 8212
+                        Set rep to 45
+                    Otherwise if code is 8216 or code is 8217
+                        Set rep to 39
+                    Otherwise if code is 8220 or code is 8221
+                        Set rep to 34
+                    Otherwise
+                        Set rep to 32
+                    End if
+                End if
+                If rep is greater than 0
+                    If collapse is 1 and rep is 32
+                        If prevsp is 0
+                            Set igc to result of bdom str put ch with (32)
+                            Set prevsp to 1
+                        End if
+                    Otherwise
+                        Set igc to result of bdom str put ch with (rep)
+                        Set prevsp to 0
+                    End if
+                    Set i to semi plus 1
+                    Continue
+                End if
+            End if
+        End if
+
+        # UTF-8 common punctuation transliteration (em-dash, curly quotes, bullets)
+        If c is 226 and (i plus 2) is below slen
+            Set b1 to result of mem read u8 with (src plus i plus 1)
+            Set b2 to result of mem read u8 with (src plus i plus 2)
+            Set rep2 to 32
+            If b1 is 128
+                If b2 is 147 or b2 is 148
+                    Set rep2 to 45
+                Otherwise if b2 is 152 or b2 is 153
+                    Set rep2 to 39
+                Otherwise if b2 is 156 or b2 is 157
+                    Set rep2 to 34
+                Otherwise if b2 is 162
+                    Set rep2 to 42
+                End if
+            End if
+            Set igc to result of bdom str put ch with (rep2)
+            Set prevsp to 0
+            Increase i by 3
+            Continue
+        End if
+        If c is 194 and (i plus 1) is below slen
+            Set nb to result of mem read u8 with (src plus i plus 1)
+            If nb is 160
+                If prevsp is 0
+                    Set igc to result of bdom str put ch with (32)
+                    Set prevsp to 1
+                End if
+            Otherwise
+                Set igc to result of bdom str put ch with (32)
+            End if
+            Increase i by 2
+            Continue
+        End if
+        # Skip other multi-byte UTF-8 safely
+        If c is at least 128
+            Increase i by 1
+            Continue
+        End if
+
+        If collapse is 1
+            If c is 32 or c is 9 or c is 10 or c is 13
+                If prevsp is 0
+                    Set igc to result of bdom str put ch with (32)
+                    Set prevsp to 1
+                End if
+            Otherwise if c is at least 32 and c is at most 126
+                Set igc to result of bdom str put ch with (c)
+                Set prevsp to 0
+            End if
+        Otherwise
+            If c is 10 or (c is at least 32 and c is at most 126)
+                Set igc to result of bdom str put ch with (c)
+            Otherwise if c is 9
+                Set igc to result of bdom str put ch with (32)
+            End if
+        End if
+        Increase i by 1
+    End while
+    Return (result of mem read u64 with (h plus 8)) minus start
+End definition
+
+# Allocate a DOM node (returns index 0..2047, or -1 if full)
+Define bdom alloc node with kind as whole number returning whole number
+    Set h to result of bdom hdr
+    Set cnt to result of mem read u64 with (h plus 0)
+    If cnt is at least 2048
+        Return 0 minus 1
+    End if
+    Set np to result of bdom node ptr with (cnt)
+    Run bnet clr bytes with np, 128
+    Run mem write u64 with (np plus 0), kind
+    Run mem write u64 with (np plus 40), (0 minus 1)
+    Run mem write u64 with (np plus 48), (0 minus 1)
+    Run mem write u64 with (np plus 80), (0 minus 1)
+    Run mem write u64 with (np plus 88), (0 minus 1)
+    Run mem write u64 with (h plus 0), (cnt plus 1)
+    Return cnt
+End definition
+
+# Parse CSS color literal (#RGB, #RRGGBB, or named color) -> 24-bit RGB or -1
+Define bdom parse css col with ptr as whole number and n as whole number returning whole number
+    # Trim spaces
+    Set s0 to 0
+    While s0 is below n and (result of mem read u8 with (ptr plus s0)) is 32
+        Increase s0 by 1
+    End while
+    Set s1 to n
+    While s1 is greater than s0 and ((result of mem read u8 with (ptr plus s1 minus 1)) is 32 or (result of mem read u8 with (ptr plus s1 minus 1)) is 59)
+        Decrease s1 by 1
+    End while
+    Set p to ptr plus s0
+    Set m to s1 minus s0
+    If m is at most 0
+        Return 0 minus 1
+    End if
+    If (result of mem read u8 with (p)) is 35
+        If m is 7
+            Set r0 to result of btls hex val with ((result of mem read u8 with (p plus 1)))
+            Set r1 to result of btls hex val with ((result of mem read u8 with (p plus 2)))
+            Set g0 to result of btls hex val with ((result of mem read u8 with (p plus 3)))
+            Set g1 to result of btls hex val with ((result of mem read u8 with (p plus 4)))
+            Set b0 to result of btls hex val with ((result of mem read u8 with (p plus 5)))
+            Set b1 to result of btls hex val with ((result of mem read u8 with (p plus 6)))
+            If r0 is at least 0 and r1 is at least 0 and g0 is at least 0 and g1 is at least 0 and b0 is at least 0 and b1 is at least 0
+                Return ((r0 times 16 plus r1) times 65536) plus ((g0 times 16 plus g1) times 256) plus (b0 times 16 plus b1)
+            End if
+        Otherwise if m is 4
+            Set r0 to result of btls hex val with ((result of mem read u8 with (p plus 1)))
+            Set g0 to result of btls hex val with ((result of mem read u8 with (p plus 2)))
+            Set b0 to result of btls hex val with ((result of mem read u8 with (p plus 3)))
+            If r0 is at least 0 and g0 is at least 0 and b0 is at least 0
+                Return ((r0 times 17) times 65536) plus ((g0 times 17) times 256) plus (b0 times 17)
+            End if
+        End if
+        Return 0 minus 1
+    End if
+    If (result of bnet eq ci lit with (p, m, "white")) is 1
+        Return 16777215
+    Otherwise if (result of bnet eq ci lit with (p, m, "black")) is 1
+        Return 0
+    Otherwise if (result of bnet eq ci lit with (p, m, "red")) is 1
+        Return 14431557
+    Otherwise if (result of bnet eq ci lit with (p, m, "green")) is 1
+        Return 2278750
+    Otherwise if (result of bnet eq ci lit with (p, m, "blue")) is 1
+        Return 3892214
+    Otherwise if (result of bnet eq ci lit with (p, m, "gray")) is 1 or (result of bnet eq ci lit with (p, m, "grey")) is 1
+        Return 8421504
+    Otherwise if (result of bnet eq ci lit with (p, m, "orange")) is 1
+        Return 16093462
+    Otherwise if (result of bnet eq ci lit with (p, m, "yellow")) is 1
+        Return 16435211
+    End if
+    Return 0 minus 1
+End definition
+
+# Extract an HTML attribute value (e.g. href, src, alt, style, type, name, value, placeholder, action, width, height)
+# from tag_attr[0..alen) into out_ptr[0..out_cap). Returns length or -1 if not found.
+Define bdom get attr with aptr as whole number and alen as whole number and aname as text and outp as whole number and ocap as whole number returning whole number
+    Set pos to 0
+    While pos is below alen
+        # Skip whitespace
+        While pos is below alen and ((result of mem read u8 with (aptr plus pos)) is at most 32 or (result of mem read u8 with (aptr plus pos)) is 47)
+            Increase pos by 1
+        End while
+        If pos is at least alen
+            Break
+        End if
+        # Read attr name
+        Set ns to pos
+        While pos is below alen
+            Set ch to result of mem read u8 with (aptr plus pos)
+            If ch is 61 or ch is at most 32 or ch is 47 or ch is 62
+                Break
+            End if
+            Increase pos by 1
+        End while
+        Set nlen to pos minus ns
+        While pos is below alen and (result of mem read u8 with (aptr plus pos)) is at most 32
+            Increase pos by 1
+        End while
+        Set vs to pos
+        Set vlen to 0
+        If pos is below alen and (result of mem read u8 with (aptr plus pos)) is 61
+            Increase pos by 1
+            While pos is below alen and (result of mem read u8 with (aptr plus pos)) is at most 32
+                Increase pos by 1
+            End while
+            If pos is below alen
+                Set q to result of mem read u8 with (aptr plus pos)
+                If q is 34 or q is 39
+                    Increase pos by 1
+                    Set vs to pos
+                    While pos is below alen and (result of mem read u8 with (aptr plus pos)) is not q
+                        Increase pos by 1
+                    End while
+                    Set vlen to pos minus vs
+                    If pos is below alen
+                        Increase pos by 1
+                    End if
+                Otherwise
+                    Set vs to pos
+                    While pos is below alen and (result of mem read u8 with (aptr plus pos)) is greater than 32 and (result of mem read u8 with (aptr plus pos)) is not 62
+                        Increase pos by 1
+                    End while
+                    Set vlen to pos minus vs
+                End if
+            End if
+        End if
+        If (result of bnet eq ci lit with ((aptr plus ns), nlen, aname)) is 1
+            Set take to vlen
+            If take is at least ocap
+                Set take to ocap minus 1
+            End if
+            Run bnet copy bytes with outp, (aptr plus vs), take
+            Run mem write u8 with (outp plus take), 0
+            Return take
+        End if
+    End while
+    Return 0 minus 1
+End definition
+
+# Apply inline style="..." properties onto a DOM node (color, background-color, text-align, display:none)
+Define bdom apply inline style with np as whole number and sp as whole number and slen as whole number
+    Set pos to 0
+    While pos is below slen
+        Set ds to pos
+        While pos is below slen and (result of mem read u8 with (sp plus pos)) is not 59
+            Increase pos by 1
+        End while
+        Set de to pos
+        If pos is below slen
+            Increase pos by 1
+        End if
+        # Find colon inside declaration [ds, de)
+        Set col to ds
+        While col is below de and (result of mem read u8 with (sp plus col)) is not 58
+            Increase col by 1
+        End while
+        If col is below de
+            # Trim property name
+            Set ps to ds
+            While ps is below col and (result of mem read u8 with (sp plus ps)) is at most 32
+                Increase ps by 1
+            End while
+            Set pe to col
+            While pe is greater than ps and (result of mem read u8 with (sp plus pe minus 1)) is at most 32
+                Decrease pe by 1
+            End while
+            Set vp to sp plus col plus 1
+            Set vlen to de minus col minus 1
+            If (result of bnet eq ci lit with ((sp plus ps), (pe minus ps), "color")) is 1
+                Set rgb to result of bdom parse css col with (vp, vlen)
+                If rgb is at least 0
+                    Run mem write u64 with (np plus 40), rgb
+                End if
+            Otherwise if (result of bnet eq ci lit with ((sp plus ps), (pe minus ps), "background-color")) is 1 or (result of bnet eq ci lit with ((sp plus ps), (pe minus ps), "background")) is 1
+                Set rgb2 to result of bdom parse css col with (vp, vlen)
+                If rgb2 is at least 0
+                    Run mem write u64 with (np plus 48), rgb2
+                End if
+            Otherwise if (result of bnet eq ci lit with ((sp plus ps), (pe minus ps), "text-align")) is 1
+                If (result of bnet starts ci lit with (vp, vlen, " center")) is 1 or (result of bnet starts ci lit with (vp, vlen, "center")) is 1
+                    Run mem write u64 with (np plus 56), (result of bor with ((result of mem read u64 with (np plus 56)), 8))
+                End if
+            Otherwise if (result of bnet eq ci lit with ((sp plus ps), (pe minus ps), "display")) is 1
+                If (result of bnet starts ci lit with (vp, vlen, " none")) is 1 or (result of bnet starts ci lit with (vp, vlen, "none")) is 1
+                    Run mem write u64 with (np plus 56), (result of bor with ((result of mem read u64 with (np plus 56)), 32))
+                End if
+            End if
+        End if
+    End while
+End definition
+
+# Decode a raw PNG or JPEG byte buffer into image slot (0..11) using media_png_pi4 / media_jpeg_pi4.
+# Returns slot index (0..11) on success or -1 on failure.
+Define bdom decode img bytes with src as whole number and slen as whole number returning whole number
+    If slen is below 16
+        Return 0 minus 1
+    End if
+    Set h to result of bdom hdr
+    Set slot to result of mem read u64 with (h plus 56)
+    If slot is at least 12
+        Return 0 minus 1
+    End if
+    Set b0 to result of mem read u8 with (src plus 0)
+    Set b1 to result of mem read u8 with (src plus 1)
+    Set pix to result of bdom img pix ptr with (slot)
+    Set work to (result of bbro scratch base) plus 65536
+    Set meta to (result of bbro scratch base) plus 4096
+    Run bnet clr bytes with meta, 64
+    Set ok to 0
+    If b0 is 137 and b1 is 80
+        # PNG (89 50 4E 47)
+        Set ok to result of media png decode with (src, slen, pix, 327680, work, meta)
+    Otherwise if b0 is 255 and b1 is 216
+        # JPEG (FF D8)
+        Set ok to result of media jpeg decode with (src, slen, pix, 327680, work, meta)
+    End if
+    If ok is not 1
+        Return 0 minus 1
+    End if
+    Set iw to result of mem read u64 with (meta plus 0)
+    Set ih to result of mem read u64 with (meta plus 8)
+    If iw is at most 0 or ih is at most 0
+        Return 0 minus 1
+    End if
+    Set sp to result of bdom img slot ptr with (slot)
+    Run mem write u64 with (sp plus 0), 1
+    Run mem write u64 with (sp plus 8), iw
+    Run mem write u64 with (sp plus 16), ih
+    Run mem write u64 with (sp plus 24), pix
+    Run mem write u64 with (h plus 56), (slot plus 1)
+    Return slot
+End definition
+
+# Parse HTML document html[0..hlen) into DOM arena, executing inline <script> blocks via BorealisJS.
+# base_url[0..blen) is used to resolve relative links/images/forms.
+Define bdom parse html with html as whole number and hlen as whole number and base url as whole number and blen as whole number and dojs as whole number
+    Run bdom clear
+    Set h to result of bdom hdr
+    Set btake to blen
+    If btake is greater than 380
+        Set btake to 380
+    End if
+    Run bnet copy bytes with (h plus 128), base url, btake
+    Run mem write u8 with (h plus 128 plus btake), 0
+    Run mem write u64 with (h plus 88), btake
+
+    If dojs is 1
+        Set igvm to result of bbro js reset page
+    End if
+
+    # Parser state
+    Set pos to 0
+    Set in head to 0
+    Set in title to 0
+    Set in script to 0
+    Set in style to 0
+    Set in pre to 0
+    Set ina to 0
+    Set in hidden to 0
+    Set bold d to 0
+    Set ital d to 0
+    Set head lv to 0
+    Set ahref off to 0
+    Set ahref len to 0
+    Set cur act off to 0
+    Set cur act len to 0
+
+    # Temp attr scratch in bbro scratch base + 8192
+    Set abuf to (result of bbro scratch base) plus 8192
+    Set abuf2 to abuf plus 1024
+    Set abuf3 to abuf plus 2048
+
+    While pos is below hlen
+        Set c to result of mem read u8 with (html plus pos)
+        If c is 60
+            # HTML comment <!-- ... -->
+            If pos plus 3 is below hlen and (result of mem read u8 with (html plus pos plus 1)) is 33 and (result of mem read u8 with (html plus pos plus 2)) is 45 and (result of mem read u8 with (html plus pos plus 3)) is 45
+                Increase pos by 4
+                While pos plus 2 is below hlen
+                    If (result of mem read u8 with (html plus pos)) is 45 and (result of mem read u8 with (html plus pos plus 1)) is 45 and (result of mem read u8 with (html plus pos plus 2)) is 62
+                        Increase pos by 3
+                        Break
+                    End if
+                    Increase pos by 1
+                End while
+                Continue
+            End if
+            # Find closing '>'
+            Set ts to pos plus 1
+            Set te to ts
+            Set inq to 0
+            While te is below hlen
+                Set tc to result of mem read u8 with (html plus te)
+                If inq is 0
+                    If tc is 34 or tc is 39
+                        Set inq to tc
+                    Otherwise if tc is 62
+                        Break
+                    End if
+                Otherwise if tc is inq
+                    Set inq to 0
+                End if
+                Increase te by 1
+            End while
+            Set nextpos to te plus 1
+            If nextpos is greater than hlen
+                Set nextpos to hlen
+            End if
+
+            # Parse tag name
+            Set closing to 0
+            Set cur to ts
+            If cur is below te and (result of mem read u8 with (html plus cur)) is 47
+                Set closing to 1
+                Increase cur by 1
+            End if
+            Set nstart to cur
+            While cur is below te
+                Set nc to result of mem read u8 with (html plus cur)
+                If nc is at most 32 or nc is 47 or nc is 62
+                    Break
+                End if
+                Increase cur by 1
+            End while
+            Set tnamep to html plus nstart
+            Set tnamel to cur minus nstart
+            Set attrp to html plus cur
+            Set attrl to te minus cur
+
+            # Handle </script> and </style>
+            If in script is 1
+                If closing is 1 and (result of bnet eq ci lit with (tnamep, tnamel, "script")) is 1
+                    Set in script to 0
+                End if
+                Set pos to nextpos
+                Continue
+            End if
+            If in style is 1
+                If closing is 1 and (result of bnet eq ci lit with (tnamep, tnamel, "style")) is 1
+                    Set in style to 0
+                End if
+                Set pos to nextpos
+                Continue
+            End if
+
+            # Head / Title / Script / Style
+            If (result of bnet eq ci lit with (tnamep, tnamel, "head")) is 1
+                If closing is 0
+                    Set in head to 1
+                Otherwise
+                    Set in head to 0
+                End if
+            Otherwise if (result of bnet eq ci lit with (tnamep, tnamel, "body")) is 1
+                Set in head to 0
+            Otherwise if (result of bnet eq ci lit with (tnamep, tnamel, "title")) is 1
+                If closing is 0
+                    Set in title to 1
+                Otherwise
+                    Set in title to 0
+                End if
+            Otherwise if (result of bnet eq ci lit with (tnamep, tnamel, "script")) is 1
+                If closing is 0
+                    # Find matching </script> and run inline JS via BorealisJS!
+                    Set scstart to nextpos
+                    Set scend to nextpos
+                    While scend plus 8 is below hlen
+                        If (result of mem read u8 with (html plus scend)) is 60 and (result of mem read u8 with (html plus scend plus 1)) is 47
+                            If (result of bnet starts ci lit with ((html plus scend plus 2), (hlen minus scend minus 2), "script")) is 1
+                                Break
+                            End if
+                        End if
+                        Increase scend by 1
+                    End while
+                    If dojs is 1 and scend is greater than scstart
+                        Set srcattr to result of bdom get attr with (attrp, attrl, "src", abuf, 512)
+                        If srcattr is below 0
+                            Set igjs to result of bbro js eval script with ((html plus scstart), (scend minus scstart))
+                        End if
+                    End if
+                    # Advance past </script>
+                    Set pos to scend
+                    While pos is below hlen and (result of mem read u8 with (html plus pos)) is not 62
+                        Increase pos by 1
+                    End while
+                    If pos is below hlen
+                        Increase pos by 1
+                    End if
+                    Continue
+                End if
+            Otherwise if (result of bnet eq ci lit with (tnamep, tnamel, "style")) is 1
+                If closing is 0
+                    Set in style to 1
+                End if
+            Otherwise if (result of bnet eq ci lit with (tnamep, tnamel, "noscript")) is 1 or (result of bnet eq ci lit with (tnamep, tnamel, "svg")) is 1
+                If closing is 0
+                    Increase in hidden by 1
+                Otherwise if in hidden is greater than 0
+                    Decrease in hidden by 1
+                End if
+            Otherwise if in head is 0 and in hidden is 0
+                # Headings h1..h6
+                If (result of bnet eq ci lit with (tnamep, tnamel, "h1")) is 1
+                    If closing is 0
+                        Set head lv to 1
+                        Set ign to result of bdom alloc node with (2)
+                    Otherwise
+                        Set head lv to 0
+                        Set ign to result of bdom alloc node with (9)
+                    End if
+                Otherwise if (result of bnet eq ci lit with (tnamep, tnamel, "h2")) is 1
+                    If closing is 0
+                        Set head lv to 2
+                        Set ign to result of bdom alloc node with (3)
+                    Otherwise
+                        Set head lv to 0
+                        Set ign to result of bdom alloc node with (9)
+                    End if
+                Otherwise if (result of bnet eq ci lit with (tnamep, tnamel, "h3")) is 1 or (result of bnet eq ci lit with (tnamep, tnamel, "h4")) is 1
+                    If closing is 0
+                        Set head lv to 3
+                        Set ign to result of bdom alloc node with (4)
+                    Otherwise
+                        Set head lv to 0
+                        Set ign to result of bdom alloc node with (9)
+                    End if
+                Otherwise if (result of bnet eq ci lit with (tnamep, tnamel, "p")) is 1 or (result of bnet eq ci lit with (tnamep, tnamel, "div")) is 1 or (result of bnet eq ci lit with (tnamep, tnamel, "section")) is 1 or (result of bnet eq ci lit with (tnamep, tnamel, "article")) is 1 or (result of bnet eq ci lit with (tnamep, tnamel, "tr")) is 1
+                    Set ni to result of bdom alloc node with (5)
+                    If ni is at least 0 and closing is 0
+                        Set sl to result of bdom get attr with (attrp, attrl, "style", abuf, 512)
+                        If sl is greater than 0
+                            Run bdom apply inline style with (result of bdom node ptr with (ni)), abuf, sl
+                        End if
+                    End if
+                Otherwise if (result of bnet eq ci lit with (tnamep, tnamel, "li")) is 1
+                    If closing is 0
+                        Set ni to result of bdom alloc node with (7)
+                        If ni is at least 0
+                            Run mem write u64 with ((result of bdom node ptr with (ni)) plus 56), 128
+                        End if
+                    End if
+                Otherwise if (result of bnet eq ci lit with (tnamep, tnamel, "br")) is 1
+                    Set ign to result of bdom alloc node with (9)
+                Otherwise if (result of bnet eq ci lit with (tnamep, tnamel, "hr")) is 1
+                    Set ign to result of bdom alloc node with (10)
+                Otherwise if (result of bnet eq ci lit with (tnamep, tnamel, "b")) is 1 or (result of bnet eq ci lit with (tnamep, tnamel, "strong")) is 1
+                    If closing is 0
+                        Increase bold d by 1
+                    Otherwise if bold d is greater than 0
+                        Decrease bold d by 1
+                    End if
+                Otherwise if (result of bnet eq ci lit with (tnamep, tnamel, "i")) is 1 or (result of bnet eq ci lit with (tnamep, tnamel, "em")) is 1
+                    If closing is 0
+                        Increase ital d by 1
+                    Otherwise if ital d is greater than 0
+                        Decrease ital d by 1
+                    End if
+                Otherwise if (result of bnet eq ci lit with (tnamep, tnamel, "pre")) is 1 or (result of bnet eq ci lit with (tnamep, tnamel, "code")) is 1
+                    If closing is 0
+                        Increase in pre by 1
+                    Otherwise if in pre is greater than 0
+                        Decrease in pre by 1
+                    End if
+                Otherwise if (result of bnet eq ci lit with (tnamep, tnamel, "a")) is 1
+                    If closing is 0
+                        Set hl to result of bdom get attr with (attrp, attrl, "href", abuf, 512)
+                        If hl is greater than 0
+                            Set ahref off to result of bdom str put raw with (abuf, hl)
+                            Set ahref len to hl
+                            Set ina to 1
+                        End if
+                    Otherwise
+                        Set ina to 0
+                        Set ahref off to 0
+                        Set ahref len to 0
+                    End if
+                Otherwise if (result of bnet eq ci lit with (tnamep, tnamel, "img")) is 1 and closing is 0
+                    Set srcl to result of bdom get attr with (attrp, attrl, "src", abuf, 512)
+                    Set altl to result of bdom get attr with (attrp, attrl, "alt", abuf2, 256)
+                    Set ni to result of bdom alloc node with (11)
+                    If ni is at least 0
+                        Set np to result of bdom node ptr with (ni)
+                        If srcl is greater than 0
+                            Set soff to result of bdom str put raw with (abuf, srcl)
+                            Run mem write u64 with (np plus 24), soff
+                            Run mem write u64 with (np plus 32), srcl
+                        End if
+                        If altl is greater than 0
+                            Set aoff to result of mem read u64 with (h plus 8)
+                            Set adec to result of bdom str put decoded with (abuf2, altl, 1)
+                            Run mem write u64 with (np plus 8), aoff
+                            Run mem write u64 with (np plus 16), adec
+                        End if
+                    End if
+                Otherwise if (result of bnet eq ci lit with (tnamep, tnamel, "video")) is 1 and closing is 0
+                    # Dedicated media placeholder node — clean plug-in hook for next-phase video playback!
+                    Set ni to result of bdom alloc node with (12)
+                    If ni is at least 0
+                        Set np to result of bdom node ptr with (ni)
+                        Set srcl to result of bdom get attr with (attrp, attrl, "src", abuf, 512)
+                        If srcl is greater than 0
+                            Set soff to result of bdom str put raw with (abuf, srcl)
+                            Run mem write u64 with (np plus 24), soff
+                            Run mem write u64 with (np plus 32), srcl
+                        End if
+                        Set wl to result of bdom get attr with (attrp, attrl, "width", abuf2, 32)
+                        Set hl2 to result of bdom get attr with (attrp, attrl, "height", abuf3, 32)
+                        If wl is greater than 0
+                            Run mem write u64 with (np plus 64), (result of btls parse dec with (abuf2, (abuf2 plus wl)))
+                        End if
+                        If hl2 is greater than 0
+                            Run mem write u64 with (np plus 72), (result of btls parse dec with (abuf3, (abuf3 plus hl2)))
+                        End if
+                        Run mem write u64 with (h plus 64), ((result of mem read u64 with (h plus 64)) plus 1)
+                    End if
+                Otherwise if (result of bnet eq ci lit with (tnamep, tnamel, "audio")) is 1 and closing is 0
+                    Set ni to result of bdom alloc node with (13)
+                    If ni is at least 0
+                        Run mem write u64 with (h plus 64), ((result of mem read u64 with (h plus 64)) plus 1)
+                    End if
+                Otherwise if (result of bnet eq ci lit with (tnamep, tnamel, "form")) is 1
+                    If closing is 0
+                        Set al to result of bdom get attr with (attrp, attrl, "action", abuf, 256)
+                        If al is greater than 0
+                            Set cur act off to result of bdom str put raw with (abuf, al)
+                            Set cur act len to al
+                        Otherwise
+                            Set cur act off to 0
+                            Set cur act len to 0
+                        End if
+                    Otherwise
+                        Set cur act off to 0
+                        Set cur act len to 0
+                    End if
+                Otherwise if (result of bnet eq ci lit with (tnamep, tnamel, "input")) is 1 and closing is 0
+                    Set fcnt to result of mem read u64 with (h plus 72)
+                    If fcnt is below 64
+                        Set tl to result of bdom get attr with (attrp, attrl, "type", abuf, 64)
+                        Set fkind to 1
+                        If tl is greater than 0
+                            If (result of bnet eq ci lit with (abuf, tl, "hidden")) is 1
+                                Set fkind to 0
+                            Otherwise if (result of bnet eq ci lit with (abuf, tl, "submit")) is 1 or (result of bnet eq ci lit with (abuf, tl, "button")) is 1
+                                Set fkind to 2
+                            Otherwise if (result of bnet eq ci lit with (abuf, tl, "password")) is 1
+                                Set fkind to 3
+                            End if
+                        End if
+                        If fkind is greater than 0
+                            Set fp to result of bdom form ptr with (fcnt)
+                            Run bnet clr bytes with fp, 1024
+                            Run mem write u64 with (fp plus 0), fkind
+                            Set nl to result of bdom get attr with (attrp, attrl, "name", (fp plus 32), 62)
+                            If nl is greater than 0
+                                Run mem write u64 with (fp plus 16), nl
+                            End if
+                            If cur act len is greater than 0
+                                Set atake to cur act len
+                                If atake is greater than 254
+                                    Set atake to 254
+                                End if
+                                Run bnet copy bytes with (fp plus 96), ((result of bdom str base) plus cur act off), atake
+                                Run mem write u64 with (fp plus 24), atake
+                            End if
+                            Set vl to result of bdom get attr with (attrp, attrl, "value", (fp plus 352), 254)
+                            If vl is greater than 0
+                                Run mem write u64 with (fp plus 8), vl
+                            End if
+                            Set nkind to 14
+                            If fkind is 2
+                                Set nkind to 15
+                            End if
+                            Set ni to result of bdom alloc node with (nkind)
+                            If ni is at least 0
+                                Set np to result of bdom node ptr with (ni)
+                                Run mem write u64 with (np plus 88), fcnt
+                                Set pl to result of bdom get attr with (attrp, attrl, "placeholder", abuf2, 128)
+                                If pl is greater than 0
+                                    Set poff to result of bdom str put raw with (abuf2, pl)
+                                    Run mem write u64 with (np plus 96), poff
+                                    Run mem write u64 with (np plus 104), pl
+                                End if
+                            End if
+                            Run mem write u64 with (h plus 72), (fcnt plus 1)
+                        End if
+                    End if
+                Otherwise if (result of bnet eq ci lit with (tnamep, tnamel, "button")) is 1 and closing is 0
+                    Set fcnt to result of mem read u64 with (h plus 72)
+                    If fcnt is below 64
+                        Set fp to result of bdom form ptr with (fcnt)
+                        Run bnet clr bytes with fp, 1024
+                        Run mem write u64 with (fp plus 0), 2
+                        If cur act len is greater than 0
+                            Set atake to cur act len
+                            If atake is greater than 254
+                                Set atake to 254
+                            End if
+                            Run bnet copy bytes with (fp plus 96), ((result of bdom str base) plus cur act off), atake
+                            Run mem write u64 with (fp plus 24), atake
+                        End if
+                        Set ni to result of bdom alloc node with (15)
+                        If ni is at least 0
+                            Run mem write u64 with ((result of bdom node ptr with (ni)) plus 88), fcnt
+                        End if
+                        Run mem write u64 with (h plus 72), (fcnt plus 1)
+                    End if
+                End if
+            End if
+
+            Set pos to nextpos
+        Otherwise
+            # Text run up to next '<'
+            Set ts to pos
+            While pos is below hlen and (result of mem read u8 with (html plus pos)) is not 60
+                Increase pos by 1
+            End while
+            Set tlen to pos minus ts
+            If in title is 1 and tlen is greater than 0
+                Set toff to result of mem read u64 with (h plus 8)
+                Set dlen to result of bdom str put decoded with ((html plus ts), tlen, 1)
+                If dlen is greater than 0
+                    Run mem write u64 with (h plus 16), toff
+                    Run mem write u64 with (h plus 24), dlen
+                End if
+            Otherwise if in head is 0 and in script is 0 and in style is 0 and in hidden is 0 and tlen is greater than 0
+                Set toff to result of mem read u64 with (h plus 8)
+                Set coll to 1
+                If in pre is greater than 0
+                    Set coll to 0
+                End if
+                Set dlen to result of bdom str put decoded with ((html plus ts), tlen, coll)
+                # Ignore pure single-space noise
+                If dlen is greater than 1 or (dlen is 1 and (result of mem read u8 with ((result of bdom str base) plus toff)) is not 32)
+                    Set nkind to 1
+                    If ina is 1
+                        Set nkind to 8
+                    End if
+                    Set ni to result of bdom alloc node with (nkind)
+                    If ni is at least 0
+                        Set np to result of bdom node ptr with (ni)
+                        Run mem write u64 with (np plus 8), toff
+                        Run mem write u64 with (np plus 16), dlen
+                        If ina is 1
+                            Run mem write u64 with (np plus 24), ahref off
+                            Run mem write u64 with (np plus 32), ahref len
+                            Run mem write u64 with (np plus 56), 4
+                        End if
+                        Set fl to result of mem read u64 with (np plus 56)
+                        If bold d is greater than 0
+                            Set fl to result of bor with (fl, 1)
+                        End if
+                        If ital d is greater than 0
+                            Set fl to result of bor with (fl, 2)
+                        End if
+                        If in pre is greater than 0
+                            Set fl to result of bor with (fl, 16)
+                        End if
+                        Run mem write u64 with (np plus 56), fl
+                        If head lv is 1
+                            Run mem write u64 with (np plus 112), 5
+                        Otherwise if head lv is 2
+                            Run mem write u64 with (np plus 112), 4
+                        Otherwise if head lv is 3
+                            Run mem write u64 with (np plus 112), 3
+                        End if
+                    End if
+                End if
+            End if
+        End if
+    End while
+End definition

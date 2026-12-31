@@ -1,0 +1,481 @@
+# ==============================================================================
+# FlowOS 2 Borealis Browser — Page Layout & Framebuffer Renderer
+#
+# Renders parsed DOM from bbro dom base into the Borealis browser viewport
+# using Comfortaa (BOREFNT1 faces 0..6), dark/light Borealis theme tokens,
+# decoded inline PNG/JPEG images, interactive link & form hitboxes, find-in-page
+# highlighting, and the clean <video>/<audio> placeholder hook.
+#
+# Media Plug-in Point (Next Phase — Video Playback):
+#   bbro render media box(ctx, np, bx, by, bw, bh, cx0, cy0, cx1, cy1)
+#   - np+0  = kind (12=VIDEO, 13=AUDIO)
+#   - np+24 = src URL offset in text pool, np+32 = src URL length
+#   - np+64 = width_hint, np+72 = height_hint
+#   - bnet fetch range(url, len, start, end) fetches byte ranges (HTTP 206)
+#   - bbro media base (0x0A860000, 7.5 MiB) is reserved for range & frame buffers
+# ==============================================================================
+
+# Draw an ASCII byte buffer (ptr, n) with single-line clip using Comfortaa
+Define bbro draw mem line with ctx as whole number and ptr as whole number and n as whole number and tx as whole number and ty as whole number and face as whole number and hexcol as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number returning whole number
+    Set sr to result of band with ((result of bshr with (hexcol, 16)), 255)
+    Set sg to result of band with ((result of bshr with (hexcol, 8)), 255)
+    Set sb to result of band with (hexcol, 255)
+    Set cx to tx
+    Set i to 0
+    While i is below n
+        Set ch to result of mem read u8 with (ptr plus i)
+        If ch is at least 32 and ch is at most 126
+            If cx plus 8 is greater than cx1
+                Break
+            End if
+            Increase cx by result of bui draw glyph clip with (ctx, cx, ty, face, ch, sr, sg, sb, cx0, cy0, cx1, cy1)
+        End if
+        Increase i by 1
+    End while
+    Return cx minus tx
+End definition
+
+# Blit a decoded ARGB32 image (iw x ih at pix) scaled into [dx, dy, dw, dh) clipped to [cx0, cy0, cx1, cy1)
+Define bbro blit img clip with ctx as whole number and pix as whole number and iw as whole number and ih as whole number and dx as whole number and dy as whole number and dw as whole number and dh as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
+    If iw is at most 0 or ih is at most 0 or dw is at most 0 or dh is at most 0
+        Return
+    End if
+    Set fb to result of mem read u64 with (ctx plus 0)
+    Set pitch to result of mem read u64 with (ctx plus 32)
+    Set x0 to dx
+    Set y0 to dy
+    Set x1 to dx plus dw
+    Set y1 to dy plus dh
+    If x0 is below cx0
+        Set x0 to cx0
+    End if
+    If y0 is below cy0
+        Set y0 to cy0
+    End if
+    If x1 is greater than cx1
+        Set x1 to cx1
+    End if
+    If y1 is greater than cy1
+        Set y1 to cy1
+    End if
+    If x0 is at least x1 or y0 is at least y1
+        Return
+    End if
+    Set py to y0
+    While py is below y1
+        Set sy to ((py minus dy) times ih) divided by dh
+        If sy is at least ih
+            Set sy to ih minus 1
+        End if
+        Set rowoff to fb plus (py times pitch)
+        Set srow to pix plus (sy times iw times 4)
+        Set px to x0
+        While px is below x1
+            Set sx to ((px minus dx) times iw) divided by dw
+            If sx is at least iw
+                Set sx to iw minus 1
+            End if
+            Set argb to result of mem read u32 with (srow plus (sx times 4))
+            Set rgb to result of band with (argb, 16777215)
+            Run mem write u32 with (rowoff plus (px times 4)), (result of gfx rgb with (ctx, rgb))
+            Increase px by 1
+        End while
+        Increase py by 1
+    End while
+End definition
+
+# Clean <video>/<audio> placeholder box hook (next-phase video player plugs in here)
+Define bbro render media box with ctx as whole number and np as whole number and bx as whole number and by as whole number and bw as whole number and bh as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
+    Set kind to result of mem read u64 with (np plus 0)
+    # Dark glass Borealis card with subtle aurora border
+    Run bui fill alpha rect clip with ctx, bx, by, bw, bh, (result of bwm col with (5)), 240, cx0, cy0, cx1, cy1
+    Run bui comp rect border with ctx, bx, by, bw, bh, (result of bwm col with (9)), 140, cx0, cy0, cx1, cy1
+    # Centered play badge circle/pill
+    Set midx to bx plus (bw divided by 2)
+    Set midy to by plus (bh divided by 2)
+    Run bui fill alpha rect clip with ctx, (midx minus 24), (midy minus 30), 48, 36, (result of bwm col with (9)), 210, cx0, cy0, cx1, cy1
+    Set d0 to result of bui draw str clip with (ctx, (midx minus 6), (midy minus 22), (result of bwm font face with (2)), ">", 16777215, cx0, cy0, cx1, cy1)
+    If kind is 12
+        Set d1 to result of bui draw str clip with (ctx, (midx minus 82), (midy plus 14), (result of bwm font face with (1)), "Video coming soon", (result of bwm col with (0)), cx0, cy0, cx1, cy1)
+    Otherwise
+        Set d2 to result of bui draw str clip with (ctx, (midx minus 82), (midy plus 14), (result of bwm font face with (1)), "Audio coming soon", (result of bwm col with (0)), cx0, cy0, cx1, cy1)
+    End if
+End definition
+
+# Fetch & decode up to 4 inline <img> elements on the current page (called after bdom parse html)
+Define bbro fetch inline images with max imgs as whole number
+    Set h to result of bdom hdr
+    Set ncnt to result of mem read u64 with (h plus 0)
+    Set tbase to result of bdom str base
+    Set burl to h plus 128
+    Set blen to result of mem read u64 with (h plus 88)
+    Set ubuf to (result of bbro scratch base) plus 12288
+    Set fetched to 0
+    Set i to 0
+    While i is below ncnt and fetched is below max imgs
+        Set np to result of bdom node ptr with (i)
+        If (result of mem read u64 with (np plus 0)) is 11
+            Set slen to result of mem read u64 with (np plus 32)
+            If slen is greater than 0 and slen is below 380
+                Set sp to tbase plus (result of mem read u64 with (np plus 24))
+                # Only fetch .png / .jpg / .jpeg (skip data: and .svg)
+                If (result of bnet starts ci lit with (sp, slen, "data:")) is 0
+                    Set rlen to result of bnet resolve url with (burl, blen, sp, slen, ubuf, 512)
+                    If rlen is greater than 8
+                        Set code to result of bnet get url with (ubuf, rlen)
+                        If code is 200
+                            Set bptr to result of bnet http body ptr
+                            Set bln to result of bnet http body len
+                            Set slot to result of bdom decode img bytes with (bptr, bln)
+                            If slot is at least 0
+                                Run mem write u64 with (np plus 80), slot
+                                Increase fetched by 1
+                            End if
+                        End if
+                    End if
+                End if
+            End if
+        End if
+        Increase i by 1
+    End while
+End definition
+
+# Render the parsed DOM into viewport [vx, vy, vw, vh) scrolled by scroll_y.
+# Records clickable link hitboxes in bdom links base and form box rects in bdom forms base.
+# Returns total document content height in pixels.
+Define bbro render dom with ctx as whole number and vx as whole number and vy as whole number and vw as whole number and vh as whole number and scroll y as whole number and focus form as whole number and find ptr as whole number and find len as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number returning whole number
+    Set h to result of bdom hdr
+    Set ncnt to result of mem read u64 with (h plus 0)
+    Set tbase to result of bdom str base
+    # Reset link hitboxes for this frame
+    Run mem write u64 with (h plus 48), 0
+
+    Set pad to 24
+    Set maxw to vw minus (pad times 2)
+    If maxw is below 120
+        Set maxw to 120
+    End if
+    Set curx to vx plus pad
+    Set cury to vy plus 16 minus scroll y
+    Set starty to cury
+    Set lineh to 24
+    Set rx1 to result of bui comp min2 with ((vx plus vw minus pad), cx1)
+    Set ry0 to result of bui comp min2 with (vy, cy1)
+    If ry0 is below cy0
+        Set ry0 to cy0
+    End if
+    Set ry1 to result of bui comp min2 with ((vy plus vh), cy1)
+
+    Set i to 0
+    While i is below ncnt
+        Set np to result of bdom node ptr with (i)
+        Set kind to result of mem read u64 with (np plus 0)
+        Set fl to result of mem read u64 with (np plus 56)
+
+        # Skip hidden nodes
+        If (result of band with (fl, 32)) is not 0
+            Increase i by 1
+            Continue
+        End if
+
+        If kind is 2 or kind is 3 or kind is 4
+            # Heading break
+            If curx is greater than (vx plus pad)
+                Increase cury by lineh
+                Set curx to vx plus pad
+            End if
+            Increase cury by 8
+        Otherwise if kind is 5 or kind is 6
+            # Paragraph / block break
+            If curx is greater than (vx plus pad)
+                Increase cury by lineh
+                Set curx to vx plus pad
+            End if
+            Increase cury by 6
+        Otherwise if kind is 7
+            # List item bullet
+            If curx is greater than (vx plus pad)
+                Increase cury by lineh
+            End if
+            Set curx to vx plus pad plus 16
+            If cury plus 20 is greater than ry0 and cury is below ry1
+                Set db to result of bui draw str clip with (ctx, (vx plus pad), cury, (result of bwm font face with (1)), "-", (result of bwm col with (9)), cx0, ry0, rx1, ry1)
+            End if
+        Otherwise if kind is 9
+            # <br>
+            Set curx to vx plus pad
+            Increase cury by lineh
+        Otherwise if kind is 10
+            # <hr>
+            If curx is greater than (vx plus pad)
+                Increase cury by lineh
+                Set curx to vx plus pad
+            End if
+            Increase cury by 8
+            If cury is at least ry0 and cury is below ry1
+                Run bui fill alpha rect clip with ctx, (vx plus pad), cury, maxw, 1, (result of bwm col with (8)), 100, cx0, ry0, rx1, ry1
+            End if
+            Increase cury by 10
+        Otherwise if kind is 11
+            # <img>
+            If curx is greater than (vx plus pad)
+                Increase cury by lineh
+                Set curx to vx plus pad
+            End if
+            Set islot to result of mem read u64 with (np plus 80)
+            If islot is at least 0 and islot is below 12
+                Set sp to result of bdom img slot ptr with (islot)
+                Set iw to result of mem read u64 with (sp plus 8)
+                Set ih to result of mem read u64 with (sp plus 16)
+                Set pix to result of mem read u64 with (sp plus 24)
+                Set dw to iw
+                Set dh to ih
+                If dw is greater than maxw
+                    Set dh to (ih times maxw) divided by iw
+                    Set dw to maxw
+                End if
+                If dh is greater than 280
+                    Set dw to (dw times 280) divided by dh
+                    Set dh to 280
+                End if
+                If cury plus dh is greater than ry0 and cury is below ry1
+                    Run bbro blit img clip with ctx, pix, iw, ih, curx, cury, dw, dh, cx0, ry0, rx1, ry1
+                End if
+                Increase cury by (dh plus 10)
+            Otherwise
+                # Show alt text subtly if present
+                Set alen to result of mem read u64 with (np plus 16)
+                If alen is greater than 0
+                    If cury plus 22 is greater than ry0 and cury is below ry1
+                        Set aoff to result of mem read u64 with (np plus 8)
+                        Run bbro draw mem line with ctx, (tbase plus aoff), alen, curx, cury, (result of bwm font face with (0)), (result of bwm col with (2)), cx0, ry0, rx1, ry1
+                    End if
+                    Increase cury by 22
+                End if
+            End if
+        Otherwise if kind is 12 or kind is 13
+            # <video> / <audio> placeholder hook
+            If curx is greater than (vx plus pad)
+                Increase cury by lineh
+                Set curx to vx plus pad
+            End if
+            Set mw to result of mem read u64 with (np plus 64)
+            Set mh to result of mem read u64 with (np plus 72)
+            If mw is at most 0 or mw is greater than maxw
+                Set mw to maxw
+                If mw is greater than 480
+                    Set mw to 480
+                End if
+            End if
+            If mh is at most 0
+                Set mh to 160
+                If kind is 13
+                    Set mh to 84
+                End if
+            End if
+            If mh is greater than 270
+                Set mh to 270
+            End if
+            If cury plus mh is greater than ry0 and cury is below ry1
+                Run bbro render media box with ctx, np, curx, cury, mw, mh, cx0, ry0, rx1, ry1
+            End if
+            Increase cury by (mh plus 12)
+        Otherwise if kind is 14 or kind is 15
+            # <input> / <button>
+            Set fidx to result of mem read u64 with (np plus 88)
+            If fidx is at least 0 and fidx is below 64
+                Set fp to result of bdom form ptr with (fidx)
+                Set bw to 220
+                If kind is 15
+                    Set bw to 108
+                End if
+                If bw is greater than maxw
+                    Set bw to maxw
+                End if
+                If curx plus bw is greater than (vx plus vw minus pad)
+                    Set curx to vx plus pad
+                    Increase cury by 42
+                End if
+                Run mem write u64 with (fp plus 608), curx
+                Run mem write u64 with (fp plus 616), cury
+                Run mem write u64 with (fp plus 624), bw
+                Run mem write u64 with (fp plus 632), 34
+                If cury plus 34 is greater than ry0 and cury is below ry1
+                    If kind is 14
+                        Set bdr to result of bwm col with (8)
+                        If fidx is focus form
+                            Set bdr to result of bwm col with (9)
+                        End if
+                        Run bui fill alpha rect clip with ctx, curx, cury, bw, 34, (result of bwm col with (6)), 255, cx0, ry0, rx1, ry1
+                        Run bui comp rect border with ctx, curx, cury, bw, 34, bdr, 180, cx0, ry0, rx1, ry1
+                        Set vlen to result of mem read u64 with (fp plus 8)
+                        If vlen is greater than 0
+                            Run bbro draw mem line with ctx, (fp plus 352), vlen, (curx plus 10), (cury plus 8), (result of bwm font face with (1)), (result of bwm col with (0)), cx0, ry0, (result of bui comp min2 with ((curx plus bw minus 8), rx1)), ry1
+                        Otherwise
+                            Set plen to result of mem read u64 with (np plus 104)
+                            If plen is greater than 0
+                                Set poff to result of mem read u64 with (np plus 96)
+                                Run bbro draw mem line with ctx, (tbase plus poff), plen, (curx plus 10), (cury plus 8), (result of bwm font face with (1)), (result of bwm col with (2)), cx0, ry0, (result of bui comp min2 with ((curx plus bw minus 8), rx1)), ry1
+                            End if
+                        End if
+                    Otherwise
+                        Run bui fill alpha rect clip with ctx, curx, cury, bw, 34, (result of bwm col with (9)), 230, cx0, ry0, rx1, ry1
+                        Set vlen2 to result of mem read u64 with (fp plus 8)
+                        If vlen2 is greater than 0
+                            Run bbro draw mem line with ctx, (fp plus 352), vlen2, (curx plus 14), (cury plus 8), (result of bwm font face with (2)), 16777215, cx0, ry0, (result of bui comp min2 with ((curx plus bw minus 8), rx1)), ry1
+                        Otherwise
+                            Set ds to result of bui draw str clip with (ctx, (curx plus 18), (cury plus 8), (result of bwm font face with (2)), "Submit", 16777215, cx0, ry0, rx1, ry1)
+                        End if
+                    End if
+                End if
+                Increase curx by (bw plus 10)
+            End if
+        Otherwise if kind is 1 or kind is 8
+            # Text run or clickable <a> link
+            Set toff to result of mem read u64 with (np plus 8)
+            Set tlen to result of mem read u64 with (np plus 16)
+            If tlen is greater than 0
+                Set fsz to result of mem read u64 with (np plus 112)
+                Set face to result of bwm font face with (1)
+                Set lh to 24
+                If fsz is 5
+                    Set face to result of bwm font face with (4)
+                    Set lh to 38
+                Otherwise if fsz is 4
+                    Set face to result of bwm font face with (3)
+                    Set lh to 30
+                Otherwise if fsz is 3
+                    Set face to result of bwm font face with (2)
+                    Set lh to 26
+                Otherwise if (result of band with (fl, 16)) is not 0
+                    Set face to result of bwm font face with (6)
+                    Set lh to 22
+                Otherwise if (result of band with (fl, 1)) is not 0
+                    Set face to result of bwm font face with (2)
+                End if
+                Set lineh to lh
+
+                Set col to result of mem read u64 with (np plus 40)
+                If col is below 0
+                    If kind is 8
+                        Set col to result of bwm col with (9)
+                    Otherwise
+                        Set col to result of bwm col with (0)
+                    End if
+                End if
+                Set sr to result of band with ((result of bshr with (col, 16)), 255)
+                Set sg to result of band with ((result of bshr with (col, 8)), 255)
+                Set sb to result of band with (col, 255)
+
+                # Word-wrapped rendering
+                Set lstartx to curx
+                Set lstarty to cury
+                Set k to 0
+                While k is below tlen
+                    Set ch to result of mem read u8 with (tbase plus toff plus k)
+                    If ch is 10
+                        Set curx to vx plus pad
+                        Increase cury by lh
+                    Otherwise if ch is at least 32 and ch is at most 126
+                        # Simple word-wrap check at space boundary
+                        If curx plus 12 is greater than (vx plus vw minus pad)
+                            Set curx to vx plus pad
+                            Increase cury by lh
+                        End if
+                        If cury plus lh is greater than ry0 and cury is below ry1
+                            # Find-in-page highlight check
+                            If find len is greater than 0 and (k plus find len) is at most tlen
+                                Set fm to 1
+                                Set fi to 0
+                                While fi is below find len
+                                    Set c1 to result of bnet lower ch with ((result of mem read u8 with (tbase plus toff plus k plus fi)))
+                                    Set c2 to result of bnet lower ch with ((result of mem read u8 with (find ptr plus fi)))
+                                    If c1 is not c2
+                                        Set fm to 0
+                                        Break
+                                    End if
+                                    Increase fi by 1
+                                End while
+                                If fm is 1
+                                    Run bui fill alpha rect clip with ctx, curx, cury, (find len times 9), lh, 16435211, 120, cx0, ry0, rx1, ry1
+                                End if
+                            End if
+                            Set adv to result of bui draw glyph clip with (ctx, curx, cury, face, ch, sr, sg, sb, cx0, ry0, rx1, ry1)
+                            If kind is 8
+                                Run bui fill alpha rect clip with ctx, curx, (cury plus lh minus 4), adv, 1, col, 160, cx0, ry0, rx1, ry1
+                            End if
+                            Increase curx by adv
+                        Otherwise
+                            Increase curx by 9
+                        End if
+                    End if
+                    Increase k by 1
+                End while
+
+                # Record link hitbox if visible
+                If kind is 8 and lstarty plus lh is greater than ry0 and lstarty is below ry1
+                    Set lcnt to result of mem read u64 with (h plus 48)
+                    If lcnt is below 512
+                        Set lp to result of bdom link ptr with (lcnt)
+                        Set lw to curx minus lstartx
+                        If lw is below 24
+                            Set lw to maxw
+                        End if
+                        Run mem write u64 with (lp plus 0), lstartx
+                        Run mem write u64 with (lp plus 8), lstarty
+                        Run mem write u64 with (lp plus 16), lw
+                        Run mem write u64 with (lp plus 24), lh
+                        Run mem write u64 with (lp plus 32), i
+                        Run mem write u64 with (h plus 48), (lcnt plus 1)
+                    End if
+                End if
+            End if
+        End if
+
+        Increase i by 1
+    End while
+
+    Set totalh to (cury minus starty) plus 48
+    If totalh is below vh
+        Set totalh to vh
+    End if
+    Return totalh
+End definition
+
+# Hit-test clickable links at screen coords (mx, my). Returns DOM node index or -1.
+Define bbro hit test link with mx as whole number and my as whole number returning whole number
+    Set h to result of bdom hdr
+    Set lcnt to result of mem read u64 with (h plus 48)
+    Set i to 0
+    While i is below lcnt
+        Set lp to result of bdom link ptr with (i)
+        Set lx to result of mem read u64 with (lp plus 0)
+        Set ly to result of mem read u64 with (lp plus 8)
+        Set lw to result of mem read u64 with (lp plus 16)
+        Set lh to result of mem read u64 with (lp plus 24)
+        If mx is at least lx and mx is below (lx plus lw) and my is at least ly and my is below (ly plus lh)
+            Return result of mem read u64 with (lp plus 32)
+        End if
+        Increase i by 1
+    End while
+    Return 0 minus 1
+End definition
+
+# Hit-test form controls at screen coords (mx, my). Returns form_idx or -1.
+Define bbro hit test form with mx as whole number and my as whole number returning whole number
+    Set h to result of bdom hdr
+    Set fcnt to result of mem read u64 with (h plus 72)
+    Set i to 0
+    While i is below fcnt
+        Set fp to result of bdom form ptr with (i)
+        Set fx to result of mem read u64 with (fp plus 608)
+        Set fy to result of mem read u64 with (fp plus 616)
+        Set fw to result of mem read u64 with (fp plus 624)
+        Set fh to result of mem read u64 with (fp plus 632)
+        If fw is greater than 0 and mx is at least fx and mx is below (fx plus fw) and my is at least fy and my is below (fy plus fh)
+            Return i
+        End if
+        Increase i by 1
+    End while
+    Return 0 minus 1
+End definition

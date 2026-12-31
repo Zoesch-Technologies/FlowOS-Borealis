@@ -1,0 +1,1592 @@
+# ==============================================================================
+# BorealisJS — AST to 64-bit Aligned Bytecode Compiler
+# Compiles ES2015-2023 AST into K_CHUNK objects (64-bit aligned instructions).
+# Instruction encoding: (arg << 16) | (flags << 8) | op
+# ==============================================================================
+
+# Compiler builder state (allocated in GC data pool, 96 bytes, 8-byte aligned):
+#   +0:  vm
+#   +8:  code_buf   (u64 array of instructions)
+#   +16: code_len
+#   +24: code_cap
+#   +32: const_buf  (u64 array of JSVal constants)
+#   +40: const_len
+#   +48: const_cap
+#   +56: loop_buf   (stack of loop/switch break/continue contexts, 32*32B)
+#   +64: loop_top
+#   +72: err
+#   +80: strict
+#   +88: fn_flags
+
+Define js cp emit with cp as whole number and op as whole number and flg as whole number and arg as whole number returning whole number
+    Set vm to result of mem read u64 with (cp)
+    Set clen to result of mem read u64 with (cp plus 16)
+    Set ccap to result of mem read u64 with (cp plus 24)
+    If clen is at least ccap
+        Set ncap to ccap multiplied by 2
+        If ncap is below 64
+            Set ncap to 64
+        End if
+        Set nbuf to result of js data alloc with (vm, ncap multiplied by 8)
+        If nbuf is 0
+            Run mem write u64 with (cp plus 72), 1
+            Return 0
+        End if
+        Set obuf to result of mem read u64 with (cp plus 8)
+        If obuf is not 0 and clen is greater than 0
+            Run js copy mem with nbuf, obuf, (clen multiplied by 8)
+            Run js data free with vm, obuf
+        End if
+        Run mem write u64 with (cp plus 8), nbuf
+        Run mem write u64 with (cp plus 24), ncap
+    End if
+    Set buf to result of mem read u64 with (cp plus 8)
+    Set ins to result of bor with (result of band with (op, 255), result of bor with (result of bshl with (result of band with (flg, 255), 8), result of bshl with (arg, 16)))
+    Run mem write u64 with (buf plus clen multiplied by 8), ins
+    Run mem write u64 with (cp plus 16), (clen plus 1)
+    Return clen
+End definition
+
+Define js cp patch with cp as whole number and pc as whole number and target as whole number
+    Set buf to result of mem read u64 with (cp plus 8)
+    Set old to result of mem read u64 with (buf plus pc multiplied by 8)
+    Set low16 to result of band with (old, 65535)
+    Run mem write u64 with (buf plus pc multiplied by 8), (result of bor with (low16, result of bshl with (target, 16)))
+End definition
+
+Define js cp const with cp as whole number and val as whole number returning whole number
+    Set vm to result of mem read u64 with (cp)
+    Set clen to result of mem read u64 with (cp plus 40)
+    Set cbuf to result of mem read u64 with (cp plus 32)
+    # Deduplicate constants
+    Set idx to 0
+    While idx is below clen
+        If result of mem read u64 with (cbuf plus idx multiplied by 8) is val
+            Return idx
+        End if
+        Set idx to idx plus 1
+    End while
+    Set ccap to result of mem read u64 with (cp plus 48)
+    If clen is at least ccap
+        Set ncap to ccap multiplied by 2
+        If ncap is below 32
+            Set ncap to 32
+        End if
+        Run js root push with vm, val
+        Set nbuf to result of js data alloc with (vm, ncap multiplied by 8)
+        Run js root pop with vm, 1
+        If nbuf is 0
+            Run mem write u64 with (cp plus 72), 1
+            Return 0
+        End if
+        Set cbuf to result of mem read u64 with (cp plus 32)
+        If cbuf is not 0 and clen is greater than 0
+            Run js copy mem with nbuf, cbuf, (clen multiplied by 8)
+            Run js data free with vm, cbuf
+        End if
+        Run mem write u64 with (cp plus 32), nbuf
+        Run mem write u64 with (cp plus 48), ncap
+        Set cbuf to nbuf
+    End if
+    Run mem write u64 with (cbuf plus clen multiplied by 8), val
+    Run mem write u64 with (cp plus 40), (clen plus 1)
+    Return clen
+End definition
+
+# Loop/switch break & continue patch lists
+# Loop entry (32 bytes): +0 label_val, +8 cont_pc (-1 if switch), +16 brk_list_arr_hdl, +24 cont_list_arr_hdl
+Define js cp push lp with cp as whole number and lbl as whole number and issw as whole number
+    Set vm to result of mem read u64 with (cp)
+    Set ltop to result of mem read u64 with (cp plus 64)
+    If ltop is at least 32
+        Return
+    End if
+    Set lp to (result of mem read u64 with (cp plus 56)) plus ltop multiplied by 32
+    Run mem write u64 with lp, lbl
+    If issw is 1
+        Run mem write u64 with (lp plus 8), (0 minus 1)
+    Otherwise
+        Run mem write u64 with (lp plus 8), 0
+    End if
+    Run mem write u64 with (lp plus 16), (result of js arr new with (vm, 4))
+    Run mem write u64 with (lp plus 24), (result of js arr new with (vm, 4))
+    Run mem write u64 with (cp plus 64), (ltop plus 1)
+End definition
+
+Define js cp pop lp with cp as whole number and brkpc as whole number and contpc as whole number
+    Set vm to result of mem read u64 with (cp)
+    Set ltop to (result of mem read u64 with (cp plus 64)) minus 1
+    If ltop is below 0
+        Return
+    End if
+    Run mem write u64 with (cp plus 64), ltop
+    Set lp to (result of mem read u64 with (cp plus 56)) plus ltop multiplied by 32
+    Set ba to result of mem read u64 with (lp plus 16)
+    Set blen to result of js obj len with (vm, ba)
+    Set idx to 0
+    While idx is below blen
+        Set jpc to result of js val i32 get with (result of js arr get with (vm, ba, idx))
+        Run js cp patch with cp, jpc, brkpc
+        Set idx to idx plus 1
+    End while
+    Set ca to result of mem read u64 with (lp plus 24)
+    Set clen to result of js obj len with (vm, ca)
+    Set idx to 0
+    While idx is below clen
+        Set jpc to result of js val i32 get with (result of js arr get with (vm, ca, idx))
+        Run js cp patch with cp, jpc, contpc
+        Set idx to idx plus 1
+    End while
+End definition
+
+# Emit destructuring assignment/declaration (value is already on top of stack; leaves value on stack if keep=1, else pops)
+Define js cp put fn nm with sub as whole number and defn as whole number
+    If sub is 0 or defn is 0
+        Return
+    End if
+    If result of mem read u64 with (sub) is not 2
+        Return
+    End if
+    Set dk to result of mem read u64 with (defn)
+    If (dk is 14 or dk is 15) and result of mem read u64 with (defn plus 8) is 0
+        Run mem write u64 with (defn plus 8), (result of mem read u64 with (sub plus 8))
+    End if
+End definition
+
+Define js cp cmp pat with cp as whole number and pat as whole number and vkind as whole number
+    # Value to bind is on top of stack; consumes it!
+    Set vm to result of mem read u64 with (cp)
+    If pat is 0
+        Set t to result of js cp emit with (cp, 6, 0, 0)
+        Return
+    End if
+    Set knd to result of mem read u64 with (pat)
+    If knd is 2
+        # Identifier
+        Set nm to result of mem read u64 with (pat plus 8)
+        Set ci to result of js cp const with (cp, nm)
+        If vkind is greater than 0
+            # def_var: 1=var(4), 2=let(2), 3=const(1)
+            Set df to 4
+            If vkind is 2
+                Set df to 2
+            Otherwise if vkind is 3
+                Set df to 1
+            End if
+            Set t to result of js cp emit with (cp, 13, df, ci)
+        Otherwise
+            Set t to result of js cp emit with (cp, 12, 0, ci)
+            Set t to result of js cp emit with (cp, 6, 0, 0)
+        End if
+        Return
+    End if
+    If knd is 12
+        # Member expression LHS in assignment destructuring
+        Set objn to result of mem read u64 with (pat plus 8)
+        Set prop to result of mem read u64 with (pat plus 16)
+        Set mflg to result of mem read u64 with (pat plus 24)
+        # Value is on stack; save to temp or evaluate obj first -> use swap!
+        If result of band with (mflg, 1) is 1
+            # Computed obj[key] = val -> need [obj, key, val]
+            Run js cp cmp expr with cp, objn
+            Run js cp cmp expr with cp, prop
+            # Stack: [val, obj, key] -> not ideal; bind via temp var
+            Set tmpk to result of js str new lit with (vm, "__dtmp")
+            Set tci to result of js cp const with (cp, tmpk)
+            Set t to result of js cp emit with (cp, 6, 0, 0)
+            Set t to result of js cp emit with (cp, 6, 0, 0)
+            Set t to result of js cp emit with (cp, 13, 2, tci)
+            Run js cp cmp expr with cp, objn
+            Run js cp cmp expr with cp, prop
+            Set t to result of js cp emit with (cp, 11, 0, tci)
+            Set t to result of js cp emit with (cp, 19, 0, 0)
+            Set t to result of js cp emit with (cp, 6, 0, 0)
+        Otherwise
+            Run js cp cmp expr with cp, objn
+            Set t to result of js cp emit with (cp, 8, 0, 0)
+            Set pci to result of js cp const with (cp, prop)
+            Set t to result of js cp emit with (cp, 17, result of band with (mflg, 4), pci)
+            Set t to result of js cp emit with (cp, 6, 0, 0)
+        End if
+        Return
+    End if
+    If knd is 5
+        # Array destructuring [p0, , p2 = def, ...rest] via ES2015 Iterator Protocol
+        Set t to result of js cp emit with (cp, 65, 0, 0)
+        Set cur to result of mem read u64 with (pat plus 8)
+        While cur is not 0
+            Set elem to result of mem read u64 with (cur)
+            If elem is 0
+                # Elision: advance iterator and discard value
+                Set t to result of js cp emit with (cp, 66, 0, 0)
+                Set t to result of js cp emit with (cp, 6, 0, 0)
+            Otherwise
+                Set ek to result of mem read u64 with (elem)
+                Set sub to elem
+                Set defn to 0
+                Set isr to 0
+                If ek is 18
+                    Set sub to result of mem read u64 with (elem plus 8)
+                    Set defn to result of mem read u64 with (elem plus 16)
+                    Set isr to result of mem read u64 with (elem plus 24)
+                End if
+                If isr is 1
+                    Set t to result of js cp emit with (cp, 68, 0, 0)
+                    Run js cp cmp pat with cp, sub, vkind
+                Otherwise
+                    Set t to result of js cp emit with (cp, 66, 0, 0)
+                    If defn is not 0
+                        Run js cp put fn nm with sub, defn
+                        Set jskip to result of js cp emit with (cp, 37, 0, 0)
+                        Set t to result of js cp emit with (cp, 6, 0, 0)
+                        Run js cp cmp expr with cp, defn
+                        Run js cp patch with cp, jskip, (result of mem read u64 with (cp plus 16))
+                    End if
+                    Run js cp cmp pat with cp, sub, vkind
+                End if
+            End if
+            Set cur to result of mem read u64 with (cur plus 8)
+        End while
+        Set t to result of js cp emit with (cp, 67, 0, 0)
+        Return
+    End if
+    If knd is 6
+        # Object destructuring {k: p = def, ...rest}
+        Set t to result of js cp emit with (cp, 69, 0, 0)
+        Set excl to result of js arr new with (vm, 4)
+        Set cur to result of mem read u64 with (pat plus 8)
+        While cur is not 0
+            Set pn to result of mem read u64 with (cur)
+            Set kn to result of mem read u64 with (pn plus 8)
+            Set vn to result of mem read u64 with (pn plus 16)
+            Set pflg to result of mem read u64 with (pn plus 24)
+            Set t to result of js cp emit with (cp, 7, 0, 0)
+            If result of band with (pflg, 16) is 16
+                # ...rest
+                Set eci to result of js cp const with (cp, result of js val obj with (excl))
+                Set t to result of js cp emit with (cp, 56, 0, eci)
+                Run js cp cmp pat with cp, vn, vkind
+            Otherwise
+                If result of band with (pflg, 1) is 1
+                    Run js cp cmp expr with cp, kn
+                    Set t to result of js cp emit with (cp, 18, 0, 0)
+                Otherwise
+                    Set kci to result of js cp const with (cp, kn)
+                    Set t to result of js arr push with (vm, excl, kn)
+                    Set t to result of js cp emit with (cp, 16, 0, kci)
+                End if
+                Set sub to vn
+                Set defn to 0
+                If result of mem read u64 with (vn) is 18
+                    Set sub to result of mem read u64 with (vn plus 8)
+                    Set defn to result of mem read u64 with (vn plus 16)
+                End if
+                If defn is not 0
+                    Run js cp put fn nm with sub, defn
+                    Set jskip to result of js cp emit with (cp, 37, 0, 0)
+                    Set t to result of js cp emit with (cp, 6, 0, 0)
+                    Run js cp cmp expr with cp, defn
+                    Run js cp patch with cp, jskip, (result of mem read u64 with (cp plus 16))
+                End if
+                Run js cp cmp pat with cp, sub, vkind
+            End if
+            Set cur to result of mem read u64 with (cur plus 8)
+        End while
+        Set t to result of js cp emit with (cp, 6, 0, 0)
+        Return
+    End if
+    Set t to result of js cp emit with (cp, 6, 0, 0)
+End definition
+
+# Check if an argument list contains any N_SPREAD (17)
+Define js cp args have spread with lst as whole number returning whole number
+    Set cur to lst
+    While cur is not 0
+        Set nd to result of mem read u64 with (cur)
+        If nd is not 0 and result of mem read u64 with (nd) is 17
+            Return 1
+        End if
+        Set cur to result of mem read u64 with (cur plus 8)
+    End while
+    Return 0
+End definition
+
+Define js cp cmp args with cp as whole number and lst as whole number returning whole number
+    # Returns count (>=0) for normal args, or -1 if compiled into a single spread array on stack
+    If result of js cp args have spread with (lst) is 1
+        Set t to result of js cp emit with (cp, 26, 0, 4)
+        Set cur to lst
+        While cur is not 0
+            Set nd to result of mem read u64 with (cur)
+            If result of mem read u64 with (nd) is 17
+                Run js cp cmp expr with cp, (result of mem read u64 with (nd plus 8))
+                Set t to result of js cp emit with (cp, 28, 0, 0)
+            Otherwise
+                Run js cp cmp expr with cp, nd
+                Set t to result of js cp emit with (cp, 27, 0, 0)
+            End if
+            Set cur to result of mem read u64 with (cur plus 8)
+        End while
+        Return 0 minus 1
+    End if
+    Set cnt to 0
+    Set cur to lst
+    While cur is not 0
+        Run js cp cmp expr with cp, (result of mem read u64 with (cur))
+        Set cnt to cnt plus 1
+        Set cur to result of mem read u64 with (cur plus 8)
+    End while
+    Return cnt
+End definition
+
+# Compile function AST node into a K_CHUNK handle
+Define js cp cmp func chunk with vm as whole number and fnnode as whole number and strict as whole number returning whole number
+    Set ncp to result of js data alloc with (vm, 96)
+    If ncp is 0
+        Return 0
+    End if
+    Run mem write u64 with ncp, vm
+    Set lbuf to result of js data alloc with (vm, 1024)
+    Run mem write u64 with (ncp plus 56), lbuf
+    Set fflg to result of mem read u64 with (fnnode plus 32)
+    Run mem write u64 with (ncp plus 80), strict
+    Run mem write u64 with (ncp plus 88), fflg
+    # Bind parameters from implicit 'arguments' array passed by VM in env or stack
+    # Convention: VM binds 'arguments' (or passes args array at frame+24) and pushes args?
+    # Even cleaner: VM binds parameter values via OP_LOAD_ARG (op 61, arg=idx) & OP_REST_ARG (op 62, arg=idx)!
+    Set plst to result of mem read u64 with (fnnode plus 16)
+    Set pidx to 0
+    Set pcnt to 0
+    Set seendef to 0
+    Set cur to plst
+    While cur is not 0
+        Set pn to result of mem read u64 with (cur)
+        Set pat to result of mem read u64 with (pn plus 8)
+        Set defn to result of mem read u64 with (pn plus 16)
+        Set isr to result of mem read u64 with (pn plus 24)
+        If isr is 1
+            Set seendef to 1
+            Set t to result of js cp emit with (ncp, 62, 0, pidx)
+            Run js cp cmp pat with ncp, pat, 2
+        Otherwise
+            Set t to result of js cp emit with (ncp, 61, 0, pidx)
+            If defn is not 0
+                Set seendef to 1
+                Run js cp put fn nm with pat, defn
+                Set jskip to result of js cp emit with (ncp, 37, 0, 0)
+                Set t to result of js cp emit with (ncp, 6, 0, 0)
+                Run js cp cmp expr with ncp, defn
+                Run js cp patch with ncp, jskip, (result of mem read u64 with (ncp plus 16))
+            End if
+            Run js cp cmp pat with ncp, pat, 2
+            If seendef is 0
+                Set pcnt to pcnt plus 1
+            End if
+        End if
+        Set pidx to pidx plus 1
+        Set cur to result of mem read u64 with (cur plus 8)
+    End while
+    If result of band with (fflg, 4) is 4
+        # Suspend generator right after synchronous parameter evaluation!
+        Set t to result of js cp emit with (ncp, 70, 0, 0)
+    End if
+    Set bdy to result of mem read u64 with (fnnode plus 24)
+    If result of band with (fflg, 8) is 8
+        # Arrow expression body
+        Run js cp cmp expr with ncp, bdy
+        Set t to result of js cp emit with (ncp, 32, 0, 0)
+    Otherwise
+        # Block body: hoist var & function declarations first
+        Run js cp hoist block with ncp, (result of mem read u64 with (bdy plus 8))
+        Run js cp cmp stmts with ncp, (result of mem read u64 with (bdy plus 8)), 0
+        Set t to result of js cp emit with (ncp, 2, 0, 0)
+        Set t to result of js cp emit with (ncp, 32, 0, 0)
+    End if
+    Set nm to result of mem read u64 with (fnnode plus 8)
+    Set ch to result of js cp finalize chunk with (ncp, pcnt, fflg, nm)
+    Run js data free with vm, lbuf
+    Run js data free with vm, ncp
+    Return ch
+End definition
+
+Define js cp finalize chunk with cp as whole number and arity as whole number and fflg as whole number and nm as whole number returning whole number
+    Set vm to result of mem read u64 with (cp)
+    Set ccnt to result of mem read u64 with (cp plus 40)
+    Set ilen to result of mem read u64 with (cp plus 16)
+    Set coff to 64
+    Set ioff to 64 plus ccnt multiplied by 8
+    Set tot to ioff plus ilen multiplied by 8
+    Set ch to result of js handle alloc with (vm, 6)
+    If ch is 0
+        Return 0
+    End if
+    Set dp to result of js data alloc with (vm, tot)
+    If dp is 0
+        Return 0
+    End if
+    Run mem write u64 with dp, ccnt
+    Run mem write u64 with (dp plus 8), coff
+    Run mem write u64 with (dp plus 16), ilen
+    Run mem write u64 with (dp plus 24), ioff
+    Run mem write u64 with (dp plus 32), arity
+    Run mem write u64 with (dp plus 40), (result of mem read u64 with (cp plus 80))
+    Run mem write u64 with (dp plus 48), fflg
+    Run mem write u64 with (dp plus 56), nm
+    Set cbuf to result of mem read u64 with (cp plus 32)
+    If cbuf is not 0 and ccnt is greater than 0
+        Run js copy mem with (dp plus coff), cbuf, (ccnt multiplied by 8)
+        Run js data free with vm, cbuf
+    End if
+    Set ibuf to result of mem read u64 with (cp plus 8)
+    If ibuf is not 0 and ilen is greater than 0
+        Run js copy mem with (dp plus ioff), ibuf, (ilen multiplied by 8)
+        Run js data free with vm, ibuf
+    End if
+    Run js obj put data with vm, ch, dp
+    Run js obj put len with vm, ch, tot
+    Return ch
+End definition
+
+# Hoist var and function declarations in a statement list
+Define js cp hoist block with cp as whole number and lst as whole number
+    Set cur to lst
+    While cur is not 0
+        Set st to result of mem read u64 with (cur)
+        If st is not 0
+            Set knd to result of mem read u64 with (st)
+            If knd is 14 and result of band with (result of mem read u64 with (st plus 32), 16) is 16
+                # Hoist function declaration
+                Set nm to result of mem read u64 with (st plus 8)
+                If nm is not 0
+                    Set ch to result of js cp cmp func chunk with (result of mem read u64 with (cp), st, result of mem read u64 with (cp plus 80))
+                    Set cci to result of js cp const with (cp, result of js val obj with (ch))
+                    Set t to result of js cp emit with (cp, 29, 0, cci)
+                    Set nci to result of js cp const with (cp, nm)
+                    Set t to result of js cp emit with (cp, 13, 4, nci)
+                End if
+            Otherwise if knd is 31 and result of mem read u64 with (st plus 16) is 1
+                # Hoist var names initialized to undefined
+                Set dc to result of mem read u64 with (st plus 8)
+                While dc is not 0
+                    Set dn to result of mem read u64 with (dc)
+                    Set pat to result of mem read u64 with (dn plus 8)
+                    If result of mem read u64 with (pat) is 2
+                        Set nci to result of js cp const with (cp, result of mem read u64 with (pat plus 8))
+                        Set t to result of js cp emit with (cp, 2, 0, 0)
+                        Set t to result of js cp emit with (cp, 13, 4, nci)
+                    End if
+                    Set dc to result of mem read u64 with (dc plus 8)
+                End while
+            End if
+        End if
+        Set cur to result of mem read u64 with (cur plus 8)
+    End while
+End definition
+
+# Compile expression (leaves exactly 1 JSVal on VM stack)
+Define js cp cmp expr with cp as whole number and nd as whole number
+    Set vm to result of mem read u64 with (cp)
+    If nd is 0
+        Set t to result of js cp emit with (cp, 2, 0, 0)
+        Return
+    End if
+    Set knd to result of mem read u64 with (nd)
+    If knd is 1
+        Set v to result of mem read u64 with (nd plus 8)
+        Set ci to result of js cp const with (cp, v)
+        Set t to result of js cp emit with (cp, 1, 0, ci)
+        Return
+    End if
+    If knd is 2
+        Set ci to result of js cp const with (cp, result of mem read u64 with (nd plus 8))
+        Set t to result of js cp emit with (cp, 11, 0, ci)
+        Return
+    End if
+    If knd is 3
+        Set t to result of js cp emit with (cp, 9, 0, 0)
+        Return
+    End if
+    If knd is 4
+        Set t to result of js cp emit with (cp, 9, 0, 0)
+        Return
+    End if
+    If knd is 24
+        Set t to result of js cp emit with (cp, 10, 0, 0)
+        Return
+    End if
+    If knd is 22
+        Set ci to result of js cp const with (cp, result of mem read u64 with (nd plus 8))
+        Set t to result of js cp emit with (cp, 49, 0, ci)
+        Return
+    End if
+    If knd is 23
+        Set ci to result of js cp const with (cp, result of mem read u64 with (nd plus 8))
+        Set t to result of js cp emit with (cp, 50, 0, ci)
+        Return
+    End if
+    If knd is 5
+        # Array literal
+        Set cnt to result of mem read u64 with (nd plus 16)
+        Set t to result of js cp emit with (cp, 26, 0, cnt)
+        Set cur to result of mem read u64 with (nd plus 8)
+        While cur is not 0
+            Set el to result of mem read u64 with (cur)
+            If el is 0
+                Set t to result of js cp emit with (cp, 2, 0, 0)
+                Set t to result of js cp emit with (cp, 27, 0, 0)
+            Otherwise if result of mem read u64 with (el) is 17
+                Run js cp cmp expr with cp, (result of mem read u64 with (el plus 8))
+                Set t to result of js cp emit with (cp, 28, 0, 0)
+            Otherwise
+                Run js cp cmp expr with cp, el
+                Set t to result of js cp emit with (cp, 27, 0, 0)
+            End if
+            Set cur to result of mem read u64 with (cur plus 8)
+        End while
+        Return
+    End if
+    If knd is 6
+        # Object literal
+        Set t to result of js cp emit with (cp, 22, 0, 0)
+        Set cur to result of mem read u64 with (nd plus 8)
+        While cur is not 0
+            Set pn to result of mem read u64 with (cur)
+            Set kn to result of mem read u64 with (pn plus 8)
+            Set vn to result of mem read u64 with (pn plus 16)
+            Set pflg to result of mem read u64 with (pn plus 24)
+            If result of band with (pflg, 16) is 16
+                Run js cp cmp expr with cp, vn
+                Set t to result of js cp emit with (cp, 25, 0, 0)
+            Otherwise if result of band with (pflg, 1) is 1
+                Run js cp cmp expr with cp, kn
+                Run js cp cmp expr with cp, vn
+                Set t to result of js cp emit with (cp, 24, pflg, 0)
+            Otherwise
+                Run js cp cmp expr with cp, vn
+                Set kci to result of js cp const with (cp, kn)
+                Set t to result of js cp emit with (cp, 23, pflg, kci)
+            End if
+            Set cur to result of mem read u64 with (cur plus 8)
+        End while
+        Return
+    End if
+    If knd is 14
+        # Function expression / arrow
+        Set ch to result of js cp cmp func chunk with (vm, nd, result of mem read u64 with (cp plus 80))
+        Set cci to result of js cp const with (cp, result of js val obj with (ch))
+        Set t to result of js cp emit with (cp, 29, 0, cci)
+        Return
+    End if
+    If knd is 15
+        # Class expression / declaration
+        Set nm to result of mem read u64 with (nd plus 8)
+        Set sup to result of mem read u64 with (nd plus 16)
+        Set hasup to 0
+        If sup is not 0
+            Run js cp cmp expr with cp, sup
+            Set hasup to 1
+        Otherwise
+            Set t to result of js cp emit with (cp, 2, 0, 0)
+        End if
+        # Find constructor or synthesize default
+        Set ctor to 0
+        Set cur to result of mem read u64 with (nd plus 24)
+        While cur is not 0
+            Set mn to result of mem read u64 with (cur)
+            Set mflg to result of mem read u64 with (mn plus 24)
+            If result of band with (mflg, 8) is 8 and result of band with (mflg, 32) is 0 and result of band with (mflg, 1) is 0
+                Set mkn to result of mem read u64 with (mn plus 8)
+                If result of js val tag with (mkn) is 65534
+                    Set mh to result of js val payload with (mkn)
+                    If result of js lx eq lit with (result of js obj data with (vm, mh), result of js obj len with (vm, mh), "constructor") is 1
+                        Set ctor to result of mem read u64 with (mn plus 16)
+                    End if
+                End if
+            End if
+            Set cur to result of mem read u64 with (cur plus 8)
+        End while
+        If ctor is not 0
+            Set ch to result of js cp cmp func chunk with (vm, ctor, 1)
+            Set cci to result of js cp const with (cp, result of js val obj with (ch))
+            Set t to result of js cp emit with (cp, 29, 0, cci)
+        Otherwise
+            # Empty default constructor chunk
+            Set dcp to result of js data alloc with (vm, 96)
+            Run mem write u64 with dcp, vm
+            If hasup is 1
+                # Call super(...arguments)
+                Set t to result of js cp emit with (dcp, 62, 0, 0)
+                Set t to result of js cp emit with (dcp, 55, 4, 0)
+                Set t to result of js cp emit with (dcp, 6, 0, 0)
+            End if
+            Set t to result of js cp emit with (dcp, 2, 0, 0)
+            Set t to result of js cp emit with (dcp, 32, 0, 0)
+            Set dch to result of js cp finalize chunk with (dcp, 0, 0, nm)
+            Run js data free with vm, dcp
+            Set cci to result of js cp const with (cp, result of js val obj with (dch))
+            Set t to result of js cp emit with (cp, 29, 0, cci)
+        End if
+        Set nci to 0
+        If nm is not 0
+            Set nci to result of js cp const with (cp, nm)
+        Otherwise
+            Set nci to result of js cp const with (cp, result of js str new lit with (vm, ""))
+        End if
+        Set t to result of js cp emit with (cp, 51, hasup, nci)
+        # Attach methods, getters/setters, static fields, static blocks
+        Set cur to result of mem read u64 with (nd plus 24)
+        While cur is not 0
+            Set mn to result of mem read u64 with (cur)
+            Set mkn to result of mem read u64 with (mn plus 8)
+            Set mvn to result of mem read u64 with (mn plus 16)
+            Set mflg to result of mem read u64 with (mn plus 24)
+            If result of band with (mflg, 128) is 128
+                # static { ... } block: compile & call immediately with class as this
+                Set t to result of js cp emit with (cp, 7, 0, 0)
+                Run js cp cmp expr with cp, mvn
+                Set t to result of js cp emit with (cp, 31, 0, 0)
+                Set t to result of js cp emit with (cp, 6, 0, 0)
+            Otherwise if result of band with (mflg, 8) is 8
+                # Method / getter / setter
+                If result of band with (mflg, 1) is 1
+                    Run js cp cmp expr with cp, mkn
+                    Run js cp cmp expr with cp, mvn
+                    Set t to result of js cp emit with (cp, 53, mflg, 0)
+                Otherwise
+                    Run js cp cmp expr with cp, mvn
+                    Set kci to result of js cp const with (cp, mkn)
+                    Set t to result of js cp emit with (cp, 52, mflg, kci)
+                End if
+            Otherwise if result of band with (mflg, 32) is 32
+                # Static field (computed or literal/private)
+                If result of band with (mflg, 1) is 1
+                    Run js cp cmp expr with cp, mkn
+                    If mvn is not 0
+                        Run js cp cmp expr with cp, mvn
+                    Otherwise
+                        Set t to result of js cp emit with (cp, 2, 0, 0)
+                    End if
+                    Set t to result of js cp emit with (cp, 53, mflg, 0)
+                Otherwise
+                    If mvn is not 0
+                        Run js cp cmp expr with cp, mvn
+                    Otherwise
+                        Set t to result of js cp emit with (cp, 2, 0, 0)
+                    End if
+                    Set kci to result of js cp const with (cp, mkn)
+                    Set t to result of js cp emit with (cp, 52, mflg, kci)
+                End if
+            End if
+            Set cur to result of mem read u64 with (cur plus 8)
+        End while
+        # Check if class has any instance fields (not method/static/static-block)
+        Set hasif to 0
+        Set cur to result of mem read u64 with (nd plus 24)
+        While cur is not 0
+            Set mn to result of mem read u64 with (cur)
+            Set mflg to result of mem read u64 with (mn plus 24)
+            If result of band with (mflg, 168) is 0
+                Set hasif to 1
+                Break
+            End if
+            Set cur to result of mem read u64 with (cur plus 8)
+        End while
+        If hasif is 1
+            # Evaluate computed instance field keys at class-definition time into __borealis_fkeys array on class
+            Set fkc to 0
+            Set cur to result of mem read u64 with (nd plus 24)
+            While cur is not 0
+                Set mn to result of mem read u64 with (cur)
+                Set mflg to result of mem read u64 with (mn plus 24)
+                If result of band with (mflg, 168) is 0 and result of band with (mflg, 1) is 1
+                    Set fkc to fkc plus 1
+                End if
+                Set cur to result of mem read u64 with (cur plus 8)
+            End while
+            If fkc is greater than 0
+                Set t to result of js cp emit with (cp, 26, 0, fkc)
+                Set cur to result of mem read u64 with (nd plus 24)
+                While cur is not 0
+                    Set mn to result of mem read u64 with (cur)
+                    Set mkn to result of mem read u64 with (mn plus 8)
+                    Set mflg to result of mem read u64 with (mn plus 24)
+                    If result of band with (mflg, 168) is 0 and result of band with (mflg, 1) is 1
+                        Run js cp cmp expr with cp, mkn
+                        Set t to result of js cp emit with (cp, 64, 1, 0)
+                        Set t to result of js cp emit with (cp, 27, 0, 0)
+                    End if
+                    Set cur to result of mem read u64 with (cur plus 8)
+                End while
+                Set fkci to result of js cp const with (cp, result of js str new lit with (vm, "__borealis_fkeys"))
+                Set t to result of js cp emit with (cp, 52, 32, fkci)
+            End if
+            # Compile synthetic __borealis_finit() function that sets each instance field on 'this'
+            Set icp to result of js data alloc with (vm, 96)
+            Run mem write u64 with icp, vm
+            Run mem write u64 with (icp plus 80), 1
+            Set cidx to 0
+            Set cur to result of mem read u64 with (nd plus 24)
+            While cur is not 0
+                Set mn to result of mem read u64 with (cur)
+                Set mkn to result of mem read u64 with (mn plus 8)
+                Set mvn to result of mem read u64 with (mn plus 16)
+                Set mflg to result of mem read u64 with (mn plus 24)
+                If result of band with (mflg, 168) is 0
+                    Set t to result of js cp emit with (icp, 9, 0, 0)
+                    If result of band with (mflg, 1) is 1
+                        Set t to result of js cp emit with (icp, 9, 0, 0)
+                        Set ctci to result of js cp const with (icp, result of js str new lit with (vm, "constructor"))
+                        Set t to result of js cp emit with (icp, 16, 0, ctci)
+                        Set fkci2 to result of js cp const with (icp, result of js str new lit with (vm, "__borealis_fkeys"))
+                        Set t to result of js cp emit with (icp, 16, 0, fkci2)
+                        Set ixci to result of js cp const with (icp, result of js val i32 with (cidx))
+                        Set t to result of js cp emit with (icp, 1, 0, ixci)
+                        Set t to result of js cp emit with (icp, 18, 0, 0)
+                        If mvn is not 0
+                            Run js cp cmp expr with icp, mvn
+                        Otherwise
+                            Set t to result of js cp emit with (icp, 2, 0, 0)
+                        End if
+                        Set t to result of js cp emit with (icp, 19, 0, 0)
+                        Set t to result of js cp emit with (icp, 6, 0, 0)
+                        Set cidx to cidx plus 1
+                    Otherwise
+                        If mvn is not 0
+                            Run js cp cmp expr with icp, mvn
+                        Otherwise
+                            Set t to result of js cp emit with (icp, 2, 0, 0)
+                        End if
+                        Set kci to result of js cp const with (icp, mkn)
+                        Set t to result of js cp emit with (icp, 17, 0, kci)
+                        Set t to result of js cp emit with (icp, 6, 0, 0)
+                    End if
+                End if
+                Set cur to result of mem read u64 with (cur plus 8)
+            End while
+            Set t to result of js cp emit with (icp, 2, 0, 0)
+            Set t to result of js cp emit with (icp, 32, 0, 0)
+            Set ich to result of js cp finalize chunk with (icp, 0, 0, 0)
+            Run js data free with vm, icp
+            Set icci to result of js cp const with (cp, result of js val obj with (ich))
+            Set t to result of js cp emit with (cp, 29, 0, icci)
+            Set fici to result of js cp const with (cp, result of js str new lit with (vm, "__borealis_finit"))
+            Set t to result of js cp emit with (cp, 52, 32, fici)
+        End if
+        Return
+    End if
+    If knd is 16
+        # Template literal (plain or tagged)
+        Set tagn to result of mem read u64 with (nd plus 16)
+        Set cur to result of mem read u64 with (nd plus 8)
+        If tagn is 0
+            Set first to 1
+            While cur is not 0
+                Run js cp cmp expr with cp, (result of mem read u64 with (cur))
+                Set t to result of js cp emit with (cp, 59, 0, 0)
+                If first is 0
+                    Set t to result of js cp emit with (cp, 41, 0, 84)
+                End if
+                Set first to 0
+                Set cur to result of mem read u64 with (cur plus 8)
+            End while
+            Return
+        End if
+        # Tagged template: tag(stringsArray, ...exprs)
+        Run js cp cmp expr with cp, tagn
+        Set t to result of js cp emit with (cp, 2, 0, 0)
+        Set t to result of js cp emit with (cp, 26, 0, 4)
+        Set p to cur
+        Set alt to 0
+        While p is not 0
+            If alt is 0
+                Run js cp cmp expr with cp, (result of mem read u64 with (p))
+                Set t to result of js cp emit with (cp, 27, 0, 0)
+            End if
+            Set alt to 1 minus alt
+            Set p to result of mem read u64 with (p plus 8)
+        End while
+        Set argc to 1
+        Set p to cur
+        Set alt to 0
+        While p is not 0
+            If alt is 1
+                Run js cp cmp expr with cp, (result of mem read u64 with (p))
+                Set argc to argc plus 1
+            End if
+            Set alt to 1 minus alt
+            Set p to result of mem read u64 with (p plus 8)
+        End while
+        Set t to result of js cp emit with (cp, 30, 0, argc)
+        Return
+    End if
+    If knd is 19
+        # Sequence expression (a, b, c)
+        Set cur to result of mem read u64 with (nd plus 8)
+        While cur is not 0
+            Run js cp cmp expr with cp, (result of mem read u64 with (cur))
+            Set nxt to result of mem read u64 with (cur plus 8)
+            If nxt is not 0
+                Set t to result of js cp emit with (cp, 6, 0, 0)
+            End if
+            Set cur to nxt
+        End while
+        Return
+    End if
+    If knd is 11
+        # Ternary cond ? cons : alt
+        Run js cp cmp expr with cp, (result of mem read u64 with (nd plus 8))
+        Set jf to result of js cp emit with (cp, 34, 0, 0)
+        Run js cp cmp expr with cp, (result of mem read u64 with (nd plus 16))
+        Set je to result of js cp emit with (cp, 33, 0, 0)
+        Run js cp patch with cp, jf, (result of mem read u64 with (cp plus 16))
+        Run js cp cmp expr with cp, (result of mem read u64 with (nd plus 24))
+        Run js cp patch with cp, je, (result of mem read u64 with (cp plus 16))
+        Return
+    End if
+    If knd is 12
+        # Member access obj.prop or obj[prop] or super.prop
+        Set objn to result of mem read u64 with (nd plus 8)
+        Set prop to result of mem read u64 with (nd plus 16)
+        Set mflg to result of mem read u64 with (nd plus 24)
+        If result of mem read u64 with (objn) is 4 and result of band with (mflg, 1) is 0
+            Set pci to result of js cp const with (cp, prop)
+            Set t to result of js cp emit with (cp, 54, 0, pci)
+            Return
+        End if
+        Run js cp cmp expr with cp, objn
+        If result of band with (mflg, 1) is 1
+            If result of band with (mflg, 2) is 2
+                Set jn to result of js cp emit with (cp, 36, 0, 0)
+                Run js cp cmp expr with cp, prop
+                Set t to result of js cp emit with (cp, 18, 2, 0)
+                Set je to result of js cp emit with (cp, 33, 0, 0)
+                Run js cp patch with cp, jn, (result of mem read u64 with (cp plus 16))
+                Set t to result of js cp emit with (cp, 6, 0, 0)
+                Set t to result of js cp emit with (cp, 2, 0, 0)
+                Run js cp patch with cp, je, (result of mem read u64 with (cp plus 16))
+            Otherwise
+                Run js cp cmp expr with cp, prop
+                Set t to result of js cp emit with (cp, 18, 0, 0)
+            End if
+        Otherwise
+            Set pci to result of js cp const with (cp, prop)
+            Set t to result of js cp emit with (cp, 16, mflg, pci)
+        End if
+        Return
+    End if
+    If knd is 13
+        # Call / New / Super call
+        Set cal to result of mem read u64 with (nd plus 8)
+        Set args to result of mem read u64 with (nd plus 16)
+        Set cflg to result of mem read u64 with (nd plus 24)
+        If result of mem read u64 with (cal) is 4
+            # super(args)
+            Set ac to result of js cp cmp args with (cp, args)
+            If ac is below 0
+                Set t to result of js cp emit with (cp, 55, 4, 0)
+            Otherwise
+                Set t to result of js cp emit with (cp, 55, 0, ac)
+            End if
+            Return
+        End if
+        If result of band with (cflg, 1) is 0 and result of mem read u64 with (cal) is 12
+            # Method call obj.m(args) or obj[k](args) -> preserves 'this' = obj!
+            Set objn to result of mem read u64 with (cal plus 8)
+            Set prop to result of mem read u64 with (cal plus 16)
+            Set mflg to result of mem read u64 with (cal plus 24)
+            Run js cp cmp expr with cp, objn
+            Set t to result of js cp emit with (cp, 7, 0, 0)
+            If result of band with (mflg, 1) is 1
+                Run js cp cmp expr with cp, prop
+                Set t to result of js cp emit with (cp, 18, result of band with (mflg, 2), 0)
+            Otherwise
+                Set pci to result of js cp const with (cp, prop)
+                Set t to result of js cp emit with (cp, 16, mflg, pci)
+            End if
+            Set ac to result of js cp cmp args with (cp, args)
+            If ac is below 0
+                Set t to result of js cp emit with (cp, 31, result of bor with (cflg, 4), 0)
+            Otherwise
+                Set t to result of js cp emit with (cp, 31, cflg, ac)
+            End if
+            Return
+        End if
+        Run js cp cmp expr with cp, cal
+        Set t to result of js cp emit with (cp, 2, 0, 0)
+        Set ac to result of js cp cmp args with (cp, args)
+        If ac is below 0
+            Set t to result of js cp emit with (cp, 30, result of bor with (cflg, 4), 0)
+        Otherwise
+            Set t to result of js cp emit with (cp, 30, cflg, ac)
+        End if
+        Return
+    End if
+    If knd is 8
+        # Unary & Update (++ / --)
+        Set op to result of mem read u64 with (nd plus 8)
+        Set sub to result of mem read u64 with (nd plus 16)
+        Set post to result of mem read u64 with (nd plus 24)
+        If op is 43 and result of mem read u64 with (sub) is 2
+            # typeof ident (safe even if undeclared!)
+            Set ci to result of js cp const with (cp, result of mem read u64 with (sub plus 8))
+            Set t to result of js cp emit with (cp, 11, 1, ci)
+            Set t to result of js cp emit with (cp, 40, 0, 43)
+            Return
+        End if
+        If op is 42
+            # delete
+            If result of mem read u64 with (sub) is 12
+                Run js cp cmp expr with cp, (result of mem read u64 with (sub plus 8))
+                If result of band with (result of mem read u64 with (sub plus 24), 1) is 1
+                    Run js cp cmp expr with cp, (result of mem read u64 with (sub plus 16))
+                    Set t to result of js cp emit with (cp, 21, 0, 0)
+                Otherwise
+                    Set pci to result of js cp const with (cp, result of mem read u64 with (sub plus 16))
+                    Set t to result of js cp emit with (cp, 20, 0, pci)
+                End if
+                Return
+            End if
+            Run js cp cmp expr with cp, sub
+            Set t to result of js cp emit with (cp, 6, 0, 0)
+            Set t to result of js cp emit with (cp, 4, 0, 0)
+            Return
+        End if
+        If op is 90 or op is 91
+            # ++ / -- (prefix or postfix)
+            Set bop to 84
+            If op is 91
+                Set bop to 85
+            End if
+            Set oneci to result of js cp const with (cp, result of js val i32 with (1))
+            If result of mem read u64 with (sub) is 2
+                Set ci to result of js cp const with (cp, result of mem read u64 with (sub plus 8))
+                Set t to result of js cp emit with (cp, 11, 0, ci)
+                Set t to result of js cp emit with (cp, 40, 0, 84)
+                If post is 1
+                    Set t to result of js cp emit with (cp, 7, 0, 0)
+                End if
+                Set t to result of js cp emit with (cp, 1, 0, oneci)
+                Set t to result of js cp emit with (cp, 41, 0, bop)
+                Set t to result of js cp emit with (cp, 12, 0, ci)
+                If post is 1
+                    Set t to result of js cp emit with (cp, 6, 0, 0)
+                End if
+                Return
+            End if
+            If result of mem read u64 with (sub) is 12
+                Run js cp cmp expr with cp, (result of mem read u64 with (sub plus 8))
+                Set t to result of js cp emit with (cp, 7, 0, 0)
+                If result of band with (result of mem read u64 with (sub plus 24), 1) is 1
+                    Run js cp cmp expr with cp, (result of mem read u64 with (sub plus 16))
+                    # Use temp for key to avoid double eval
+                    Set tk to result of js str new lit with (vm, "__utk")
+                    Set tci to result of js cp const with (cp, tk)
+                    Set t to result of js cp emit with (cp, 7, 0, 0)
+                    Set t to result of js cp emit with (cp, 13, 2, tci)
+                    Set t to result of js cp emit with (cp, 18, 0, 0)
+                    Set t to result of js cp emit with (cp, 40, 0, 84)
+                    Set t to result of js cp emit with (cp, 1, 0, oneci)
+                    Set t to result of js cp emit with (cp, 41, 0, bop)
+                    Set t to result of js cp emit with (cp, 11, 0, tci)
+                    Set t to result of js cp emit with (cp, 8, 0, 0)
+                    Set t to result of js cp emit with (cp, 19, 0, 0)
+                    If post is 1
+                        Set t to result of js cp emit with (cp, 1, 0, oneci)
+                        If bop is 84
+                            Set t to result of js cp emit with (cp, 41, 0, 85)
+                        Otherwise
+                            Set t to result of js cp emit with (cp, 41, 0, 84)
+                        End if
+                    End if
+                Otherwise
+                    Set pci to result of js cp const with (cp, result of mem read u64 with (sub plus 16))
+                    Set mflg to result of band with (result of mem read u64 with (sub plus 24), 4)
+                    Set t to result of js cp emit with (cp, 16, mflg, pci)
+                    Set t to result of js cp emit with (cp, 40, 0, 84)
+                    Set t to result of js cp emit with (cp, 1, 0, oneci)
+                    Set t to result of js cp emit with (cp, 41, 0, bop)
+                    Set t to result of js cp emit with (cp, 17, mflg, pci)
+                    If post is 1
+                        Set t to result of js cp emit with (cp, 1, 0, oneci)
+                        If bop is 84
+                            Set t to result of js cp emit with (cp, 41, 0, 85)
+                        Otherwise
+                            Set t to result of js cp emit with (cp, 41, 0, 84)
+                        End if
+                    End if
+                End if
+                Return
+            End if
+        End if
+        Run js cp cmp expr with cp, sub
+        Set t to result of js cp emit with (cp, 40, 0, op)
+        Return
+    End if
+    If knd is 9
+        # Binary & Short-circuit logical (&&, ||, ??)
+        Set op to result of mem read u64 with (nd plus 8)
+        Set lhs to result of mem read u64 with (nd plus 16)
+        Set rhs to result of mem read u64 with (nd plus 24)
+        If op is 118
+            Run js cp cmp expr with cp, lhs
+            Set j to result of js cp emit with (cp, 38, 0, 0)
+            Set t to result of js cp emit with (cp, 6, 0, 0)
+            Run js cp cmp expr with cp, rhs
+            Run js cp patch with cp, j, (result of mem read u64 with (cp plus 16))
+            Return
+        End if
+        If op is 119
+            Run js cp cmp expr with cp, lhs
+            Set j to result of js cp emit with (cp, 39, 0, 0)
+            Set t to result of js cp emit with (cp, 6, 0, 0)
+            Run js cp cmp expr with cp, rhs
+            Run js cp patch with cp, j, (result of mem read u64 with (cp plus 16))
+            Return
+        End if
+        If op is 120
+            # ?? nullish coalescing
+            Run js cp cmp expr with cp, lhs
+            Set jn to result of js cp emit with (cp, 36, 0, 0)
+            Set je to result of js cp emit with (cp, 33, 0, 0)
+            Run js cp patch with cp, jn, (result of mem read u64 with (cp plus 16))
+            Set t to result of js cp emit with (cp, 6, 0, 0)
+            Run js cp cmp expr with cp, rhs
+            Run js cp patch with cp, je, (result of mem read u64 with (cp plus 16))
+            Return
+        End if
+        Run js cp cmp expr with cp, lhs
+        Run js cp cmp expr with cp, rhs
+        Set t to result of js cp emit with (cp, 41, 0, op)
+        Return
+    End if
+    If knd is 10
+        # Assignment (=, +=, -=, ..., &&=, ||=, ??=)
+        Set op to result of mem read u64 with (nd plus 8)
+        Set lhs to result of mem read u64 with (nd plus 16)
+        Set rhs to result of mem read u64 with (nd plus 24)
+        Set lk to result of mem read u64 with (lhs)
+        If op is 92 and (lk is 5 or lk is 6)
+            # Destructuring assignment
+            Run js cp cmp expr with cp, rhs
+            Set t to result of js cp emit with (cp, 7, 0, 0)
+            Run js cp cmp pat with cp, lhs, 0
+            Return
+        End if
+        # Map compound assign op -> binary op
+        Set bop to 0
+        If op is 93
+            Set bop to 84
+        Otherwise if op is 94
+            Set bop to 85
+        Otherwise if op is 95
+            Set bop to 86
+        Otherwise if op is 96
+            Set bop to 87
+        Otherwise if op is 97
+            Set bop to 88
+        Otherwise if op is 98
+            Set bop to 89
+        Otherwise if op is 110
+            Set bop to 107
+        Otherwise if op is 111
+            Set bop to 108
+        Otherwise if op is 112
+            Set bop to 109
+        Otherwise if op is 121
+            Set bop to 113
+        Otherwise if op is 122
+            Set bop to 114
+        Otherwise if op is 123
+            Set bop to 115
+        End if
+        If lk is 2
+            Set ci to result of js cp const with (cp, result of mem read u64 with (lhs plus 8))
+            If op is 92
+                Run js cp cmp expr with cp, rhs
+                Set t to result of js cp emit with (cp, 12, 0, ci)
+            Otherwise if op is 124 or op is 125 or op is 126
+                Set t to result of js cp emit with (cp, 11, 0, ci)
+                Set jskip to 0
+                If op is 124
+                    Set jskip to result of js cp emit with (cp, 38, 0, 0)
+                Otherwise if op is 125
+                    Set jskip to result of js cp emit with (cp, 39, 0, 0)
+                Otherwise
+                    Set jn to result of js cp emit with (cp, 36, 0, 0)
+                    Set jskip to result of js cp emit with (cp, 33, 0, 0)
+                    Run js cp patch with cp, jn, (result of mem read u64 with (cp plus 16))
+                End if
+                Set t to result of js cp emit with (cp, 6, 0, 0)
+                Run js cp cmp expr with cp, rhs
+                Set t to result of js cp emit with (cp, 12, 0, ci)
+                Run js cp patch with cp, jskip, (result of mem read u64 with (cp plus 16))
+            Otherwise
+                Set t to result of js cp emit with (cp, 11, 0, ci)
+                Run js cp cmp expr with cp, rhs
+                Set t to result of js cp emit with (cp, 41, 0, bop)
+                Set t to result of js cp emit with (cp, 12, 0, ci)
+            End if
+            Return
+        End if
+        If lk is 12
+            Set objn to result of mem read u64 with (lhs plus 8)
+            Set prop to result of mem read u64 with (lhs plus 16)
+            Set mflg to result of mem read u64 with (lhs plus 24)
+            Run js cp cmp expr with cp, objn
+            If result of band with (mflg, 1) is 1
+                If op is 92
+                    Run js cp cmp expr with cp, prop
+                    Run js cp cmp expr with cp, rhs
+                    Set t to result of js cp emit with (cp, 19, 0, 0)
+                Otherwise
+                    Set t to result of js cp emit with (cp, 7, 0, 0)
+                    Run js cp cmp expr with cp, prop
+                    Set tk to result of js str new lit with (vm, "__atk")
+                    Set tci to result of js cp const with (cp, tk)
+                    Set t to result of js cp emit with (cp, 7, 0, 0)
+                    Set t to result of js cp emit with (cp, 13, 2, tci)
+                    Set t to result of js cp emit with (cp, 18, 0, 0)
+                    Run js cp cmp expr with cp, rhs
+                    Set t to result of js cp emit with (cp, 41, 0, bop)
+                    Set t to result of js cp emit with (cp, 11, 0, tci)
+                    Set t to result of js cp emit with (cp, 8, 0, 0)
+                    Set t to result of js cp emit with (cp, 19, 0, 0)
+                End if
+            Otherwise
+                Set pci to result of js cp const with (cp, prop)
+                Set pf to result of band with (mflg, 4)
+                If op is 92
+                    Run js cp cmp expr with cp, rhs
+                    Set t to result of js cp emit with (cp, 17, pf, pci)
+                Otherwise
+                    Set t to result of js cp emit with (cp, 7, 0, 0)
+                    Set t to result of js cp emit with (cp, 16, pf, pci)
+                    Run js cp cmp expr with cp, rhs
+                    Set t to result of js cp emit with (cp, 41, 0, bop)
+                    Set t to result of js cp emit with (cp, 17, pf, pci)
+                End if
+            End if
+            Return
+        End if
+        Run js cp cmp expr with cp, rhs
+        Return
+    End if
+    If knd is 20
+        # yield / yield*
+        If result of mem read u64 with (nd plus 16) is 1 and result of mem read u64 with (nd plus 8) is not 0
+            # yield* expr: iterate via lazy OP_ITER_INIT(flg=2 if async gen else 1) / OP_ITER_NEXT / OP_YIELD
+            Run js cp cmp expr with cp, (result of mem read u64 with (nd plus 8))
+            Set yiflg to 1
+            If result of band with (result of mem read u64 with (cp plus 88), 2) is 2
+                Set yiflg to 2
+            End if
+            Set t to result of js cp emit with (cp, 45, yiflg, 0)
+            Set yltop to result of mem read u64 with (cp plus 16)
+            Set yjdone to result of js cp emit with (cp, 46, 0, 0)
+            Set t to result of js cp emit with (cp, 47, 0, 0)
+            Set t to result of js cp emit with (cp, 6, 0, 0)
+            Set t to result of js cp emit with (cp, 35, 0, yltop)
+            Run js cp patch with cp, yjdone, (result of mem read u64 with (cp plus 16))
+            Set t to result of js cp emit with (cp, 2, 0, 0)
+            Return
+        End if
+        If result of mem read u64 with (nd plus 8) is not 0
+            Run js cp cmp expr with cp, (result of mem read u64 with (nd plus 8))
+        Otherwise
+            Set t to result of js cp emit with (cp, 2, 0, 0)
+        End if
+        Set t to result of js cp emit with (cp, 47, 0, 0)
+        Return
+    End if
+    If knd is 21
+        # await
+        Run js cp cmp expr with cp, (result of mem read u64 with (nd plus 8))
+        Set t to result of js cp emit with (cp, 48, 0, 0)
+        Return
+    End if
+    Set t to result of js cp emit with (cp, 2, 0, 0)
+End definition
+
+# Compile statement list; if keepres=1 leaves last expr value on stack (for eval/program)
+Define js cp cmp stmts with cp as whole number and lst as whole number and keepres as whole number
+    If keepres is 1
+        Set t to result of js cp emit with (cp, 2, 0, 0)
+    End if
+    Set cur to lst
+    While cur is not 0
+        Run js cp cmp stmt with cp, (result of mem read u64 with (cur)), keepres
+        Set cur to result of mem read u64 with (cur plus 8)
+    End while
+End definition
+
+Define js cp cmp stmt with cp as whole number and st as whole number and keepres as whole number
+    Set vm to result of mem read u64 with (cp)
+    If st is 0
+        Return
+    End if
+    Set knd to result of mem read u64 with (st)
+    Set ln to result of mem read u64 with (st plus 40)
+    If ln is greater than 0
+        Set t to result of js cp emit with (cp, 60, 0, ln)
+    End if
+    If knd is 45
+        Return
+    End if
+    If knd is 32
+        # Expression statement
+        If keepres is 1
+            Set t to result of js cp emit with (cp, 6, 0, 0)
+            Run js cp cmp expr with cp, (result of mem read u64 with (st plus 8))
+        Otherwise
+            Run js cp cmp expr with cp, (result of mem read u64 with (st plus 8))
+            Set t to result of js cp emit with (cp, 6, 0, 0)
+        End if
+        Return
+    End if
+    If knd is 30
+        # Block statement
+        Set t to result of js cp emit with (cp, 14, 0, 0)
+        Run js cp hoist block with cp, (result of mem read u64 with (st plus 8))
+        Set cur to result of mem read u64 with (st plus 8)
+        While cur is not 0
+            Run js cp cmp stmt with cp, (result of mem read u64 with (cur)), keepres
+            Set cur to result of mem read u64 with (cur plus 8)
+        End while
+        Set t to result of js cp emit with (cp, 15, 0, 0)
+        Return
+    End if
+    If knd is 31
+        # var / let / const
+        Set vk to result of mem read u64 with (st plus 16)
+        Set cur to result of mem read u64 with (st plus 8)
+        While cur is not 0
+            Set dn to result of mem read u64 with (cur)
+            Set pat to result of mem read u64 with (dn plus 8)
+            Set initn to result of mem read u64 with (dn plus 16)
+            If initn is not 0
+                Run js cp put fn nm with pat, initn
+                Run js cp cmp expr with cp, initn
+            Otherwise
+                Set t to result of js cp emit with (cp, 2, 0, 0)
+            End if
+            Run js cp cmp pat with cp, pat, vk
+            Set cur to result of mem read u64 with (cur plus 8)
+        End while
+        Return
+    End if
+    If knd is 14
+        # Already hoisted by hoist_block
+        Return
+    End if
+    If knd is 15
+        # Class declaration
+        Run js cp cmp expr with cp, st
+        Set nm to result of mem read u64 with (st plus 8)
+        If nm is not 0
+            Set ci to result of js cp const with (cp, nm)
+            Set t to result of js cp emit with (cp, 13, 2, ci)
+        Otherwise
+            Set t to result of js cp emit with (cp, 6, 0, 0)
+        End if
+        Return
+    End if
+    If knd is 33
+        # if / else
+        Run js cp cmp expr with cp, (result of mem read u64 with (st plus 8))
+        Set jf to result of js cp emit with (cp, 34, 0, 0)
+        Run js cp cmp stmt with cp, (result of mem read u64 with (st plus 16)), keepres
+        Set alt to result of mem read u64 with (st plus 24)
+        If alt is not 0
+            Set je to result of js cp emit with (cp, 33, 0, 0)
+            Run js cp patch with cp, jf, (result of mem read u64 with (cp plus 16))
+            Run js cp cmp stmt with cp, alt, keepres
+            Run js cp patch with cp, je, (result of mem read u64 with (cp plus 16))
+        Otherwise
+            Run js cp patch with cp, jf, (result of mem read u64 with (cp plus 16))
+        End if
+        Return
+    End if
+    If knd is 34
+        # while / do-while
+        Run js cp push lp with cp, 0, 0
+        Set top to result of mem read u64 with (cp plus 16)
+        If result of mem read u64 with (st plus 24) is 1
+            # do..while
+            Run js cp cmp stmt with cp, (result of mem read u64 with (st plus 16)), keepres
+            Set cpc to result of mem read u64 with (cp plus 16)
+            Run js cp cmp expr with cp, (result of mem read u64 with (st plus 8))
+            Set t to result of js cp emit with (cp, 35, 0, top)
+            Run js cp pop lp with cp, (result of mem read u64 with (cp plus 16)), cpc
+        Otherwise
+            # while
+            Run js cp cmp expr with cp, (result of mem read u64 with (st plus 8))
+            Set jf to result of js cp emit with (cp, 34, 0, 0)
+            Run js cp cmp stmt with cp, (result of mem read u64 with (st plus 16)), keepres
+            Set t to result of js cp emit with (cp, 33, 0, top)
+            Set endpc to result of mem read u64 with (cp plus 16)
+            Run js cp patch with cp, jf, endpc
+            Run js cp pop lp with cp, endpc, top
+        End if
+        Return
+    End if
+    If knd is 35
+        # for (init; test; upd) body
+        Set t to result of js cp emit with (cp, 14, 0, 0)
+        Set initn to result of mem read u64 with (st plus 8)
+        If initn is not 0
+            If result of mem read u64 with (initn) is 31
+                Run js cp cmp stmt with cp, initn, 0
+            Otherwise
+                Run js cp cmp expr with cp, initn
+                Set t to result of js cp emit with (cp, 6, 0, 0)
+            End if
+        End if
+        Run js cp push lp with cp, 0, 0
+        Set top to result of mem read u64 with (cp plus 16)
+        Set jf to 0 minus 1
+        Set tst to result of mem read u64 with (st plus 16)
+        If tst is not 0
+            Run js cp cmp expr with cp, tst
+            Set jf to result of js cp emit with (cp, 34, 0, 0)
+        End if
+        Run js cp cmp stmt with cp, (result of mem read u64 with (st plus 32)), keepres
+        Set cpc to result of mem read u64 with (cp plus 16)
+        Set upd to result of mem read u64 with (st plus 24)
+        If upd is not 0
+            Run js cp cmp expr with cp, upd
+            Set t to result of js cp emit with (cp, 6, 0, 0)
+        End if
+        Set t to result of js cp emit with (cp, 33, 0, top)
+        Set endpc to result of mem read u64 with (cp plus 16)
+        If jf is at least 0
+            Run js cp patch with cp, jf, endpc
+        End if
+        Run js cp pop lp with cp, endpc, cpc
+        Set t to result of js cp emit with (cp, 15, 0, 0)
+        Return
+    End if
+    If knd is 36
+        # for..in / for..of
+        Set lhs to result of mem read u64 with (st plus 8)
+        Set rhs to result of mem read u64 with (st plus 16)
+        Set bdy to result of mem read u64 with (st plus 24)
+        Set ioflg to result of mem read u64 with (st plus 32)
+        Set t to result of js cp emit with (cp, 14, 0, 0)
+        Run js cp cmp expr with cp, rhs
+        Set t to result of js cp emit with (cp, 45, result of band with (ioflg, 1), 0)
+        Run js cp push lp with cp, 0, 0
+        Set top to result of mem read u64 with (cp plus 16)
+        Set jdone to result of js cp emit with (cp, 46, 0, 0)
+        # Bind loop variable
+        Set vk to 0
+        If result of band with (ioflg, 2) is 2
+            Set vk to 1
+        Otherwise if result of band with (ioflg, 4) is 4
+            Set vk to 2
+        Otherwise if result of band with (ioflg, 8) is 8
+            Set vk to 3
+        End if
+        If result of mem read u64 with (lhs) is 31
+            Set dn to result of mem read u64 with (result of mem read u64 with (lhs plus 8))
+            Run js cp cmp pat with cp, (result of mem read u64 with (dn plus 8)), vk
+        Otherwise
+            Run js cp cmp pat with cp, lhs, 0
+        End if
+        Run js cp cmp stmt with cp, bdy, 0
+        Set t to result of js cp emit with (cp, 33, 0, top)
+        Set endpc to result of mem read u64 with (cp plus 16)
+        Run js cp patch with cp, jdone, endpc
+        Run js cp pop lp with cp, endpc, top
+        Set t to result of js cp emit with (cp, 15, 0, 0)
+        Return
+    End if
+    If knd is 37
+        # return
+        If result of mem read u64 with (st plus 8) is not 0
+            Run js cp cmp expr with cp, (result of mem read u64 with (st plus 8))
+        Otherwise
+            Set t to result of js cp emit with (cp, 2, 0, 0)
+        End if
+        Set t to result of js cp emit with (cp, 32, 0, 0)
+        Return
+    End if
+    If knd is 38 or knd is 39
+        # break / continue
+        Set lbl to result of mem read u64 with (st plus 8)
+        Set ltop to result of mem read u64 with (cp plus 64)
+        Set idx to ltop minus 1
+        While idx is at least 0
+            Set lp to (result of mem read u64 with (cp plus 56)) plus idx multiplied by 32
+            Set ok to 0
+            If lbl is 0
+                If knd is 38 or result of mem read u64 with (lp plus 8) is not (0 minus 1)
+                    Set ok to 1
+                End if
+            Otherwise
+                If result of js str eq with (vm, result of mem read u64 with (lp), lbl) is 1
+                    Set ok to 1
+                End if
+            End if
+            If ok is 1
+                Set jpc to result of js cp emit with (cp, 33, 0, 0)
+                If knd is 38
+                    Set t to result of js arr push with (vm, result of mem read u64 with (lp plus 16), result of js val i32 with (jpc))
+                Otherwise
+                    Set t to result of js arr push with (vm, result of mem read u64 with (lp plus 24), result of js val i32 with (jpc))
+                End if
+                Return
+            End if
+            Set idx to idx minus 1
+        End while
+        Return
+    End if
+    If knd is 40
+        # throw
+        Run js cp cmp expr with cp, (result of mem read u64 with (st plus 8))
+        Set t to result of js cp emit with (cp, 44, 0, 0)
+        Return
+    End if
+    If knd is 41
+        # try / catch / finally
+        Set tb to result of mem read u64 with (st plus 8)
+        Set cpat to result of mem read u64 with (st plus 16)
+        Set cb to result of mem read u64 with (st plus 24)
+        Set fb to result of mem read u64 with (st plus 32)
+        Set jtry to result of js cp emit with (cp, 42, 0, 0)
+        Run js cp cmp stmt with cp, tb, keepres
+        Set t to result of js cp emit with (cp, 43, 0, 0)
+        Set jskip to result of js cp emit with (cp, 33, 0, 0)
+        Run js cp patch with cp, jtry, (result of mem read u64 with (cp plus 16))
+        If cb is not 0
+            Set t to result of js cp emit with (cp, 14, 0, 0)
+            If cpat is not 0
+                Run js cp cmp pat with cp, cpat, 2
+            Otherwise
+                Set t to result of js cp emit with (cp, 6, 0, 0)
+            End if
+            Run js cp cmp stmts with cp, (result of mem read u64 with (cb plus 8)), 0
+            Set t to result of js cp emit with (cp, 15, 0, 0)
+        Otherwise
+            # No catch, only finally: run finally then rethrow
+            If fb is not 0
+                Set ek to result of js str new lit with (vm, "__fex")
+                Set eci to result of js cp const with (cp, ek)
+                Set t to result of js cp emit with (cp, 13, 2, eci)
+                Run js cp cmp stmt with cp, fb, 0
+                Set t to result of js cp emit with (cp, 11, 0, eci)
+                Set t to result of js cp emit with (cp, 44, 0, 0)
+            Otherwise
+                Set t to result of js cp emit with (cp, 6, 0, 0)
+            End if
+        End if
+        Run js cp patch with cp, jskip, (result of mem read u64 with (cp plus 16))
+        If fb is not 0 and cb is not 0
+            Run js cp cmp stmt with cp, fb, 0
+        End if
+        Return
+    End if
+    If knd is 42
+        # switch
+        Run js cp cmp expr with cp, (result of mem read u64 with (st plus 8))
+        Run js cp push lp with cp, 0, 1
+        # Emit case comparisons & jump table, then case bodies (supports fallthrough!)
+        Set clst to result of mem read u64 with (st plus 16)
+        Set jarr to result of js arr new with (vm, 8)
+        Set defj to 0 minus 1
+        Set cur to clst
+        While cur is not 0
+            Set cn to result of mem read u64 with (cur)
+            Set ctest to result of mem read u64 with (cn plus 8)
+            If ctest is not 0
+                Set t to result of js cp emit with (cp, 7, 0, 0)
+                Run js cp cmp expr with cp, ctest
+                Set t to result of js cp emit with (cp, 41, 0, 101)
+                Set jt to result of js cp emit with (cp, 35, 0, 0)
+                Set t to result of js arr push with (vm, jarr, result of js val i32 with (jt))
+            Otherwise
+                Set t to result of js arr push with (vm, jarr, result of js val i32 with (0 minus 1))
+            End if
+            Set cur to result of mem read u64 with (cur plus 8)
+        End while
+        Set defj to result of js cp emit with (cp, 33, 0, 0)
+        Set defpc to 0 minus 1
+        Set ci to 0
+        Set cur to clst
+        While cur is not 0
+            Set cn to result of mem read u64 with (cur)
+            Set ctest to result of mem read u64 with (cn plus 8)
+            Set bpc to result of mem read u64 with (cp plus 16)
+            If ctest is 0
+                Set defpc to bpc
+            Otherwise
+                Set jt to result of js val i32 get with (result of js arr get with (vm, jarr, ci))
+                Run js cp patch with cp, jt, bpc
+            End if
+            Run js cp cmp stmts with cp, (result of mem read u64 with (cn plus 16)), 0
+            Set ci to ci plus 1
+            Set cur to result of mem read u64 with (cur plus 8)
+        End while
+        Set endpc to result of mem read u64 with (cp plus 16)
+        If defpc is at least 0
+            Run js cp patch with cp, defj, defpc
+        Otherwise
+            Run js cp patch with cp, defj, endpc
+        End if
+        Run js cp pop lp with cp, endpc, endpc
+        Set t to result of js cp emit with (cp, 6, 0, 0)
+        Return
+    End if
+    If knd is 44
+        # Labeled statement
+        Set lbl to result of mem read u64 with (st plus 8)
+        Set sub to result of mem read u64 with (st plus 16)
+        Run js cp push lp with cp, lbl, 0
+        Run js cp cmp stmt with cp, sub, keepres
+        Set endpc to result of mem read u64 with (cp plus 16)
+        Run js cp pop lp with cp, endpc, endpc
+        Return
+    End if
+    If knd is 46
+        # with (obj) body
+        Run js cp cmp expr with cp, (result of mem read u64 with (st plus 8))
+        Set t to result of js cp emit with (cp, 58, 0, 0)
+        Run js cp cmp stmt with cp, (result of mem read u64 with (st plus 16)), keepres
+        Set t to result of js cp emit with (cp, 15, 0, 0)
+        Return
+    End if
+End definition
+
+Define js compile prog with vm as whole number and prog as whole number returning whole number
+    Set cp to result of js data alloc with (vm, 96)
+    If cp is 0
+        Return 0
+    End if
+    Run mem write u64 with cp, vm
+    Set lbuf to result of js data alloc with (vm, 1024)
+    Run mem write u64 with (cp plus 56), lbuf
+    Set lst to result of mem read u64 with (prog plus 8)
+    # Detect "use strict" directive
+    If lst is not 0
+        Set fst to result of mem read u64 with (lst)
+        If fst is not 0 and result of mem read u64 with (fst) is 32
+            Set fex to result of mem read u64 with (fst plus 8)
+            If fex is not 0 and result of mem read u64 with (fex) is 1
+                Set fv to result of mem read u64 with (fex plus 8)
+                If result of js val tag with (fv) is 65534
+                    Set fh to result of js val payload with (fv)
+                    If result of js lx eq lit with (result of js obj data with (vm, fh), result of js obj len with (vm, fh), "use strict") is 1
+                        Run mem write u64 with (cp plus 80), 1
+                    End if
+                End if
+            End if
+        End if
+    End if
+    Run js cp hoist block with cp, lst
+    Run js cp cmp stmts with cp, lst, 1
+    Set t to result of js cp emit with (cp, 32, 0, 0)
+    Set nm to result of js str new lit with (vm, "<script>")
+    Set ch to result of js cp finalize chunk with (cp, 0, 0, nm)
+    Run js data free with vm, lbuf
+    Run js data free with vm, cp
+    Return ch
+End definition
