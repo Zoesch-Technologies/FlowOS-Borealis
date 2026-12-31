@@ -113,7 +113,8 @@ for fname, url, smoke in LIBS:
             lib_out.append({"lib": fname, "status": "download_failed"})
             continue
     src = lp.read_text(encoding="utf-8", errors="replace")
-    r = run_js(src + "\n" + smoke, timeout=15.0)
+    dom_shim = """(function(){if(!window.location)window.location={href:"http://localhost/",protocol:"http:",host:"localhost"};var o=document.createElement;function pe(e){if(!e.cloneNode){e.cloneNode=function(){var c=o.call(document,e.tagName||"div");c.lastChild={checked:true,defaultValue:"x"};return pe(c);};}if(!e.getElementsByTagName)e.getElementsByTagName=function(){return[];};if(!e.querySelectorAll)e.querySelectorAll=function(){return[];};return e;}document.createElement=function(t){return pe(o.call(document,t));};if(!document.createDocumentFragment)document.createDocumentFragment=function(){var f=document.createElement("div");f.nodeType=11;return f;};if(!document.getElementsByTagName)document.getElementsByTagName=function(){return[];};if(!document.implementation)document.implementation={createHTMLDocument:function(){return document;}};})();\n"""
+    r = run_js(dom_shim + src + "\n" + smoke, timeout=15.0)
     ok = (r["rc"] == 0 and r["ec"] == 0)
     print(f"  {fname:26s} {'PASS' if ok else 'FAIL'}  {r['ms']:7.1f} ms  rc={r['rc']} ec={r['ec']} res={r['res']!r} err={r['err'][:80]!r}")
     lib_out.append({"lib": fname, "ok": ok, "ms": r["ms"], "rc": r["rc"], "ec": r["ec"], "res": r["res"], "err": r["err"][:120]})

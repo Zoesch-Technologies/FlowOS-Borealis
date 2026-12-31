@@ -280,19 +280,17 @@ Define js cvt str with vm as whole number and val as whole number returning whol
             Set sl to result of js str new lit with (vm, "/")
             Return result of js str concat with (vm, sl, result of js str concat with (vm, result of mem read u64 with (dp), sl))
         End if
-        # Check custom toString method on non-plain object (plain K_OBJ already handled by js cvt prim)
-        If knd is not 2
-            Set tsk to result of js str new lit with (vm, "toString")
-            Set tsfn to result of js vm get prop with (vm, val, tsk, 0)
-            If result of js val tag with (tsfn) is 65533 and result of js obj kind with (vm, result of js val payload with (tsfn)) is 4
-                Set tsdp to result of js obj data with (vm, result of js val payload with (tsfn))
-                Set tsflg to result of mem read u64 with (tsdp plus 32)
-                Set tsnid to result of mem read u64 with (tsdp plus 40)
-                If result of band with (tsflg, 32) is 0 or (tsnid is not 118 and tsnid is not 256)
-                    Set r to result of js vm call with (vm, tsfn, val, 0, 0)
-                    If result of js val tag with (r) is 65534
-                        Return r
-                    End if
+        # Check custom toString method on object (guard against Object/Number native toString recursion)
+        Set tsk to result of js str new lit with (vm, "toString")
+        Set tsfn to result of js vm get prop with (vm, val, tsk, 0)
+        If result of js val tag with (tsfn) is 65533 and result of js obj kind with (vm, result of js val payload with (tsfn)) is 4
+            Set tsdp to result of js obj data with (vm, result of js val payload with (tsfn))
+            Set tsflg to result of mem read u64 with (tsdp plus 32)
+            Set tsnid to result of mem read u64 with (tsdp plus 40)
+            If result of band with (tsflg, 32) is 0 or (tsnid is not 118 and tsnid is not 256)
+                Set r to result of js vm call with (vm, tsfn, val, 0, 0)
+                If result of js val tag with (r) is 65534
+                    Return r
                 End if
             End if
         End if
