@@ -1,0 +1,199 @@
+# FlowOS Borealis Settings -> Updates Page (Tab 8)
+# Comfortaa typography, dark & light mode via bwm col, plain-English status and errors.
+
+Define ota draw buf clip with ctx as whole number and x as whole number and y as whole number and face as whole number and ptr as whole number and cnt as whole number and hex24 as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number returning whole number
+    Set sr to result of band with (result of bshr with (hex24, 16), 255)
+    Set sg to result of band with (result of bshr with (hex24, 8), 255)
+    Set sb to result of band with (hex24, 255)
+    Set cx to x
+    Set i to 0
+    While i is below cnt
+        Set ch to result of mem read u8 with (ptr plus i)
+        If ch is 0
+            Break
+        End if
+        If ch is at least 32 and ch is at most 126
+            Set adv to result of bui draw glyph clip with (ctx, cx, y, face, ch, sr, sg, sb, cx0, cy0, cx1, cy1)
+            Increase cx by adv
+        End if
+        Increase i by 1
+    End while
+    Return cx
+End definition
+
+Define ota err msg with code as whole number returning text
+    If code is 1
+        Return "No network connection. Connect Ethernet or Wi-Fi and try again."
+    Otherwise if code is 2
+        Return "The update information could not be read. Try again later."
+    Otherwise if code is 3
+        Return "Update signature could not be verified. The download was rejected."
+    Otherwise if code is 4
+        Return "This update is older than your current version and was refused."
+    Otherwise if code is 5
+        Return "Could not download the update. Check your connection and try again."
+    Otherwise if code is 6
+        Return "The downloaded update did not match its checksum and was rejected."
+    Otherwise if code is 7
+        Return "Connect your FlowOS drive to install updates."
+    Otherwise if code is 8
+        Return "Not enough free space on the boot partition."
+    Otherwise if code is 9
+        Return "Could not write the update to the boot partition."
+    Otherwise if code is 10
+        Return "The saved update failed readback verification and was removed."
+    End if
+    Return "Could not complete the update. Please try again."
+End definition
+
+Define bapp settings updates draw with ctx as whole number and px as whole number and y as whole number and pw as whole number and h as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
+    Set st to result of ota base
+    Set f0 to result of bwm font face with (0)
+    Set f1 to result of bwm font face with (1)
+    Set f2 to result of bwm font face with (2)
+    Set f3 to result of bwm font face with (3)
+    Set inneredge to result of bui comp min2 with ((px plus pw minus 16), cx1)
+    Set bottomedge to result of bui comp min2 with ((y plus h minus 8), cy1)
+
+    Set ig to result of bui draw str clip with (ctx, px, (y plus 16), f3, "Updates", (result of bwm col with (0)), cx0, cy0, inneredge, bottomedge)
+    Set ig to result of bui draw str clip with (ctx, px, (y plus 50), f1, "Keep FlowOS Borealis up to date without reflashing your drive.", (result of bwm col with (1)), cx0, cy0, inneredge, bottomedge)
+
+    Set ost to result of mem read u64 with (st plus 0)
+    Set errc to result of mem read u64 with (st plus 8)
+    Set pct to result of mem read u64 with (st plus 16)
+    Set autock to result of mem read u64 with (st plus 40)
+
+    # Main Status Card
+    Set cardy to y plus 86
+    Set cardh to 216
+    Run bui comp card with ctx, px, cardy, pw, cardh, "", cx0, cy0, cx1, cy1
+
+    # Current version line
+    Set vx to result of bui draw str clip with (ctx, (px plus 18), (cardy plus 18), f1, "Current version: ", (result of bwm col with (1)), cx0, cy0, inneredge, bottomedge)
+    Set ig to result of bui draw str clip with (ctx, vx, (cardy plus 18), f1, (result of ota current label), (result of bwm col with (0)), cx0, cy0, inneredge, bottomedge)
+
+    # Status headline + detail
+    Set scol to result of bwm col with (0)
+    Set headline to "Ready to check for updates"
+    Set detail to "Updates are signed and installed safely to a spare slot."
+    If ost is 1
+        Set headline to "Checking for updates..."
+        Set detail to "Contacting the FlowOS Borealis update service."
+        Set scol to result of bwm col with (9)
+    Otherwise if ost is 2
+        Set headline to "FlowOS Borealis is up to date"
+        Set detail to "You are already running the newest release."
+        Set scol to result of bwm col with (14)
+    Otherwise if ost is 3
+        Set headline to "Update available"
+        Set scol to result of bwm col with (9)
+    Otherwise if ost is 4
+        Set headline to "Downloading update..."
+        Set scol to result of bwm col with (9)
+    Otherwise if ost is 5
+        Set headline to "Verifying update signature..."
+        Set detail to "Checking authenticity before writing to your drive."
+        Set scol to result of bwm col with (9)
+    Otherwise if ost is 6
+        Set headline to "Installing to spare slot..."
+        Set detail to "Your current version stays untouched until the new one starts."
+        Set scol to result of bwm col with (9)
+    Otherwise if ost is 7
+        Set headline to "Update ready — restart to finish"
+        Set detail to "If the new version does not start, Borealis returns to this one."
+        Set scol to result of bwm col with (14)
+    Otherwise if ost is 8
+        Set headline to "Update could not be completed"
+        Set detail to result of ota err msg with (errc)
+        Set scol to result of bwm col with (15)
+    Otherwise if ost is 9
+        Set headline to "Returned to your working version"
+        Set detail to "The previous update did not start, so Borealis stayed safe."
+        Set scol to result of bwm col with (15)
+    End if
+
+    Set ig to result of bui draw str clip with (ctx, (px plus 18), (cardy plus 52), f2, headline, scol, cx0, cy0, inneredge, bottomedge)
+
+    If ost is 3
+        Set lx to result of bui draw str clip with (ctx, (px plus 18), (cardy plus 86), f1, "New version: ", (result of bwm col with (1)), cx0, cy0, inneredge, bottomedge)
+        Set llen to result of mem read u64 with (st plus 112)
+        Set lx2 to result of ota draw buf clip with (ctx, lx, (cardy plus 86), f1, (st plus 256), llen, (result of bwm col with (0)), cx0, cy0, inneredge, bottomedge)
+        Set kmb to result of idiv with ((result of mem read u64 with (st plus 104)) plus 524288, 1048576)
+        If kmb is below 1
+            Set kmb to 1
+        End if
+        Set sx to result of bui draw str clip with (ctx, (lx2 plus 12), (cardy plus 86), f0, "(", (result of bwm col with (2)), cx0, cy0, inneredge, bottomedge)
+        Set sx to result of bui draw dec clip with (ctx, sx, (cardy plus 86), f0, kmb, (result of bwm col with (2)), cx0, cy0, inneredge, bottomedge)
+        Set ig to result of bui draw str clip with (ctx, sx, (cardy plus 86), f0, " MB)", (result of bwm col with (2)), cx0, cy0, inneredge, bottomedge)
+        Set nlen to result of mem read u64 with (st plus 120)
+        Set ig to result of ota draw buf clip with (ctx, (px plus 18), (cardy plus 114), f0, (st plus 384), nlen, (result of bwm col with (1)), cx0, cy0, inneredge, bottomedge)
+    Otherwise if ost is 4 or ost is 5 or ost is 6
+        Set barw to pw minus 100
+        If barw is greater than 480
+            Set barw to 480
+        End if
+        If barw is at least 120
+            Run bwm fill rrect clip with ctx, (px plus 18), (cardy plus 96), barw, 10, 5, (result of bwm col with (12)), 255, cx0, cy0, inneredge, bottomedge
+            Set fillw to result of idiv with (barw multiplied by pct, 100)
+            If fillw is greater than 0
+                Run bwm fill rrect clip with ctx, (px plus 18), (cardy plus 96), fillw, 10, 5, (result of bwm col with (9)), 255, cx0, cy0, inneredge, bottomedge
+            End if
+            Set px2 to result of bui draw dec clip with (ctx, (px plus 28 plus barw), (cardy plus 90), f1, pct, (result of bwm col with (0)), cx0, cy0, inneredge, bottomedge)
+            Set ig to result of bui draw str clip with (ctx, px2, (cardy plus 90), f1, "%", (result of bwm col with (0)), cx0, cy0, inneredge, bottomedge)
+        End if
+        Set ig to result of bui draw str clip with (ctx, (px plus 18), (cardy plus 118), f0, detail, (result of bwm col with (1)), cx0, cy0, inneredge, bottomedge)
+    Otherwise
+        Set ig to result of bui draw str clip with (ctx, (px plus 18), (cardy plus 88), f1, detail, (result of bwm col with (1)), cx0, cy0, inneredge, bottomedge)
+    End if
+
+    # Primary action button inside main card
+    Set btny to cardy plus 154
+    If ost is 3
+        Run bui comp button with ctx, (px plus 18), btny, 210, 38, "Download and install", 1, cx0, cy0, cx1, cy1
+    Otherwise if ost is 7
+        Run bui comp button with ctx, (px plus 18), btny, 196, 38, "Restart to finish", 1, cx0, cy0, cx1, cy1
+    Otherwise if ost is not 1 and ost is not 4 and ost is not 5 and ost is not 6
+        Run bui comp button with ctx, (px plus 18), btny, 196, 38, "Check for updates", 1, cx0, cy0, cx1, cy1
+    End if
+
+    # Preferences Card: Automatically check on start
+    Set prefy to cardy plus cardh plus 16
+    If prefy plus 78 is at most (y plus h)
+        Run bui comp card with ctx, px, prefy, pw, 74, "", cx0, cy0, cx1, cy1
+        Set ig to result of bui draw str clip with (ctx, (px plus 18), (prefy plus 16), f1, "Automatically check on start", (result of bwm col with (0)), cx0, cy0, inneredge, bottomedge)
+        Set ig to result of bui draw str clip with (ctx, (px plus 18), (prefy plus 44), f0, "Look for new releases in the background after Borealis connects.", (result of bwm col with (1)), cx0, cy0, inneredge, bottomedge)
+        Run bui comp toggle with ctx, (px plus pw minus 66), (prefy plus 25), autock, 1, cx0, cy0, cx1, cy1
+    End if
+End definition
+
+Define bapp settings updates click with px as whole number and pw as whole number and rx as whole number and ry as whole number returning whole number
+    Set st to result of ota base
+    Set wm to result of bwm base
+    Set wifi st to result of mem read u64 with (wm plus 200)
+    Set wifi work to (result of bss addr) plus 65536
+    Set ost to result of mem read u64 with (st plus 0)
+
+    # Primary button hit test (cardy = 86, btny = 240..278, x = px+18..px+228)
+    If ry is at least 240 and ry is below 278 and rx is at least (px plus 18) and rx is below (px plus 230)
+        If ost is 3
+            Set ig to result of ota download install now with (wifi st, wifi work)
+            Run bwm damage full
+            Return 1
+        Otherwise if ost is 7
+            Run ota reboot tryboot
+            Return 1
+        Otherwise if ost is not 1 and ost is not 4 and ost is not 5 and ost is not 6
+            Set ig to result of ota check now with (wifi st, wifi work)
+            Run bwm damage full
+            Return 1
+        End if
+    End if
+
+    # Automatically check on start toggle hit test (prefy = 318, toggle at px+pw-72..px+pw-12, y = 334..376)
+    If ry is at least 334 and ry is below 376 and rx is at least (px plus pw minus 78) and rx is below (px plus pw minus 10)
+        Set ig to result of ota toggle auto check
+        Run bwm damage full
+        Return 1
+    End if
+    Return 0
+End definition

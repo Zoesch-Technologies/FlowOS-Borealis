@@ -549,6 +549,7 @@ Define kernel main
                 Run fat32l init
                 Run fops init
                 Run docio init
+                Run ota init
                 If result of bblk attach test disk is 1
                     Set tnp to 1
                 Otherwise
@@ -624,6 +625,7 @@ Define kernel main
             Set scan status to result of mem read u64 with (scan st)
             If scan status is not 1
                 Run brcm services tick with wifi st, wifi work
+                Run ota desktop tick with wifi st, wifi work
             End if
             Run brcm portal check tick with wifi st, wifi work, portal st
             Set scan count to result of mem read u64 with (scan st plus 8)

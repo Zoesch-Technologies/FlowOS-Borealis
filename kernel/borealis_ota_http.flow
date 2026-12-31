@@ -1,0 +1,387 @@
+# FlowOS Borealis OTA Plain HTTP Client & Update State Machine
+# Uses live Pi Wi-Fi/Ethernet network stack (DNS + ARP + TCP port 80, plain HTTP/1.0).
+# Integrity & authenticity are enforced by ECDSA P-256 signature + SHA-256 on manifest and kernel.
+# Scratch region: ota_base + 65536 (64 KiB)
+#   +0..+511:     HTTP request buffer
+#   +512..+1023:  DNS query & scratch
+#   +1024..+2047: TCP state (512 B) + meta (128 B)
+#   +2048..+4095: TX Ethernet frame (2048 B)
+#   +4096..+6143: RX Ethernet frame (2048 B)
+#   +6144..+6271: Hostname ASCII buffer
+
+Define ota http base returning whole number
+    Return (result of ota base) plus 65536
+End definition
+
+Define ota init
+    Set st to result of ota base
+    Run ota mem clr with st, 4096
+    Run mem write u64 with (st plus 64), 255
+    Run mem write u64 with (st plus 88), -1
+    Run mem write u64 with (st plus 192), (result of ota current ver)
+    Run ota pubkey fill with (st plus 928)
+End definition
+
+Define ota http build get with dst as whole number and pathptr as whole number and pathlen as whole number returning whole number
+    Set pos to 0
+    Set pos to result of ota put str with (dst, pos, "GET ")
+    Run ota mem copy with (dst plus pos), pathptr, pathlen
+    Increase pos by pathlen
+    Set pos to result of ota put str with (dst, pos, " HTTP/1.0")
+    Run mem write u8 with (dst plus pos), 13
+    Run mem write u8 with (dst plus pos plus 1), 10
+    Increase pos by 2
+    Set pos to result of ota put str with (dst, pos, "Host: ")
+    Set pos to result of ota put str with (dst, pos, (result of ota host name))
+    Run mem write u8 with (dst plus pos), 13
+    Run mem write u8 with (dst plus pos plus 1), 10
+    Increase pos by 2
+    Set pos to result of ota put str with (dst, pos, "Connection: close")
+    Run mem write u8 with (dst plus pos), 13
+    Run mem write u8 with (dst plus pos plus 1), 10
+    Increase pos by 2
+    Set pos to result of ota put str with (dst, pos, "User-Agent: FlowOS-Borealis-OTA/1.0")
+    Run mem write u8 with (dst plus pos), 13
+    Run mem write u8 with (dst plus pos plus 1), 10
+    Run mem write u8 with (dst plus pos plus 2), 13
+    Run mem write u8 with (dst plus pos plus 3), 10
+    Return pos plus 4
+End definition
+
+# Parse HTTP status code and body offset from raw HTTP response buffer.
+# Writes status code to st+160, body offset to st+184. Returns 1 if HTTP 200 and headers complete, 0 otherwise.
+Define ota http parse resp with raw as whole number and rawlen as whole number returning whole number
+    Set st to result of ota base
+    Run mem write u64 with (st plus 160), 0
+    Run mem write u64 with (st plus 184), 0
+    If rawlen is below 16
+        Return 0
+    End if
+    # Find 
+
+
+    Set bnd to result of net http header boundary with (raw, rawlen)
+    If bnd is below 12
+        Return 0
+    End if
+    # Parse "HTTP/1.x NNN"
+    Set sp to 0
+    While sp is below bnd and sp is below 16
+        If result of mem read u8 with (raw plus sp) is 32
+            Break
+        End if
+        Increase sp by 1
+    End while
+    If sp plus 4 is greater than bnd
+        Return 0
+    End if
+    Set d0 to (result of mem read u8 with (raw plus sp plus 1)) minus 48
+    Set d1 to (result of mem read u8 with (raw plus sp plus 2)) minus 48
+    Set d2 to (result of mem read u8 with (raw plus sp plus 3)) minus 48
+    If d0 is below 0 or d0 is greater than 9 or d1 is below 0 or d1 is greater than 9 or d2 is below 0 or d2 is greater than 9
+        Return 0
+    End if
+    Set code to d0 multiplied by 100 plus d1 multiplied by 10 plus d2
+    Run mem write u64 with (st plus 160), code
+    Run mem write u64 with (st plus 184), bnd
+    If code is 200
+        Return 1
+    End if
+    Return 0
+End definition
+
+# Process a raw manifest JSON payload (used by both live HTTP and QEMU test bridge).
+# Updates OTA UI state and returns status: 1=available, 2=up_to_date, <0=error.
+Define ota apply manifest buf with buf as whole number and blen as whole number returning whole number
+    Set st to result of ota base
+    Set rv to result of ota manifest verify with (buf, blen)
+    If rv is 1
+        Run mem write u64 with (st plus 0), 3
+        Run mem write u64 with (st plus 8), 0
+        Return 1
+    End if
+    If rv is 2
+        Run mem write u64 with (st plus 0), 2
+        Run mem write u64 with (st plus 8), 0
+        Return 2
+    End if
+    Run mem write u64 with (st plus 0), 8
+    If rv is -3
+        Run mem write u64 with (st plus 8), 3
+    Otherwise if rv is -4
+        Run mem write u64 with (st plus 8), 4
+    Otherwise
+        Run mem write u64 with (st plus 8), 2
+    End if
+    Return rv
+End definition
+
+# Check whether live Wi-Fi has an active IPv4 lease (Ethernet GENET DMA is link-only so far).
+Define ota wifi ready with wifi st as whole number returning whole number
+    If wifi st is 0
+        Return 0
+    End if
+    If result of mem read u64 with (wifi st plus 56) is 3 and result of mem read u64 with (wifi st plus 96) is not 0
+        Return 1
+    End if
+    Return 0
+End definition
+
+# Synchronous bounded plain HTTP/1.0 GET over live Pi Wi-Fi stack (DNS + ARP + TCP port 80).
+# Streams response body into bodydst (up to maxbody bytes). Returns body byte count or -1 on error.
+Define ota wifi http get with wifi st as whole number and wifi work as whole number and pathptr as whole number and pathlen as whole number and bodydst as whole number and maxbody as whole number returning whole number
+    If result of ota wifi ready with (wifi st) is 0
+        Return -1
+    End if
+    Set st to result of ota base
+    Set hb to result of ota http base
+    Set ownip to result of mem read u64 with (wifi st plus 96)
+    Set mac to wifi work plus 873472
+    Set lease to wifi work plus 874112
+    Set dnsip to result of mem read u64 with (lease plus 24)
+    Set gwip to result of mem read u64 with (lease plus 16)
+    Set mask to result of mem read u64 with (lease plus 8)
+    If dnsip is 0
+        Set dnsip to gwip
+    End if
+    If dnsip is 0
+        Return -1
+    End if
+
+    # Build DNS A query for ota host name
+    Set hostbuf to hb plus 6144
+    Set hostlen to result of ota put str with (hostbuf, 0, (result of ota host name))
+    Set qbuf to hb plus 512
+    Set qid to result of band with (result of arm cntpct, 65535)
+    Set qlen to result of net dns host query with (qbuf, 256, hostbuf, hostlen, qid)
+    If qlen is below 12
+        Return -1
+    End if
+
+    # Determine next-hop IP for DNS server
+    Set hopip to dnsip
+    If result of band with (dnsip, mask) is not result of band with (ownip, mask)
+        Set hopip to gwip
+    End if
+    Set hopmac to lease plus 48
+    Set txf to hb plus 2048
+    Set rxf to hb plus 4096
+
+    # Send UDP DNS query (port 53) and wait up to 4 seconds for validated A record
+    Set sport to 52000 plus result of band with (qid, 4095)
+    Set remoteip to 0
+    Set attempt to 0
+    While attempt is below 3 and remoteip is 0
+        Set flen to result of net udp build with (txf, 1600, mac, hopmac, ownip, dnsip, sport, 53, qid, qbuf, qlen)
+        If flen is at least 42
+            Set igtx to result of brcm ethernet send with (wifi st, wifi work, txf, flen)
+        End if
+        Set deadline to (result of pi timer us) plus 1500000
+        While result of pi timer us is below deadline and remoteip is 0
+            Set rgot to result of brcm services receive frame with (wifi st, wifi work)
+            If rgot is greater than 0
+                Set rawrx to wifi work plus 860160
+                Set eoff to result of brcm ethernet start with (rawrx, rgot)
+                If eoff is at least 0 and (rgot minus eoff) is at least 42
+                    Set epkt to rawrx plus eoff
+                    Set elen to rgot minus eoff
+                    Set arpout to result of net arp response frame with (txf, 1600, epkt, elen, mac, ownip)
+                    If arpout is at least 42
+                        Set igtx2 to result of brcm ethernet send with (wifi st, wifi work, txf, arpout)
+                    End if
+                    Set resolved to result of net dns validated udp with (epkt, elen, dnsip, ownip, sport, qbuf, qlen, (hb plus 768))
+                    If resolved is not 0
+                        Set remoteip to resolved
+                    End if
+                End if
+            End if
+        End while
+        Increase attempt by 1
+    End while
+    If remoteip is 0
+        Return -1
+    End if
+
+    # Open TCP connection to remoteip:80
+    Set tcpst to hb plus 1024
+    Set meta to hb plus 1536
+    Set iss to result of band with (result of arm cntpct, 4294967295)
+    Set lport to 56000 plus result of band with (iss, 4095)
+    Set now to result of pi timer us
+    Set ig to result of net tcp init with (tcpst, ownip, remoteip, lport, 80, iss, now)
+
+    Set reqbuf to hb
+    Set reqlen to result of ota http build get with (reqbuf, pathptr, pathlen)
+    Set reqsent to 0
+    Set hdrdone to 0
+    Set rawhdr to hb plus 8192
+    Set rawhdrlen to 0
+    Set bodygot to 0
+    Set expectlen to result of mem read u64 with (st plus 32)
+    Set tdeadline to now plus 30000000
+
+    While result of pi timer us is below tdeadline
+        Set now to result of pi timer us
+        Set outn to result of net tcp output frame with (tcpst, now, txf, 1600, mac, hopmac)
+        If outn is at least 54
+            Set igtx3 to result of brcm ethernet send with (wifi st, wifi work, txf, outn)
+        End if
+        Set rgot to result of brcm services receive frame with (wifi st, wifi work)
+        If rgot is greater than 0
+            Set rawrx to wifi work plus 860160
+            Set eoff to result of brcm ethernet start with (rawrx, rgot)
+            If eoff is at least 0 and (rgot minus eoff) is at least 42
+                Set epkt to rawrx plus eoff
+                Set elen to rgot minus eoff
+                Set arpout to result of net arp response frame with (txf, 1600, epkt, elen, mac, ownip)
+                If arpout is at least 42
+                    Set igtx4 to result of brcm ethernet send with (wifi st, wifi work, txf, arpout)
+                End if
+                Set igrc to result of net tcp receive with (tcpst, epkt, elen, meta, now)
+                Set tdeadline to now plus 15000000
+            End if
+        End if
+        If reqsent is 0 and result of net tcp can send with (tcpst) is 1
+            Set ig to result of net tcp queue data with (tcpst, reqbuf, reqlen)
+            Set reqsent to 1
+        End if
+        # Drain received TCP payload
+        Set chunk to hb plus 16384
+        Set taken to result of net tcp take with (tcpst, chunk, 4096)
+        While taken is greater than 0
+            If hdrdone is 0
+                Set ci to 0
+                While ci is below taken and hdrdone is 0
+                    If rawhdrlen is below 4096
+                        Run mem write u8 with (rawhdr plus rawhdrlen), (result of mem read u8 with (chunk plus ci))
+                        Increase rawhdrlen by 1
+                    End if
+                    Increase ci by 1
+                    If rawhdrlen is at least 16
+                        If result of ota http parse resp with (rawhdr, rawhdrlen) is 1
+                            Set hdrdone to 1
+                            Set rem to taken minus ci
+                            If rem is greater than 0
+                                If bodygot plus rem is at most maxbody
+                                    Run ota mem copy with (bodydst plus bodygot), (chunk plus ci), rem
+                                    Increase bodygot by rem
+                                End if
+                            End if
+                        End if
+                    End if
+                End while
+            Otherwise
+                If bodygot plus taken is at most maxbody
+                    Run ota mem copy with (bodydst plus bodygot), chunk, taken
+                    Increase bodygot by taken
+                End if
+            End if
+            Run mem write u64 with (st plus 24), bodygot
+            If expectlen is greater than 0
+                Set pct to result of idiv with (bodygot multiplied by 100, expectlen)
+                If pct is greater than 99
+                    Set pct to 99
+                End if
+                Run mem write u64 with (st plus 16), pct
+            End if
+            Set taken to result of net tcp take with (tcpst, chunk, 4096)
+        End while
+        Set tstate to result of net tcp state with (tcpst)
+        If tstate is 0 or tstate is 5 or tstate is 6
+            Break
+        End if
+    End while
+
+    If hdrdone is 0 or result of mem read u64 with (st plus 160) is not 200
+        Return -1
+    End if
+    Return bodygot
+End definition
+
+# Trigger a check for updates from the Settings UI or startup auto-check.
+Define ota check now with wifi st as whole number and wifi work as whole number returning whole number
+    Set st to result of ota base
+    Run mem write u64 with (st plus 0), 1
+    Run mem write u64 with (st plus 8), 0
+    Run mem write u64 with (st plus 16), 0
+    If result of ota wifi ready with (wifi st) is 0
+        Run mem write u64 with (st plus 0), 8
+        Run mem write u64 with (st plus 8), 1
+        Return 0
+    End if
+    Set pbuf to (result of ota http base) plus 6208
+    Set plen to result of ota put str with (pbuf, 0, (result of ota manifest path))
+    Set mbuf to st plus 4096
+    Run mem write u64 with (st plus 32), 0
+    Set mlen to result of ota wifi http get with (wifi st, wifi work, pbuf, plen, mbuf, 16384)
+    If mlen is below 32
+        Run mem write u64 with (st plus 0), 8
+        Run mem write u64 with (st plus 8), 5
+        Return 0
+    End if
+    Set rv to result of ota apply manifest buf with (mbuf, mlen)
+    If rv is 1 or rv is 2
+        Return 1
+    End if
+    Return 0
+End definition
+
+# Trigger download + verify + crash-safe A/B install from Settings UI.
+Define ota download install now with wifi st as whole number and wifi work as whole number returning whole number
+    Set st to result of ota base
+    If result of ota wifi ready with (wifi st) is 0
+        Run mem write u64 with (st plus 0), 8
+        Run mem write u64 with (st plus 8), 1
+        Return 0
+    End if
+    Set ksize to result of mem read u64 with (st plus 104)
+    Set plen to result of mem read u64 with (st plus 128)
+    If ksize is below 65536 or plen is below 2
+        Run mem write u64 with (st plus 0), 8
+        Run mem write u64 with (st plus 8), 2
+        Return 0
+    End if
+    Run mem write u64 with (st plus 0), 4
+    Run mem write u64 with (st plus 8), 0
+    Run mem write u64 with (st plus 16), 0
+    Run mem write u64 with (st plus 24), 0
+    Run mem write u64 with (st plus 32), ksize
+    Set kbuf to result of ota kbuf base
+    Set got to result of ota wifi http get with (wifi st, wifi work, (st plus 640), plen, kbuf, (result of ota kbuf max))
+    If got is not ksize
+        Run mem write u64 with (st plus 0), 8
+        Run mem write u64 with (st plus 8), 5
+        Return 0
+    End if
+    Return result of ota install downloaded
+End definition
+
+Define ota toggle auto check returning whole number
+    Set st to result of ota base
+    Set cur to result of mem read u64 with (st plus 40)
+    Set nxt to 1
+    If cur is 1
+        Set nxt to 0
+    End if
+    Run mem write u64 with (st plus 40), nxt
+    Set ig to result of ota stat store
+    Return nxt
+End definition
+
+# Called periodically from the Borealis desktop loop:
+# 1. Runs trial-boot health confirmation once P1 Boot is visible.
+# 2. If "Automatically check on start" is enabled and network is ready, checks once.
+Define ota desktop tick with wifi st as whole number and wifi work as whole number
+    Set st to result of ota base
+    If result of mem read u64 with (st plus 80) is 0
+        If result of bblk boot part find is at least 0
+            Set ig to result of ota boot health check
+        End if
+    End if
+    If result of mem read u64 with (st plus 40) is 1 and result of mem read u64 with (st plus 48) is 0
+        If result of ota wifi ready with (wifi st) is 1
+            Run mem write u64 with (st plus 48), 1
+            Set ig to result of ota check now with (wifi st, wifi work)
+        End if
+    End if
+End definition

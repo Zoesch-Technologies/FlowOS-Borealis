@@ -1,0 +1,726 @@
+# FlowOS Borealis NIST ECDSA P-256 (secp256r1) & P-384 (secp384r1) Signature Verification
+# Unaligned-safe byte access on caller buffers; 8-byte aligned scratch (16 KiB).
+# Uses 16-bit limbs in u64 slots (N=16 for P-256, N=24 for P-384; each big-int = 256 B stride).
+# Scratch layout (16384 bytes, 8-byte aligned):
+#   +0..255     : p (field prime)
+#   +256..511   : n (curve order)
+#   +512..767   : b_mont (curve b in Mont(p))
+#   +768..1023  : r2p (R^2 mod p)
+#   +1024..1279 : r2n (R^2 mod n)
+#   +1280..1535 : Gx_m
+#   +1536..1791 : Gy_m
+#   +1792..2047 : Qx_m
+#   +2048..2303 : Qy_m
+#   +2304..2559 : r (sig r)
+#   +2560..2815 : s (sig s)
+#   +2816..3071 : z (hash scalar)
+#   +3072..3327 : u1
+#   +3328..3583 : u2
+#   +3584..4351 : Point R1 (X,Y,Z = 3 x 256 B)
+#   +4352..5119 : Point R2 (X,Y,Z = 3 x 256 B)
+#   +5120..5887 : Point T  (X,Y,Z = 3 x 256 B)
+#   +5888..8959 : 12 temp big-ints (t0..t11, 256 B each)
+#   +8960..9471 : mont scratch (64 x u64 = 512 B)
+#   +9472..9599 : parsed r/s bytes (64+64 B)
+
+Define ec copy with dst as whole number and src as whole number and n as whole number
+    Set i to 0
+    While i is below n
+        Run mem write u64 with (dst plus i multiplied by 8), (result of mem read u64 with (src plus i multiplied by 8))
+        Increase i by 1
+    End while
+End definition
+
+Define ec zchk with aa as whole number and n as whole number returning whole number
+    Set i to 0
+    While i is below n
+        If (result of mem read u64 with (aa plus i multiplied by 8)) is not 0
+            Return 0
+        End if
+        Increase i by 1
+    End while
+    Return 1
+End definition
+
+Define ec fadd with out as whole number and aa as whole number and b as whole number and m as whole number and n as whole number
+    Set carry to 0
+    Set i to 0
+    While i is below n
+        Set s to (result of mem read u64 with (aa plus i multiplied by 8)) plus (result of mem read u64 with (b plus i multiplied by 8)) plus carry
+        Run mem write u64 with (out plus i multiplied by 8), (result of band with (s, 65535))
+        Set carry to result of bshr with (s, 16)
+        Increase i by 1
+    End while
+    If carry is not 0 or (result of brsa cmp with (out, m, n)) is at least 0
+        Run brsa sub with out, m, n
+    End if
+End definition
+
+Define ec fsub with out as whole number and aa as whole number and b as whole number and m as whole number and n as whole number
+    Set borrow to 0
+    Set i to 0
+    While i is below n
+        Set x to result of mem read u64 with (aa plus i multiplied by 8)
+        Set y to (result of mem read u64 with (b plus i multiplied by 8)) plus borrow
+        If x is below y
+            Set borrow to 1
+            Increase x by 65536
+        Otherwise
+            Set borrow to 0
+        End if
+        Run mem write u64 with (out plus i multiplied by 8), (x minus y)
+        Increase i by 1
+    End while
+    If borrow is not 0
+        Set carry to 0
+        Set j to 0
+        While j is below n
+            Set s to (result of mem read u64 with (out plus j multiplied by 8)) plus (result of mem read u64 with (m plus j multiplied by 8)) plus carry
+            Run mem write u64 with (out plus j multiplied by 8), (result of band with (s, 65535))
+            Set carry to result of bshr with (s, 16)
+            Increase j by 1
+        End while
+    End if
+End definition
+
+# Compute out = a^(m-2) mod m in Montgomery domain (a and out are both in Mont(m)).
+# Uses tmp0, tmp1, expbuf (all 256 B) and mont scratch t.
+Define ec mont inv with out as whole number and aa as whole number and m as whole number and r2 as whole number and n as whole number and inv as whole number and expb as whole number and base as whole number and t as whole number
+    # expb = m - 2
+    Run ec copy with expb, m, n
+    Run brsa clear u64 with base, n
+    Run mem write u64 with base, 2
+    Run brsa sub with expb, base, n
+
+    # base = a, out = 1 in Mont(m) = MontProd(1, r2)
+    Run ec copy with base, aa, n
+    Run brsa clear u64 with out, n
+    Run mem write u64 with out, 1
+    Run brsa mont prod with out, out, r2, m, n, inv, t
+
+    # Scan bits of expb from LSB to MSB
+    Set li to 0
+    While li is below n
+        Set w to result of mem read u64 with (expb plus li multiplied by 8)
+        Set bi to 0
+        While bi is below 16
+            If (result of band with ((result of bshr with (w, bi)), 1)) is 1
+                Run brsa mont prod with out, out, base, m, n, inv, t
+            End if
+            Run brsa mont prod with base, base, base, m, n, inv, t
+            Increase bi by 1
+        End while
+        Increase li by 1
+    End while
+End definition
+
+# Jacobian point doubling for a = -3 mod p (exact for both P-256 and P-384!).
+# P = (X1, Y1, Z1) at pbuf (3*256 B); writes 2*P back to pbuf.
+# Uses temps at t0..t6 (scr+5888 + k*256).
+Define ec jdbl with pbuf as whole number and p as whole number and n as whole number and invp as whole number and scr as whole number
+    Set x1 to pbuf
+    Set y1 to pbuf plus 256
+    Set z1 to pbuf plus 512
+    If (result of ec zchk with (z1, n)) is 1 or (result of ec zchk with (y1, n)) is 1
+        Run brsa clear u64 with z1, n
+        Return
+    End if
+    Set t0 to scr plus 5888
+    Set t1 to scr plus 6144
+    Set t2 to scr plus 6400
+    Set t3 to scr plus 6656
+    Set t4 to scr plus 6912
+    Set t5 to scr plus 7168
+    Set mt to scr plus 8960
+
+    # delta = Z1^2 (t0)
+    Run brsa mont prod with t0, z1, z1, p, n, invp, mt
+    # gamma = Y1^2 (t1)
+    Run brsa mont prod with t1, y1, y1, p, n, invp, mt
+    # beta = X1 * gamma (t2)
+    Run brsa mont prod with t2, x1, t1, p, n, invp, mt
+    # alpha = 3 * (X1 - delta) * (X1 + delta) (t3)
+    Run ec fsub with t4, x1, t0, p, n
+    Run ec fadd with t5, x1, t0, p, n
+    Run brsa mont prod with t3, t4, t5, p, n, invp, mt
+    Run ec fadd with t4, t3, t3, p, n
+    Run ec fadd with t3, t4, t3, p, n
+    # X3 = alpha^2 - 8*beta (t4 = 4*beta, t5 = 8*beta)
+    Run ec fadd with t4, t2, t2, p, n
+    Run ec fadd with t4, t4, t4, p, n
+    Run ec fadd with t5, t4, t4, p, n
+    Run brsa mont prod with x1, t3, t3, p, n, invp, mt
+    Run ec fsub with x1, x1, t5, p, n
+    # Z3 = (Y1 + Z1)^2 - gamma - delta -> store in t5 first
+    Run ec fadd with t5, y1, z1, p, n
+    Run brsa mont prod with z1, t5, t5, p, n, invp, mt
+    Run ec fsub with z1, z1, t1, p, n
+    Run ec fsub with z1, z1, t0, p, n
+    # Y3 = alpha * (4*beta - X3) - 8*gamma^2
+    Run ec fsub with t4, t4, x1, p, n
+    Run brsa mont prod with y1, t3, t4, p, n, invp, mt
+    Run brsa mont prod with t0, t1, t1, p, n, invp, mt
+    Run ec fadd with t0, t0, t0, p, n
+    Run ec fadd with t0, t0, t0, p, n
+    Run ec fadd with t0, t0, t0, p, n
+    Run ec fsub with y1, y1, t0, p, n
+End definition
+
+# Jacobian + Affine addition: R = R + (Qx, Qy) where Q is affine in Mont(p) (Z2 = 1 in Mont).
+Define ec jadd aff with rbuf as whole number and qx as whole number and qy as whole number and onem as whole number and p as whole number and n as whole number and invp as whole number and scr as whole number
+    Set x1 to rbuf
+    Set y1 to rbuf plus 256
+    Set z1 to rbuf plus 512
+    If (result of ec zchk with (z1, n)) is 1
+        Run ec copy with x1, qx, n
+        Run ec copy with y1, qy, n
+        Run ec copy with z1, onem, n
+        Return
+    End if
+    Set t0 to scr plus 5888
+    Set t1 to scr plus 6144
+    Set t2 to scr plus 6400
+    Set t3 to scr plus 6656
+    Set t4 to scr plus 6912
+    Set t5 to scr plus 7168
+    Set t6 to scr plus 7424
+    Set mt to scr plus 8960
+
+    # z1z1 = Z1^2 (t0)
+    Run brsa mont prod with t0, z1, z1, p, n, invp, mt
+    # u2 = Qx * z1z1 (t1)
+    Run brsa mont prod with t1, qx, t0, p, n, invp, mt
+    # s2 = Qy * Z1 * z1z1 (t2)
+    Run brsa mont prod with t2, z1, t0, p, n, invp, mt
+    Run brsa mont prod with t2, qy, t2, p, n, invp, mt
+    # h = u2 - X1 (t3)
+    Run ec fsub with t3, t1, x1, p, n
+    # r = s2 - Y1 (t4)
+    Run ec fsub with t4, t2, y1, p, n
+    If (result of ec zchk with (t3, n)) is 1
+        If (result of ec zchk with (t4, n)) is 1
+            Run ec jdbl with rbuf, p, n, invp, scr
+            Return
+        Otherwise
+            Run brsa clear u64 with z1, n
+            Return
+        End if
+    End if
+    # hh = h^2 (t0), hhh = h * hh (t1), v = X1 * hh (t2)
+    Run brsa mont prod with t0, t3, t3, p, n, invp, mt
+    Run brsa mont prod with t1, t3, t0, p, n, invp, mt
+    Run brsa mont prod with t2, x1, t0, p, n, invp, mt
+    # X3 = r^2 - hhh - 2*v
+    Run brsa mont prod with x1, t4, t4, p, n, invp, mt
+    Run ec fsub with x1, x1, t1, p, n
+    Run ec fadd with t5, t2, t2, p, n
+    Run ec fsub with x1, x1, t5, p, n
+    # Y3 = r * (v - X3) - Y1 * hhh
+    Run ec fsub with t5, t2, x1, p, n
+    Run brsa mont prod with t6, t4, t5, p, n, invp, mt
+    Run brsa mont prod with t5, y1, t1, p, n, invp, mt
+    Run ec fsub with y1, t6, t5, p, n
+    # Z3 = Z1 * h
+    Run brsa mont prod with z1, z1, t3, p, n, invp, mt
+End definition
+
+# Full Jacobian + Jacobian addition: R = R + P
+Define ec jadd with rbuf as whole number and pbuf as whole number and p as whole number and n as whole number and invp as whole number and scr as whole number
+    Set x1 to rbuf
+    Set y1 to rbuf plus 256
+    Set z1 to rbuf plus 512
+    Set x2 to pbuf
+    Set y2 to pbuf plus 256
+    Set z2 to pbuf plus 512
+    If (result of ec zchk with (z2, n)) is 1
+        Return
+    End if
+    If (result of ec zchk with (z1, n)) is 1
+        Run ec copy with x1, x2, n
+        Run ec copy with y1, y2, n
+        Run ec copy with z1, z2, n
+        Return
+    End if
+    Set t0 to scr plus 5888
+    Set t1 to scr plus 6144
+    Set t2 to scr plus 6400
+    Set t3 to scr plus 6656
+    Set t4 to scr plus 6912
+    Set t5 to scr plus 7168
+    Set t6 to scr plus 7424
+    Set t7 to scr plus 7680
+    Set t8 to scr plus 7936
+    Set mt to scr plus 8960
+
+    # z1z1 = Z1^2 (t0), z2z2 = Z2^2 (t1)
+    Run brsa mont prod with t0, z1, z1, p, n, invp, mt
+    Run brsa mont prod with t1, z2, z2, p, n, invp, mt
+    # u1 = X1 * z2z2 (t2), u2 = X2 * z1z1 (t3)
+    Run brsa mont prod with t2, x1, t1, p, n, invp, mt
+    Run brsa mont prod with t3, x2, t0, p, n, invp, mt
+    # s1 = Y1 * Z2 * z2z2 (t4), s2 = Y2 * Z1 * z1z1 (t5)
+    Run brsa mont prod with t4, z2, t1, p, n, invp, mt
+    Run brsa mont prod with t4, y1, t4, p, n, invp, mt
+    Run brsa mont prod with t5, z1, t0, p, n, invp, mt
+    Run brsa mont prod with t5, y2, t5, p, n, invp, mt
+    # h = u2 - u1 (t6), r = s2 - s1 (t7)
+    Run ec fsub with t6, t3, t2, p, n
+    Run ec fsub with t7, t5, t4, p, n
+    If (result of ec zchk with (t6, n)) is 1
+        If (result of ec zchk with (t7, n)) is 1
+            Run ec jdbl with rbuf, p, n, invp, scr
+            Return
+        Otherwise
+            Run brsa clear u64 with z1, n
+            Return
+        End if
+    End if
+    # hh = h^2 (t0), hhh = h * hh (t1), v = u1 * hh (t8)
+    Run brsa mont prod with t0, t6, t6, p, n, invp, mt
+    Run brsa mont prod with t1, t6, t0, p, n, invp, mt
+    Run brsa mont prod with t8, t2, t0, p, n, invp, mt
+    # X3 = r^2 - hhh - 2*v
+    Run brsa mont prod with x1, t7, t7, p, n, invp, mt
+    Run ec fsub with x1, x1, t1, p, n
+    Run ec fadd with t3, t8, t8, p, n
+    Run ec fsub with x1, x1, t3, p, n
+    # Y3 = r * (v - X3) - s1 * hhh
+    Run ec fsub with t3, t8, x1, p, n
+    Run brsa mont prod with y1, t7, t3, p, n, invp, mt
+    Run brsa mont prod with t3, t4, t1, p, n, invp, mt
+    Run ec fsub with y1, y1, t3, p, n
+    # Z3 = Z1 * Z2 * h
+    Run brsa mont prod with z1, z1, z2, p, n, invp, mt
+    Run brsa mont prod with z1, z1, t6, p, n, invp, mt
+End definition
+
+# Scalar multiply: out_jac = k * (Qx, Qy) where Q is affine in Mont(p)
+Define ec scalar mul with outbuf as whole number and kbuf as whole number and qx as whole number and qy as whole number and onem as whole number and p as whole number and n as whole number and invp as whole number and scr as whole number
+    Run brsa clear u64 with (outbuf plus 0), n
+    Run brsa clear u64 with (outbuf plus 256), n
+    Run brsa clear u64 with (outbuf plus 512), n
+    Set li to n minus 1
+    While li is at least 0
+        Set w to result of mem read u64 with (kbuf plus li multiplied by 8)
+        Set bi to 15
+        While bi is at least 0
+            Run ec jdbl with outbuf, p, n, invp, scr
+            If (result of band with ((result of bshr with (w, bi)), 1)) is 1
+                Run ec jadd aff with outbuf, qx, qy, onem, p, n, invp, scr
+            End if
+            Decrease bi by 1
+        End while
+        Decrease li by 1
+    End while
+End definition
+
+# Parse ASN.1 DER ECDSA signature: SEQUENCE { INTEGER r, INTEGER s } -> rout[clen], sout[clen]
+Define ecdsa parse der sig with der as whole number and dlen as whole number and rout as whole number and sout as whole number and clen as whole number returning whole number
+    If dlen is below 8 or (result of mem read u8 with (der)) is not 48
+        Return 0
+    End if
+    Set pos to 1
+    Set seqlen to result of mem read u8 with (der plus pos)
+    Increase pos by 1
+    If seqlen is 129
+        If pos is at least dlen
+            Return 0
+        End if
+        Set seqlen to result of mem read u8 with (der plus pos)
+        Increase pos by 1
+    Otherwise if seqlen is greater than 127
+        Return 0
+    End if
+    If pos plus seqlen is not dlen
+        Return 0
+    End if
+
+    Set part to 0
+    While part is below 2
+        If pos plus 2 is greater than dlen or (result of mem read u8 with (der plus pos)) is not 2
+            Return 0
+        End if
+        Set ilen to result of mem read u8 with (der plus pos plus 1)
+        Increase pos by 2
+        If ilen is 0 or pos plus ilen is greater than dlen
+            Return 0
+        End if
+        # Reject negative integer (MSB >= 0x80)
+        If (result of band with ((result of mem read u8 with (der plus pos)), 128)) is not 0
+            Return 0
+        End if
+        Set sptr to der plus pos
+        Set sl to ilen
+        If sl is greater than 1 and (result of mem read u8 with (sptr)) is 0
+            Increase sptr by 1
+            Decrease sl by 1
+        End if
+        If sl is greater than clen
+            Return 0
+        End if
+        Set dst to rout
+        If part is 1
+            Set dst to sout
+        End if
+        Set z to 0
+        While z is below clen
+            Run mem write u8 with (dst plus z), 0
+            Increase z by 1
+        End while
+        Set pad to clen minus sl
+        Set k to 0
+        While k is below sl
+            Run mem write u8 with (dst plus pad plus k), (result of mem read u8 with (sptr plus k))
+            Increase k by 1
+        End while
+        Increase pos by ilen
+        Increase part by 1
+    End while
+    If pos is not dlen
+        Return 0
+    End if
+    Return 1
+End definition
+
+# ECDSA Verify: curve=0 -> P-256 (pub 65 B 04||X||Y, hash 32 B), curve=1 -> P-384 (pub 97 B 04||X||Y, hash 48 B).
+# sig/slen is ASN.1 DER encoded ECDSA-Sig-Value. Returns 1 if valid, 0 otherwise.
+Define ecdsa verify with curve as whole number and pub as whole number and publen as whole number and hash as whole number and sig as whole number and slen as whole number and scr as whole number returning whole number
+    Set clen to 32
+    Set n to 16
+    If curve is 1
+        Set clen to 48
+        Set n to 24
+    End if
+    If publen is not (1 plus clen plus clen) or (result of mem read u8 with (pub)) is not 4
+        Return 0
+    End if
+    Set rb to scr plus 9472
+    Set sb to scr plus 9536
+    If (result of ecdsa parse der sig with (sig, slen, rb, sb, clen)) is 0
+        Return 0
+    End if
+
+    Set p to scr plus 0
+    Set ord to scr plus 256
+    Set bm to scr plus 512
+    Set r2p to scr plus 768
+    Set r2n to scr plus 1024
+    Set gxm to scr plus 1280
+    Set gym to scr plus 1536
+    Set qxm to scr plus 1792
+    Set qym to scr plus 2048
+    Set r to scr plus 2304
+    Set s to scr plus 2560
+    Set z to scr plus 2816
+    Set u1 to scr plus 3072
+    Set u2 to scr plus 3328
+    Set r1 to scr plus 3584
+    Set r2 to scr plus 4352
+    Set mt to scr plus 8960
+
+    If curve is 0
+    Run mem write u64 with (p plus 0), 65535
+    Run mem write u64 with (p plus 8), 65535
+    Run mem write u64 with (p plus 16), 65535
+    Run mem write u64 with (p plus 24), 65535
+    Run mem write u64 with (p plus 32), 65535
+    Run mem write u64 with (p plus 40), 65535
+    Run mem write u64 with (p plus 48), 0
+    Run mem write u64 with (p plus 56), 0
+    Run mem write u64 with (p plus 64), 0
+    Run mem write u64 with (p plus 72), 0
+    Run mem write u64 with (p plus 80), 0
+    Run mem write u64 with (p plus 88), 0
+    Run mem write u64 with (p plus 96), 1
+    Run mem write u64 with (p plus 104), 0
+    Run mem write u64 with (p plus 112), 65535
+    Run mem write u64 with (p plus 120), 65535
+    Run mem write u64 with (ord plus 0), 9553
+    Run mem write u64 with (ord plus 8), 64611
+    Run mem write u64 with (ord plus 16), 51906
+    Run mem write u64 with (ord plus 24), 62393
+    Run mem write u64 with (ord plus 32), 40580
+    Run mem write u64 with (ord plus 40), 42775
+    Run mem write u64 with (ord plus 48), 64173
+    Run mem write u64 with (ord plus 56), 48358
+    Run mem write u64 with (ord plus 64), 65535
+    Run mem write u64 with (ord plus 72), 65535
+    Run mem write u64 with (ord plus 80), 65535
+    Run mem write u64 with (ord plus 88), 65535
+    Run mem write u64 with (ord plus 96), 0
+    Run mem write u64 with (ord plus 104), 0
+    Run mem write u64 with (ord plus 112), 65535
+    Run mem write u64 with (ord plus 120), 65535
+    Run mem write u64 with (bm plus 0), 24651
+    Run mem write u64 with (bm plus 8), 10194
+    Run mem write u64 with (bm plus 16), 15422
+    Run mem write u64 with (bm plus 24), 15310
+    Run mem write u64 with (bm plus 32), 45302
+    Run mem write u64 with (bm plus 40), 52307
+    Run mem write u64 with (bm plus 48), 1712
+    Run mem write u64 with (bm plus 56), 25885
+    Run mem write u64 with (bm plus 64), 34492
+    Run mem write u64 with (bm plus 72), 30360
+    Run mem write u64 with (bm plus 80), 48469
+    Run mem write u64 with (bm plus 88), 46059
+    Run mem write u64 with (bm plus 96), 37863
+    Run mem write u64 with (bm plus 104), 43578
+    Run mem write u64 with (bm plus 112), 13784
+    Run mem write u64 with (bm plus 120), 23238
+    Run mem write u64 with (gxm plus 0), 49814
+    Run mem write u64 with (gxm plus 8), 55448
+    Run mem write u64 with (gxm plus 16), 14661
+    Run mem write u64 with (gxm plus 24), 62625
+    Run mem write u64 with (gxm plus 32), 13216
+    Run mem write u64 with (gxm plus 40), 11755
+    Run mem write u64 with (gxm plus 48), 32129
+    Run mem write u64 with (gxm plus 56), 30467
+    Run mem write u64 with (gxm plus 64), 16626
+    Run mem write u64 with (gxm plus 72), 25508
+    Run mem write u64 with (gxm plus 80), 59109
+    Run mem write u64 with (gxm plus 88), 63676
+    Run mem write u64 with (gxm plus 96), 16967
+    Run mem write u64 with (gxm plus 104), 57644
+    Run mem write u64 with (gxm plus 112), 53746
+    Run mem write u64 with (gxm plus 120), 27415
+    Run mem write u64 with (gym plus 0), 20981
+    Run mem write u64 with (gym plus 8), 14271
+    Run mem write u64 with (gym plus 16), 16488
+    Run mem write u64 with (gym plus 24), 52150
+    Run mem write u64 with (gym plus 32), 24270
+    Run mem write u64 with (gym plus 40), 27441
+    Run mem write u64 with (gym plus 48), 13143
+    Run mem write u64 with (gym plus 56), 11214
+    Run mem write u64 with (gym plus 64), 40470
+    Run mem write u64 with (gym plus 72), 31759
+    Run mem write u64 with (gym plus 80), 60234
+    Run mem write u64 with (gym plus 88), 36583
+    Run mem write u64 with (gym plus 96), 32667
+    Run mem write u64 with (gym plus 104), 65050
+    Run mem write u64 with (gym plus 112), 17122
+    Run mem write u64 with (gym plus 120), 20451
+    Otherwise
+    Run mem write u64 with (p plus 0), 65535
+    Run mem write u64 with (p plus 8), 65535
+    Run mem write u64 with (p plus 16), 0
+    Run mem write u64 with (p plus 24), 0
+    Run mem write u64 with (p plus 32), 0
+    Run mem write u64 with (p plus 40), 0
+    Run mem write u64 with (p plus 48), 65535
+    Run mem write u64 with (p plus 56), 65535
+    Run mem write u64 with (p plus 64), 65534
+    Run mem write u64 with (p plus 72), 65535
+    Run mem write u64 with (p plus 80), 65535
+    Run mem write u64 with (p plus 88), 65535
+    Run mem write u64 with (p plus 96), 65535
+    Run mem write u64 with (p plus 104), 65535
+    Run mem write u64 with (p plus 112), 65535
+    Run mem write u64 with (p plus 120), 65535
+    Run mem write u64 with (p plus 128), 65535
+    Run mem write u64 with (p plus 136), 65535
+    Run mem write u64 with (p plus 144), 65535
+    Run mem write u64 with (p plus 152), 65535
+    Run mem write u64 with (p plus 160), 65535
+    Run mem write u64 with (p plus 168), 65535
+    Run mem write u64 with (p plus 176), 65535
+    Run mem write u64 with (p plus 184), 65535
+    Run mem write u64 with (ord plus 0), 10611
+    Run mem write u64 with (ord plus 8), 52421
+    Run mem write u64 with (ord plus 16), 6506
+    Run mem write u64 with (ord plus 24), 60652
+    Run mem write u64 with (ord plus 32), 42874
+    Run mem write u64 with (ord plus 40), 18608
+    Run mem write u64 with (ord plus 48), 3506
+    Run mem write u64 with (ord plus 56), 22554
+    Run mem write u64 with (ord plus 64), 11743
+    Run mem write u64 with (ord plus 72), 62519
+    Run mem write u64 with (ord plus 80), 19841
+    Run mem write u64 with (ord plus 88), 51043
+    Run mem write u64 with (ord plus 96), 65535
+    Run mem write u64 with (ord plus 104), 65535
+    Run mem write u64 with (ord plus 112), 65535
+    Run mem write u64 with (ord plus 120), 65535
+    Run mem write u64 with (ord plus 128), 65535
+    Run mem write u64 with (ord plus 136), 65535
+    Run mem write u64 with (ord plus 144), 65535
+    Run mem write u64 with (ord plus 152), 65535
+    Run mem write u64 with (ord plus 160), 65535
+    Run mem write u64 with (ord plus 168), 65535
+    Run mem write u64 with (ord plus 176), 65535
+    Run mem write u64 with (ord plus 184), 65535
+    Run mem write u64 with (bm plus 0), 10991
+    Run mem write u64 with (bm plus 8), 54252
+    Run mem write u64 with (bm plus 16), 51437
+    Run mem write u64 with (bm plus 24), 10885
+    Run mem write u64 with (bm plus 32), 53661
+    Run mem write u64 with (bm plus 40), 35374
+    Run mem write u64 with (bm plus 48), 14733
+    Run mem write u64 with (bm plus 56), 50774
+    Run mem write u64 with (bm plus 64), 34650
+    Run mem write u64 with (bm plus 72), 20499
+    Run mem write u64 with (bm plus 80), 2191
+    Run mem write u64 with (bm plus 88), 788
+    Run mem write u64 with (bm plus 96), 16658
+    Run mem write u64 with (bm plus 104), 65153
+    Run mem write u64 with (bm plus 112), 40046
+    Run mem write u64 with (bm plus 120), 6173
+    Run mem write u64 with (bm plus 128), 11545
+    Run mem write u64 with (bm plus 136), 58360
+    Run mem write u64 with (bm plus 144), 1387
+    Run mem write u64 with (bm plus 152), 39054
+    Run mem write u64 with (bm plus 160), 59364
+    Run mem write u64 with (bm plus 168), 57918
+    Run mem write u64 with (bm plus 176), 12199
+    Run mem write u64 with (bm plus 184), 45873
+    Run mem write u64 with (gxm plus 0), 2743
+    Run mem write u64 with (gxm plus 8), 29302
+    Run mem write u64 with (gxm plus 16), 24120
+    Run mem write u64 with (gxm plus 24), 14932
+    Run mem write u64 with (gxm plus 32), 10604
+    Run mem write u64 with (gxm plus 40), 48981
+    Run mem write u64 with (gxm plus 48), 62045
+    Run mem write u64 with (gxm plus 56), 21762
+    Run mem write u64 with (gxm plus 64), 10808
+    Run mem write u64 with (gxm plus 72), 33364
+    Run mem write u64 with (gxm plus 80), 16864
+    Run mem write u64 with (gxm plus 88), 23031
+    Run mem write u64 with (gxm plus 96), 39832
+    Run mem write u64 with (gxm plus 104), 35751
+    Run mem write u64 with (gxm plus 112), 15202
+    Run mem write u64 with (gxm plus 120), 28189
+    Run mem write u64 with (gxm plus 128), 44404
+    Run mem write u64 with (gxm plus 136), 62240
+    Run mem write u64 with (gxm plus 144), 50974
+    Run mem write u64 with (gxm plus 152), 36529
+    Run mem write u64 with (gxm plus 160), 1335
+    Run mem write u64 with (gxm plus 168), 48779
+    Run mem write u64 with (gxm plus 176), 51746
+    Run mem write u64 with (gxm plus 184), 43655
+    Run mem write u64 with (gym plus 0), 3679
+    Run mem write u64 with (gym plus 8), 37098
+    Run mem write u64 with (gym plus 16), 7548
+    Run mem write u64 with (gym plus 24), 31299
+    Run mem write u64 with (gym plus 32), 33181
+    Run mem write u64 with (gym plus 40), 7550
+    Run mem write u64 with (gym plus 48), 45518
+    Run mem write u64 with (gym plus 56), 2656
+    Run mem write u64 with (gym plus 64), 47296
+    Run mem write u64 with (gym plus 72), 46576
+    Run mem write u64 with (gym plus 80), 12563
+    Run mem write u64 with (gym plus 88), 59866
+    Run mem write u64 with (gym plus 96), 5244
+    Run mem write u64 with (gym plus 104), 10394
+    Run mem write u64 with (gym plus 112), 7613
+    Run mem write u64 with (gym plus 120), 63732
+    Run mem write u64 with (gym plus 128), 56361
+    Run mem write u64 with (gym plus 136), 37522
+    Run mem write u64 with (gym plus 144), 39103
+    Run mem write u64 with (gym plus 152), 23966
+    Run mem write u64 with (gym plus 160), 11375
+    Run mem write u64 with (gym plus 168), 38438
+    Run mem write u64 with (gym plus 176), 56906
+    Run mem write u64 with (gym plus 184), 13847
+    End if
+
+    # Load r, s, z, Qx, Qy
+    Run brsa load bigend with r, rb, clen, n
+    Run brsa load bigend with s, sb, clen, n
+    Run brsa load bigend with z, hash, clen, n
+    Run brsa load bigend with qxm, (pub plus 1), clen, n
+    Run brsa load bigend with qym, (pub plus 1 plus clen), clen, n
+
+    # Check 1 <= r < ord, 1 <= s < ord, 0 <= Qx,Qy < p
+    If (result of ec zchk with (r, n)) is 1 or (result of brsa cmp with (r, ord, n)) is at least 0
+        Return 0
+    End if
+    If (result of ec zchk with (s, n)) is 1 or (result of brsa cmp with (s, ord, n)) is at least 0
+        Return 0
+    End if
+    If (result of brsa cmp with (qxm, p, n)) is at least 0 or (result of brsa cmp with (qym, p, n)) is at least 0
+        Return 0
+    End if
+    If (result of brsa cmp with (z, ord, n)) is at least 0
+        Run brsa sub with z, ord, n
+    End if
+
+    Set invp to result of brsa mont inv16 with ((result of mem read u64 with (p)))
+    Set invn to result of brsa mont inv16 with ((result of mem read u64 with (ord)))
+
+    # Compute r2p = R^2 mod p, r2n = R^2 mod ord
+    Run brsa clear u64 with r2p, n
+    Run mem write u64 with r2p, 1
+    Run brsa clear u64 with r2n, n
+    Run mem write u64 with r2n, 1
+    Set d to 0
+    Set dlim to n multiplied by 32
+    While d is below dlim
+        Run brsa dbl mod with r2p, p, n
+        Run brsa dbl mod with r2n, ord, n
+        Increase d by 1
+    End while
+
+    # Convert G, Q, b, and 1 into Mont(p)
+    Run brsa mont prod with bm, bm, r2p, p, n, invp, mt
+    Run brsa mont prod with gxm, gxm, r2p, p, n, invp, mt
+    Run brsa mont prod with gym, gym, r2p, p, n, invp, mt
+    Run brsa mont prod with qxm, qxm, r2p, p, n, invp, mt
+    Run brsa mont prod with qym, qym, r2p, p, n, invp, mt
+
+    Set t0 to scr plus 5888
+    Set t1 to scr plus 6144
+    Set t2 to scr plus 6400
+    Set onem to scr plus 8192
+    Run brsa clear u64 with t0, n
+    Run mem write u64 with t0, 1
+    Run brsa mont prod with onem, t0, r2p, p, n, invp, mt
+
+    # Verify Q is on curve: Qy^2 == Qx^3 - 3*Qx + b (mod p)
+    Run brsa mont prod with t0, qym, qym, p, n, invp, mt
+    Run brsa mont prod with t1, qxm, qxm, p, n, invp, mt
+    Run brsa mont prod with t1, t1, qxm, p, n, invp, mt
+    Run ec fadd with t2, qxm, qxm, p, n
+    Run ec fadd with t2, t2, qxm, p, n
+    Run ec fsub with t1, t1, t2, p, n
+    Run ec fadd with t1, t1, bm, p, n
+    If (result of brsa cmp with (t0, t1, n)) is not 0
+        Return 0
+    End if
+
+    # w = s^{-1} mod ord (in Mont(ord)): s_m = MontProd(s, r2n), w_m = ec_mont_inv(s_m)
+    Set sm to scr plus 8448
+    Set wm to scr plus 8704
+    Run brsa mont prod with sm, s, r2n, ord, n, invn, mt
+    Run ec mont inv with wm, sm, ord, r2n, n, invn, t0, t1, mt
+    # u1 = z * w mod ord (MontProd(z, wm) gives z * w * R * R^{-1} = z * w mod ord!)
+    Run brsa mont prod with u1, z, wm, ord, n, invn, mt
+    # u2 = r * w mod ord
+    Run brsa mont prod with u2, r, wm, ord, n, invn, mt
+
+    # R1 = u1 * G, R2 = u2 * Q, R1 = R1 + R2
+    Run ec scalar mul with r1, u1, gxm, gym, onem, p, n, invp, scr
+    Run ec scalar mul with r2, u2, qxm, qym, onem, p, n, invp, scr
+    Run ec jadd with r1, r2, p, n, invp, scr
+
+    # If R1 is point at infinity (Z == 0), invalid
+    Set rz to r1 plus 512
+    If (result of ec zchk with (rz, n)) is 1
+        Return 0
+    End if
+
+    # Affine x = X * Z^{-2} mod p (in Mont(p)), then convert out of Mont(p)
+    Run brsa mont prod with t2, rz, rz, p, n, invp, mt
+    Run ec mont inv with sm, t2, p, r2p, n, invp, t0, t1, mt
+    Run brsa mont prod with t0, r1, sm, p, n, invp, mt
+    Run brsa clear u64 with t1, n
+    Run mem write u64 with t1, 1
+    Run brsa mont prod with t0, t0, t1, p, n, invp, mt
+
+    # Reduce x mod ord
+    If (result of brsa cmp with (t0, ord, n)) is at least 0
+        Run brsa sub with t0, ord, n
+    End if
+    If (result of brsa cmp with (t0, r, n)) is 0
+        Return 1
+    End if
+    Return 0
+End definition

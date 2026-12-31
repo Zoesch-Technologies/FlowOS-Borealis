@@ -129,6 +129,13 @@ cat \
     kernel/borealis_exfat_pi4.flow \
     kernel/borealis_fat32_lfn_pi4.flow \
     kernel/borealis_fileops_pi4.flow     kernel/borealis_docio_pi4.flow \
+    kernel/crypto_sha512.flow \
+    kernel/crypto_rsa_pss.flow \
+    kernel/crypto_ecdsa.flow \
+    kernel/borealis_ota_manifest.flow \
+    kernel/borealis_ota_boot.flow \
+    kernel/borealis_ota_http.flow \
+    kernel/borealis_ota_ui.flow \
     kernel/borealis_files_app_pi4.flow \
     "${BOREALIS_TEST_DISK_MOD:-kernel/borealis_test_disk_off.flow}" \
     kernel/borealis_usb_csw_hook_off.flow \

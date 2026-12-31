@@ -57,11 +57,8 @@ AUTOBOOT_TXT = """# FlowOS 2 Borealis — Raspberry Pi 4 Boot Partition Selector
 # Note: Raspberry Pi 4 firmware does NOT automatically fall back to Partition 3
 # if Partition 1's kernel is corrupt; [tryboot] is a one-shot test-boot hook.
 [all]
-tryboot_a_b=1
+tryboot_a_b=0
 boot_partition=1
-
-[tryboot]
-boot_partition=3
 """
 
 RECOVERY_TXT = """FlowOS 2 Borealis — Recovery Instructions (Raspberry Pi 4)

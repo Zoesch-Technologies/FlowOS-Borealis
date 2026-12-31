@@ -1,0 +1,852 @@
+# FlowOS Borealis OTA P1 Boot FAT32 Crash-Safe Writer, A/B Slots & Pi 4 Tryboot
+# Fat32 scratch area: ota_base + 53248 (12 KiB)
+#   +0..+63:    BPB fields (u64 aligned):
+#     +0 mounted, +8 pidx, +16 spc, +24 rsvd, +32 nfats, +40 fatsz, +48 rootclus, +56 data_lba, +64 maxclus
+#   +512..+1023:  sec_buf (512 B)
+#   +1024..+1535: fat_buf (512 B)
+#   +1536..+2047: dir_buf (512 B)
+#   +2048..+2079: name11_a (32 B)
+#   +2080..+2111: name11_b (32 B)
+#   +2560..+2815: mbox_buf (256 B, 16-byte aligned)
+
+Define ota fat base returning whole number
+    Return (result of ota base) plus 53248
+End definition
+
+Define ota fat mount with pidx as whole number returning whole number
+    Set fb to result of ota fat base
+    Run mem write u64 with fb, 0
+    If pidx is below 0
+        Return 0
+    End if
+    Set sec to fb plus 512
+    If result of bblk part read with (pidx, 0, sec) is 0
+        Return 0
+    End if
+    If result of bblk le16 with (sec plus 510) is not 43605
+        Return 0
+    End if
+    Set bps to result of bblk le16 with (sec plus 11)
+    Set spc to result of mem read u8 with (sec plus 13)
+    Set rsvd to result of bblk le16 with (sec plus 14)
+    Set nfats to result of mem read u8 with (sec plus 16)
+    Set fatsz to result of bblk le32 with (sec plus 36)
+    Set rootclus to result of bblk le32 with (sec plus 44)
+    Set totsec to result of bblk le32 with (sec plus 32)
+    If totsec is 0
+        Set totsec to result of bblk le16 with (sec plus 19)
+    End if
+    If bps is not 512 or spc is 0 or rsvd is 0 or nfats is 0 or fatsz is 0 or rootclus is below 2
+        Return 0
+    End if
+    Set datalba to rsvd plus nfats multiplied by fatsz
+    If totsec is at most datalba
+        Return 0
+    End if
+    Set maxclus to (result of idiv with ((totsec minus datalba), spc)) plus 2
+    Run mem write u64 with fb, 1
+    Run mem write u64 with (fb plus 8), pidx
+    Run mem write u64 with (fb plus 16), spc
+    Run mem write u64 with (fb plus 24), rsvd
+    Run mem write u64 with (fb plus 32), nfats
+    Run mem write u64 with (fb plus 40), fatsz
+    Run mem write u64 with (fb plus 48), rootclus
+    Run mem write u64 with (fb plus 56), datalba
+    Run mem write u64 with (fb plus 64), maxclus
+    Return 1
+End definition
+
+Define ota fat clus lba with clus as whole number returning whole number
+    Set fb to result of ota fat base
+    Set spc to result of mem read u64 with (fb plus 16)
+    Set datalba to result of mem read u64 with (fb plus 56)
+    Return datalba plus (clus minus 2) multiplied by spc
+End definition
+
+Define ota fat get entry with clus as whole number returning whole number
+    Set fb to result of ota fat base
+    Set pidx to result of mem read u64 with (fb plus 8)
+    Set rsvd to result of mem read u64 with (fb plus 24)
+    Set fatbuf to fb plus 1024
+    Set fsec to rsvd plus result of idiv with (clus, 128)
+    Set foff to (clus minus (result of idiv with (clus, 128)) multiplied by 128) multiplied by 4
+    If result of bblk part read with (pidx, fsec, fatbuf) is 0
+        Return 268435455
+    End if
+    Return result of band with ((result of bblk le32 with (fatbuf plus foff)), 268435455)
+End definition
+
+Define ota fat put entry with clus as whole number and val as whole number returning whole number
+    Set fb to result of ota fat base
+    Set pidx to result of mem read u64 with (fb plus 8)
+    Set rsvd to result of mem read u64 with (fb plus 24)
+    Set nfats to result of mem read u64 with (fb plus 32)
+    Set fatsz to result of mem read u64 with (fb plus 40)
+    Set fatbuf to fb plus 1024
+    Set relsec to result of idiv with (clus, 128)
+    Set foff to (clus minus relsec multiplied by 128) multiplied by 4
+    Set fi to 0
+    While fi is below nfats
+        Set fsec to rsvd plus fi multiplied by fatsz plus relsec
+        If result of bblk part read with (pidx, fsec, fatbuf) is 0
+            Return 0
+        End if
+        Set oldv to result of bblk le32 with (fatbuf plus foff)
+        Set newv to result of bor with (result of band with (oldv, 4026531840), result of band with (val, 268435455))
+        Run bblk wr le32 with (fatbuf plus foff), newv
+        If result of bblk boot part write with (pidx, fsec, fatbuf) is 0
+            Return 0
+        End if
+        Increase fi by 1
+    End while
+    Return 1
+End definition
+
+Define ota fat free bytes returning whole number
+    Set fb to result of ota fat base
+    If result of mem read u64 with (fb) is 0
+        Return 0
+    End if
+    Set pidx to result of mem read u64 with (fb plus 8)
+    Set spc to result of mem read u64 with (fb plus 16)
+    Set rsvd to result of mem read u64 with (fb plus 24)
+    Set fatsz to result of mem read u64 with (fb plus 40)
+    Set maxclus to result of mem read u64 with (fb plus 64)
+    Set fatbuf to fb plus 1024
+    Set freec to 0
+    Set c to 2
+    Set cursec to -1
+    While c is below maxclus
+        Set sidx to result of idiv with (c, 128)
+        If sidx is not cursec
+            If sidx is at least fatsz
+                Break
+            End if
+            If result of bblk part read with (pidx, (rsvd plus sidx), fatbuf) is 0
+                Return 0
+            End if
+            Set cursec to sidx
+        End if
+        Set foff to (c minus sidx multiplied by 128) multiplied by 4
+        Set ent to result of band with ((result of bblk le32 with (fatbuf plus foff)), 268435455)
+        If ent is 0
+            Increase freec by 1
+        End if
+        Increase c by 1
+    End while
+    Return freec multiplied by spc multiplied by 512
+End definition
+
+Define ota fat alloc clus with hint as whole number returning whole number
+    Set fb to result of ota fat base
+    Set pidx to result of mem read u64 with (fb plus 8)
+    Set rsvd to result of mem read u64 with (fb plus 24)
+    Set fatsz to result of mem read u64 with (fb plus 40)
+    Set maxclus to result of mem read u64 with (fb plus 64)
+    Set fatbuf to fb plus 1024
+    Set c to hint
+    If c is below 2 or c is at least maxclus
+        Set c to 2
+    End if
+    Set cursec to -1
+    While c is below maxclus
+        Set sidx to result of idiv with (c, 128)
+        If sidx is not cursec
+            If sidx is at least fatsz
+                Break
+            End if
+            If result of bblk part read with (pidx, (rsvd plus sidx), fatbuf) is 0
+                Return 0
+            End if
+            Set cursec to sidx
+        End if
+        Set foff to (c minus sidx multiplied by 128) multiplied by 4
+        Set ent to result of band with ((result of bblk le32 with (fatbuf plus foff)), 268435455)
+        If ent is 0
+            If result of ota fat put entry with (c, 268435455) is 0
+                Return 0
+            End if
+            Return c
+        End if
+        Increase c by 1
+    End while
+    Return 0
+End definition
+
+Define ota fat free chain with firstc as whole number returning whole number
+    Set fb to result of ota fat base
+    Set maxclus to result of mem read u64 with (fb plus 64)
+    Set c to firstc
+    Set guard to 0
+    While c is at least 2 and c is below maxclus and c is below 268435448 and guard is below 65536
+        Set nxtc to result of ota fat get entry with (c)
+        If result of ota fat put entry with (c, 0) is 0
+            Return 0
+        End if
+        Set c to nxtc
+        Increase guard by 1
+    End while
+    Return 1
+End definition
+
+Define ota fat fmt83 with s as text and dst as whole number
+    Set i to 0
+    While i is below 11
+        Run mem write u8 with (dst plus i), 32
+        Increase i by 1
+    End while
+    Set n to length of s
+    Set di to 0
+    Set si to 0
+    While si is below n
+        Set ch to byte (si plus 1) of s
+        If ch is 46
+            Set di to 8
+        Otherwise
+            If ch is at least 97 and ch is at most 122
+                Set ch to ch minus 32
+            End if
+            If di is below 11
+                Run mem write u8 with (dst plus di), ch
+                Increase di by 1
+            End if
+        End if
+        Increase si by 1
+    End while
+End definition
+
+# Find 8.3 entry in root directory.
+# Returns: packed (sec_lba * 16 + entry_idx) if found, or -1 if not found.
+# Also leaves the sector loaded in dir_buf (fb + 1536).
+Define ota fat find root with name83 as whole number returning whole number
+    Set fb to result of ota fat base
+    Set pidx to result of mem read u64 with (fb plus 8)
+    Set spc to result of mem read u64 with (fb plus 16)
+    Set rootc to result of mem read u64 with (fb plus 48)
+    Set maxclus to result of mem read u64 with (fb plus 64)
+    Set dirbuf to fb plus 1536
+    Set c to rootc
+    Set guard to 0
+    While c is at least 2 and c is below maxclus and c is below 268435448 and guard is below 256
+        Set clba to result of ota fat clus lba with (c)
+        Set s to 0
+        While s is below spc
+            If result of bblk part read with (pidx, (clba plus s), dirbuf) is 0
+                Return -1
+            End if
+            Set e to 0
+            While e is below 16
+                Set ep to dirbuf plus e multiplied by 32
+                Set b0 to result of mem read u8 with (ep)
+                If b0 is 0
+                    Return -1
+                End if
+                If b0 is not 229
+                    Set attr to result of mem read u8 with (ep plus 11)
+                    If attr is not 15 and result of band with (attr, 24) is 0
+                        If result of ota mem eq with (ep, name83, 11) is 1
+                            Return (clba plus s) multiplied by 16 plus e
+                        End if
+                    End if
+                End if
+                Increase e by 1
+            End while
+            Increase s by 1
+        End while
+        Set c to result of ota fat get entry with (c)
+        Increase guard by 1
+    End while
+    Return -1
+End definition
+
+# Find a free slot in root directory (0x00 or 0xE5). Returns packed (sec_lba * 16 + idx) or -1.
+Define ota fat find free slot with name83 as whole number returning whole number
+    Set existing to result of ota fat find root with (name83)
+    If existing is at least 0
+        Return existing
+    End if
+    Set fb to result of ota fat base
+    Set pidx to result of mem read u64 with (fb plus 8)
+    Set spc to result of mem read u64 with (fb plus 16)
+    Set rootc to result of mem read u64 with (fb plus 48)
+    Set maxclus to result of mem read u64 with (fb plus 64)
+    Set dirbuf to fb plus 1536
+    Set c to rootc
+    Set guard to 0
+    While c is at least 2 and c is below maxclus and c is below 268435448 and guard is below 256
+        Set clba to result of ota fat clus lba with (c)
+        Set s to 0
+        While s is below spc
+            If result of bblk part read with (pidx, (clba plus s), dirbuf) is 0
+                Return -1
+            End if
+            Set e to 0
+            While e is below 16
+                Set ep to dirbuf plus e multiplied by 32
+                Set b0 to result of mem read u8 with (ep)
+                If b0 is 0 or b0 is 229
+                    Return (clba plus s) multiplied by 16 plus e
+                End if
+                Increase e by 1
+            End while
+            Increase s by 1
+        End while
+        Set c to result of ota fat get entry with (c)
+        Increase guard by 1
+    End while
+    Return -1
+End definition
+
+Define ota fat read file with fname as text and dst as whole number and maxout as whole number returning whole number
+    Set fb to result of ota fat base
+    If result of mem read u64 with (fb) is 0
+        Return -1
+    End if
+    Set pidx to result of mem read u64 with (fb plus 8)
+    Set spc to result of mem read u64 with (fb plus 16)
+    Set maxclus to result of mem read u64 with (fb plus 64)
+    Set n83 to fb plus 2048
+    Run ota fat fmt83 with fname, n83
+    Set found to result of ota fat find root with (n83)
+    If found is below 0
+        Return -1
+    End if
+    Set dirbuf to fb plus 1536
+    Set eidx to found minus (result of idiv with (found, 16)) multiplied by 16
+    Set ep to dirbuf plus eidx multiplied by 32
+    Set hi to result of bblk le16 with (ep plus 20)
+    Set lo to result of bblk le16 with (ep plus 26)
+    Set firstc to result of bshl with (hi, 16) plus lo
+    Set fsize to result of bblk le32 with (ep plus 28)
+    If fsize is greater than maxout
+        Return -1
+    End if
+    If fsize is 0
+        Return 0
+    End if
+    Set sec to fb plus 512
+    Set done to 0
+    Set c to firstc
+    While done is below fsize and c is at least 2 and c is below maxclus and c is below 268435448
+        Set clba to result of ota fat clus lba with (c)
+        Set s to 0
+        While s is below spc and done is below fsize
+            If result of bblk part read with (pidx, (clba plus s), sec) is 0
+                Return -1
+            End if
+            Set take to fsize minus done
+            If take is greater than 512
+                Set take to 512
+            End if
+            Run ota mem copy with (dst plus done), sec, take
+            Increase done by take
+            Increase s by 1
+        End while
+        Set c to result of ota fat get entry with (c)
+    End while
+    If done is not fsize
+        Return -1
+    End if
+    Return fsize
+End definition
+
+Define ota fat delete file with fname as text returning whole number
+    Set fb to result of ota fat base
+    If result of mem read u64 with (fb) is 0
+        Return 0
+    End if
+    Set pidx to result of mem read u64 with (fb plus 8)
+    Set n83 to fb plus 2048
+    Run ota fat fmt83 with fname, n83
+    Set found to result of ota fat find root with (n83)
+    If found is below 0
+        Return 1
+    End if
+    Set dsec to result of idiv with (found, 16)
+    Set eidx to found minus dsec multiplied by 16
+    Set dirbuf to fb plus 1536
+    Set ep to dirbuf plus eidx multiplied by 32
+    Set hi to result of bblk le16 with (ep plus 20)
+    Set lo to result of bblk le16 with (ep plus 26)
+    Set firstc to result of bshl with (hi, 16) plus lo
+    Run mem write u8 with ep, 229
+    If result of bblk boot part write with (pidx, dsec, dirbuf) is 0
+        Return 0
+    End if
+    If firstc is at least 2
+        Set ig to result of ota fat free chain with (firstc)
+    End if
+    Return result of bblk boot part flush with (pidx)
+End definition
+
+# Crash-safe write of a new or replaced 8.3 file on P1 Boot FAT32:
+# Allocates brand-new clusters, writes data & FAT chains, flushes, then updates dir entry and frees old chain.
+Define ota fat write file with fname as text and src as whole number and fsize as whole number returning whole number
+    Set fb to result of ota fat base
+    If result of mem read u64 with (fb) is 0
+        Return 0
+    End if
+    Set pidx to result of mem read u64 with (fb plus 8)
+    Set spc to result of mem read u64 with (fb plus 16)
+    Set n83 to fb plus 2048
+    Run ota fat fmt83 with fname, n83
+    Set slot to result of ota fat find free slot with (n83)
+    If slot is below 0
+        Return 0
+    End if
+    Set dsec to result of idiv with (slot, 16)
+    Set eidx to slot minus dsec multiplied by 16
+    Set dirbuf to fb plus 1536
+    Set ep to dirbuf plus eidx multiplied by 32
+    Set oldc to 0
+    If result of mem read u8 with (ep) is not 0 and result of mem read u8 with (ep) is not 229
+        Set ohi to result of bblk le16 with (ep plus 20)
+        Set olo to result of bblk le16 with (ep plus 26)
+        Set oldc to result of bshl with (ohi, 16) plus olo
+    End if
+
+    # Allocate & write new cluster chain first (old file remains untouched on disk)
+    Set firstc to 0
+    Set prevc to 0
+    Set hint to 2
+    Set done to 0
+    Set sec to fb plus 512
+    While done is below fsize
+        Set nc to result of ota fat alloc clus with (hint)
+        If nc is 0
+            If firstc is at least 2
+                Set ig to result of ota fat free chain with (firstc)
+            End if
+            Return 0
+        End if
+        If firstc is 0
+            Set firstc to nc
+        Otherwise
+            If result of ota fat put entry with (prevc, nc) is 0
+                Set ig to result of ota fat free chain with (firstc)
+                Return 0
+            End if
+        End if
+        Set clba to result of ota fat clus lba with (nc)
+        Set s to 0
+        While s is below spc
+            Run ota mem clr with sec, 512
+            If done is below fsize
+                Set take to fsize minus done
+                If take is greater than 512
+                    Set take to 512
+                End if
+                Run ota mem copy with sec, (src plus done), take
+                Increase done by take
+            End if
+            If result of bblk boot part write with (pidx, (clba plus s), sec) is 0
+                Set ig to result of ota fat free chain with (firstc)
+                Return 0
+            End if
+            Increase s by 1
+        End while
+        Set prevc to nc
+        Set hint to nc plus 1
+    End while
+
+    # Flush data + FATs before publishing directory entry
+    If result of bblk boot part flush with (pidx) is 0
+        If firstc is at least 2
+            Set ig to result of ota fat free chain with (firstc)
+        End if
+        Return 0
+    End if
+
+    # Re-read directory sector and publish entry atomically in one sector write
+    If result of bblk part read with (pidx, dsec, dirbuf) is 0
+        Return 0
+    End if
+    Run ota mem clr with ep, 32
+    Run ota mem copy with ep, n83, 11
+    Run mem write u8 with (ep plus 11), 32
+    Run bblk wr le16 with (ep plus 20), (result of bshr with (firstc, 16))
+    Run bblk wr le16 with (ep plus 26), (result of band with (firstc, 65535))
+    Run bblk wr le32 with (ep plus 28), fsize
+    If result of bblk boot part write with (pidx, dsec, dirbuf) is 0
+        Return 0
+    End if
+    If result of bblk boot part flush with (pidx) is 0
+        Return 0
+    End if
+
+    # Free replaced cluster chain only after new dir entry is durably flushed
+    If oldc is at least 2 and oldc is not firstc
+        Set ig to result of ota fat free chain with (oldc)
+        Set ig to result of bblk boot part flush with (pidx)
+    End if
+    Return 1
+End definition
+
+# Atomically move srcname -> dstname on P1 Boot root directory (replacing dstname if present).
+Define ota fat replace file with srcname as text and dstname as text returning whole number
+    Set fb to result of ota fat base
+    If result of mem read u64 with (fb) is 0
+        Return 0
+    End if
+    Set pidx to result of mem read u64 with (fb plus 8)
+    Set nsrc to fb plus 2048
+    Set ndst to fb plus 2080
+    Run ota fat fmt83 with srcname, nsrc
+    Run ota fat fmt83 with dstname, ndst
+
+    Set sfound to result of ota fat find root with (nsrc)
+    If sfound is below 0
+        Return 0
+    End if
+    Set sdsec to result of idiv with (sfound, 16)
+    Set seidx to sfound minus sdsec multiplied by 16
+    Set dirbuf to fb plus 1536
+    Set sep to dirbuf plus seidx multiplied by 32
+    Set shi to result of bblk le16 with (sep plus 20)
+    Set slo to result of bblk le16 with (sep plus 26)
+    Set srcc to result of bshl with (shi, 16) plus slo
+    Set srcsz to result of bblk le32 with (sep plus 28)
+
+    Set dfound to result of ota fat find root with (ndst)
+    If dfound is at least 0
+        # Update destination dir entry in-place to point to src's cluster chain, then delete src entry, then free old dst chain
+        Set ddsec to result of idiv with (dfound, 16)
+        Set deidx to dfound minus ddsec multiplied by 16
+        Set dep to dirbuf plus deidx multiplied by 32
+        Set ohi to result of bblk le16 with (dep plus 20)
+        Set olo to result of bblk le16 with (dep plus 26)
+        Set oldc to result of bshl with (ohi, 16) plus olo
+        Run bblk wr le16 with (dep plus 20), (result of bshr with (srcc, 16))
+        Run bblk wr le16 with (dep plus 26), (result of band with (srcc, 65535))
+        Run bblk wr le32 with (dep plus 28), srcsz
+        If result of bblk boot part write with (pidx, ddsec, dirbuf) is 0
+            Return 0
+        End if
+        If result of bblk boot part flush with (pidx) is 0
+            Return 0
+        End if
+        # Remove temporary src entry (clusters now owned by dst)
+        If result of bblk part read with (pidx, sdsec, dirbuf) is 0
+            Return 0
+        End if
+        Run mem write u8 with (dirbuf plus seidx multiplied by 32), 229
+        Set ig to result of bblk boot part write with (pidx, sdsec, dirbuf)
+        Set ig to result of bblk boot part flush with (pidx)
+        If oldc is at least 2 and oldc is not srcc
+            Set ig to result of ota fat free chain with (oldc)
+            Set ig to result of bblk boot part flush with (pidx)
+        End if
+        Return 1
+    End if
+
+    # Destination does not exist yet: rename src dir entry in-place in a single sector write!
+    If result of bblk part read with (pidx, sdsec, dirbuf) is 0
+        Return 0
+    End if
+    Run ota mem copy with (dirbuf plus seidx multiplied by 32), ndst, 11
+    If result of bblk boot part write with (pidx, sdsec, dirbuf) is 0
+        Return 0
+    End if
+    Return result of bblk boot part flush with (pidx)
+End definition
+
+# FNV-1a 64-bit checksum for OTASTAT.BIN integrity
+Define ota stat csum with buf as whole number and cnt as whole number returning whole number
+    Set h to 2166136261
+    Set i to 0
+    While i is below cnt
+        Set bv to result of mem read u8 with (buf plus i)
+        Set h to result of bxor with (h, bv)
+        Set h to result of band with (h multiplied by 16777619, 4294967295)
+        Increase i by 1
+    End while
+    Return h
+End definition
+
+Define ota stat load returning whole number
+    Set st to result of ota base
+    Set pidx to result of bblk boot part find
+    Run mem write u64 with (st plus 88), pidx
+    If pidx is below 0
+        Return 0
+    End if
+    If result of ota fat mount with (pidx) is 0
+        Return 0
+    End if
+    Set buf to st plus 2112
+    Run ota mem clr with buf, 512
+    Set got to result of ota fat read file with ("OTASTAT.BIN", buf, 512)
+    If got is not 512
+        # Default state: Slot A active, no pending trial, auto-check off
+        Run mem write u64 with (st plus 56), 0
+        Run mem write u64 with (st plus 64), 255
+        Run mem write u64 with (st plus 72), 0
+        Run mem write u64 with (st plus 192), (result of ota current ver)
+        Run mem write u64 with (st plus 200), 0
+        Return 1
+    End if
+    # Verify magic "BOTA" (0x41544F42 = 1096044354) and checksum
+    If result of bblk le32 with (buf) is not 1096044354
+        Return 0
+    End if
+    Set expect to result of bblk le32 with (buf plus 64)
+    Set actual to result of ota stat csum with (buf, 64)
+    If expect is not actual
+        Return 0
+    End if
+    Run mem write u64 with (st plus 56), (result of bblk le64 with (buf plus 8))
+    Run mem write u64 with (st plus 64), (result of bblk le64 with (buf plus 16))
+    Run mem write u64 with (st plus 72), (result of bblk le64 with (buf plus 24))
+    Run mem write u64 with (st plus 192), (result of bblk le64 with (buf plus 32))
+    Run mem write u64 with (st plus 200), (result of bblk le64 with (buf plus 40))
+    Run mem write u64 with (st plus 40), (result of bblk le64 with (buf plus 48))
+    Return 1
+End definition
+
+Define ota stat store returning whole number
+    Set st to result of ota base
+    Set pidx to result of bblk boot part find
+    Run mem write u64 with (st plus 88), pidx
+    If pidx is below 0
+        Return 0
+    End if
+    If result of ota fat mount with (pidx) is 0
+        Return 0
+    End if
+    Set buf to st plus 2112
+    Run ota mem clr with buf, 512
+    Run bblk wr le32 with buf, 1096044354
+    Run bblk wr le32 with (buf plus 4), 1
+    Run bblk wr le64 with (buf plus 8), (result of mem read u64 with (st plus 56))
+    Run bblk wr le64 with (buf plus 16), (result of mem read u64 with (st plus 64))
+    Run bblk wr le64 with (buf plus 24), (result of mem read u64 with (st plus 72))
+    Run bblk wr le64 with (buf plus 32), (result of mem read u64 with (st plus 192))
+    Run bblk wr le64 with (buf plus 40), (result of mem read u64 with (st plus 200))
+    Run bblk wr le64 with (buf plus 48), (result of mem read u64 with (st plus 40))
+    Set cs to result of ota stat csum with (buf, 64)
+    Run bblk wr le32 with (buf plus 64), cs
+    Return result of ota fat write file with ("OTASTAT.BIN", buf, 512)
+End definition
+
+Define ota slot kname with slotid as whole number returning text
+    If slotid is 1
+        Return "KERN8B.IMG"
+    End if
+    Return "KERNEL8.IMG"
+End definition
+
+Define ota slot kline with slotid as whole number returning text
+    If slotid is 1
+        Return "kernel=kern8b.img"
+    End if
+    Return "kernel=kernel8.img"
+End definition
+
+Define ota write boot cfg with fname as text and slotid as whole number returning whole number
+    Set st to result of ota base
+    Set dst to st plus 2624
+    Set pos to 0
+    Set pos to result of ota put str with (dst, pos, "# FlowOS 2 Borealis — Raspberry Pi 4 Model B (BCM2711 ARM64)")
+    Run mem write u8 with (dst plus pos), 10
+    Increase pos by 1
+    Set pos to result of ota put str with (dst, pos, "arm_64bit=1")
+    Run mem write u8 with (dst plus pos), 10
+    Increase pos by 1
+    Set pos to result of ota put str with (dst, pos, "kernel_address=0x80000")
+    Run mem write u8 with (dst plus pos), 10
+    Increase pos by 1
+    Set pos to result of ota put str with (dst, pos, (result of ota slot kline with (slotid)))
+    Run mem write u8 with (dst plus pos), 10
+    Increase pos by 1
+    Set pos to result of ota put str with (dst, pos, "enable_uart=1")
+    Run mem write u8 with (dst plus pos), 10
+    Increase pos by 1
+    Set pos to result of ota put str with (dst, pos, "uart_2ndstage=1")
+    Run mem write u8 with (dst plus pos), 10
+    Increase pos by 1
+    Set pos to result of ota put str with (dst, pos, "hdmi_force_hotplug=1")
+    Run mem write u8 with (dst plus pos), 10
+    Increase pos by 1
+    Set pos to result of ota put str with (dst, pos, "disable_overscan=1")
+    Run mem write u8 with (dst plus pos), 10
+    Increase pos by 1
+    Set pos to result of ota put str with (dst, pos, "gpu_mem=64")
+    Run mem write u8 with (dst plus pos), 10
+    Increase pos by 1
+    Set pos to result of ota put str with (dst, pos, "initramfs flowwifi.bin 0x01000000")
+    Run mem write u8 with (dst plus pos), 10
+    Increase pos by 1
+    Return result of ota fat write file with (fname, dst, pos)
+End definition
+
+# Full crash-safe A/B install of verified kernel already downloaded at ota_kbuf_base.
+# Returns 1 on success (tryboot armed, ready to restart), 0 on error (error_code set at st+8).
+Define ota install downloaded returning whole number
+    Set st to result of ota base
+    Set ksize to result of mem read u64 with (st plus 104)
+    Set kbuf to result of ota kbuf base
+    Run mem write u64 with (st plus 0), 5
+    Run mem write u64 with (st plus 8), 0
+
+    # 1. Verify RAM SHA-256 against signed manifest
+    If result of ota verify kernel sha256 with (kbuf, ksize) is 0
+        Run mem write u64 with (st plus 0), 8
+        Run mem write u64 with (st plus 8), 6
+        Return 0
+    End if
+
+    # 2. Mount P1 Boot FAT32 & load current A/B state
+    Run mem write u64 with (st plus 0), 6
+    If result of ota stat load is 0
+        Run mem write u64 with (st plus 0), 8
+        Run mem write u64 with (st plus 8), 7
+        Return 0
+    End if
+
+    # 3. Check free space on P1 Boot (require kernel_size + 2 MiB headroom)
+    Set freeb to result of ota fat free bytes
+    If freeb is below (ksize plus 2097152)
+        Run mem write u64 with (st plus 0), 8
+        Run mem write u64 with (st plus 8), 8
+        Return 0
+    End if
+
+    # 4. Write kernel to temporary file OTA.TMP (never touches active kernel)
+    If result of ota fat write file with ("OTA.TMP", kbuf, ksize) is 0
+        Run mem write u64 with (st plus 0), 8
+        Run mem write u64 with (st plus 8), 9
+        Return 0
+    End if
+
+    # 5. Read OTA.TMP back from P1 Boot and verify SHA-256 bit-for-bit
+    Set rgot to result of ota fat read file with ("OTA.TMP", kbuf, ksize)
+    If rgot is not ksize
+        Set ig to result of ota fat delete file with ("OTA.TMP")
+        Run mem write u64 with (st plus 0), 8
+        Run mem write u64 with (st plus 8), 10
+        Return 0
+    End if
+    If result of ota verify kernel sha256 with (kbuf, ksize) is 0
+        Set ig to result of ota fat delete file with ("OTA.TMP")
+        Run mem write u64 with (st plus 0), 8
+        Run mem write u64 with (st plus 8), 10
+        Return 0
+    End if
+
+    # 6. Atomically move OTA.TMP into the INACTIVE slot (A -> B or B -> A)
+    Set actslot to result of mem read u64 with (st plus 56)
+    Set tgtslot to 1
+    If actslot is 1
+        Set tgtslot to 0
+    End if
+    Set tgtname to result of ota slot kname with (tgtslot)
+    If result of ota fat replace file with ("OTA.TMP", tgtname) is 0
+        Run mem write u64 with (st plus 0), 8
+        Run mem write u64 with (st plus 8), 9
+        Return 0
+    End if
+
+    # 7. Write TRYBOOT.TXT pointing to the new slot (CONFIG.TXT stays on old slot!)
+    If result of ota write boot cfg with ("TRYBOOT.TXT", tgtslot) is 0
+        Run mem write u64 with (st plus 0), 8
+        Run mem write u64 with (st plus 8), 9
+        Return 0
+    End if
+
+    # 8. Record trial_state = 1 (trial_armed) in OTASTAT.BIN
+    Run mem write u64 with (st plus 64), tgtslot
+    Run mem write u64 with (st plus 72), 1
+    Run mem write u64 with (st plus 200), (result of mem read u64 with (st plus 96))
+    If result of ota stat store is 0
+        Run mem write u64 with (st plus 0), 8
+        Run mem write u64 with (st plus 8), 9
+        Return 0
+    End if
+
+    Run mem write u64 with (st plus 0), 7
+    Run mem write u64 with (st plus 16), 100
+    Return 1
+End definition
+
+# Called once the Borealis desktop is healthy on boot.
+# - If a trial boot succeeded (cur_ver == pending_ver): commits CONFIG.TXT permanently!
+# - If the trial boot failed and Pi 4 fell back to CONFIG.TXT (cur_ver != pending_ver): marks rolled_back!
+Define ota boot health check ex with curver as whole number returning whole number
+    Set st to result of ota base
+    If result of ota stat load is 0
+        Return 0
+    End if
+    Run mem write u64 with (st plus 80), 1
+    Set tstate to result of mem read u64 with (st plus 72)
+    If tstate is 1
+        Set pver to result of mem read u64 with (st plus 200)
+        Set pslot to result of mem read u64 with (st plus 64)
+        If curver is pver and (pslot is 0 or pslot is 1)
+            # Trial boot succeeded! Commit CONFIG.TXT permanently to the new slot.
+            If result of ota write boot cfg with ("CONFIG.TXT", pslot) is 1
+                Run mem write u64 with (st plus 56), pslot
+                Run mem write u64 with (st plus 64), 255
+                Run mem write u64 with (st plus 72), 0
+                Run mem write u64 with (st plus 192), curver
+                Run mem write u64 with (st plus 200), 0
+                Set ig to result of ota stat store
+                Return 2
+            End if
+            Return 0
+        Otherwise
+            # Trial boot did not reach desktop; Pi 4 bootloader automatically fell back to old slot.
+            Run mem write u64 with (st plus 64), 255
+            Run mem write u64 with (st plus 72), 2
+            Run mem write u64 with (st plus 200), 0
+            Set ig to result of ota stat store
+            Run mem write u64 with (st plus 0), 9
+            Return 3
+        End if
+    End if
+    Return 1
+End definition
+
+Define ota boot health check returning whole number
+    Return result of ota boot health check ex with ((result of ota current ver))
+End definition
+
+# Arm Pi 4 VideoCore firmware one-shot tryboot flag via Property Mailbox tag 0x00030064
+# (RPI_FIRMWARE_SET_REBOOT_FLAGS = 196708) + 0x00030062 (NOTIFY_REBOOT = 196706),
+# then trigger BCM2711 PM watchdog full reset (PM_WDOG 0xFE100024, PM_RSTC 0xFE10001C).
+Define ota arm tryboot mbox returning whole number
+    Set fb to result of ota fat base
+    Set b to fb plus 2560
+    # Tag 0x00030064 (196708): SET_REBOOT_FLAGS = 0x1 (tryboot)
+    Run mem write u32 with (b plus 0), 32
+    Run mem write u32 with (b plus 4), 0
+    Run mem write u32 with (b plus 8), 196708
+    Run mem write u32 with (b plus 12), 4
+    Run mem write u32 with (b plus 16), 4
+    Run mem write u32 with (b plus 20), 1
+    Run mem write u32 with (b plus 24), 0
+    Run mem write u32 with (b plus 28), 0
+    Set ok to result of mbox call with (b, 8)
+    # Tag 0x00030062 (196706): NOTIFY_REBOOT
+    Run mem write u32 with (b plus 0), 28
+    Run mem write u32 with (b plus 4), 0
+    Run mem write u32 with (b plus 8), 196706
+    Run mem write u32 with (b plus 12), 0
+    Run mem write u32 with (b plus 16), 0
+    Run mem write u32 with (b plus 20), 0
+    Run mem write u32 with (b plus 24), 0
+    Set ig to result of mbox call with (b, 8)
+    Set st to result of ota base
+    Run mem write u64 with (st plus 208), 1
+    Return ok
+End definition
+
+Define ota reboot tryboot
+    Set ig to result of ota arm tryboot mbox
+    # BCM2711 PM watchdog full reset: PM_PASSWORD = 0x5A000000 (1509949440)
+    # PM_WDOG = 0xFE100024 (4262461476), PM_RSTC = 0xFE10001C (4262461468), full reset = 0x20 (32)
+    Run mem write u32 with 4262461476, 1509949450
+    Run mem write u32 with 4262461468, 1509949472
+    While 1 is 1
+        Set ig2 to result of pi timer us
+    End while
+End definition

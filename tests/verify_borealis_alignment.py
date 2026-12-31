@@ -37,6 +37,10 @@ FILES = [
     "kernel/vault_notes_pi4.flow",
     "kernel/emmc2_bcm2711.flow",
     "kernel/fat32_usb_pi4.flow",
+    "kernel/borealis_ota_manifest.flow",
+    "kernel/borealis_ota_boot.flow",
+    "kernel/borealis_ota_http.flow",
+    "kernel/borealis_ota_ui.flow",
 ]
 WIDTH = {"u16": 2, "u32": 4, "u64": 8}
 

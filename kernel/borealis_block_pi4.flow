@@ -614,3 +614,62 @@ Define bblk forget drive with dev as whole number
     Run bblk clear with (result of bblk drv ptr with (dev)), 128
     Run mem write u64 with (b plus 8), dev
 End definition
+
+# Explicitly gated P1 Boot FAT32 access for OTA updater only (role == 1, fskind == 2).
+Define bblk boot part find returning whole number
+    Set b to result of bblk base
+    Set cnt to result of mem read u64 with (b plus 16)
+    Set i to 0
+    While i is below cnt
+        Set pp to result of bblk part ptr with (i)
+        If result of mem read u64 with (pp) is 1
+            If result of mem read u64 with (pp plus 64) is 1 and result of mem read u64 with (pp plus 48) is 2
+                Return i
+            End if
+        End if
+        Increase i by 1
+    End while
+    Return -1
+End definition
+
+Define bblk boot part write with pidx as whole number and rel lba as whole number and src as whole number returning whole number
+    Set b to result of bblk base
+    If pidx is below 0 or pidx is at least result of mem read u64 with (b plus 16)
+        Run bblk store err with 1
+        Return 0
+    End if
+    Set pp to result of bblk part ptr with (pidx)
+    If result of mem read u64 with (pp) is 0
+        Run bblk store err with 3
+        Return 0
+    End if
+    # Only allow P1 Boot FAT32 partition (role == 1, fskind == 2)
+    If result of mem read u64 with (pp plus 64) is not 1 or result of mem read u64 with (pp plus 48) is not 2
+        Run bblk store err with 4
+        Return 0
+    End if
+    Set pcnt to result of mem read u64 with (pp plus 40)
+    If rel lba is below 0 or rel lba is at least pcnt
+        Run bblk store err with 1
+        Return 0
+    End if
+    Set dev to result of mem read u64 with (pp plus 8)
+    Set start to result of mem read u64 with (pp plus 32)
+    Return result of bblk write sector with (dev, (start plus rel lba), src)
+End definition
+
+Define bblk boot part flush with pidx as whole number returning whole number
+    Set b to result of bblk base
+    If pidx is below 0 or pidx is at least result of mem read u64 with (b plus 16)
+        Return 0
+    End if
+    Set pp to result of bblk part ptr with (pidx)
+    If result of mem read u64 with (pp) is 0
+        Return 0
+    End if
+    If result of mem read u64 with (pp plus 64) is not 1
+        Return 0
+    End if
+    Set dev to result of mem read u64 with (pp plus 8)
+    Return result of bblk flush with (dev)
+End definition
