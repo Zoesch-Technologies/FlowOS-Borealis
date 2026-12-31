@@ -10,7 +10,7 @@ Usage:
 
 Requires:
   - Local ECDSA P-256 private key (default: /workspace/astral-review/borealis-ota-keys/ota_p256_private.pem)
-  - CLOUDFLARE_API_TOKEN environment variable (never printed)
+  - BOREALIS_R2_ACCESS_KEY_ID and BOREALIS_R2_SECRET_ACCESS_KEY (bucket-scoped; never printed)
 """
 from __future__ import annotations
 
@@ -98,20 +98,6 @@ def build_signed_manifest(
     }
 
 
-def cf_r2_put(account_id: str, bucket: str, key: str, data: bytes, content_type: str, token: str) -> None:
-    url = f"https://api.cloudflare.com/client/v4/accounts/{account_id}/r2/buckets/{bucket}/objects/{key.lstrip('/')}"
-    req = urllib.request.Request(url, data=data, method="PUT")
-    req.add_header("Authorization", f"Bearer {token}")
-    req.add_header("Content-Type", content_type)
-    try:
-        with urllib.request.urlopen(req, timeout=180) as resp:
-            if resp.status not in (200, 201):
-                raise RuntimeError(f"R2 PUT {key} returned HTTP {resp.status}")
-    except urllib.error.HTTPError as e:
-        body = e.read().decode("utf-8", errors="replace")[:400]
-        raise RuntimeError(f"R2 PUT {key} failed: HTTP {e.code}: {body}") from None
-
-
 def verify_plain_http(url: str, expected_bytes: bytes | None = None, expected_len: int | None = None) -> None:
     class NoRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -123,7 +109,7 @@ def verify_plain_http(url: str, expected_bytes: bytes | None = None, expected_le
         if resp.status != 200:
             raise RuntimeError(f"Plain HTTP check for {url} returned {resp.status}")
         if expected_bytes is not None:
-            got = resp.read()
+            got = resp.read(len(expected_bytes)+1)
             if got != expected_bytes:
                 raise RuntimeError(f"Plain HTTP body mismatch for {url}")
         if expected_len is not None:
@@ -216,25 +202,23 @@ def main() -> int:
         print(manifest_bytes.decode("utf-8"))
         return 0
 
-    token = os.environ.get("CLOUDFLARE_API_TOKEN", "").strip()
-    if not token:
-        print("ERROR: CLOUDFLARE_API_TOKEN is not set", file=sys.stderr)
+    if (args.account,args.bucket,args.base_url)!=(DEFAULT_ACCOUNT,DEFAULT_BUCKET,DEFAULT_BASE_URL):
+        print("ERROR: Refusing non-production account, bucket or worker identity",file=sys.stderr)
+        return 1
+    from borealis_r2_scoped import create_store, publish
+    from cryptography.exceptions import InvalidSignature
+    pub=serialization.load_pem_private_key(args.key.read_bytes(),password=key_password).public_key()
+    def verify_signature(m):
+        signed=canonical_manifest_payload(m["version"],m["label"],m["notes"],m["kernel_path"],m["kernel_size"],m["kernel_sha256"])
+        pub.verify(bytes.fromhex(m["signature"]),signed,ec.ECDSA(hashes.SHA256()))
+    try:
+        store=create_store(args.account,args.bucket,os.environ.get("BOREALIS_R2_ACCESS_KEY_ID",""),os.environ.get("BOREALIS_R2_SECRET_ACCESS_KEY",""))
+        base=args.base_url.rstrip("/")
+        publish(store,manifest,kernel_bytes,verify_signature,lambda path,data: verify_plain_http(base+path,expected_bytes=data))
+    except (ValueError,RuntimeError,InvalidSignature,OSError,urllib.error.URLError) as exc:
+        print("ERROR: conditional OTA publication refused:",type(exc).__name__,file=sys.stderr)
         return 1
 
-    kkey = manifest["kernel_path"].lstrip("/")
-    print(f"Uploading {args.kernel} ({len(kernel_bytes)} bytes) -> r2://{args.bucket}/{kkey} ...")
-    cf_r2_put(args.account, args.bucket, kkey, kernel_bytes, "application/octet-stream", token)
-    # Manifest is the release pointer; publish it only after the immutable
-    # versioned object has been independently read back byte for byte.
-    base = args.base_url.rstrip("/")
-    verify_plain_http(f"{base}{manifest['kernel_path']}", expected_bytes=kernel_bytes)
-    print(f"Uploading manifest.json ({len(manifest_bytes)} bytes) -> r2://{args.bucket}/manifest.json ...")
-    cf_r2_put(args.account, args.bucket, "manifest.json", manifest_bytes, "application/json", token)
-
-    base = args.base_url.rstrip("/")
-    print(f"Verifying plain HTTP serving at {base}/manifest.json ...")
-    verify_plain_http(f"{base}/manifest.json", expected_bytes=manifest_bytes)
-    verify_plain_http(f"{base}{manifest['kernel_path']}", expected_len=len(kernel_bytes))
     print(f"PUBLISHED OK: {base}/manifest.json (version={args.version}, label={args.label}, sha256={manifest['kernel_sha256']})")
     return 0
 

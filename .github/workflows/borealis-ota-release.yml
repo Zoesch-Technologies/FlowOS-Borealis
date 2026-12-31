@@ -111,12 +111,13 @@ jobs:
       - name: Install pinned publisher dependency
         run: |
           python3 -m venv "$RUNNER_TEMP/borealis-publish-venv"
-          "$RUNNER_TEMP/borealis-publish-venv/bin/python" -m pip install --only-binary=:all: --require-hashes -r scripts/borealis-host-requirements.txt
+          "$RUNNER_TEMP/borealis-publish-venv/bin/python" -m pip install --only-binary=:all: --require-hashes -r scripts/borealis-host-requirements.txt -r scripts/borealis-r2-requirements.txt
       - name: Sign verified kernel and publish manifest last
         shell: bash
         env:
           BOREALIS_OTA_SIGNING_KEY: ${{ secrets.BOREALIS_OTA_SIGNING_KEY }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.BOREALIS_OTA_CLOUDFLARE_TOKEN }}
+          BOREALIS_R2_ACCESS_KEY_ID: ${{ secrets.BOREALIS_R2_ACCESS_KEY_ID }}
+          BOREALIS_R2_SECRET_ACCESS_KEY: ${{ secrets.BOREALIS_R2_SECRET_ACCESS_KEY }}
           RELEASE_VERSION: ${{ inputs.version }}
           RELEASE_LABEL: ${{ inputs.label }}
           RELEASE_NOTES: ${{ inputs.notes }}
@@ -124,7 +125,8 @@ jobs:
           set -euo pipefail
           umask 077
           test -n "$BOREALIS_OTA_SIGNING_KEY"
-          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$BOREALIS_R2_ACCESS_KEY_ID"
+          test -n "$BOREALIS_R2_SECRET_ACCESS_KEY"
           keyfile=$(mktemp)
           trap 'rm -f "$keyfile"' EXIT
           printf '%s\n' "$BOREALIS_OTA_SIGNING_KEY" > "$keyfile"

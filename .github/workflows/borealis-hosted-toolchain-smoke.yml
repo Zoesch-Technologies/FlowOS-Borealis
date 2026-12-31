@@ -10,6 +10,10 @@ on:
       - scripts/borealis-host-requirements.txt
       - scripts/check_borealis_release_protection.py
       - scripts/test_borealis_release_protection.py
+      - scripts/borealis-r2-requirements.txt
+      - scripts/borealis_r2_scoped.py
+      - scripts/test_borealis_r2_scoped.py
+      - scripts/publish_borealis_ota.py
   workflow_dispatch:
 permissions:
   contents: read
@@ -34,8 +38,10 @@ jobs:
           set -euo pipefail
           python3 scripts/prepare_borealis_hosted_toolchain.py --root "$RUNNER_TEMP/borealis-native-toolchain"
           python3 -m venv "$RUNNER_TEMP/borealis-venv"
-          "$RUNNER_TEMP/borealis-venv/bin/python" -m pip install --only-binary=:all: --require-hashes -r scripts/borealis-host-requirements.txt
+          "$RUNNER_TEMP/borealis-venv/bin/python" -m pip install --only-binary=:all: --require-hashes -r scripts/borealis-host-requirements.txt -r scripts/borealis-r2-requirements.txt
           "$RUNNER_TEMP/borealis-venv/bin/python" -c 'import PIL,cryptography,fontTools,numpy,cffi,pycparser; print("PASS locked Python modules imported")'
+      - name: Test conditional publisher with disposable keys and S3 stubs only
+        run: '"$RUNNER_TEMP/borealis-venv/bin/python" scripts/test_borealis_r2_scoped.py'
       - name: Verify exact public Flow and Pi 4 emulator availability
         run: |
           set -euo pipefail
@@ -44,3 +50,35 @@ jobs:
           "$QEMU_PI4" -machine help > "$RUNNER_TEMP/qemu-machines.txt"
           grep -q raspi4b "$RUNNER_TEMP/qemu-machines.txt"
           echo "PASS hosted tools ready; no release artifacts produced or deployed"
+
+  inspect-release-policy:
+    if: github.ref == 'refs/heads/dot/borealis-ota-signing-setup'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Inspect policy metadata without release environment or secrets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import os,json,urllib.request
+          base="https://api.github.com/repos/Zoesch-Technologies/FlowOS-Borealis"
+          assert os.environ["GITHUB_REPOSITORY"].lower()=="zoesch-technologies/flowos-borealis"
+          def get(path):
+              q=urllib.request.Request(base+path,headers={"Authorization":"Bearer "+os.environ["GH_TOKEN"],"Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28","User-Agent":"borealis-readonly-setup"})
+              with urllib.request.urlopen(q,timeout=30) as r:return json.load(r)
+          e=get("/environments/borealis-ota-release")
+          p=get("/environments/borealis-ota-release/deployment-branch-policies?per_page=100")
+          assert e["name"]=="borealis-ota-release"
+          reviewers=[r for r in e.get("protection_rules",[]) if r.get("type")=="required_reviewers" and r.get("reviewers")]
+          assert reviewers
+          assert p.get("total_count")==1 and len(p.get("branch_policies",[]))==1
+          assert p["branch_policies"][0]["name"]=="borealis-release-approved"
+          print("PASS required reviewer and exact deployment branch metadata")
+          print("Admin-bypass metadata explicitly reported:", "can_admins_bypass" in e)
+          print("Admin bypass explicitly disabled:",e.get("can_admins_bypass") is False)
+          print("No release branch created, signing secrets read, or deployment started.")
+          PY
