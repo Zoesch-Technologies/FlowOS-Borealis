@@ -92,6 +92,7 @@ Define docio mount returning whole number
     Set pcnt to result of mem read u64 with (blk plus 16)
     Set ex cnt to 0
     Set chosen to 0 minus 1
+    Set mount problem to 0
     Set i to 0
     While i is below pcnt
         Set pp to result of bblk part ptr with (i)
@@ -108,7 +109,18 @@ Define docio mount returning whole number
                     Run mem write u64 with mv, 0
                 End if
             End if
-            If result of mem read u64 with (mv) is 1 or result of exfat mount with (ex cnt, i) is 1
+            Run bblk store err with 0
+            Set devmount to result of mem read u64 with (pp plus 8)
+            If result of mem read u64 with (mv) is 0 and result of exfat mount with (ex cnt, i) is 0
+                If result of bblk drive present with (devmount) is 0
+                    Set mount problem to 8
+                Otherwise if result of bblk last err is 3
+                    Set mount problem to 8
+                Otherwise if result of bblk last err is 1 and mount problem is 0
+                    Set mount problem to 1
+                End if
+            End if
+            If result of mem read u64 with (mv) is 1
                 If chosen is below 0 or role is 4
                     Set chosen to ex cnt
                 End if
@@ -118,7 +130,11 @@ Define docio mount returning whole number
         Increase i by 1
     End while
     If chosen is below 0
-        Run docio record err with 3
+        If mount problem is not 0
+            Run docio record err with mount problem
+        Otherwise
+            Run docio record err with 3
+        End if
     End if
     Return chosen
 End definition

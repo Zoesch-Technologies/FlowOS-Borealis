@@ -988,8 +988,8 @@ Define exfat find dir with vid as whole number and dir clus as whole number and 
     If result of mem read u64 with (v) is 0
         Return 0
     End if
-    # Convert target name to UTF-16LE into scratch at v+3712 (512B)
-    Set tgt u16 to v plus 3712
+    # Convert target name to UTF-16LE into separate scratch, preserving the up-case table.
+    Set tgt u16 to v plus 258048
     Set tgt len to result of exfat utf8 u16 with (name ptr, name len, tgt u16, 255)
     If tgt len is below 1
         Return 0
@@ -1621,23 +1621,8 @@ Define exfat move ent with vid as whole number and src dir clus as whole number 
     Set n16 to result of exfat utf8 u16 with (new name ptr, new name len, u16b, 255)
     Set needed slots to 2 plus (result of idiv with (n16 plus 14, 15))
 
-    # Prefer in-place entry update for same-directory renames when the new name fits
-    # in the existing entry set slots (zero duplicate cluster references ever created!).
-    If src dir clus is dst dir clus and needed slots is at most (1 plus old scnt)
-        If result of exfat write eset with (v, dst dir clus, dst dir nfc, old slot, attr, fclus, dlen, vlen, nfc, new name ptr, new name len, modts) is 0
-            Return 0
-        End if
-        # Clear any leftover trailing slots if the new name is shorter
-        If needed slots is below (1 plus old scnt)
-            Set rem slots to (1 plus old scnt) minus needed slots
-            If result of exfat clear eset with (v, src dir clus, src dir nfc, (old slot plus needed slots), (rem slots minus 1)) is 0
-                Return 0
-            End if
-        End if
-        Return result of exfat mark dirty with (v, 0)
-    End if
-
-    # Cross-directory move or longer rename: write new entry set FIRST, flush, then clear old entry set.
+    # Always write the complete new entry set FIRST, flush, then clear old entry set.
+    # Rewriting an active entry set in place could leave a torn entry after a power cut.
     # If power cuts between them, VolumeDirty=1 triggers duplicate-cluster recovery on next mount.
     Set new slot to result of exfat find free dir slots with (v, dst dir clus, dst dir nfc, needed slots)
     If new slot is below 0
@@ -1786,6 +1771,7 @@ End definition
 #   +139264..+143359: BFS dir queue (256 x 16B: dir_clus, dir_nfc)
 #   +143360..+225279: Seen active entries (2048 x 40B: fclus, dclus, dnfc, slot, scnt)
 #   +225280..+258047: Reachable cluster bitmap (32768B -> up to 262,144 clusters)
+#   +258048..+258559: UTF-16 target name for directory lookup (512B)
 
 Define exfat rec mark chain with v as whole number and rbm as whole number and first clus as whole number and nbytes as whole number and nfc flag as whole number returning whole number
     If first clus is 0

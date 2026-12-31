@@ -40,7 +40,7 @@ def replace_fn(s, name, new):
     old = get_fn(s, name)
     return s.replace(old, new, 1)
 
-def build(work: Path, test: str, uart_queue=False) -> Path:
+def build(work: Path, test: str, uart_queue=False, usb_model=False) -> Path:
     work = work.resolve()
     work.mkdir(parents=True, exist_ok=True)
     flow = Path(os.environ.get("FLOW_DIR", "/workspace/astral-review/flow-90cf4f2"))
@@ -69,6 +69,30 @@ def build(work: Path, test: str, uart_queue=False) -> Path:
     Run mem write u64 with (qb plus 8), (qi plus 1)
     Return result of mem read u8 with (qb plus 16 plus qi)
 End definition""")
+    if usb_model:
+        ctl = CTL + 256
+        specs = [
+            ("present", "kind as whole number and handle as whole number", "kind, handle", "Return 1"),
+            ("read", "kind as whole number and handle as whole number and lba as whole number and dst as whole number", "kind, handle, lba, dst", "Run bblk copy with dst, (handle plus lba multiplied by 512), 512\n        Return 1"),
+            ("write", "kind as whole number and handle as whole number and lba as whole number and src as whole number", "kind, handle, lba, src", "Run bblk copy with (handle plus lba multiplied by 512), src, 512\n        Return 1"),
+            ("flush", "kind as whole number and handle as whole number", "kind, handle", "Return 1"),
+        ]
+        for idx, (op, params, args, action) in enumerate(specs):
+            name = "bblk hw " + op
+            original = get_fn(s, name)
+            renamed = "dt original " + op
+            s = s.replace(original, original.replace("Define " + name, "Define " + renamed, 1), 1)
+            s += f"""
+Define {name} with {params} returning whole number
+    If kind is 1
+        If result of mem read u64 with ({ctl + idx*8}) is 1
+            Return 0
+        End if
+        {action}
+    End if
+    Return result of {renamed} with ({args})
+End definition
+"""
     s += "\n" + test + "\n"
     inp = work / "test.in"
     inp.write_text(f"arm64-pi4\n1\n{len(s.splitlines())}\n{s}")
@@ -76,11 +100,11 @@ End definition""")
         h = subprocess.run([str(compiler)], stdin=f, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env={"PATH": ""}).stdout
     hp = work / "test.hex"; hp.write_bytes(h)
     if b"\n" not in h or b"FLOW_ARM64_HEX_BEGIN" not in h.splitlines():
-        msg = h.decode(errors="replace")[:2000]
+        msg = h.decode(errors="replace").strip()[:2000]
         lines = s.splitlines()
         m = re.search(r'FLOW_ERR:\d+:(\d+):', msg)
         if m:
-            n = int(m[1])
+            n = int(m[1]) + 3
             msg += "\n" + "\n".join(lines[max(0, n-3):n+2])
         raise RuntimeError(msg)
     img = work / "test.img"
