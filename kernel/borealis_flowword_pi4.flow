@@ -1,6 +1,6 @@
 # FlowOS 2 Borealis FlowWord - Full Microsoft Word-Style Word Processor
 # 100% Flow, zero C/Rust/external assembly, 100% alignment-safe for Pi 4 MMU-off.
-# Physical Arena: 0x04000000 .. 0x04400000 (67108864 .. 71303168, 4 MiB).
+# Physical Arena: 0x04800000 .. 0x05000000 (75497472 .. 83886080), 8 MiB).
 #
 # Memory Map (all u64/u32 fields strictly 8/4-byte aligned):
 #   +0        .. +4095    : Header, UI state, filename/find/replace/recent/status buffers
@@ -13,45 +13,46 @@
 #   +2363392  .. +3411967 : Undo/Redo ring buffer (32 slots x 32 KiB = 1 MiB)
 #   +3411968  .. +3936255 : File I/O & .fwd/.txt serialization scratch (512 KiB)
 #   +3936256  .. +4001791 : Open-file directory listing buffer (64 KiB, up to 128 entries)
+#   +4194304  .. +4198399 : Document font family names (64 x 64 bytes)
 
 Define fw base returning whole number
-    Return 67108864
+    Return 75497472
 End definition
 
 Define fw txt base returning whole number
-    Return 67112960
+    Return 75501568
 End definition
 
 Define fw style base returning whole number
-    Return 67375104
+    Return 75763712
 End definition
 
 Define fw para base returning whole number
-    Return 68423680
+    Return 76812288
 End definition
 
 Define fw line base returning whole number
-    Return 68685824
+    Return 77074432
 End definition
 
 Define fw table base returning whole number
-    Return 69210112
+    Return 77598720
 End definition
 
 Define fw clip base returning whole number
-    Return 69341184
+    Return 77729792
 End definition
 
 Define fw undo base returning whole number
-    Return 69472256
+    Return 77860864
 End definition
 
 Define fw io base returning whole number
-    Return 70520832
+    Return 78909440
 End definition
 
 Define fw flist base returning whole number
-    Return 71045120
+    Return 79433728
 End definition
 
 Define fw max chars returning whole number
@@ -417,6 +418,7 @@ Define fw font pick face with fid as whole number and pt as whole number and bol
 End definition
 
 Define fw font line height with fid as whole number and pt as whole number and bold as whole number and zoom as whole number returning whole number
+    Set fid to result of fw doc font render with (fid)
     Set face to result of fw font pick face with (fid, pt, bold, zoom)
     Set lh to result of bui face line height with (face)
     If lh is below 14
@@ -426,6 +428,7 @@ Define fw font line height with fid as whole number and pt as whole number and b
 End definition
 
 Define fw font glyph adv with fid as whole number and pt as whole number and bold as whole number and zoom as whole number and ch as whole number returning whole number
+    Set fid to result of fw doc font render with (fid)
     If result of bui assets ready is 0
         Return 9
     End if
@@ -450,6 +453,7 @@ End definition
 
 # Draw a single styled glyph (with synthesized bold/italic when needed), returning advance width.
 Define fw font draw glyph with ctx as whole number and x as whole number and y as whole number and fid as whole number and pt as whole number and flags as whole number and zoom as whole number and ch as whole number and hex24 as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number returning whole number
+    Set fid to result of fw doc font render with (fid)
     Set bold to result of band with (flags, 1)
     Set ital to result of band with (flags, 2)
     Set face to result of fw font pick face with (fid, pt, bold, zoom)
@@ -521,6 +525,9 @@ End definition
 
 Define fw new doc
     Set b to result of fw base
+    Run fw doc fonts reset
+    Run mem write u64 with (b plus 424), 0
+    Run mem write u64 with (b plus 432), 0
     Run mem write u64 with (b plus 8), 0
     Run mem write u64 with (b plus 16), 0
     Run mem write u64 with (b plus 24), (0 minus 1)
@@ -1004,6 +1011,9 @@ End definition
 # ==================== FORMATTING & STYLES ====================
 
 Define fw apply span mod with mode as whole number and val as whole number
+    If mode is 3
+        Set val to result of fw installed font doc id with (val)
+    End if
     # mode: 1=toggle flag bit, 2=set size_idx, 3=set font_id, 4=set color_idx, 5=set hi_idx
     Set b to result of fw base
     Set sb to result of fw style base
@@ -1699,7 +1709,7 @@ Define fw serialize fwd with out ptr as whole number and max bytes as whole numb
     Set dlen to result of mem read u64 with (b plus 8)
     Set pc to result of mem read u64 with (b plus 192)
     Set tc to result of mem read u64 with (b plus 360)
-    Set fcnt to result of fw font count
+    Set fcnt to result of mem read u64 with (b plus 448)
     If max bytes is below 64
         Return 0
     End if
@@ -1734,19 +1744,15 @@ Define fw serialize fwd with out ptr as whole number and max bytes as whole numb
     # Font names table
     Set fi to 0
     While fi is below fcnt
-        Set fn to result of fw font name with (fi)
-        Set fnl to length of fn
+        Set fnp to result of fw doc font ptr with (fi)
+        Set fnl to result of fw doc font len with (fi)
         If pos plus 2 plus fnl is greater than max bytes
             Return 0
         End if
         Run fw wr le16 with (out ptr plus pos), fnl
         Increase pos by 2
-        Set k to 1
-        While k is at most fnl
-            Run mem write u8 with (out ptr plus pos), (byte k of fn)
-            Increase pos by 1
-            Increase k by 1
-        End while
+        Run fw copy bytes with (out ptr plus pos), fnp, fnl
+        Set pos to pos plus fnl
         Increase fi by 1
     End while
     # Paragraphs
@@ -1863,12 +1869,17 @@ Define fw deserialize fwd with src ptr as whole number and src len as whole numb
             Return 0
         End if
         Set fnl to result of fw rd le16 with (src ptr plus pos)
+        If fi is below 64 and fnl is at most 63 and pos plus 2 plus fnl is at most src len
+            Run fw copy bytes with (result of fw doc font ptr with (fi)), (src ptr plus pos plus 2), fnl
+            Run mem write u8 with ((result of fw doc font ptr with (fi)) plus fnl), 0
+        End if
         Increase pos by 2 plus fnl
         If pos is greater than src len
             Return 0
         End if
         Increase fi by 1
     End while
+    Run mem write u64 with (b plus 448), fcnt
     # Paragraphs
     If pc is greater than result of fw max paras
         Set pc to result of fw max paras
@@ -2005,209 +2016,404 @@ Define fw deserialize txt with src ptr as whole number and src len as whole numb
 End definition
 
 # ==================== RECENT DOCS & MY FILES CRASH-SAFE I/O ====================
-# Adapts cleanly to kernel/borealis_docio_pi4.flow once borealis-app-save is pushed.
+# File operations use the shared Borealis document API (borealis_docio_pi4.flow).
 
 Define fw recent push with nptr as whole number and nlen as whole number
-    If nlen is at most 0 or nlen is greater than 250
+    If nlen is at most 0 or nlen is greater than 240
         Return
     End if
     Set b to result of fw base
-    Set rcnt to result of mem read u64 with (b plus 320)
-    # Shift down if not already slot 0
+    Set tmp to (result of fw flist base) plus 40000
+    Set out to (result of fw flist base) plus 40448
+    Run fw copy bytes with tmp, nptr, nlen
+    Run mem write u8 with (tmp plus nlen), 0
+    Run fw clear bytes with out, 2048
+    Run fw copy bytes with out, tmp, (nlen plus 1)
     Set rbuf to b plus 1536
-    If rcnt is greater than 7
-        Set rcnt to 7
-    End if
-    Set i to rcnt minus 1
-    While i is at least 0
-        Run fw copy bytes with (rbuf plus (i plus 1) multiplied by 256), (rbuf plus i multiplied by 256), 256
-        Set i to i minus 1
+    Set rcnt to result of mem read u64 with (b plus 320)
+    Set cnt to 1
+    Set i to 0
+    While i is below rcnt and i is below 8 and cnt is below 8
+        Set ep to rbuf plus i multiplied by 256
+        Set eq to 1
+        Set j to 0
+        While j is at most nlen
+            If result of mem read u8 with (ep plus j) is not result of mem read u8 with (tmp plus j)
+                Set eq to 0
+            End if
+            Increase j by 1
+        End while
+        If eq is 0
+            Run fw copy bytes with (out plus cnt multiplied by 256), ep, 256
+            Increase cnt by 1
+        End if
+        Increase i by 1
     End while
-    Run fw copy bytes with rbuf, nptr, nlen
-    Run mem write u8 with (rbuf plus nlen), 0
-    Run mem write u64 with (b plus 320), (rcnt plus 1)
+    Run fw copy bytes with rbuf, out, 2048
+    Run mem write u64 with (b plus 320), cnt
 End definition
 
-Define fw fname txtp with nptr as whole number and nlen as whole number returning whole number
-    If nlen is below 4
+Define fw fname extp with nptr as whole number and nlen as whole number and x1 as whole number and x2 as whole number and x3 as whole number returning whole number
+    If nlen is below 5
         Return 0
     End if
-    If result of fw lower ascii with (result of mem read u8 with (nptr plus nlen minus 4)) is 46 and result of fw lower ascii with (result of mem read u8 with (nptr plus nlen minus 3)) is 116 and result of fw lower ascii with (result of mem read u8 with (nptr plus nlen minus 2)) is 120 and result of fw lower ascii with (result of mem read u8 with (nptr plus nlen minus 1)) is 116
+    If result of mem read u8 with (nptr plus nlen minus 4) is 46 and result of fw lower ascii with (result of mem read u8 with (nptr plus nlen minus 3)) is x1 and result of fw lower ascii with (result of mem read u8 with (nptr plus nlen minus 2)) is x2 and result of fw lower ascii with (result of mem read u8 with (nptr plus nlen minus 1)) is x3
         Return 1
     End if
     Return 0
 End definition
 
-# Ensure P4 My Files exFAT volume 0 is mounted (returns root_clus > 0 or 0 if no drive)
-Define fw io root clus returning whole number
-    Set v to result of exfat vol ptr with (0)
-    If result of mem read u64 with (v) is 0
-        # Try mounting P4 (partition index 3) if present in bblk partition table
-        Set p4p to result of bblk part ptr with (3)
-        If result of mem read u64 with (p4p plus 16) is at most 0
-            Return 0
-        End if
-        If result of exfat mount with (0, 3) is 0
-            Return 0
-        End if
+Define fw fname txtp with nptr as whole number and nlen as whole number returning whole number
+    Return result of fw fname extp with (nptr, nlen, 116, 120, 116)
+End definition
+
+Define fw fname fwdp with nptr as whole number and nlen as whole number returning whole number
+    Return result of fw fname extp with (nptr, nlen, 102, 119, 100)
+End definition
+
+Define fw io bind
+    Run docio bind with 11, (result of fw io base), 450000, ((result of fw base) plus 400), ".fwd", "Documents"
+End definition
+
+Define fw io fail with saving as whole number
+    Set err to result of docio last err
+    If err is 3
+        Run fw put status with 3, "No My Files drive"
+    Otherwise if err is 2
+        Run fw put status with 4, "Drive is full"
+    Otherwise if err is 4
+        Run fw put status with 4, "Drive is busy, try again"
+    Otherwise if err is 5
+        Run fw put status with 4, "File is too large"
+    Otherwise if err is 6
+        Run fw put status with 4, "Invalid file name"
+    Otherwise if err is 7
+        Run fw put status with 4, "Drive is read-only"
+    Otherwise if err is 8
+        Run fw put status with 4, "Drive was removed"
+    Otherwise if err is 9
+        Run fw put status with 4, "A file with that name already exists"
+    Otherwise if err is 10
+        Run fw put status with 4, "File not found"
+    Otherwise if saving is 1
+        Run fw put status with 4, "Could not save document"
+    Otherwise
+        Run fw put status with 4, "Could not open document"
     End if
-    Return result of mem read u64 with (v plus 56)
+End definition
+
+Define fw io root clus returning whole number
+    Run fw io bind
+    Set vid to result of docio mount
+    If vid is below 0
+        Return 0
+    End if
+    Run mem write u64 with ((result of fw base) plus 408), vid
+    Return result of docio root with (vid)
+End definition
+
+Define fw io name eq with p as whole number and pn as whole number and q as whole number and qn as whole number returning whole number
+    If pn is not qn
+        Return 0
+    End if
+    Set i to 0
+    While i is below pn
+        If result of fw lower ascii with (result of mem read u8 with (p plus i)) is not result of fw lower ascii with (result of mem read u8 with (q plus i))
+            Return 0
+        End if
+        Increase i by 1
+    End while
+    Return 1
 End definition
 
 # List .fwd and .txt files in My Files root into fw flist base (up to 64 entries x 256B)
 Define fw io dir files returning whole number
     Set b to result of fw base
+    Run mem write u64 with (b plus 304), 0
     Set rclus to result of fw io root clus
     If rclus is at most 0
-        Run mem write u64 with (b plus 304), 0
+        Return 0
+    End if
+    If result of docio busy is 1
+        Run fw put status with 4, "Drive is busy, try again"
         Return 0
     End if
     Set flb to result of fw flist base
     Set totp to flb plus 65000
     Set rawbuf to (result of fw io base) plus 458752
-    Set got to result of exfat dir page with (0, rclus, 0, 0, 64, rawbuf, totp)
+    Set vid to result of mem read u64 with (b plus 408)
     Set outc to 0
-    Set i to 0
-    While i is below got and outc is below 64
-        Set ent to rawbuf plus i multiplied by 320
-        Set attr to result of mem read u64 with (ent plus 24)
-        Set nlen to result of mem read u64 with (ent plus 40)
-        # Skip directories (bit 4 = 16) and hidden/temp files starting with '.'
-        If result of band with (attr, 16) is 0 and nlen is greater than 0 and result of mem read u8 with (ent plus 48) is not 46
-            Set dst to flb plus outc multiplied by 256
-            Set lim to result of fw min2 with (nlen, 250)
-            Run fw copy bytes with dst, (ent plus 48), lim
-            Run mem write u8 with (dst plus lim), 0
-            Increase outc by 1
+    Set rawidx to 0
+    Set going to 1
+    While going is 1 and outc is below 64 and rawidx is below 4096
+        Set got to result of exfat dir page with (vid, rclus, 0, rawidx, 64, rawbuf, totp)
+        If got is below 1
+            Set going to 0
+        Otherwise
+            Set i to 0
+            While i is below got and outc is below 64
+                Set ent to rawbuf plus i multiplied by 320
+                Set attr to result of mem read u64 with (ent)
+                Set nlen to result of mem read u64 with (ent plus 72)
+                Set np to ent plus 80
+                If result of band with (attr, 16) is 0 and nlen is greater than 0 and nlen is at most 240
+                    If result of mem read u8 with (np) is not 46 and result of docio internal name with (np, nlen) is 0
+                        If result of fw fname txtp with (np, nlen) is 1 or result of fw fname fwdp with (np, nlen) is 1
+                            Set dst to flb plus outc multiplied by 256
+                            Run fw copy bytes with dst, np, nlen
+                            Run mem write u8 with (dst plus nlen), 0
+                            Increase outc by 1
+                        End if
+                    End if
+                End if
+                Increase i by 1
+            End while
+            Set rawidx to rawidx plus got
         End if
-        Increase i by 1
     End while
     Run mem write u64 with (b plus 304), outc
     Run mem write u64 with (b plus 312), 0
     Return outc
 End definition
 
-# Crash-safe Save (write to temp file ".fwtmp.fwd", then replace target)
-Define fw io write cur returning whole number
+# overwrite: 1 replaces the existing file; 0 refuses to overwrite another document.
+Define fw io write named with nptr as whole number and ninput as whole number and overwrite as whole number returning whole number
     Set b to result of fw base
-    Set nptr to b plus 512
-    Set nlen to result of mem read u64 with (b plus 280)
-    If nlen is at most 0
-        Set nlen to result of fw put cstr with (nptr, "Untitled.fwd")
-        Run mem write u64 with (b plus 280), nlen
-    End if
-    Set rclus to result of fw io root clus
-    If rclus is at most 0
-        Run fw put status with 3, "No My Files drive"
+    Set nlen to ninput
+    If nlen is below 1 or nlen is greater than 240
+        Run fw put status with 4, "Invalid file name"
         Return 0
     End if
+    Set tmp to (result of fw flist base) plus 43000
+    Run fw copy bytes with tmp, nptr, nlen
+    If result of fw fname txtp with (tmp, nlen) is 0 and result of fw fname fwdp with (tmp, nlen) is 0
+        If nlen is greater than 236
+            Run fw put status with 4, "Invalid file name"
+            Return 0
+        End if
+        Set suffix to result of fw put cstr with ((tmp plus nlen), ".fwd")
+        Set nlen to nlen plus suffix
+    End if
+    Run mem write u8 with (tmp plus nlen), 0
+    Run fw io bind
     Set buf to result of fw io base
     Set wlen to 0
-    If result of fw fname txtp with (nptr, nlen) is 1
-        Set wlen to result of fw serialize txt with (buf, 450000)
+    If result of fw fname txtp with (tmp, nlen) is 1
+        Set wlen to result of fw io serialize clean txt with (buf, 450000)
     Otherwise
         Set wlen to result of fw serialize fwd with (buf, 450000)
+        If wlen is at most 0
+            Run fw put status with 4, "Document is too large to save"
+            Return 0
+        End if
     End if
-    If wlen is at most 0 and result of mem read u64 with (b plus 8) is greater than 0
-        Run fw put status with 4, "Save error"
+    If wlen is below 0
+        Run fw put status with 4, "Document is too large to save"
         Return 0
     End if
-    Set tmpn to (result of fw io base) plus 520200
-    Set tmpl to result of fw put cstr with (tmpn, ".fwtmp.fwd")
-    # Clean any stale temp file
-    Set ig0 to result of exfat delete ent with (0, rclus, 0, tmpn, tmpl)
-    Set cr to result of exfat create file with (0, rclus, 0, tmpn, tmpl, buf, wlen)
-    If cr is 0
-        Run fw put status with 4, "Write failed"
+    Run mem write u64 with (b plus 400), wlen
+    Set ok to result of docio write file with (11, 1, tmp, nlen, overwrite)
+    If ok is not 1
+        Run fw io fail with 1
         Return 0
     End if
-    # Replace target atomically (delete old target if exists, rename temp -> target)
-    Set ig1 to result of exfat delete ent with (0, rclus, 0, nptr, nlen)
-    Set mv to result of exfat move ent with (0, rclus, 0, tmpn, tmpl, rclus, 0, nptr, nlen)
-    If mv is 0
-        Run fw put status with 4, "Rename failed"
-        Return 0
-    End if
+    Run fw io remember with tmp, nlen
     Run mem write u64 with (b plus 32), 0
-    Run fw recent push with nptr, nlen
     Run fw put status with 1, "Saved"
     Return 1
+End definition
+
+Define fw io remember with tmp as whole number and nlen as whole number
+    Set b to result of fw base
+    Run fw copy bytes with (b plus 512), tmp, nlen
+    Run mem write u8 with (b plus 512 plus nlen), 0
+    Run mem write u64 with (b plus 280), nlen
+    Run fw copy bytes with (b plus 768), tmp, nlen
+    Run mem write u8 with (b plus 768 plus nlen), 0
+    Run mem write u64 with (b plus 288), nlen
+    Run docio remember with 11, 1, tmp, nlen
+    Run mem write u64 with (b plus 424), 1
+    Run fw recent push with (b plus 512), nlen
+End definition
+
+Define fw io write cur returning whole number
+    Set b to result of fw base
+    Set ow to 0
+    If result of mem read u64 with (b plus 424) is 1
+        Set ow to 1
+    End if
+    Return result of fw io write named with ((b plus 512), (result of mem read u64 with (b plus 280)), ow)
+End definition
+
+Define fw io write alt returning whole number
+    Set b to result of fw base
+    Set ow to 0
+    Set sp to b plus 768
+    Set sn to result of mem read u64 with (b plus 288)
+    If result of mem read u64 with (b plus 424) is 1
+        If result of fw io name eq with (sp, sn, (b plus 512), (result of mem read u64 with (b plus 280))) is 1
+            Set ow to 1
+        End if
+    End if
+    # A second confirmation allows replacing an existing file only after warning.
+    If result of mem read u64 with (b plus 432) is 1 and result of fw io name eq with (sp, sn, ((result of fw flist base) plus 43300), (result of mem read u64 with (b plus 440))) is 1
+        Set ow to 1
+    End if
+    Set ok to result of fw io write named with (sp, sn, ow)
+    If ok is 0 and result of docio last err is 9
+        Run fw copy bytes with ((result of fw flist base) plus 43300), sp, sn
+        Run mem write u64 with (b plus 440), sn
+        Run mem write u64 with (b plus 432), 1
+        Run fw put status with 4, "File exists. Save again to replace it."
+    Otherwise
+        Run mem write u64 with (b plus 432), 0
+    End if
+    Return ok
 End definition
 
 # Open a file by name from My Files root
 Define fw io open name with nptr as whole number and nlen as whole number returning whole number
     Set b to result of fw base
-    Set rclus to result of fw io root clus
-    If rclus is at most 0
-        Run fw put status with 3, "No My Files drive"
+    If nlen is below 1 or nlen is greater than 240
         Return 0
     End if
-    Set rec to (result of fw io base) plus 520500
-    If result of exfat find dir with (0, rclus, 0, nptr, nlen, rec) is 0
-        Run fw put status with 4, "File not found"
+    Run fw io bind
+    Set tmp to (result of fw flist base) plus 43000
+    Run fw copy bytes with tmp, nptr, nlen
+    Run mem write u8 with (tmp plus nlen), 0
+    If result of fw fname txtp with (tmp, nlen) is 0 and result of fw fname fwdp with (tmp, nlen) is 0
+        Run fw put status with 4, "Open a .fwd or .txt document"
         Return 0
     End if
-    Set fclus to result of mem read u64 with (rec plus 8)
-    Set flen to result of mem read u64 with (rec plus 16)
-    Set nfc to result of mem read u64 with (rec plus 32)
-    If flen is greater than 450000
-        Set flen to 450000
+    If result of docio read file with (11, 1, tmp, nlen) is not 1
+        Run fw io fail with 0
+        Return 0
     End if
     Set buf to result of fw io base
-    Set got to result of exfat read range with (0, fclus, nfc, flen, 0, flen, buf)
+    Set got to result of mem read u64 with (b plus 400)
     Set ok to 0
-    If got is at least 52 and result of mem read u8 with (buf) is 70 and result of mem read u8 with (buf plus 1) is 87 and result of mem read u8 with (buf plus 2) is 68 and result of mem read u8 with (buf plus 3) is 49
-        Set ok to result of fw deserialize fwd with (buf, got)
-    Otherwise
+    If result of fw fname fwdp with (tmp, nlen) is 1
+        If result of fw validate fwd with (buf, got) is 1
+            Set ok to result of fw deserialize fwd with (buf, got)
+        End if
+    Otherwise if got is at most result of fw max chars
         Set ok to result of fw deserialize txt with (buf, got)
     End if
     If ok is 1
-        Run fw copy bytes with (b plus 512), nptr, nlen
-        Run mem write u8 with (b plus 512 plus nlen), 0
-        Run mem write u64 with (b plus 280), nlen
-        Run fw copy bytes with (b plus 768), nptr, nlen
-        Run mem write u8 with (b plus 768 plus nlen), 0
-        Run mem write u64 with (b plus 288), nlen
-        Run fw recent push with nptr, nlen
+        Run fw io remember with tmp, nlen
+        Run mem write u64 with (b plus 432), 0
         Run fw put status with 2, "Opened"
         Return 1
     End if
-    Run fw put status with 4, "Open failed"
+    Run fw put status with 4, "This document could not be read"
     Return 0
 End definition
 
-# Export current document as plain text (.txt) to My Files
+# Plain text export skips internal markers and writes table cells separated by tabs.
+Define fw io serialize clean txt with out ptr as whole number and max bytes as whole number returning whole number
+    Set b to result of fw base
+    Set tb to result of fw txt base
+    Set dlen to result of mem read u64 with (b plus 8)
+    Set pos to 0
+    Set i to 0
+    While i is below dlen
+        Set c to result of mem read u8 with (tb plus i)
+        If pos is at least max bytes
+            Return 0 minus 1
+        End if
+        If c is 30 and i plus 1 is below dlen
+            Set tid to (result of mem read u8 with (tb plus i plus 1)) minus 48
+            If tid is at least 0 and tid is below result of mem read u64 with (b plus 360)
+                Set tp to result of fw table ptr with (tid)
+                Set tr to result of mem read u64 with (tp plus 8)
+                Set tc to result of mem read u64 with (tp plus 16)
+                Set rr to 0
+                While rr is below tr
+                    Set cc to 0
+                    While cc is below tc
+                        Set cp to result of fw table cell ptr with (tid, rr, cc)
+                        Set cl to result of mem read u64 with (cp)
+                        If pos plus cl plus 1 is greater than max bytes
+                            Return 0 minus 1
+                        End if
+                        Run fw copy bytes with (out ptr plus pos), (cp plus 8), cl
+                        Set pos to pos plus cl
+                        If cc plus 1 is below tc
+                            Run mem write u8 with (out ptr plus pos), 9
+                        Otherwise if rr plus 1 is below tr
+                            Run mem write u8 with (out ptr plus pos), 10
+                        End if
+                        If cc plus 1 is below tc or rr plus 1 is below tr
+                            Increase pos by 1
+                        End if
+                        Increase cc by 1
+                    End while
+                    Increase rr by 1
+                End while
+            End if
+            Increase i by 1
+        Otherwise if c is 29
+        Otherwise if c is 12
+            Run mem write u8 with (out ptr plus pos), 12
+            Increase pos by 1
+        Otherwise
+            Run mem write u8 with (out ptr plus pos), c
+            Increase pos by 1
+        End if
+        Increase i by 1
+    End while
+    Return pos
+End definition
+
+# Export current document as plain text (.txt) to My Files without changing the current document.
 Define fw io export txt returning whole number
     Set b to result of fw base
-    Set rclus to result of fw io root clus
-    If rclus is at most 0
-        Run fw put status with 3, "No My Files drive"
+    Run fw io bind
+    Set buf to result of fw io base
+    Set tlen to result of fw io serialize clean txt with (buf, 450000)
+    If tlen is below 0
+        Run fw put status with 4, "Document is too large to export"
         Return 0
     End if
-    Set buf to result of fw io base
-    Set tlen to result of fw serialize txt with (buf, 450000)
-    # Build "<stem>.txt"
     Set nptr to b plus 512
     Set nlen to result of mem read u64 with (b plus 280)
-    Set outn to (result of fw io base) plus 520200
+    Set outn to (result of fw flist base) plus 43000
     Set stem to nlen
-    If nlen is greater than 4 and result of mem read u8 with (nptr plus nlen minus 4) is 46
+    If result of fw fname txtp with (nptr, nlen) is 1 or result of fw fname fwdp with (nptr, nlen) is 1
         Set stem to nlen minus 4
     End if
+    If stem is greater than 228
+        Set stem to 228
+    End if
     Run fw copy bytes with outn, nptr, stem
-    Run mem write u8 with (outn plus stem), 46
-    Run mem write u8 with (outn plus stem plus 1), 116
-    Run mem write u8 with (outn plus stem plus 2), 120
-    Run mem write u8 with (outn plus stem plus 3), 116
-    Run mem write u8 with (outn plus stem plus 4), 0
-    Set onlen to stem plus 4
-    Set ig to result of exfat delete ent with (0, rclus, 0, outn, onlen)
-    Set cr to result of exfat create file with (0, rclus, 0, outn, onlen, buf, tlen)
+    Set sx to result of fw put cstr with ((outn plus stem), ".txt")
+    Set onlen to stem plus sx
+    Run mem write u64 with (b plus 400), tlen
+    Set cr to result of docio write file with (11, 1, outn, onlen, 0)
+    Set attempt to 2
+    While cr is 0 and result of docio last err is 9 and attempt is below 20
+        Set p2 to stem
+        Run mem write u8 with (outn plus p2), 32
+        Run mem write u8 with (outn plus p2 plus 1), 40
+        Set p2 to p2 plus 2
+        If attempt is at least 10
+            Run mem write u8 with (outn plus p2), (48 plus result of idiv with (attempt, 10))
+            Increase p2 by 1
+        End if
+        Run mem write u8 with (outn plus p2), (48 plus attempt minus (result of idiv with (attempt, 10)) multiplied by 10)
+        Increase p2 by 1
+        Run mem write u8 with (outn plus p2), 41
+        Increase p2 by 1
+        Set sx2 to result of fw put cstr with ((outn plus p2), ".txt")
+        Set onlen to p2 plus sx2
+        Set cr to result of docio write file with (11, 1, outn, onlen, 0)
+        Increase attempt by 1
+    End while
     If cr is 1
-        Run fw put status with 5, "Exported .txt"
+        Run fw put status with 5, "Exported plain text"
         Return 1
     End if
-    Run fw put status with 4, "Export failed"
+    Run fw io fail with 1
     Return 0
 End definition
 
@@ -2393,12 +2599,11 @@ Define fw key with slot as whole number and ch as whole number returning whole n
             Return 1
         Otherwise if ch is 13 or ch is 10
             If slen is greater than 0
-                Run fw copy bytes with (b plus 512), sbuf, slen
-                Run mem write u8 with (b plus 512 plus slen), 0
-                Run mem write u64 with (b plus 280), slen
-                Set ok to result of fw io write cur
+                Set ok to result of fw io write alt
                 Run fw sync wm dirty with slot
-                Run mem write u64 with (b plus 48), 0
+                If ok is 1
+                    Run mem write u64 with (b plus 48), 0
+                End if
             End if
             Return 1
         Otherwise if ch is at least 32 and ch is at most 126
@@ -2574,7 +2779,7 @@ Define fw key with slot as whole number and ch as whole number returning whole n
         Return 1
     Otherwise if ch is 19 or ch is 147
         # Ctrl+S Save
-        Set ok to result of fw io write cur
+        Run fw io request store
         Run fw sync wm dirty with slot
         Return 1
     Otherwise if ch is 249 or ch is 148
@@ -2770,7 +2975,7 @@ Define fw draw ribbon home with ctx as whole number and x as whole number and ry
     # Font family dropdown
     Run bwm fill rrect clip with ctx, gx, (ry plus 6), 146, 25, 5, (result of bwm col with (6)), 255, cx0, cy0, cx1, cy1
     Run bwm border rrect clip with ctx, gx, (ry plus 6), 146, 25, 5, (result of bwm col with (13)), 180, cx0, cy0, cx1, cy1
-    Set d1 to result of bui draw str clip with (ctx, (gx plus 8), (ry plus 10), 0, (result of fw font name with (fid)), (result of bwm col with (0)), cx0, cy0, (result of fw min2 with ((gx plus 130), cx1)), cy1)
+    Set d1 to result of fw draw cstr clip with (ctx, (gx plus 8), (ry plus 10), 0, (result of fw doc font ptr with (fid)), (result of fw doc font len with (fid)), (result of bwm col with (0)), cx0, cy0, (result of fw min2 with ((gx plus 130), cx1)), cy1)
     Set d2 to result of bui draw str clip with (ctx, (gx plus 132), (ry plus 10), 0, "v", t3, cx0, cy0, cx1, cy1)
     # Font size dropdown
     Run bwm fill rrect clip with ctx, (gx plus 150), (ry plus 6), 52, 25, 5, (result of bwm col with (6)), 255, cx0, cy0, cx1, cy1
@@ -3287,7 +3492,7 @@ Define fw draw popups with ctx as whole number and x as whole number and y as wh
         Set fi to 0
         While fi is below fc
             Set iy to py plus 6 plus fi multiplied by 32
-            If fi is result of mem read u64 with (b plus 184)
+            If fi is result of fw doc font render with (result of mem read u64 with (b plus 184))
                 Run bwm fill rrect clip with ctx, (px plus 6), iy, 178, 28, 6, (result of bwm col with (9)), 48, cx0, cy0, cx1, cy1
             End if
             Set pface to 1
@@ -3661,9 +3866,11 @@ Define fw click with slot as whole number and rx as whole number and ry as whole
                 Run mem write u64 with (b plus 56), 1
                 Return 1
             Otherwise if ry is at least 154 and ry is below 190
-                Set ok to result of fw io write cur
+                Run fw io request store
                 Run fw sync wm dirty with slot
-                Run mem write u64 with (b plus 48), 0
+                If result of mem read u64 with (b plus 424) is 1 and result of mem read u64 with (b plus 32) is 0
+                    Run mem write u64 with (b plus 48), 0
+                End if
                 Return 1
             Otherwise if ry is at least 198 and ry is below 234
                 Run mem write u64 with (b plus 56), 2
@@ -3697,12 +3904,11 @@ Define fw click with slot as whole number and rx as whole number and ry as whole
         Otherwise if sub is 2 and rx is at least 248 and rx is below 380 and ry is at least 150 and ry is below 186
             Set slen to result of mem read u64 with (b plus 288)
             If slen is greater than 0
-                Run fw copy bytes with (b plus 512), (b plus 768), slen
-                Run mem write u8 with (b plus 512 plus slen), 0
-                Run mem write u64 with (b plus 280), slen
-                Set ok4 to result of fw io write cur
+                Set ok4 to result of fw io write alt
                 Run fw sync wm dirty with slot
-                Run mem write u64 with (b plus 48), 0
+                If ok4 is 1
+                    Run mem write u64 with (b plus 48), 0
+                End if
             End if
             Return 1
         Otherwise if sub is 0 and rx is at least 248 and rx is below 628 and ry is at least 178
@@ -3822,7 +4028,7 @@ Define fw click with slot as whole number and rx as whole number and ry as whole
             Run mem write u64 with (b plus 40), 3
             Return 1
         Otherwise if rx is at least 328 and rx is below 380
-            Set ok to result of fw io write cur
+            Run fw io request store
             Run fw sync wm dirty with slot
             Return 1
         Otherwise if rx is at least 384 and rx is below 436
@@ -4114,4 +4320,209 @@ Define fw close persist with slot as whole number returning whole number
         Run fw sync wm dirty with slot
     End if
     Return ok
+End definition
+
+# Validate an entire .fwd file before replacing the current document.
+Define fw validate fwd with src ptr as whole number and src len as whole number returning whole number
+    If src len is below 64
+        Return 0
+    End if
+    If result of mem read u8 with (src ptr) is not 70 or result of mem read u8 with (src ptr plus 1) is not 87 or result of mem read u8 with (src ptr plus 2) is not 68 or result of mem read u8 with (src ptr plus 3) is not 49
+        Return 0
+    End if
+    If result of fw rd le32 with (src ptr plus 8) is not 1
+        Return 0
+    End if
+    Set i to 16
+    While i is at most 24
+        If result of fw rd le32 with (src ptr plus i) is greater than 2
+            Return 0
+        End if
+        Increase i by 4
+    End while
+    If result of fw rd le32 with (src ptr plus 20) is greater than 1 or result of fw rd le32 with (src ptr plus 16) is greater than 1
+        Return 0
+    End if
+    Set fcnt to result of fw rd le32 with (src ptr plus 32)
+    Set pc to result of fw rd le32 with (src ptr plus 36)
+    Set rcnt to result of fw rd le32 with (src ptr plus 40)
+    Set tc to result of fw rd le32 with (src ptr plus 44)
+    If fcnt is below 1 or fcnt is greater than 64 or pc is below 1 or pc is greater than result of fw max paras or rcnt is greater than result of fw max chars or tc is greater than 16
+        Return 0
+    End if
+    Set pos to 48
+    Set i to 0
+    While i is below fcnt
+        If pos plus 2 is greater than src len
+            Return 0
+        End if
+        Set n to result of fw rd le16 with (src ptr plus pos)
+        If n is below 1 or n is greater than 63
+            Return 0
+        End if
+        Set pos to pos plus 2 plus n
+        Increase i by 1
+    End while
+    Set pos to pos plus pc multiplied by 12
+    If pos is greater than src len
+        Return 0
+    End if
+    Set total to 0
+    Set i to 0
+    While i is below rcnt
+        If pos plus 8 is greater than src len
+            Return 0
+        End if
+        Set n to result of fw rd le32 with (src ptr plus pos)
+        If n is below 1 or n is greater than result of fw max chars
+            Return 0
+        End if
+        Set fs to result of fw rd le32 with (src ptr plus pos plus 4)
+        If result of fw style font id with (fs) is at least fcnt or result of fw style size idx with (fs) is greater than 14 or fs is greater than 268435455
+            Return 0
+        End if
+        Set total to total plus n
+        If total is greater than result of fw max chars
+            Return 0
+        End if
+        Set pos to pos plus 8
+        Increase i by 1
+    End while
+    If pos plus 4 is greater than src len
+        Return 0
+    End if
+    Set dlen to result of fw rd le32 with (src ptr plus pos)
+    If dlen is not total
+        Return 0
+    End if
+    Set pos to pos plus 4
+    If pos plus dlen is greater than src len
+        Return 0
+    End if
+    Set breaks to 1
+    Set i to 0
+    While i is below dlen
+        If result of mem read u8 with (src ptr plus pos plus i) is 10
+            Increase breaks by 1
+        End if
+        Increase i by 1
+    End while
+    If breaks is not pc
+        Return 0
+    End if
+    Set pos to pos plus dlen
+    Set ti to 0
+    While ti is below tc
+        If pos plus 4 is greater than src len
+            Return 0
+        End if
+        Set tr to result of fw rd le16 with (src ptr plus pos)
+        Set tco to result of fw rd le16 with (src ptr plus pos plus 2)
+        If tr is below 1 or tr is greater than 8 or tco is below 1 or tco is greater than 6
+            Return 0
+        End if
+        Set pos to pos plus 4
+        Set k to 0
+        While k is below tr multiplied by tco
+            If pos plus 2 is greater than src len
+                Return 0
+            End if
+            Set n to result of fw rd le16 with (src ptr plus pos)
+            If n is greater than 150
+                Return 0
+            End if
+            Set pos to pos plus 2 plus n
+            Increase k by 1
+        End while
+        Increase ti by 1
+    End while
+    If pos plus 4 is not src len
+        Return 0
+    End if
+    If result of mem read u8 with (src ptr plus pos) is not 69 or result of mem read u8 with (src ptr plus pos plus 1) is not 78 or result of mem read u8 with (src ptr plus pos plus 2) is not 68 or result of mem read u8 with (src ptr plus pos plus 3) is not 70
+        Return 0
+    End if
+    Return 1
+End definition
+
+# Font family names belonging to the current document (64 entries x 64 bytes).
+Define fw doc font ptr with fid as whole number returning whole number
+    Return (result of fw base) plus 4194304 plus fid multiplied by 64
+End definition
+
+Define fw doc fonts reset
+    Set b to result of fw base
+    Run fw clear bytes with (result of fw doc font ptr with (0)), 4096
+    Set i to 0
+    While i is below result of fw font count
+        Set n to result of fw put cstr with ((result of fw doc font ptr with (i)), (result of fw font name with (i)))
+        Increase i by 1
+    End while
+    Run mem write u64 with (b plus 448), (result of fw font count)
+End definition
+
+# Translate a document font index into an installed font for rendering.
+Define fw doc font render with fid as whole number returning whole number
+    If fid is at least 0 and fid is below result of mem read u64 with ((result of fw base) plus 448)
+        Set p to result of fw doc font ptr with (fid)
+        Set n to 0
+        While n is below 63 and result of mem read u8 with (p plus n) is not 0
+            Increase n by 1
+        End while
+        Return result of fw font id name with (p, n)
+    End if
+    Return 0
+End definition
+
+Define fw installed font doc id with fid as whole number returning whole number
+    Set name to (result of fw flist base) plus 44000
+    Set n to result of fw put cstr with (name, (result of fw font name with (fid)))
+    Set b to result of fw base
+    Set cnt to result of mem read u64 with (b plus 448)
+    Set i to 0
+    While i is below cnt
+        If result of fw cstr eq str with ((result of fw doc font ptr with (i)), (result of fw doc font len with (i)), (result of fw font name with (fid))) is 1
+            Return i
+        End if
+        Increase i by 1
+    End while
+    If cnt is below 64
+        Set z to result of fw put cstr with ((result of fw doc font ptr with (cnt)), (result of fw font name with (fid)))
+        Run mem write u64 with (b plus 448), (cnt plus 1)
+        Return cnt
+    End if
+    Return 0
+End definition
+
+Define fw doc font len with fid as whole number returning whole number
+    Set p to result of fw doc font ptr with (fid)
+    Set n to 0
+    While n is below 63 and result of mem read u8 with (p plus n) is not 0
+        Increase n by 1
+    End while
+    Return n
+End definition
+
+
+Define fw io request store
+    Set b to result of fw base
+    If result of mem read u64 with (b plus 424) is 0
+        Run mem write u64 with (b plus 48), 1
+        Run mem write u64 with (b plus 56), 2
+        Return
+    End if
+    Set ok to result of fw io write cur
+End definition
+
+Define fw draw title clip with ctx as whole number and tx as whole number and ty as whole number and col as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number returning whole number
+    Set b to result of fw base
+    If result of mem read u64 with (b) is not 1179930449
+        Return result of bui draw str clip with (ctx, tx, ty, 2, "FlowWord", col, cx0, cy0, cx1, cy1)
+    End if
+    Set nx to result of fw draw cstr clip with (ctx, tx, ty, 2, (b plus 512), (result of mem read u64 with (b plus 280)), col, cx0, cy0, cx1, cy1)
+    Set nx to result of bui draw str clip with (ctx, nx, ty, 2, " - FlowWord", col, cx0, cy0, cx1, cy1)
+    If result of mem read u64 with (b plus 32) is 1 and nx plus 18 is at most cx1
+        Run bwm fill rrect clip with ctx, (nx plus 10), (ty plus 8), 8, 8, 4, (result of bwm col with (9)), 255, cx0, cy0, cx1, cy1
+    End if
+    Return nx
 End definition

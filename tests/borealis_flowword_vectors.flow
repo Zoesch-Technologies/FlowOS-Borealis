@@ -79,6 +79,42 @@ Define bwm app key with slot as whole number and appid as whole number and ch as
     Return 0
 End definition
 
+Define docio bind with appid as whole number and buf as whole number and cap as whole number and lenptr as whole number and ext as text and folder as text
+    Return
+End definition
+
+Define docio last err returning whole number
+    Return 0
+End definition
+
+Define docio mount returning whole number
+    Return 0
+End definition
+
+Define docio root with vid as whole number returning whole number
+    Return 0
+End definition
+
+Define docio internal name with name as whole number and nlen as whole number returning whole number
+    Return 0
+End definition
+
+Define docio busy returning whole number
+    Return 0
+End definition
+
+Define docio write file with appid as whole number and folder as whole number and name as whole number and nlen as whole number and overwrite as whole number returning whole number
+    Return 0
+End definition
+
+Define docio read file with appid as whole number and folder as whole number and name as whole number and nlen as whole number returning whole number
+    Return 0
+End definition
+
+Define docio remember with appid as whole number and folder as whole number and name as whole number and nlen as whole number
+    Return
+End definition
+
 Define kernel main
     Run pi uart0 init
     Run uart puts with "FLOWWORD_VEC_BEGIN\n"

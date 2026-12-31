@@ -541,13 +541,21 @@ Define docio read file with appid as whole number and folder as whole number and
     End if
     Set fsize to result of mem read u64 with (rec plus 16)
     Set cap to result of mem read u64 with (s plus 16)
-    If fsize is greater than cap or fsize is greater than 65536 or fsize is below 0
+    If fsize is greater than cap or (fsize is greater than 65536 and appid is not 11) or fsize is below 0
         Run docio record err with 5
         Return 0
     End if
     Set scratch to (result of docio base) plus 61440
     Set got to 0
-    If fsize is greater than 0
+    If fsize is greater than 65536 and appid is 11
+        # FlowWord binds a separate serialization buffer, so large files can be read
+        # directly into it without changing the open document.
+        Set got to result of exfat read range with (vid, (result of mem read u64 with (rec plus 8)), (result of mem read u64 with (rec plus 32)), fsize, 0, fsize, (result of mem read u64 with (s plus 8)))
+        If got is not fsize
+            Run docio map err
+            Return 0
+        End if
+    Otherwise if fsize is greater than 0
         Set got to result of exfat read range with (vid, (result of mem read u64 with (rec plus 8)), (result of mem read u64 with (rec plus 32)), fsize, 0, fsize, scratch)
         If got is not fsize
             Run docio map err

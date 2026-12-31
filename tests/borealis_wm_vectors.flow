@@ -1,3 +1,7 @@
+Define fw draw title clip with ctx as whole number and tx as whole number and ty as whole number and col as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number returning whole number
+    Return result of bui draw str clip with (ctx, tx, ty, 2, "FlowWord", col, cx0, cy0, cx1, cy1)
+End definition
+
 # Standalone window-manager tests do not link the document save layer.
 Define docio dialog active with appid as whole number returning whole number
     Return 0
