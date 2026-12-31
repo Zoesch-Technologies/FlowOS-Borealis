@@ -969,6 +969,12 @@ Define js ps try arrow with ps as whole number returning whole number
             Set pn to result of js ps node with (ps, 18, result of js ps node with (ps, 2, nv, 0, 0, 0), 0, 0, 0)
             Set plst to result of js ps cons with (ps, pn, 0)
             Set flg to result of bor with (1, isasync)
+            Set aoldctx to result of mem read u64 with (ps plus 56)
+            Set anctx to result of bor with (result of band with (aoldctx, 65), 2)
+            If isasync is 2
+                Set anctx to result of bor with (anctx, 32)
+            End if
+            Run mem write u64 with (ps plus 56), anctx
             Set body to 0
             If result of js ps tok with (ps) is 72
                 Set body to result of js ps parse block with (ps)
@@ -976,6 +982,7 @@ Define js ps try arrow with ps as whole number returning whole number
                 Set flg to result of bor with (flg, 8)
                 Set body to result of js ps parse asgn with (ps)
             End if
+            Run mem write u64 with (ps plus 56), aoldctx
             Return result of js ps node with (ps, 14, 0, plst, body, flg)
         End if
         Run js ps load lx with ps, sav
@@ -1004,6 +1011,12 @@ Define js ps try arrow with ps as whole number returning whole number
             Set plst to result of js ps parse params with (ps)
             Set ok to result of js ps expect with (ps, 83)
             Set flg to result of bor with (1, isasync)
+            Set aoldctx to result of mem read u64 with (ps plus 56)
+            Set anctx to result of bor with (result of band with (aoldctx, 65), 2)
+            If isasync is 2
+                Set anctx to result of bor with (anctx, 32)
+            End if
+            Run mem write u64 with (ps plus 56), anctx
             Set body to 0
             If result of js ps tok with (ps) is 72
                 Set body to result of js ps parse block with (ps)
@@ -1011,6 +1024,7 @@ Define js ps try arrow with ps as whole number returning whole number
                 Set flg to result of bor with (flg, 8)
                 Set body to result of js ps parse asgn with (ps)
             End if
+            Run mem write u64 with (ps plus 56), aoldctx
             Return result of js ps node with (ps, 14, 0, plst, body, flg)
         End if
         Run js ps load lx with ps, sav

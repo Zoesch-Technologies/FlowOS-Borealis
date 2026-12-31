@@ -849,10 +849,28 @@ Define js vm put prop with vm as whole number and objval as whole number and kva
             Return
         End if
     End if
-    # Check setter on prototype chain (for K_OBJ)
+    # Check setter on own aux (for K_FUNC/K_ARR) and prototype chain
     Set cur to 0
     If knd is 2
         Set cur to hdl
+    Otherwise if knd is 4 or knd is 3
+        Set axh to result of js obj aux with (vm, hdl)
+        If axh is not 0
+            Set pix to result of js prop find own with (vm, axh, skey)
+            If pix is at least 0
+                Set pp to (result of js obj data with (vm, axh)) plus pix multiplied by 32
+                If result of band with (result of mem read u64 with (pp plus 24), 8) is 8
+                    Set sfn to result of mem read u64 with (pp plus 16)
+                    If result of js val tag with (sfn) is 65533 and result of js obj kind with (vm, result of js val payload with (sfn)) is 4
+                        Set abuf to (result of mem read u64 with (vm plus 448)) plus 64
+                        Run mem write u64 with abuf, val
+                        Set r to result of js vm call with (vm, sfn, objval, abuf, 1)
+                    End if
+                    Return
+                End if
+            End if
+        End if
+        Set cur to result of js get proto hdl with (vm, objval)
     Otherwise
         Set cur to result of js get proto hdl with (vm, objval)
     End if
@@ -1499,11 +1517,23 @@ Define js vm exec frame with vm as whole number returning whole number
             Set exv to result of js vm pop with (vm)
             Run js vm throw val with vm, exv
         Otherwise if op is 45
-            # OP_ITER_INIT (flg=1 lazy for..of via Symbol.iterator, flg=0 for..in)
+            # OP_ITER_INIT (flg=2 async iter, flg=1 lazy for..of via Symbol.iterator, flg=0 for..in)
             Set srcv to result of js vm pop with (vm)
-            If flg is 1
-                Set symit to result of mem read u64 with (vm plus 712)
-                Set itfn to result of js vm get prop with (vm, srcv, symit, 0)
+            If flg is 1 or flg is 2
+                Set itfn to result of js val undef
+                If flg is 2
+                    Set symait to result of mem read u64 with (vm plus 736)
+                    Set itfn to result of js vm get prop with (vm, srcv, symait, 0)
+                    If result of mem read u64 with (vm plus 56) is 0
+                        If result of js val tag with (itfn) is 65529 or result of js val tag with (itfn) is 65530
+                            Set symit to result of mem read u64 with (vm plus 712)
+                            Set itfn to result of js vm get prop with (vm, srcv, symit, 0)
+                        End if
+                    End if
+                Otherwise
+                    Set symit to result of mem read u64 with (vm plus 712)
+                    Set itfn to result of js vm get prop with (vm, srcv, symit, 0)
+                End if
                 If result of mem read u64 with (vm plus 56) is 0
                     If result of js val tag with (itfn) is not 65533 or result of js obj kind with (vm, result of js val payload with (itfn)) is not 4
                         Run js vm throw msg with vm, 568, "TypeError: Value is not iterable"
@@ -1704,6 +1734,9 @@ Define js vm exec frame with vm as whole number returning whole number
             Set kv to 0
             If op is 52
                 Set kv to result of mem read u64 with (cdp plus coff plus arg multiplied by 8)
+                If result of js val tag with (kv) is not 65534 and result of js val tag with (kv) is not 65535
+                    Set kv to result of js cvt str with (vm, kv)
+                End if
             Otherwise
                 Set kv to result of js vm pop with (vm)
                 If result of js val tag with (kv) is not 65535

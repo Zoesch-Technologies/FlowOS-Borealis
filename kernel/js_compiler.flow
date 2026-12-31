@@ -1173,9 +1173,13 @@ Define js cp cmp expr with cp as whole number and nd as whole number
     If knd is 20
         # yield / yield*
         If result of mem read u64 with (nd plus 16) is 1 and result of mem read u64 with (nd plus 8) is not 0
-            # yield* expr: iterate via lazy OP_ITER_INIT(flg=1) / OP_ITER_NEXT / OP_YIELD
+            # yield* expr: iterate via lazy OP_ITER_INIT(flg=2 if async gen else 1) / OP_ITER_NEXT / OP_YIELD
             Run js cp cmp expr with cp, (result of mem read u64 with (nd plus 8))
-            Set t to result of js cp emit with (cp, 45, 1, 0)
+            Set yiflg to 1
+            If result of band with (result of mem read u64 with (cp plus 88), 2) is 2
+                Set yiflg to 2
+            End if
+            Set t to result of js cp emit with (cp, 45, yiflg, 0)
             Set yltop to result of mem read u64 with (cp plus 16)
             Set yjdone to result of js cp emit with (cp, 46, 0, 0)
             Set t to result of js cp emit with (cp, 47, 0, 0)

@@ -1513,6 +1513,8 @@ Define js builtins init with vm as whole number
     Run mem write u64 with (vm plus 720), symtag
     Set symprim to result of js bi prim with (vm, 258, 0, 0, 0)
     Run mem write u64 with (vm plus 728), symprim
+    Set symait to result of js bi prim with (vm, 258, 0, 0, 0)
+    Run mem write u64 with (vm plus 736), symait
 
     # 3. Global object & global lexical env
     Set gobj to result of js obj new with (vm, pobj)
@@ -1672,16 +1674,17 @@ Define js builtins init with vm as whole number
     Set ok to result of js obj put lit with (vm, syaux, "iterator", symit)
     Set ok to result of js obj put lit with (vm, syaux, "toStringTag", symtag)
     Set ok to result of js obj put lit with (vm, syaux, "toPrimitive", symprim)
+    Set ok to result of js obj put lit with (vm, syaux, "asyncIterator", symait)
     Set ok to result of js obj put lit with (vm, gobj, "Symbol", symctor)
     Set ok to result of js obj put lit with (vm, gobj, "BigInt", result of js func new native with (vm, "BigInt", 259, 1))
 
     # 9. Math
     Set mobj to result of js obj new with (vm, pobj)
-    Set ok to result of js obj put lit with (vm, mobj, "PI", 4614256656552045848)
-    Set ok to result of js obj put lit with (vm, mobj, "E", 4613303445314885481)
-    Set ok to result of js obj put lit with (vm, mobj, "LN2", 4604418534313441775)
-    Set ok to result of js obj put lit with (vm, mobj, "LN10", 4612366248341624086)
-    Set ok to result of js obj put lit with (vm, mobj, "SQRT2", 4609047870845172685)
+    Set ok to result of js obj def prop with (vm, mobj, result of js str new lit with (vm, "PI"), 4614256656552045848, 0, 0)
+    Set ok to result of js obj def prop with (vm, mobj, result of js str new lit with (vm, "E"), 4613303445314885481, 0, 0)
+    Set ok to result of js obj def prop with (vm, mobj, result of js str new lit with (vm, "LN2"), 4604418534313441775, 0, 0)
+    Set ok to result of js obj def prop with (vm, mobj, result of js str new lit with (vm, "LN10"), 4612366248341624086, 0, 0)
+    Set ok to result of js obj def prop with (vm, mobj, result of js str new lit with (vm, "SQRT2"), 4609047870845172685, 0, 0)
     Run js def method with vm, mobj, "abs", 270, 1
     Run js def method with vm, mobj, "floor", 271, 1
     Run js def method with vm, mobj, "ceil", 272, 1
