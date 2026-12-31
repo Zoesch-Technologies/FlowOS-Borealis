@@ -139,7 +139,7 @@ Define ed vertical caret with st as whole number and doc as whole number and key
     End while
     Set col to cp minus start
     Set target to start
-    If key is 19
+    If key is 243
         If start is 0
             Return 0
         End if
@@ -171,13 +171,13 @@ Define ui editor key with st as whole number and id as whole number and ch as wh
     Set n to result of ed len with (st, doc)
     If ch is 8 or ch is 127
         Return result of ed erase with (st, doc)
-    Otherwise if ch is 17 and cp is greater than 0
+    Otherwise if ch is 245 and cp is greater than 0
         Run ed caret move with st, doc, (cp minus 1)
         Return 1
-    Otherwise if ch is 18 and cp is below n
+    Otherwise if ch is 246 and cp is below n
         Run ed caret move with st, doc, (cp plus 1)
         Return 1
-    Otherwise if ch is 19 or ch is 20
+    Otherwise if ch is 243 or ch is 244
         Return result of ed vertical caret with (st, doc, ch)
     Otherwise if ch is 9
         If n is greater than 4091

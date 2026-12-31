@@ -1410,18 +1410,18 @@ Define xhci hid usage ascii with usage as whole number and shift as whole number
         End if
         Return 47
     End if
-    # Arrow keys: Right(79)->18, Left(80)->17, Down(81)->20, Up(82)->19
+    # Arrow keys: Right(79)->246, Left(80)->245, Down(81)->244, Up(82)->243
     If usage is 79
-        Return 18
+        Return 246
     End if
     If usage is 80
-        Return 17
+        Return 245
     End if
     If usage is 81
-        Return 20
+        Return 244
     End if
     If usage is 82
-        Return 19
+        Return 243
     End if
     Return 0
 End definition
@@ -1568,6 +1568,10 @@ Define xhci poll ctrl with root xst as whole number and cx as whole number and m
                             If result of band with (mods, 34) is not 0
                                 Set shift to 1
                             End if
+                            Set ctrlon to 0
+                            If result of band with (mods, 17) is not 0
+                                Set ctrlon to 1
+                            End if
                             Set ki to 2
                             While ki is below 8
                                 Set kc to result of mem read u8 with (rbuf plus ki)
@@ -1582,6 +1586,12 @@ Define xhci poll ctrl with root xst as whole number and cx as whole number and m
                                 End while
                                 If kc is greater than 3 and was down is 0
                                     Set asc to result of xhci hid usage ascii with (kc, shift)
+                                    If ctrlon is 1 and kc is at least 4 and kc is at most 29
+                                        Set asc to kc minus 3
+                                        If shift is 1 and kc is 22
+                                            Set asc to 249
+                                        End if
+                                    End if
                                     If asc is not 0
                                         Run xhci push key with root xst, asc
                                         Set kcnt to result of mem read u64 with (root xst plus 232) plus 1

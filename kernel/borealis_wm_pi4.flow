@@ -1322,7 +1322,11 @@ Define bwm draw window chrome clip with ctx as whole number and slot as whole nu
     If ttlx1 is greater than icx1
         Set ttlx1 to icx1
     End if
-    Set d1 to result of bui draw str clip with (ctx, (wx plus 46), (wy plus 11), 2, title, ttlcol, icx0, icy0, ttlx1, icy1)
+    If appid is 8
+        Set d1 to result of docio draw title clip with (ctx, appid, (wx plus 46), (wy plus 11), ttlcol, icx0, icy0, ttlx1, icy1, (result of mem read u64 with (wp plus 120)))
+    Otherwise
+        Set d1 to result of bui draw str clip with (ctx, (wx plus 46), (wy plus 11), 2, title, ttlcol, icx0, icy0, ttlx1, icy1)
+    End if
 
     # Windows 11 caption buttons (48x48): Minimize, Maximize/Restore, Close
     Set hslot to result of mem read u64 with (st plus 120)
@@ -1937,14 +1941,16 @@ Define bwm uart decode esc with ctx as whole number and mstate as whole number r
         Return 27
     End if
     Set c2 to result of bwm uart wait ch with (20000)
+    # Arrow keys use codes that do not collide with Ctrl+letter bytes.
+    # 243 up, 244 down, 245 left, 246 right.
     If c2 is 65
-        Return 17
+        Return 243
     Otherwise if c2 is 66
-        Return 20
+        Return 244
     Otherwise if c2 is 67
-        Return 19
+        Return 246
     Otherwise if c2 is 68
-        Return 18
+        Return 245
     Otherwise if c2 is 51
         Set c3 to result of bwm uart wait ch with (20000)
         Return 247

@@ -314,7 +314,7 @@ Define bwm start handle key with ch as whole number returning whole number
         End if
         Return 0 minus 1
     End if
-    If ch is 9 or ch is 19
+    If ch is 9 or ch is 246
         If fcnt is greater than 0
             Set sel to sel plus 1
             If sel is at least fcnt
@@ -325,7 +325,7 @@ Define bwm start handle key with ch as whole number returning whole number
         End if
         Return 0 minus 1
     End if
-    If ch is 18
+    If ch is 245
         If fcnt is greater than 0
             If sel is greater than 0
                 Set sel to sel minus 1
@@ -337,14 +337,14 @@ Define bwm start handle key with ch as whole number returning whole number
         End if
         Return 0 minus 1
     End if
-    If ch is 17
+    If ch is 243
         If sel is at least 5
             Run mem write u64 with (st plus 368), (sel minus 5)
             Run bwm damage full
         End if
         Return 0 minus 1
     End if
-    If ch is 20
+    If ch is 244
         If sel plus 5 is below fcnt
             Run mem write u64 with (st plus 368), (sel plus 5)
             Run bwm damage full

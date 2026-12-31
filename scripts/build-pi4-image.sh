@@ -128,7 +128,7 @@ cat \
     kernel/borealis_block_hw_pi4.flow \
     kernel/borealis_exfat_pi4.flow \
     kernel/borealis_fat32_lfn_pi4.flow \
-    kernel/borealis_fileops_pi4.flow \
+    kernel/borealis_fileops_pi4.flow     kernel/borealis_docio_pi4.flow \
     kernel/borealis_files_app_pi4.flow \
     "${BOREALIS_TEST_DISK_MOD:-kernel/borealis_test_disk_off.flow}" \
     kernel/borealis_usb_csw_hook_off.flow \

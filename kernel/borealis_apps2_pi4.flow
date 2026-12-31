@@ -109,13 +109,16 @@ Define bapp2 flowcode draw with ctx as whole number and slot as whole number and
     Run bui comp button with ctx, (x plus 16), (y plus 9), 92, 34, "Run", 1, cx0, cy0, cx1, cy1
     Run bui comp button with ctx, (x plus 116), (y plus 9), 96, 34, "Clear", 0, cx0, cy0, cx1, cy1
     Run bui comp button with ctx, (x plus 220), (y plus 9), 108, 34, "Sample", 0, cx0, cy0, cx1, cy1
+    Run bui comp button with ctx, (x plus 340), (y plus 9), 78, 34, "Save", 0, cx0, cy0, cx1, cy1
+    Run bui comp button with ctx, (x plus 426), (y plus 9), 96, 34, "Save As", 0, cx0, cy0, cx1, cy1
+    Run bui comp button with ctx, (x plus 530), (y plus 9), 78, 34, "Open", 0, cx0, cy0, cx1, cy1
     Set slbl to "Ready"
     Set scol to result of bwm col with (2)
     If dirty is 1
         Set slbl to "Unsaved (in memory)"
         Set scol to result of bwm col with (15)
     End if
-    Set d0 to result of bui draw str clip with (ctx, (x plus 344), (y plus 16), (result of bwm font face with (0)), slbl, scol, cx0, cy0, (result of bui comp min2 with ((x plus w minus 16), cx1)), cy1)
+    Set d0 to result of bui draw str clip with (ctx, (x plus 620), (y plus 16), (result of bwm font face with (0)), slbl, scol, cx0, cy0, (result of bui comp min2 with ((x plus w minus 16), cx1)), cy1)
 
     # Split: Code editor top (~64%), VM output bottom (~36%)
     Set outh to 176
@@ -171,6 +174,17 @@ Define bapp2 flowcode click with slot as whole number and rx as whole number and
         If rx is at least 16 and rx is below 108
             Run mem write u64 with edst, 0
             Run ed vmexec with edst
+            Return 1
+        Otherwise if rx is at least 340 and rx is below 418
+            Run docio bind with 8, (result of ed buf with (edst, 0)), 4095, (edst plus 32), ".flow", "Documents"
+            Return result of docio store with (8, slot)
+        Otherwise if rx is at least 426 and rx is below 522
+            Run docio bind with 8, (result of ed buf with (edst, 0)), 4095, (edst plus 32), ".flow", "Documents"
+            Run docio store as with 8, slot
+            Return 1
+        Otherwise if rx is at least 530 and rx is below 608
+            Run docio bind with 8, (result of ed buf with (edst, 0)), 4095, (edst plus 32), ".flow", "Documents"
+            Run docio open with 8, slot
             Return 1
         Otherwise if rx is at least 116 and rx is below 212
             Run mem write u64 with (edst plus 8), 0
@@ -450,9 +464,9 @@ End definition
 
 # ==================== UNSAVED-CHANGES CLOSE MODAL ====================
 
-# Returns 1 if appid supports Save in its unsaved-changes dialog (Notes only)
+# Returns 1 if appid supports Save in its unsaved-changes dialog (Notes and FlowCode)
 Define bapp2 can persist with appid as whole number returning whole number
-    If appid is 3
+    If appid is 3 or appid is 8
         Return 1
     End if
     Return 0
@@ -509,10 +523,17 @@ Define bapp2 close modal click with slot as whole number and appid as whole numb
         If result of bapp2 can persist with (appid) is 1
             # Save button
             If rx is at least dx plus 20 and rx is below dx plus 128
+                Run mem write u64 with (st plus 416), 0
+                If appid is 8
+                    Set appbase to result of mem read u64 with (st plus 216)
+                    Set edst to appbase plus 32768
+                    Run docio bind with 8, (result of ed buf with (edst, 0)), 4095, (edst plus 32), ".flow", "Documents"
+                    Set igns to result of docio close store with (8, slot)
+                    Return 1
+                End if
                 Set appbase to result of mem read u64 with (st plus 216)
                 Set fullusb to result of mem read u64 with (st plus 248)
                 Set ok to result of ui note storage action with (appbase, fullusb, 1)
-                Run mem write u64 with (st plus 416), 0
                 If ok is 1
                     Run mem write u64 with ((result of bwm slot ptr with (slot)) plus 120), 0
                     Run bwm close with slot

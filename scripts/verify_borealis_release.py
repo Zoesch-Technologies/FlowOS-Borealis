@@ -287,7 +287,7 @@ def expected_files(recovery=False):
 def scan_kernel(data, label):
     for marker in FORBIDDEN:
         require(marker not in data, f"{label} contains test-only marker {marker.decode()}")
-    require(b"borealis-full-20261230" in data, f"{label} does not contain the expected release version")
+    require(b"borealis-full-20261231-save" in data, f"{label} does not contain the expected release version")
 
 
 def verify_source(sources):

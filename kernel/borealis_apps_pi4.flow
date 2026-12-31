@@ -406,7 +406,7 @@ Define bapp settings draw with ctx as whole number and slot as whole number and 
         Run bui comp card with ctx, px, (y plus 72), pw, 188, "FlowOS 2 Borealis", cx0, cy0, cx1, cy1
         Set abr to result of bui comp min2 with ((px plus pw minus 18), cx1)
         Set d2 to result of bui draw str clip with (ctx, (px plus 18), (y plus 124), 1, "Device: Raspberry Pi 4 Model B", (result of bwm col with (0)), cx0, cy0, abr, cy1)
-        Set d3 to result of bui draw str clip with (ctx, (px plus 18), (y plus 164), 1, "Version: borealis-full-20261230", (result of bwm col with (1)), cx0, cy0, abr, cy1)
+        Set d3 to result of bui draw str clip with (ctx, (px plus 18), (y plus 164), 1, "Version: borealis-full-20261231-save", (result of bwm col with (1)), cx0, cy0, abr, cy1)
         Set d4 to result of bui draw str clip with (ctx, (px plus 18), (y plus 206), 0, "MIT License - Lucas John Zoesch", (result of bwm col with (2)), cx0, cy0, abr, cy1)
     Otherwise if tab is 7
         Run bapp settings storage draw with ctx, px, y, pw, h, cx0, cy0, cx1, cy1
@@ -769,11 +769,17 @@ Define bwm draw app content with ctx as whole number and slot as whole number an
         Run bapp2 help draw with ctx, x, y, w, h, cx0, cy0, cx1, cy1
     End if
     Run bapp2 draw close modal clip with ctx, slot, appid, x, y, w, h, cx0, cy0, cx1, cy1
+    If appid is 8
+        Run docio draw with ctx, 8, x, y, w, h, cx0, cy0, cx1, cy1
+    End if
 End definition
 
 Define bwm app click with slot as whole number and appid as whole number and rx as whole number and ry as whole number and w as whole number and h as whole number returning whole number
     If result of mem read u64 with ((result of bwm base) plus 416) is slot
         Return result of bapp2 close modal click with (slot, appid, rx, ry, w, h)
+    End if
+    If appid is 8 and result of docio dialog active with (8) is 1
+        Return result of docio click with (8, slot, rx, ry, w, h)
     End if
     If appid is 1
         Return result of bapp settings click with (slot, rx, ry, w, h)
@@ -831,6 +837,23 @@ Define bwm app key with slot as whole number and appid as whole number and ch as
         End if
         Return r
     Otherwise if appid is 8 or appid is 11
+        If appid is 8
+            Run docio bind with 8, (result of ed buf with ((appbase plus 32768), 0)), 4095, (appbase plus 32768 plus 32), ".flow", "Documents"
+            If result of docio dialog active with (8) is 1
+                Return result of docio key with (8, slot, ch)
+            End if
+            If ch is 19
+                Return result of docio store with (8, slot)
+            End if
+            If ch is 249
+                Run docio store as with 8, slot
+                Return 1
+            End if
+            If ch is 15
+                Run docio open with 8, slot
+                Return 1
+            End if
+        End if
         Set r2 to result of ui editor key with ((appbase plus 32768), appid, ch)
         If r2 is 1
             Run mem write u64 with ((result of bwm slot ptr with (slot)) plus 120), 1
