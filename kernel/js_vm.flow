@@ -105,7 +105,7 @@ Define js cvt prim with vm as whole number and val as whole number and hintstr a
         Set f1flg to result of mem read u64 with (f1dp plus 32)
         Set f1nid to result of mem read u64 with (f1dp plus 40)
         # Skip default Object.prototype.valueOf(131) / toString(130) fast-path only if native default
-        If result of band with (f1flg, 32) is 0 or (f1nid is not 118 and f1nid is not 119)
+        If result of band with (f1flg, 32) is 0 or (f1nid is not 118 and f1nid is not 119 and f1nid is not 256)
             Set r1 to result of js vm call with (vm, f1, val, 0, 0)
             If result of mem read u64 with (vm plus 56) is not 0
                 Return result of js val undef
@@ -124,7 +124,7 @@ Define js cvt prim with vm as whole number and val as whole number and hintstr a
         Set f2dp to result of js obj data with (vm, result of js val payload with (f2))
         Set f2flg to result of mem read u64 with (f2dp plus 32)
         Set f2nid to result of mem read u64 with (f2dp plus 40)
-        If result of band with (f2flg, 32) is 0 or (f2nid is not 118 and f2nid is not 119)
+        If result of band with (f2flg, 32) is 0 or (f2nid is not 118 and f2nid is not 119 and f2nid is not 256)
             Set r2 to result of js vm call with (vm, f2, val, 0, 0)
             If result of mem read u64 with (vm plus 56) is not 0
                 Return result of js val undef
@@ -2771,9 +2771,11 @@ Define js gen resume with vm as whole number and gh as whole number and sentv as
     If st is 1
         Run js vm push with vm, sentv
     End if
+    Set ttbase to result of mem read u64 with (vm plus 232)
     Run mem write u64 with (vm plus 216), (ftop plus 1)
     Set rv to result of js vm exec frame with (vm)
     Run mem write u64 with (vm plus 216), ftop
+    Run mem write u64 with (vm plus 232), ttbase
     Set cursp to result of mem read u64 with (vm plus 200)
     If result of mem read u64 with (fp plus 48) is 99
         # Save operand stack slice [spbase..cursp) for next resume!

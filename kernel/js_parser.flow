@@ -1274,7 +1274,7 @@ Define js ps parse stmt with ps as whole number returning whole number
                 Set res to result of js ps node with (ps, 36, initn, rhs, bdy, ioflg)
             End if
         Otherwise if ptk is not 76
-            If ptk is 117 or ptk is 116 or ptk is 84 or ptk is 85 or ptk is 43 or ptk is 44 or ptk is 42 or ptk is 90 or ptk is 91
+            If ptk is 117 or ptk is 116 or ptk is 84 or ptk is 85 or ptk is 43 or ptk is 44 or ptk is 42 or ptk is 90 or ptk is 91 or ptk is 2 or ptk is 3 or ptk is 4 or ptk is 5 or ptk is 51 or ptk is 52 or ptk is 53
                 Set initn to result of js ps parse expr with (ps)
             Otherwise
             Set initn to result of js ps parse lhs with (ps)
