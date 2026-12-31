@@ -691,6 +691,15 @@ Define kernel main
             Set old probe to probenow
             Set old address to addressnow
         End if
+        If cur view is 0 and bwm ok is 1 and fb ok is 1
+            # OTA status 3 is a cryptographically verified newer manifest, not
+            # merely a successful HTTP response. Notification changes damage
+            # the top bar via the existing redraw/cursor path; no auto-install.
+            Set ost to result of ota base
+            If result of bwm update notice tick with ((result of mem read u64 with (ost plus 0)), (result of mem read u64 with (ost plus 96)), (result of ota current ver), (result of pi timer us)) is 1
+                Set telemetry changed to 1
+            End if
+        End if
         If bwm ok is 1 and fb ok is 1
             If result of bfiles tick is 1
                 Set fslot to result of bwm find app slot with (6)

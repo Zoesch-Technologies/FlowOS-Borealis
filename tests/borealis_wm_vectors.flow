@@ -317,6 +317,26 @@ Define kernel main
     Run wm eq with (result of mem read u64 with (cnwp plus 32)), 0, "new window cannot start left of screen"
     Run wm eq with (result of mem read u64 with (cnwp plus 40)), 44, "new window cannot start above top bar"
 
+    # Notification lifecycle with fixed simulated monotonic time.
+    Set cv to 2026123101
+    Set nv to 2026123102
+    Run wm eq with (result of bwm update notice tick with (8, nv, cv, 100)), 0, "OTA rejection never announces"
+    Run wm eq with (result of bwm update notice tick with (3, cv, cv, 100)), 0, "OTA current version never announces"
+    Run wm eq with (result of bwm update notice tick with (3, nv, cv, 100)), 1, "OTA valid newer version announces"
+    Run wm eq with (result of mem read u64 with (st plus 472)), 8000100, "OTA notice expires after 8 seconds"
+    Run wm eq with (result of bwm update notice tick with (3, nv, cv, 300)), 0, "OTA duplicate does not extend notice"
+    Run wm eq with (result of mem read u64 with (st plus 472)), 8000100, "OTA duplicate keeps original deadline"
+    Run wm eq with (result of bwm update notice tick with (3, nv, cv, 8000100)), 1, "OTA expiry invalidates notice"
+    Run wm eq with (result of mem read u64 with (st plus 472)), 0, "OTA notice is not persistent"
+    Run wm eq with (result of bwm update notice tick with (3, nv, cv, 9000000)), 0, "OTA same version cannot reannounce this boot"
+    Run wm eq with (result of bwm update notice tick with (3, (nv plus 1), cv, 9000000)), 1, "OTA newer verified version announces again"
+    Run wm eq with (result of bwm update notice tick with (8, (nv plus 2), cv, 9000001)), 1, "OTA error clears active notice"
+    Run wm eq with (result of mem read u64 with (st plus 472)), 0, "OTA error cannot display stale notice"
+    Run wm eq with (result of bwm update notice tick with (3, (nv plus 1), cv, 9000002)), 0, "OTA previously shown version stays deduplicated"
+    Run wm eq with (result of bwm update notice tick with (3, (nv plus 2), cv, 9000003)), 1, "OTA distinct signed version announces"
+    Run wm eq with (result of bwm update notice tick with (4, (nv plus 2), cv, 9000004)), 1, "OTA manual download clears notice"
+    Run wm eq with (result of mem read u64 with (st plus 472)), 0, "OTA download does not keep notice visible"
+
     Run uart putln with "BOREALIS_WM_DONE"
     While 1 is 1
         Run arm wfi

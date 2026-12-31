@@ -1130,6 +1130,32 @@ Define bwm blit wallpaper clip with ctx as whole number and cx0 as whole number 
     End while
 End definition
 
+# Native update notice state: WM header +464 = highest version shown this boot,
+# +472 = hide deadline (microseconds). The desktop supplies only the verified
+# OTA state; status 3 is set exclusively after successful newer-manifest verification.
+# No network, disk, install or reboot calls occur here.
+Define bwm update notice tick with status as whole number and ver as whole number and current as whole number and now as whole number returning whole number
+    Set st to result of bwm base
+    Set deadline to result of mem read u64 with (st plus 472)
+    If status is not 3 or ver is at most current
+        If deadline is not 0
+            Run mem write u64 with (st plus 472), 0
+            Return 1
+        End if
+        Return 0
+    End if
+    If ver is greater than result of mem read u64 with (st plus 464)
+        Run mem write u64 with (st plus 464), ver
+        Run mem write u64 with (st plus 472), (now plus 8000000)
+        Return 1
+    End if
+    If deadline is not 0 and now is at least deadline
+        Run mem write u64 with (st plus 472), 0
+        Return 1
+    End if
+    Return 0
+End definition
+
 Define bwm draw topbar clip with ctx as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
     Set tbh to result of bwm topbar h
     If cy0 is at least tbh or cy1 is at most 0
@@ -1157,6 +1183,21 @@ Define bwm draw topbar clip with ctx as whole number and cx0 as whole number and
         Set appid to result of mem read u64 with (wp plus 16)
         Set title to result of bwm app title with (appid)
         Set d1 to result of bui draw str clip with (ctx, (nx plus 22), 10, 1, title, (result of bwm col with (1)), cx0, cy0, cx1, cy1)
+    End if
+    # Non-modal, temporary update notice; leave existing controls unobstructed.
+    # Use fixed caption typography and bounded top-bar clipping in both themes.
+    If sw is at least 700 and result of mem read u64 with (st plus 472) is not 0
+        Set nx0 to sw minus 324
+        Set nx1 to sw minus 100
+        Set ncx0 to cx0
+        If ncx0 is below nx0
+            Set ncx0 to nx0
+        End if
+        Set ncx1 to result of bui comp min2 with (cx1, nx1)
+        If ncx0 is below ncx1
+            Run bwm fill rrect clip with ctx, nx0, 6, 224, 32, 8, (result of bwm col with (9)), 52, ncx0, cy0, ncx1, cy1
+            Set nd to result of bui draw str clip with (ctx, (nx0 plus 10), 13, 0, "Update available in Settings", (result of bwm col with (0)), ncx0, cy0, ncx1, cy1)
+        End if
     End if
     # Right-side status area (opens Quick Settings). No fake clock (Pi 4 has no RTC).
     If result of mem read u64 with (st plus 360) is 1
