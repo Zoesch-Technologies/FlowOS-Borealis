@@ -63,7 +63,7 @@ Define kernel main
     Run editor eq with "step budget stops long user program", (result of mem read u64 with (st plus 160)), 3
     Set ignored to result of ui editor key with (st, 11, 65)
     Set ignored to result of ui editor key with (st, 11, 67)
-    Set ignored to result of ui editor key with (st, 11, 17)
+    Set ignored to result of ui editor key with (st, 11, 245)
     Set ignored to result of ui editor key with (st, 11, 66)
     Run editor eq with "real insert at caret", (result of editor string match with ((result of ed buf with (st, 3)), "ABC")), 1
     Set ignored to result of ui editor key with (st, 11, 8)
@@ -72,7 +72,7 @@ Define kernel main
     Set ignored to result of ui editor key with (st, 11, 13)
     Set ignored to result of ui editor key with (st, 11, 68)
     Run editor eq with "newline insertion", (result of ed len with (st, 3)), 4
-    Set ignored to result of ui editor key with (st, 11, 19)
+    Set ignored to result of ui editor key with (st, 11, 243)
     Run editor eq with "up arrow logical caret", (result of ed caret with (st, 3)), 1
     Set ignored to result of ui editor click with (st, 11, 82, 103, 1024, 768)
     Run editor eq with "format bold toolbar", (result of mem read u64 with (st plus 128)), 1

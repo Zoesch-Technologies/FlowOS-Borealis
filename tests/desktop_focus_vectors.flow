@@ -28,13 +28,13 @@ Define kernel main
     Run focus assert with "Home Tab", (result of ui focus key with (fs,0,9,w,h)), 0 minus 2
     Run focus assert with "first menu selected", (result of mem read u64 with (fs)), 1
     Run focus assert with "Enter target launcher", (result of ui focus key with (fs,0,13,w,h)), 17
-    Run focus assert with "down to first app", (result of ui focus key with (fs,0,20,w,h)), 0 minus 2
+    Run focus assert with "down to first app", (result of ui focus key with (fs,0,244,w,h)), 0 minus 2
     Run focus assert with "keyboard same Files route", (result of ui focus key with (fs,0,13,w,h)), 6
-    Run focus assert with "right to Browser", (result of ui focus key with (fs,0,18,w,h)), 0 minus 2
+    Run focus assert with "right to Browser", (result of ui focus key with (fs,0,246,w,h)), 0 minus 2
     Run focus assert with "keyboard Browser target", (result of ui focus key with (fs,0,13,w,h)), 7
-    Run focus assert with "left returns Files", (result of ui focus key with (fs,0,17,w,h)), 0 minus 2
+    Run focus assert with "left returns Files", (result of ui focus key with (fs,0,245,w,h)), 0 minus 2
     Run focus assert with "Files route", (result of ui focus key with (fs,0,13,w,h)), 6
-    Run focus assert with "up to launcher", (result of ui focus key with (fs,0,19,w,h)), 0 minus 2
+    Run focus assert with "up to launcher", (result of ui focus key with (fs,0,243,w,h)), 0 minus 2
     Run focus assert with "menu route", (result of ui focus key with (fs,0,13,w,h)), 17
     Set i to 1
     Set matched to 0

@@ -1,0 +1,1220 @@
+# Borealis document save/open API (borealis_docio_pi4.flow)
+#
+# Reusable by any app that edits a byte buffer. FlowCode (app id 8) uses it.
+# FlowWord (app id 11) can bind its own buffer, extension and default folder.
+# App ids must be below 14: each app slot is 512 bytes starting at docio+1024,
+# and the directory list starts at docio+8192.
+#
+# Memory: the docio region is the last 126976 bytes of the 256 KiB file-operations
+# arena, starting at fops base + 135168. docio init clears that whole region.
+# Call docio init once at boot, before any bind. Binding an app again is ignored
+# if that app is already bound.
+#
+# Bind once per app:
+#   docio bind with appid, buf, cap, lenptr, ext, folder
+#     buf/cap: document bytes and capacity.
+#     lenptr: address of the u64 length of the document.
+#     ext: default extension including the dot, e.g. ".flow".
+#     folder: default folder name under My Files, e.g. "Documents".
+#     The default folder is created on the first save if it is missing.
+#
+# Folder argument used by the file calls:
+#   0 = the app's default folder under My Files
+#   1 = the My Files root
+#
+# Direct file access (no dialog). Returns 1 on success, 0 on failure.
+# On failure, docio last err explains why, and the caller's buffer is unchanged.
+#   docio write file with appid, folder, name, nlen, overwrite
+#     name/nlen: UTF-8 filename bytes and length, 1..240 bytes.
+#     overwrite 0 refuses an existing file (error 9). overwrite 1 replaces it.
+#   docio read file with appid, folder, name, nlen
+#     Reads into a scratch buffer and copies into the app buffer only after the
+#     whole file has been read. Files larger than the bound capacity, or larger
+#     than 65536 bytes, fail with error 5 and leave the app buffer unchanged.
+#     On success the length is updated. For FlowCode the caret moves to the end.
+#
+# Dialog commands. slot is the window slot. A command that opens a dialog
+# returns after showing it; the save or open finishes later from key or click.
+#   docio store with appid, slot
+#     Save to the current name. If the document has no name, open Save As.
+#     Returns 1.
+#   docio storeas with appid, slot
+#     Open the Save As dialog.
+#   docio open with appid, slot
+#     Open the file list. If the document has unsaved changes, confirming a
+#     file asks Save, Don't save, or Cancel before replacing the text.
+#   docio close store with appid, slot
+#     Save from the unsaved-changes close dialog. The window closes only after
+#     the write succeeds. If the document has no name, this opens Save As and
+#     closes after that save succeeds. Returns 1.
+#   docio key with appid, slot, ch
+#     Handle a key while this app's dialog is open. Returns 0 if no dialog is
+#     open, otherwise 1. Esc cancels. Enter confirms. In the Open list, Up,
+#     Down, Left and Right move the selection.
+#   docio click with appid, slot, rx, ry, w, h
+#     Handle a click in client coordinates while a dialog is open. Returns 1
+#     if a dialog consumed the click, otherwise 0.
+#   docio draw with ctx, appid, x, y, w, h, cx0, cy0, cx1, cy1
+#     Draw this app's dialog if one is open. x, y, w, h are the client area.
+#   docio dialog active with appid
+#     1 while this app is showing a dialog, otherwise 0.
+#   docio has name with appid
+#     1 if the document has a filename, otherwise 0.
+#   docio last err
+#     Error code from the most recent file operation.
+#
+# Title helpers used by the window manager and the close dialog:
+#   docio title ptr with appid     address of the current filename
+#   docio title len with appid     length of the current filename
+#   docio draw title clip with ctx, appid, x, y, col, cx0, cy0, cx1, cy1, dirty
+#   docio draw close message with ctx, appid, x, y, face, cx0, cy0, cx1, cy1
+#     Draws "Save changes to <file>" and "before closing?".
+#
+# Errors from docio last err:
+#   0 OK
+#   1 I/O error
+#   2 disk full
+#   3 no My Files volume
+#   4 drive busy
+#   5 file too large
+#   6 invalid name
+#   7 read-only
+#   8 drive removed
+#   9 file already exists
+#  10 file not found
+#
+# Dialog modes stored while a dialog is open:
+#   1 Save As, 3 Open, 4 replace existing file, 5 save error,
+#   6 unsaved changes before opening another file, 7 open error.
+#
+# Names: "~docio.tmp", "~docio.bak" and "~docio.jnl" are reserved and rejected
+# as user filenames. A save writes the new bytes to "~docio.tmp". A new file is
+# then renamed to the target name. Replacing an existing file first writes
+# "~docio.jnl" containing the original filename, then renames the original to
+# "~docio.bak", then renames the temporary file to the target name.
+# Recovery runs before the next save, open, or Open-list load. It restores
+# "~docio.bak" only to the name recorded in "~docio.jnl". If a backup exists
+# without a journal, it is left in place and the operation fails instead of
+# restoring it under a guessed name.
+# Writes go through the exFAT/fileops layer on My Files only. Failures keep the
+# buffer and the unsaved state and show a plain message.
+
+Define docio base returning whole number
+    Return (result of fops base) plus 135168
+End definition
+
+Define docio slot with appid as whole number returning whole number
+    Return (result of docio base) plus 1024 plus appid multiplied by 512
+End definition
+
+Define docio init
+    # Entire remaining part of the 256 KiB file-operations arena.
+    Run bblk clear with (result of docio base), 126976
+End definition
+
+Define docio bind with appid as whole number and buf as whole number and cap as whole number and lenptr as whole number and ext as text and folder as text
+    Set s to result of docio slot with (appid)
+    If result of mem read u64 with (s) is 1
+        Return
+    End if
+    Run bblk clear with s, 512
+    Run mem write u64 with s, 1
+    Run mem write u64 with (s plus 8), buf
+    Run mem write u64 with (s plus 16), cap
+    Run mem write u64 with (s plus 24), lenptr
+    Set n to result of fops put cstr with ((s plus 40), ext)
+    Run mem write u64 with (s plus 32), n
+    Set n2 to result of fops put cstr with ((s plus 400), folder)
+    Run mem write u64 with (s plus 336), n2
+    Run mem write u64 with (s plus 72), 0
+End definition
+
+Define docio has name with appid as whole number returning whole number
+    Set s to result of docio slot with (appid)
+    Return result of mem read u64 with (s plus 56)
+End definition
+
+Define docio dialog active with appid as whole number returning whole number
+    Set g to result of docio base
+    If result of mem read u64 with (g plus 8) is not 0 and result of mem read u64 with (g plus 16) is appid
+        Return 1
+    End if
+    Return 0
+End definition
+
+Define docio record err with code as whole number
+    Set g to result of docio base
+    Run mem write u64 with (g plus 48), code
+End definition
+
+Define docio last err returning whole number
+    Set g to result of docio base
+    Return result of mem read u64 with (g plus 48)
+End definition
+
+# Find the My Files exFAT volume. Returns vid, or -1.
+Define docio mount returning whole number
+    Run bfiles ensure init
+    Set b to result of bfiles base
+    If result of mem read u64 with (b plus 208) is 1
+        Run docio record err with 3
+        Return 0 minus 1
+    End if
+    Set blk to result of bblk base
+    Set pcnt to result of mem read u64 with (blk plus 16)
+    Set ex cnt to 0
+    Set chosen to 0 minus 1
+    Set mount problem to 0
+    Set i to 0
+    While i is below pcnt
+        Set pp to result of bblk part ptr with (i)
+        Set hid to result of mem read u64 with (pp plus 64)
+        Set fsk to result of mem read u64 with (pp plus 48)
+        Set role to result of mem read u64 with (pp plus 80)
+        If hid is 0 and fsk is 1 and ex cnt is below 4
+            Set mv to result of exfat vol ptr with (ex cnt)
+            If result of mem read u64 with (mv) is 1
+                If result of band with ((result of mem read u64 with (mv plus 104)), 2) is not 0
+                    Run mem write u64 with mv, 0
+                End if
+                If result of mem read u64 with (mv plus 248) is 1
+                    Run mem write u64 with mv, 0
+                End if
+            End if
+            Run bblk store err with 0
+            Set devmount to result of mem read u64 with (pp plus 8)
+            If result of mem read u64 with (mv) is 0 and result of exfat mount with (ex cnt, i) is 0
+                If result of bblk drive present with (devmount) is 0
+                    Set mount problem to 8
+                Otherwise if result of bblk last err is 3
+                    Set mount problem to 8
+                Otherwise if result of bblk last err is 1 and mount problem is 0
+                    Set mount problem to 1
+                End if
+            End if
+            If result of mem read u64 with (mv) is 1
+                If chosen is below 0 or role is 4
+                    Set chosen to ex cnt
+                End if
+            End if
+            Increase ex cnt by 1
+        End if
+        Increase i by 1
+    End while
+    If chosen is below 0
+        If mount problem is not 0
+            Run docio record err with mount problem
+        Otherwise
+            Run docio record err with 3
+        End if
+    End if
+    Return chosen
+End definition
+
+Define docio root with vid as whole number returning whole number
+    Return result of mem read u64 with ((result of exfat vol ptr with (vid)) plus 64)
+End definition
+
+# Resolve folder. folder 0 = default folder, 1 = My Files root.
+# Creates the default folder if it is missing. Returns cluster or -1.
+Define docio folder clus with vid as whole number and appid as whole number and folder as whole number returning whole number
+    Set root to result of docio root with (vid)
+    If folder is 1
+        Return root
+    End if
+    Set s to result of docio slot with (appid)
+    Set rec to (result of docio base) plus 49152
+    If result of exfat find dir with (vid, root, 0, (s plus 400), (result of mem read u64 with (s plus 336)), rec) is 1
+        If result of band with ((result of mem read u64 with (rec)), 16) is not 0
+            Return result of mem read u64 with (rec plus 8)
+        End if
+        Run docio record err with 6
+        Return 0 minus 1
+    End if
+    Set outp to (result of docio base) plus 49664
+    If result of exfat mkdir with (vid, root, 0, (s plus 400), (result of mem read u64 with (s plus 336)), outp) is 0
+        Run docio map err
+        Return 0 minus 1
+    End if
+    Return result of mem read u64 with (outp)
+End definition
+
+Define docio map err
+    Set e to result of bblk last err
+    If e is 1 or e is 3 or e is 5 or e is 0
+        Set vi to 0
+        While vi is below 4
+            Set vv to result of exfat vol ptr with (vi)
+            If result of mem read u64 with (vv) is 1
+                Run mem write u64 with (vv plus 248), 1
+            End if
+            Increase vi by 1
+        End while
+    End if
+    If e is 2
+        Run docio record err with 2
+    Otherwise if e is 8
+        Run docio record err with 6
+    Otherwise if e is 4
+        Run docio record err with 7
+    Otherwise if e is 3
+        Run docio record err with 8
+    Otherwise
+        Run docio record err with 1
+    End if
+End definition
+
+Define docio name ptr with which as whole number returning whole number
+    # 0 temp, 1 backup
+    If which is 0
+        Return (result of docio base) plus 49700
+    End if
+    Return (result of docio base) plus 49740
+End definition
+
+Define docio prep names
+    Set ign to result of fops put cstr with ((result of docio name ptr with (0)), "~docio.tmp")
+    Set ign2 to result of fops put cstr with ((result of docio name ptr with (1)), "~docio.bak")
+End definition
+
+Define docio exists with vid as whole number and dclus as whole number and ptr as whole number and nlen as whole number returning whole number
+    Set rec to (result of docio base) plus 49152
+    Return result of exfat find dir with (vid, dclus, 0, ptr, nlen, rec)
+End definition
+
+Define docio delete present with vid as whole number and dclus as whole number and ptr as whole number and nlen as whole number returning whole number
+    If result of docio exists with (vid, dclus, ptr, nlen) is 0
+        Return 1
+    End if
+    Return result of fops delete permanent with (vid, dclus, 0, ptr, nlen, 1)
+End definition
+
+# Restore a consistent directory after an interrupted save.
+Define docio journal name returning whole number
+    Set jn to (result of docio base) plus 16896
+    Set ign to result of fops put cstr with (jn, "~docio.jnl")
+    Return jn
+End definition
+
+Define docio internal name with name as whole number and nlen as whole number returning whole number
+    If nlen is not 10
+        Return 0
+    End if
+    Run docio prep names
+    Set jn to result of docio journal name
+    Set k to 0
+    While k is below 3
+        Set cand to jn
+        If k is below 2
+            Set cand to result of docio name ptr with (k)
+        End if
+        Set samecnt to 0
+        Set i to 0
+        While i is below 10
+            Set c to result of mem read u8 with (name plus i)
+            If c is at least 65 and c is at most 90
+                Set c to c plus 32
+            End if
+            If c is result of mem read u8 with (cand plus i)
+                Increase samecnt by 1
+            End if
+            Increase i by 1
+        End while
+        If samecnt is 10
+            Return 1
+        End if
+        Increase k by 1
+    End while
+    Return 0
+End definition
+
+# Restore a consistent directory after an interrupted save.
+# The journal records the original target. The requested name is not used.
+Define docio recover with vid as whole number and dclus as whole number and name as whole number and nlen as whole number returning whole number
+    Run docio prep names
+    Set tmp to result of docio name ptr with (0)
+    Set bak to result of docio name ptr with (1)
+    Set jn to result of docio journal name
+    Set jr to (result of docio base) plus 16960
+    Set orig to (result of docio base) plus 16384
+
+    Run bblk store err with 0
+    Set j there to result of exfat find dir with (vid, dclus, 0, jn, 10, jr)
+    If j there is 0 and result of bblk last err is not 0
+        Return 0
+    End if
+    Run bblk store err with 0
+    Set bak there to result of docio exists with (vid, dclus, bak, 10)
+    If bak there is 0 and result of bblk last err is not 0
+        Return 0
+    End if
+    Run bblk store err with 0
+    Set tmp there to result of docio exists with (vid, dclus, tmp, 10)
+    If tmp there is 0 and result of bblk last err is not 0
+        Return 0
+    End if
+    If j there is 0 and bak there is 0 and tmp there is 0
+        Return 1
+    End if
+
+    Set v to result of exfat vol ptr with (vid)
+    If result of mem read u64 with (v plus 152) is not 0
+        Return 1
+    End if
+
+    If bak there is 1
+        If j there is 0
+            # Unknown backup: preserve it rather than restoring it under a guessed name.
+            Run bblk store err with 5
+            Return 0
+        End if
+        Set jl to result of mem read u64 with (jr plus 16)
+        If jl is below 1 or jl is greater than 255
+            Run bblk store err with 5
+            Return 0
+        End if
+        If result of exfat read range with (vid, (result of mem read u64 with (jr plus 8)), (result of mem read u64 with (jr plus 32)), jl, 0, jl, orig) is not jl
+            Run bblk store err with 1
+            Return 0
+        End if
+        Run bblk store err with 0
+        Set dest there to result of docio exists with (vid, dclus, orig, jl)
+        If dest there is 0
+            If result of bblk last err is not 0
+                Return 0
+            End if
+            If result of exfat move ent with (vid, dclus, 0, bak, 10, dclus, 0, orig, jl) is 0
+                Return 0
+            End if
+        Otherwise
+            If result of docio delete present with (vid, dclus, bak, 10) is 0
+                Return 0
+            End if
+        End if
+    End if
+
+    If result of docio delete present with (vid, dclus, tmp, 10) is 0
+        Return 0
+    End if
+    If j there is 1
+        If result of docio delete present with (vid, dclus, jn, 10) is 0
+            Return 0
+        End if
+    End if
+    Return 1
+End definition
+
+
+Define docio busy returning whole number
+    Set st to result of bwm base
+    Set usb to result of mem read u64 with (st plus 248)
+    If usb is 0
+        Return 0
+    End if
+    Return result of pi usb msc locked with (usb)
+End definition
+
+# Write buf/len to name in folder. overwrite 1 allows replacing an existing file.
+# Returns 1 on success.
+Define docio write file with appid as whole number and folder as whole number and name as whole number and nlen as whole number and overwrite as whole number returning whole number
+    Run docio record err with 0
+    If result of docio busy is 1
+        Run docio record err with 4
+        Return 0
+    End if
+    Set s to result of docio slot with (appid)
+    Set len to result of mem read u64 with ((result of mem read u64 with (s plus 24)))
+    Set cap to result of mem read u64 with (s plus 16)
+    If len is greater than cap or len is greater than 1048576
+        Run docio record err with 5
+        Return 0
+    End if
+    If nlen is below 1 or nlen is greater than 240 or result of exfat validate name with (name, nlen) is 0
+        Run docio record err with 6
+        Return 0
+    End if
+    If result of docio internal name with (name, nlen) is 1 or len is below 0 or folder is below 0 or folder is greater than 1
+        Run docio record err with 6
+        Return 0
+    End if
+    Run bblk store err with 0
+    Set vid to result of docio mount
+    If vid is below 0
+        Return 0
+    End if
+    Set dclus to result of docio folder clus with (vid, appid, folder)
+    If dclus is below 0
+        Return 0
+    End if
+    If result of docio recover with (vid, dclus, name, nlen) is 0
+        Run docio map err
+        Return 0
+    End if
+    Run bblk store err with 0
+    Set exists to result of docio exists with (vid, dclus, name, nlen)
+    If exists is 0 and result of bblk last err is not 0
+        Run docio map err
+        Return 0
+    End if
+    If exists is 1
+        Set er to (result of docio base) plus 49152
+        If result of band with ((result of mem read u64 with (er)), 16) is not 0
+            Run docio record err with 6
+            Return 0
+        End if
+    End if
+    If exists is 1 and overwrite is 0
+        Run docio record err with 9
+        Return 0
+    End if
+    Run docio prep names
+    Set tmp to result of docio name ptr with (0)
+    Set bak to result of docio name ptr with (1)
+    If result of exfat create file with (vid, dclus, 0, tmp, 10, (result of mem read u64 with (s plus 8)), len) is 0
+        Run docio map err
+        Return 0
+    End if
+    If exists is 0
+        If result of exfat move ent with (vid, dclus, 0, tmp, 10, dclus, 0, name, nlen) is 0
+            Run docio map err
+            Return 0
+        End if
+        Return 1
+    End if
+    Set jn to result of docio journal name
+    If result of exfat create file with (vid, dclus, 0, jn, 10, name, nlen) is 0
+        Run docio map err
+        Return 0
+    End if
+    If result of exfat move ent with (vid, dclus, 0, name, nlen, dclus, 0, bak, 10) is 0
+        Run docio map err
+        Return 0
+    End if
+    If result of exfat move ent with (vid, dclus, 0, tmp, 10, dclus, 0, name, nlen) is 0
+        Run docio map err
+        Set ign to result of exfat move ent with (vid, dclus, 0, bak, 10, dclus, 0, name, nlen)
+        Return 0
+    End if
+    Set fpart to result of mem read u64 with ((result of exfat vol ptr with (vid)) plus 8)
+    If result of bblk part flush with (fpart) is 0
+        Run docio map err
+        Return 0
+    End if
+    # The new document is committed. Any leftover backup or journal is cleaned up later.
+    If result of docio delete present with (vid, dclus, bak, 10) is 1
+        Set ign2 to result of docio delete present with (vid, dclus, jn, 10)
+    End if
+    Return 1
+End definition
+
+Define docio read file with appid as whole number and folder as whole number and name as whole number and nlen as whole number returning whole number
+    Run docio record err with 0
+    Set s to result of docio slot with (appid)
+    Set vid to result of docio mount
+    If vid is below 0
+        Return 0
+    End if
+    Set dclus to result of docio folder clus with (vid, appid, folder)
+    If dclus is below 0
+        Return 0
+    End if
+    If result of docio busy is 1
+        Run docio record err with 4
+        Return 0
+    End if
+    If nlen is below 1 or nlen is greater than 240
+        Run docio record err with 6
+        Return 0
+    End if
+    If result of docio recover with (vid, dclus, name, nlen) is 0
+        Run docio map err
+        Return 0
+    End if
+    Set rec to (result of docio base) plus 49152
+    If result of exfat find dir with (vid, dclus, 0, name, nlen, rec) is 0
+        Run docio record err with 10
+        Return 0
+    End if
+    If result of band with ((result of mem read u64 with (rec)), 16) is not 0
+        Run docio record err with 6
+        Return 0
+    End if
+    Set fsize to result of mem read u64 with (rec plus 16)
+    Set cap to result of mem read u64 with (s plus 16)
+    If fsize is greater than cap or fsize is greater than 65536 or fsize is below 0
+        Run docio record err with 5
+        Return 0
+    End if
+    Set scratch to (result of docio base) plus 61440
+    Set got to 0
+    If fsize is greater than 0
+        Set got to result of exfat read range with (vid, (result of mem read u64 with (rec plus 8)), (result of mem read u64 with (rec plus 32)), fsize, 0, fsize, scratch)
+        If got is not fsize
+            Run docio map err
+            Return 0
+        End if
+        Run bblk copy with (result of mem read u64 with (s plus 8)), scratch, fsize
+    End if
+    Run mem write u64 with ((result of mem read u64 with (s plus 24))), fsize
+    If appid is 8
+        Set ab to result of mem read u64 with ((result of bwm base) plus 216)
+        If ab is not 0
+            Set ed to ab plus 32768
+            Run mem write u8 with ((result of ed buf with (ed, 0)) plus fsize), 0
+            Run mem write u64 with (ed plus 64), fsize
+            Run mem write u64 with ed, 0
+            Run mem write u64 with (ed plus 160), 0
+            Run mem write u64 with (ed plus 168), 0
+        End if
+    End if
+    Run mem write u64 with (s plus 56), 1
+    Run mem write u64 with (s plus 64), nlen
+    Run mem write u64 with (s plus 72), folder
+    Run bblk copy with (s plus 80), name, nlen
+    Return 1
+End definition
+
+Define docio ends ext with appid as whole number and name as whole number and nlen as whole number returning whole number
+    Set s to result of docio slot with (appid)
+    Set el to result of mem read u64 with (s plus 32)
+    If nlen is at most el
+        Return 0
+    End if
+    Set i to 0
+    While i is below el
+        Set chone to result of mem read u8 with (name plus nlen minus el plus i)
+        Set b to result of mem read u8 with (s plus 40 plus i)
+        If chone is at least 65 and chone is at most 90
+            Set chone to chone plus 32
+        End if
+        If b is at least 65 and b is at most 90
+            Set b to b plus 32
+        End if
+        If chone is not b
+            Return 0
+        End if
+        Increase i by 1
+    End while
+    Return 1
+End definition
+
+Define docio suffix ext with appid as whole number and name as whole number and nlen as whole number returning whole number
+    If result of docio ends ext with (appid, name, nlen) is 1
+        Return nlen
+    End if
+    Set s to result of docio slot with (appid)
+    Set el to result of mem read u64 with (s plus 32)
+    If nlen plus el is greater than 120
+        Return nlen
+    End if
+    Run bblk copy with (name plus nlen), (s plus 40), el
+    Return nlen plus el
+End definition
+
+Define docio reveal with appid as whole number and slot as whole number and mode as whole number
+    Set g to result of docio base
+    Run mem write u64 with (g plus 8), mode
+    Run mem write u64 with (g plus 16), appid
+    Run mem write u64 with (g plus 56), slot
+    Run bwm damage window with slot
+End definition
+
+Define docio hide with slot as whole number
+    Set g to result of docio base
+    Run mem write u64 with (g plus 8), 0
+    Run bwm damage window with slot
+End definition
+
+Define docio fail dialog with appid as whole number and slot as whole number
+    Run docio reveal with appid, slot, 5
+End definition
+
+Define docio remember with appid as whole number and folder as whole number and name as whole number and nlen as whole number
+    Set s to result of docio slot with (appid)
+    Run mem write u64 with (s plus 56), 1
+    Run mem write u64 with (s plus 64), nlen
+    Run mem write u64 with (s plus 72), folder
+    Run bblk copy with (s plus 80), name, nlen
+End definition
+
+Define docio clear dirty with slot as whole number
+    Run mem write u64 with ((result of bwm slot ptr with (slot)) plus 120), 0
+End definition
+
+# Perform save of dialog field or current name. Returns 1 if saved.
+Define docio commit with appid as whole number and slot as whole number and folder as whole number and name as whole number and nlen as whole number and overwrite as whole number returning whole number
+    Set ok to result of docio write file with (appid, folder, name, nlen, overwrite)
+    If ok is 1
+        Run docio remember with appid, folder, name, nlen
+        Run docio clear dirty with slot
+        Set g to result of docio base
+        Set close after to result of mem read u64 with (g plus 40)
+        Run mem write u64 with (g plus 40), 0
+        Run docio hide with slot
+        If close after is 1
+            Run bwm close with slot
+        End if
+        Set pend to g plus 17664
+        If result of mem read u64 with (pend) is 1
+            Run mem write u64 with pend, 0
+            Run mem write u64 with (g plus 32), (result of mem read u64 with (pend plus 8))
+            Run mem write u64 with (g plus 24), (result of mem read u64 with (pend plus 16))
+            Run bblk copy with (g plus 88), (pend plus 24), (result of mem read u64 with (pend plus 16))
+            Run docio finish open with appid, slot
+        End if
+        Return 1
+    End if
+    If result of docio last err is 9
+        Run docio reveal with appid, slot, 4
+        Return 0
+    End if
+    Run docio fail dialog with appid, slot
+    Return 0
+End definition
+
+Define docio store with appid as whole number and slot as whole number returning whole number
+    Set s to result of docio slot with (appid)
+    If result of mem read u64 with (s plus 56) is 1
+        Run mem write u64 with ((result of docio base) plus 40), 0
+        Set ign to result of docio commit with (appid, slot, (result of mem read u64 with (s plus 72)), (s plus 80), (result of mem read u64 with (s plus 64)), 1)
+        Return 1
+    End if
+    Run docio storeas with appid, slot
+    Return 1
+End definition
+
+Define docio storeas with appid as whole number and slot as whole number
+    Set g to result of docio base
+    Set s to result of docio slot with (appid)
+    Run mem write u64 with (g plus 32), (result of mem read u64 with (s plus 72))
+    If result of mem read u64 with (s plus 56) is 1
+        Run mem write u64 with (g plus 24), (result of mem read u64 with (s plus 64))
+        Run bblk copy with (g plus 88), (s plus 80), (result of mem read u64 with (s plus 64))
+    Otherwise
+        Set n to result of fops put cstr with ((g plus 88), "Untitled")
+        Set n to result of docio suffix ext with (appid, (g plus 88), n)
+        Run mem write u64 with (g plus 24), n
+        Run mem write u64 with (g plus 32), 0
+    End if
+    Run docio reveal with appid, slot, 1
+End definition
+
+Define docio load entries with appid as whole number
+    Set g to result of docio base
+    Run mem write u64 with (g plus 64), 0
+    Run mem write u64 with (g plus 72), 0
+    Run mem write u64 with (g plus 528), 0
+    Set vid to result of docio mount
+    If vid is below 0
+        Return
+    End if
+    # Opening the dialog should not create a missing default folder.
+    Set s to result of docio slot with (appid)
+    Set dclus to result of docio root with (vid)
+    If result of mem read u64 with (g plus 32) is 0
+        Set fr to g plus 49152
+        If result of exfat find dir with (vid, dclus, 0, (s plus 400), (result of mem read u64 with (s plus 336)), fr) is 0
+            Return
+        End if
+        If result of band with ((result of mem read u64 with (fr)), 16) is 0
+            Run docio record err with 6
+            Return
+        End if
+        Set dclus to result of mem read u64 with (fr plus 8)
+    End if
+    If result of docio busy is 0
+        If result of docio recover with (vid, dclus, 0, 0) is 0
+            Run docio map err
+            Return
+        End if
+    End if
+    Set totalp to g plus 49600
+    Set batch to g plus 61440
+    Set rawidx to 0
+    Set kept to 0
+    Set continuing to 1
+    While continuing is 1 and kept is below 24 and rawidx is below 4096
+        Set got to result of exfat dir page with (vid, dclus, 0, rawidx, 24, batch, totalp)
+        If got is below 1
+            Set continuing to 0
+        Otherwise
+            Set bi to 0
+            While bi is below got and kept is below 24
+                Set entryrec to batch plus bi multiplied by 320
+                Set nl to result of mem read u64 with (entryrec plus 72)
+                If result of band with ((result of mem read u64 with (entryrec)), 16) is 0 and nl is greater than 0 and nl is at most 240
+                    If result of docio internal name with ((entryrec plus 80), nl) is 0
+                        Run bblk copy with (g plus 8192 plus kept multiplied by 320), entryrec, 320
+                        Increase kept by 1
+                    End if
+                End if
+                Increase bi by 1
+            End while
+            Set rawidx to rawidx plus got
+        End if
+    End while
+    Run mem write u64 with (g plus 64), kept
+End definition
+
+Define docio select entry with idx as whole number
+    Set g to result of docio base
+    Set rec to g plus 8192 plus idx multiplied by 320
+    Set nl to result of mem read u64 with (rec plus 72)
+    Run bblk copy with (g plus 88), (rec plus 80), nl
+    Run mem write u64 with (g plus 24), nl
+    Run mem write u64 with (g plus 72), idx
+    Set firstrow to result of mem read u64 with (g plus 528)
+    If idx is below firstrow
+        Run mem write u64 with (g plus 528), idx
+    End if
+    If idx is at least firstrow plus 6
+        Run mem write u64 with (g plus 528), (idx minus 5)
+    End if
+End definition
+
+Define docio move selection with ch as whole number
+    Set g to result of docio base
+    Set cnt to result of mem read u64 with (g plus 64)
+    If cnt is below 1
+        Return
+    End if
+    Set idx to 0
+    If result of mem read u64 with (g plus 24) is 0
+        If ch is 243 or ch is 245
+            Set idx to cnt minus 1
+        End if
+    Otherwise
+        Set idx to result of mem read u64 with (g plus 72)
+        If ch is 243 or ch is 245
+            If idx is greater than 0
+                Set idx to idx minus 1
+            End if
+        Otherwise
+            If idx plus 1 is below cnt
+                Set idx to idx plus 1
+            End if
+        End if
+    End if
+    Run docio select entry with idx
+End definition
+
+Define docio open with appid as whole number and slot as whole number
+    Set g to result of docio base
+    Run mem write u64 with (g plus 17664), 0
+    Run mem write u64 with (g plus 40), 0
+    Run mem write u64 with (g plus 32), 0
+    Run mem write u64 with (g plus 24), 0
+    Run docio load entries with appid
+    Run docio reveal with appid, slot, 3
+End definition
+
+Define docio close store with appid as whole number and slot as whole number returning whole number
+    Set s to result of docio slot with (appid)
+    Run mem write u64 with ((result of docio base) plus 17664), 0
+    Run mem write u64 with ((result of docio base) plus 40), 1
+    If result of mem read u64 with (s plus 56) is 1
+        Set ign to result of docio commit with (appid, slot, (result of mem read u64 with (s plus 72)), (s plus 80), (result of mem read u64 with (s plus 64)), 1)
+        If ign is 0
+            # keep close-after if dialog continues (overwrite/save as/error)
+            If result of mem read u64 with ((result of docio base) plus 8) is 0
+                Run mem write u64 with ((result of docio base) plus 40), 0
+            End if
+        End if
+        Return 1
+    End if
+    Run docio storeas with appid, slot
+    Return 1
+End definition
+
+Define docio field suffix ext with appid as whole number
+    Set g to result of docio base
+    Set n to result of mem read u64 with (g plus 24)
+    Set n2 to result of docio suffix ext with (appid, (g plus 88), n)
+    Run mem write u64 with (g plus 24), n2
+End definition
+
+Define docio confirm storeas with appid as whole number and slot as whole number
+    Run docio field suffix ext with appid
+    Set g to result of docio base
+    Set n to result of mem read u64 with (g plus 24)
+    If n is below 1
+        Run docio record err with 6
+        Run docio fail dialog with appid, slot
+        Return
+    End if
+    Set ign to result of docio commit with (appid, slot, (result of mem read u64 with (g plus 32)), (g plus 88), n, 0)
+End definition
+
+Define docio finish open with appid as whole number and slot as whole number
+    Set g to result of docio base
+    Set n to result of mem read u64 with (g plus 24)
+    If n is below 1
+        Return
+    End if
+    If result of docio read file with (appid, (result of mem read u64 with (g plus 32)), (g plus 88), n) is 1
+        Run docio clear dirty with slot
+        Run docio hide with slot
+        Return
+    End if
+    Run docio reveal with appid, slot, 7
+End definition
+
+Define docio confirm open with appid as whole number and slot as whole number
+    Set g to result of docio base
+    If result of mem read u64 with (g plus 24) is below 1
+        Return
+    End if
+    If result of mem read u64 with ((result of bwm slot ptr with (slot)) plus 120) is 1
+        Run docio reveal with appid, slot, 6
+        Return
+    End if
+    Run docio finish open with appid, slot
+End definition
+
+Define docio store before open with appid as whole number and slot as whole number
+    Set g to result of docio base
+    Set pend to g plus 17664
+    Run mem write u64 with (pend plus 8), (result of mem read u64 with (g plus 32))
+    Run mem write u64 with (pend plus 16), (result of mem read u64 with (g plus 24))
+    Run bblk copy with (pend plus 24), (g plus 88), (result of mem read u64 with (g plus 24))
+    Run mem write u64 with pend, 1
+    Set ign to result of docio store with (appid, slot)
+End definition
+
+Define docio key with appid as whole number and slot as whole number and ch as whole number returning whole number
+    If result of docio dialog active with (appid) is 0
+        Return 0
+    End if
+    Set g to result of docio base
+    Set mode to result of mem read u64 with (g plus 8)
+    If ch is 27
+        Run mem write u64 with (g plus 17664), 0
+        Run mem write u64 with (g plus 40), 0
+        If mode is 6
+            Run docio reveal with appid, slot, 3
+            Return 1
+        End if
+        Run docio hide with slot
+        Return 1
+    End if
+    If mode is 6
+        # Require an explicit choice before discarding changes.
+        Return 1
+    End if
+    If mode is 7
+        If ch is 13 or ch is 10
+            Run docio hide with slot
+        End if
+        Return 1
+    End if
+    If mode is 5
+        If ch is 13 or ch is 10
+            Run mem write u64 with (g plus 17664), 0
+            Run docio hide with slot
+        End if
+        Return 1
+    End if
+    If mode is 4
+        If ch is 13 or ch is 10
+            Set n to result of mem read u64 with (g plus 24)
+            Set ign to result of docio commit with (appid, slot, (result of mem read u64 with (g plus 32)), (g plus 88), n, 1)
+        End if
+        Return 1
+    End if
+    If mode is 3
+        If ch is at least 243 and ch is at most 246
+            Run docio move selection with ch
+            Return 1
+        End if
+        If ch is 9 or ch is 32
+            Return 1
+        End if
+        If ch is 13 or ch is 10
+            Run docio confirm open with appid, slot
+        End if
+        Return 1
+    End if
+    # Save / Save As filename field
+    If ch is 13 or ch is 10
+        Run docio confirm storeas with appid, slot
+        Return 1
+    End if
+    Set n to result of mem read u64 with (g plus 24)
+    If ch is 1
+        # Ctrl+A clears the filename field for a new name.
+        Run mem write u64 with (g plus 24), 0
+        Return 1
+    End if
+    If ch is 8 or ch is 127
+        If n is greater than 0
+            Run mem write u64 with (g plus 24), (n minus 1)
+        End if
+        Return 1
+    End if
+    If ch is at least 32 and ch is at most 126 and n is below 100
+        Run mem write u8 with (g plus 88 plus n), ch
+        Run mem write u64 with (g plus 24), (n plus 1)
+    End if
+    Return 1
+End definition
+
+Define docio click with appid as whole number and slot as whole number and rx as whole number and ry as whole number and w as whole number and h as whole number returning whole number
+    If result of docio dialog active with (appid) is 0
+        Return 0
+    End if
+    Set g to result of docio base
+    Set mode to result of mem read u64 with (g plus 8)
+    Set dw to 520
+    If dw is greater than w minus 32
+        Set dw to w minus 32
+    End if
+    Set dh to 280
+    If mode is 3
+        Set dh to 420
+    End if
+    Set dx to result of idiv with (w minus dw, 2)
+    Set dy to result of idiv with (h minus dh, 2)
+    If mode is 6
+        Set warnrow to dy plus dh minus 56
+        If ry is at least warnrow and ry is below warnrow plus 36
+            If rx is at least dx plus 20 and rx is below dx plus 130
+                Run docio store before open with appid, slot
+            Otherwise if rx is at least dx plus 140 and rx is below dx plus 290
+                Run docio finish open with appid, slot
+            Otherwise if rx is at least dx plus dw minus 130 and rx is below dx plus dw minus 20
+                Run docio reveal with appid, slot, 3
+            End if
+        End if
+        Return 1
+    End if
+    If mode is 5 or mode is 7 or mode is 4
+        Set btnrow to dy plus dh minus 56
+        If ry is at least btnrow and ry is below btnrow plus 36
+            If mode is 4 and rx is at least dx plus 20 and rx is below dx plus 150
+                Set n to result of mem read u64 with (g plus 24)
+                Set ign to result of docio commit with (appid, slot, (result of mem read u64 with (g plus 32)), (g plus 88), n, 1)
+                Return 1
+            End if
+            If rx is at least dx plus dw minus 130 and rx is below dx plus dw minus 20
+                Run mem write u64 with (g plus 40), 0
+                Run mem write u64 with (g plus 17664), 0
+                Run docio hide with slot
+                Return 1
+            End if
+        End if
+        Return 1
+    End if
+    # folder buttons
+    If ry is at least dy plus 146 and ry is below dy plus 180
+        If rx is at least dx plus 20 and rx is below dx plus 180
+            Run mem write u64 with (g plus 32), 0
+            If mode is 3
+                Run docio load entries with appid
+            End if
+            Return 1
+        End if
+        If rx is at least dx plus 192 and rx is below dx plus 340
+            Run mem write u64 with (g plus 32), 1
+            If mode is 3
+                Run docio load entries with appid
+            End if
+            Return 1
+        End if
+    End if
+    If mode is 3
+        Set cnt to result of mem read u64 with (g plus 64)
+        Set i to 0
+        Set firstrow to result of mem read u64 with (g plus 528)
+        While firstrow plus i is below cnt and i is below 6
+            Set ly to dy plus 190 plus i multiplied by 26
+            If ry is at least ly and ry is below ly plus 26 and rx is at least dx plus 20 and rx is below dx plus dw minus 20
+                Run docio select entry with (firstrow plus i)
+                Return 1
+            End if
+            Increase i by 1
+        End while
+    End if
+    Set by2 to dy plus dh minus 56
+    If ry is at least by2 and ry is below by2 plus 36
+        If rx is at least dx plus 20 and rx is below dx plus 140
+            If mode is 3
+                Run docio confirm open with appid, slot
+            Otherwise
+                Run docio confirm storeas with appid, slot
+            End if
+            Return 1
+        End if
+        If rx is at least dx plus dw minus 130 and rx is below dx plus dw minus 20
+            Run mem write u64 with (g plus 40), 0
+            Run mem write u64 with (g plus 17664), 0
+            Run docio hide with slot
+            Return 1
+        End if
+    End if
+    Return 1
+End definition
+
+Define docio error message with code as whole number returning text
+    If code is 2
+        Return "The disk is full. Your text was not saved."
+    End if
+    If code is 3
+        Return "There is no My Files space on this drive. Your text was not saved."
+    End if
+    If code is 4
+        Return "The drive is busy. Your text was not saved."
+    End if
+    If code is 5
+        Return "This file is too large. Your text was not saved."
+    End if
+    If code is 6
+        Return "That file name is not valid. Your text was not saved."
+    End if
+    If code is 7
+        Return "My Files is read-only. Your text was not saved."
+    End if
+    If code is 8
+        Return "The drive was removed. Your text was not saved."
+    End if
+    If code is 10
+        Return "That file could not be found."
+    End if
+    Return "The file could not be saved. Your text was not saved."
+End definition
+
+Define docio draw with ctx as whole number and appid as whole number and x as whole number and y as whole number and w as whole number and h as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
+    If result of docio dialog active with (appid) is 0
+        Return
+    End if
+    Set g to result of docio base
+    Set mode to result of mem read u64 with (g plus 8)
+    Run bui fill alpha rect clip with ctx, x, y, w, h, 265004, 150, cx0, cy0, cx1, cy1
+    Set dw to 520
+    If dw is greater than w minus 32
+        Set dw to w minus 32
+    End if
+    Set dh to 280
+    If mode is 3
+        Set dh to 420
+    End if
+    Set dx to x plus result of idiv with (w minus dw, 2)
+    Set dy to y plus result of idiv with (h minus dh, 2)
+    Run bwm fill rrect clip with ctx, dx, dy, dw, dh, 16, (result of bwm col with (6)), 255, cx0, cy0, cx1, cy1
+    Run bwm border rrect clip with ctx, dx, dy, dw, dh, 16, (result of bwm col with (9)), 180, cx0, cy0, cx1, cy1
+    Set title to "Save"
+    If mode is 3
+        Set title to "Open"
+    Otherwise if mode is 4
+        Set title to "Replace file?"
+    Otherwise if mode is 5
+        Set title to "Could not save"
+    Otherwise if mode is 6
+        Set title to "Unsaved changes"
+    Otherwise if mode is 7
+        Set title to "Could not open"
+    End if
+    If mode is 6
+        Set wd to result of bui draw str clip with (ctx, (dx plus 22), (dy plus 70), 1, "Opening another file will discard your unsaved changes.", (result of bwm col with (1)), cx0, cy0, (dx plus dw minus 22), cy1)
+        Set wd2 to result of bui draw str clip with (ctx, (dx plus 22), (dy plus 104), 1, "Save the current document before opening?", (result of bwm col with (1)), cx0, cy0, (dx plus dw minus 22), cy1)
+        Run bui comp button with ctx, (dx plus 20), (dy plus dh minus 56), 110, 36, "Save", 1, cx0, cy0, cx1, cy1
+        Run bui comp button with ctx, (dx plus 140), (dy plus dh minus 56), 150, 36, "Don't save", 0, cx0, cy0, cx1, cy1
+        Run bui comp button with ctx, (dx plus dw minus 130), (dy plus dh minus 56), 110, 36, "Cancel", 0, cx0, cy0, cx1, cy1
+        Return
+    End if
+    If mode is 7
+        Set om to "The file could not be opened. Your current text is unchanged."
+        If result of docio last err is 5
+            Set om to "That file is too large. Your current text is unchanged."
+        Otherwise if result of docio last err is 10
+            Set om to "That file was not found. Your current text is unchanged."
+        End if
+        Set od to result of bui draw str clip with (ctx, (dx plus 22), (dy plus 70), 1, om, (result of bwm col with (1)), cx0, cy0, (dx plus dw minus 22), cy1)
+        Run bui comp button with ctx, (dx plus dw minus 130), (dy plus dh minus 56), 110, 36, "OK", 1, cx0, cy0, cx1, cy1
+        Return
+    End if
+    Set d0 to result of bui draw str clip with (ctx, (dx plus 22), (dy plus 18), 3, title, (result of bwm col with (0)), cx0, cy0, (dx plus dw minus 22), cy1)
+    If mode is 5
+        Set d1 to result of bui draw str clip with (ctx, (dx plus 22), (dy plus 70), 1, (result of docio error message with (result of docio last err)), (result of bwm col with (1)), cx0, cy0, (dx plus dw minus 22), cy1)
+        Run bui comp button with ctx, (dx plus dw minus 130), (dy plus dh minus 56), 110, 36, "OK", 1, cx0, cy0, cx1, cy1
+        Return
+    End if
+    If mode is 4
+        Set d2 to result of bui draw str clip with (ctx, (dx plus 22), (dy plus 70), 1, "A file with that name already exists. Replace it?", (result of bwm col with (1)), cx0, cy0, (dx plus dw minus 22), cy1)
+        Run bui comp button with ctx, (dx plus 20), (dy plus dh minus 56), 130, 36, "Replace", 1, cx0, cy0, cx1, cy1
+        Run bui comp button with ctx, (dx plus dw minus 130), (dy plus dh minus 56), 110, 36, "Cancel", 0, cx0, cy0, cx1, cy1
+        Return
+    End if
+    If mode is not 3
+        Set d3 to result of bui draw str clip with (ctx, (dx plus 22), (dy plus 62), 0, "File name", (result of bwm col with (2)), cx0, cy0, (dx plus dw minus 22), cy1)
+        Run bui comp card with ctx, (dx plus 20), (dy plus 82), (dw minus 40), 36, "", cx0, cy0, cx1, cy1
+        Set ign to result of bfiles draw cstr clip with (ctx, (dx plus 32), (dy plus 90), 1, (g plus 88), (result of mem read u64 with (g plus 24)), (result of bwm col with (0)), cx0, cy0, (dx plus dw minus 32), cy1)
+    End if
+    Set d4 to result of bui draw str clip with (ctx, (dx plus 22), (dy plus 124), 0, "Folder", (result of bwm col with (2)), cx0, cy0, (dx plus dw minus 22), cy1)
+    Set f0 to 0
+    Set f1 to 0
+    If result of mem read u64 with (g plus 32) is 0
+        Set f0 to 1
+    Otherwise
+        Set f1 to 1
+    End if
+    Run bui comp button with ctx, (dx plus 20), (dy plus 146), 160, 34, "Documents", f0, cx0, cy0, cx1, cy1
+    Run bui comp button with ctx, (dx plus 192), (dy plus 146), 148, 34, "My Files", f1, cx0, cy0, cx1, cy1
+    If mode is 3
+        Set cnt to result of mem read u64 with (g plus 64)
+        Set i to 0
+        Set firstrow to result of mem read u64 with (g plus 528)
+        If cnt is 0
+            Set emptytext to "No files in this folder."
+            If result of docio last err is 3
+                Set emptytext to "There is no My Files space on this drive."
+            End if
+            Set edraw to result of bui draw str clip with (ctx, (dx plus 28), (dy plus 194), 1, emptytext, (result of bwm col with (2)), cx0, cy0, (dx plus dw minus 24), cy1)
+        End if
+        While firstrow plus i is below cnt and i is below 6
+            Set rec to g plus 8192 plus (firstrow plus i) multiplied by 320
+            Set ly to dy plus 190 plus i multiplied by 26
+            If result of mem read u64 with (g plus 72) is firstrow plus i and result of mem read u64 with (g plus 24) is not 0
+                Run bui fill alpha rect clip with ctx, (dx plus 20), ly, (dw minus 40), 24, (result of bwm col with (9)), 50, cx0, cy0, cx1, cy1
+            End if
+            Set ign2 to result of bfiles draw cstr clip with (ctx, (dx plus 28), (ly plus 2), 0, (rec plus 80), (result of mem read u64 with (rec plus 72)), (result of bwm col with (0)), cx0, cy0, (dx plus dw minus 24), cy1)
+            Increase i by 1
+        End while
+        Run bui comp button with ctx, (dx plus 20), (dy plus dh minus 56), 120, 36, "Open", 1, cx0, cy0, cx1, cy1
+    Otherwise
+        Run bui comp button with ctx, (dx plus 20), (dy plus dh minus 56), 120, 36, "Save", 1, cx0, cy0, cx1, cy1
+    End if
+    Run bui comp button with ctx, (dx plus dw minus 130), (dy plus dh minus 56), 110, 36, "Cancel", 0, cx0, cy0, cx1, cy1
+End definition
+
+Define docio title ptr with appid as whole number returning whole number
+    Return (result of docio slot with (appid)) plus 80
+End definition
+
+Define docio title len with appid as whole number returning whole number
+    Return result of mem read u64 with ((result of docio slot with (appid)) plus 64)
+End definition
+
+Define docio draw title clip with ctx as whole number and appid as whole number and x as whole number and y as whole number and col as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number and dirty as whole number returning whole number
+    Set nx to result of bui draw str clip with (ctx, x, y, 2, "FlowCode", col, cx0, cy0, cx1, cy1)
+    Set nx to result of bui draw str clip with (ctx, nx, y, 2, " - ", col, cx0, cy0, cx1, cy1)
+    If result of docio has name with (appid) is 1
+        Set nx to result of bfiles draw cstr clip with (ctx, nx, y, 2, (result of docio title ptr with (appid)), (result of docio title len with (appid)), col, cx0, cy0, cx1, cy1)
+    Otherwise
+        Set nx to result of bui draw str clip with (ctx, nx, y, 2, "Untitled", col, cx0, cy0, cx1, cy1)
+    End if
+    If dirty is 1
+        Set nx to result of bui draw str clip with (ctx, (nx plus 8), y, 2, "•", (result of bwm col with (15)), cx0, cy0, cx1, cy1)
+    End if
+    Return nx
+End definition
+
+Define docio draw close message with ctx as whole number and appid as whole number and x as whole number and y as whole number and face as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
+    Set col to result of bwm col with (1)
+    Set nx to result of bui draw str clip with (ctx, x, y, face, "Save changes to ", col, cx0, cy0, cx1, cy1)
+    If result of docio has name with (appid) is 1
+        Set nx to result of bfiles draw cstr clip with (ctx, nx, y, face, (result of docio title ptr with (appid)), (result of docio title len with (appid)), col, cx0, cy0, cx1, cy1)
+    Otherwise
+        Set nx to result of bui draw str clip with (ctx, nx, y, face, "Untitled", col, cx0, cy0, cx1, cy1)
+    End if
+    Set n2 to result of bui draw str clip with (ctx, x, (y plus 28), face, "before closing?", col, cx0, cy0, cx1, cy1)
+End definition

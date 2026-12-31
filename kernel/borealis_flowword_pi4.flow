@@ -2547,7 +2547,7 @@ Define fw key with slot as whole number and ch as whole number returning whole n
         Run fw put para mod with 1, 1
         Run fw sync wm dirty with slot
         Return 1
-    Otherwise if ch is 146
+    Otherwise if ch is 18 or ch is 146
         Run fw put para mod with 1, 2
         Run fw sync wm dirty with slot
         Return 1
@@ -2572,12 +2572,12 @@ Define fw key with slot as whole number and ch as whole number returning whole n
         Run mem write u64 with (b plus 48), 1
         Run mem write u64 with (b plus 56), 1
         Return 1
-    Otherwise if ch is 147
+    Otherwise if ch is 19 or ch is 147
         # Ctrl+S Save
         Set ok to result of fw io write cur
         Run fw sync wm dirty with slot
         Return 1
-    Otherwise if ch is 148
+    Otherwise if ch is 249 or ch is 148
         # Ctrl+Shift+S Save As
         Run mem write u64 with (b plus 48), 1
         Run mem write u64 with (b plus 56), 2
@@ -2591,18 +2591,18 @@ Define fw key with slot as whole number and ch as whole number returning whole n
         Return 1
     End if
 
-    # Navigation keys
+    # Navigation keys (245=Left, 246=Right, 243=Up, 244=Down)
     Set car to result of mem read u64 with (b plus 16)
-    If ch is 18
+    If ch is 245
         Run fw move caret with (car minus 1), 0
         Return 1
-    Otherwise if ch is 19
+    Otherwise if ch is 246
         Run fw move caret with (car plus 1), 0
         Return 1
-    Otherwise if ch is 17
+    Otherwise if ch is 243
         Run fw move vert with (0 minus 1), 0
         Return 1
-    Otherwise if ch is 20
+    Otherwise if ch is 244
         Run fw move vert with 1, 0
         Return 1
     Otherwise if ch is 164

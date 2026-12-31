@@ -1410,20 +1410,31 @@ Define xhci hid usage ascii with usage as whole number and shift as whole number
         End if
         Return 47
     End if
-    # Arrow keys: Right(79)->18, Left(80)->17, Down(81)->20, Up(82)->19
+    # Arrow keys: Right(79)->246, Left(80)->245, Down(81)->244, Up(82)->243
     If usage is 79
-        Return 18
+        Return 246
     End if
     If usage is 80
-        Return 17
+        Return 245
     End if
     If usage is 81
-        Return 20
+        Return 244
     End if
     If usage is 82
-        Return 19
+        Return 243
     End if
     Return 0
+End definition
+
+# Ctrl+letter remains a control byte; arrows use distinct 243..246 codes.
+Define xhci hid modified ascii with usage as whole number and shift as whole number and ctrlon as whole number returning whole number
+    If ctrlon is 1 and usage is at least 4 and usage is at most 29
+        If shift is 1 and usage is 22
+            Return 249
+        End if
+        Return usage minus 3
+    End if
+    Return result of xhci hid usage ascii with (usage, shift)
 End definition
 
 Define xhci push key with xst as whole number and ch as whole number
@@ -1568,6 +1579,10 @@ Define xhci poll ctrl with root xst as whole number and cx as whole number and m
                             If result of band with (mods, 34) is not 0
                                 Set shift to 1
                             End if
+                            Set ctrlon to 0
+                            If result of band with (mods, 17) is not 0
+                                Set ctrlon to 1
+                            End if
                             Set ki to 2
                             While ki is below 8
                                 Set kc to result of mem read u8 with (rbuf plus ki)
@@ -1581,7 +1596,7 @@ Define xhci poll ctrl with root xst as whole number and cx as whole number and m
                                     Increase oldidx by 1
                                 End while
                                 If kc is greater than 3 and was down is 0
-                                    Set asc to result of xhci hid usage ascii with (kc, shift)
+                                    Set asc to result of xhci hid modified ascii with (kc, shift, ctrlon)
                                     If asc is not 0
                                         Run xhci push key with root xst, asc
                                         Set kcnt to result of mem read u64 with (root xst plus 232) plus 1

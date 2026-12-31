@@ -548,6 +548,7 @@ Define kernel main
                 Run exfat init
                 Run fat32l init
                 Run fops init
+                Run docio init
                 If result of bblk attach test disk is 1
                     Set tnp to 1
                 Otherwise
@@ -831,7 +832,7 @@ Define kernel main
             Set requested view to 21
         Otherwise if cur view is 0 and (ch is 119 or ch is 87)
             Set requested view to 20
-        Otherwise if app ok is 1 and fb ok is 1 and (cur view is 0 or cur view is 17) and (ch is 9 or ch is 10 or ch is 13 or (ch is at least 17 and ch is at most 20))
+        Otherwise if app ok is 1 and fb ok is 1 and (cur view is 0 or cur view is 17) and (ch is 9 or ch is 10 or ch is 13 or (ch is at least 243 and ch is at most 246))
             Set target to result of ui focus key with (focus st,cur view,ch,(result of mem read u64 with (gfx ctx plus 16)),(result of mem read u64 with (gfx ctx plus 24)))
             If target is 0 minus 2
                 Set focus dirty to 1

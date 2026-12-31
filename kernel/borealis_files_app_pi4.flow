@@ -813,6 +813,7 @@ Define bfiles ensure init
         Run exfat init
         Run fat32l init
         Run fops init
+        Run docio init
     End if
     Set ign to result of bfiles mount visible
 End definition
@@ -2524,7 +2525,7 @@ Define bapp files key with slot as whole number and ch as whole number returning
     # Navigation & shortcuts
     Set cnt to result of mem read u64 with (tab plus 144)
     Set sel to result of mem read u64 with (tab plus 80)
-    If ch is 243 or ch is 17
+    If ch is 243
         # Arrow Up
         If sel is greater than 0
             Run bfiles clear sel
@@ -2537,7 +2538,7 @@ Define bapp files key with slot as whole number and ch as whole number returning
             Run bfiles load preview with tab
             Return 1
         End if
-    Otherwise if ch is 244 or ch is 20
+    Otherwise if ch is 244
         # Arrow Down
         If sel plus 1 is below cnt
             Run bfiles clear sel
