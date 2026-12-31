@@ -1,0 +1,419 @@
+# FlowOS Borealis Arbitrary-Size RSA (up to 4096-bit) PKCS#1 v1.5 & RSA-PSS (SHA-256 / SHA-384)
+# Unaligned-safe byte access on caller buffers; 8-byte aligned internal scratch (32 KiB).
+# Max modulus = 512 bytes = 256 x 16-bit limbs (each limb stored in 8-byte u64 slot).
+# Scratch layout (32768 bytes, 8-byte aligned):
+#   +0..2047     : m limbs (256 x u64)
+#   +2048..4095  : r2 limbs
+#   +4096..6143  : base limbs
+#   +6144..8191  : acc limbs
+#   +8192..10239 : tmp limbs
+#   +10240..12295: mont scratch t (257 x u64)
+#   +12304..12815: em output bytes (512 B)
+#   +12816..13327: db / mask bytes (512 B)
+#   +13328..13583: mprime / mgf input (256 B)
+#   +13584..13647: hash out (64 B)
+#   +16384..20479: sha512/sha256 scratch (4096 B)
+
+Define brsa clear u64 with ptr as whole number and n as whole number
+    Set i to 0
+    While i is below n
+        Run mem write u64 with (ptr plus i multiplied by 8), 0
+        Increase i by 1
+    End while
+End definition
+
+Define brsa load bigend with dst as whole number and src as whole number and slen as whole number and nlimbs as whole number
+    Run brsa clear u64 with dst, nlimbs
+    Set i to 0
+    While i is below nlimbs
+        Set pos to slen minus 2 minus i multiplied by 2
+        Set hi to 0
+        Set lo to 0
+        If pos is at least 0
+            Set hi to result of mem read u8 with (src plus pos)
+        End if
+        If pos plus 1 is at least 0 and pos plus 1 is below slen
+            Set lo to result of mem read u8 with (src plus pos plus 1)
+        End if
+        Run mem write u64 with (dst plus i multiplied by 8), (result of bor with ((result of bshl with (hi, 8)), lo))
+        Increase i by 1
+    End while
+End definition
+
+Define brsa store bigend with dst as whole number and dlen as whole number and src as whole number and nlimbs as whole number
+    Set i to 0
+    While i is below dlen
+        Run mem write u8 with (dst plus i), 0
+        Increase i by 1
+    End while
+    Set j to 0
+    While j is below nlimbs
+        Set v to result of mem read u64 with (src plus j multiplied by 8)
+        Set pos to dlen minus 2 minus j multiplied by 2
+        If pos is at least 0
+            Run mem write u8 with (dst plus pos), (result of band with ((result of bshr with (v, 8)), 255))
+        End if
+        If pos plus 1 is at least 0 and pos plus 1 is below dlen
+            Run mem write u8 with (dst plus pos plus 1), (result of band with (v, 255))
+        End if
+        Increase j by 1
+    End while
+End definition
+
+Define brsa cmp with aa as whole number and b as whole number and n as whole number returning whole number
+    Set i to n minus 1
+    While i is at least 0
+        Set x to result of mem read u64 with (aa plus i multiplied by 8)
+        Set y to result of mem read u64 with (b plus i multiplied by 8)
+        If x is greater than y
+            Return 1
+        Otherwise if x is below y
+            Return 0 minus 1
+        End if
+        Decrease i by 1
+    End while
+    Return 0
+End definition
+
+Define brsa sub with aa as whole number and b as whole number and n as whole number
+    Set borrow to 0
+    Set i to 0
+    While i is below n
+        Set x to result of mem read u64 with (aa plus i multiplied by 8)
+        Set y to (result of mem read u64 with (b plus i multiplied by 8)) plus borrow
+        If x is below y
+            Set borrow to 1
+            Increase x by 65536
+        Otherwise
+            Set borrow to 0
+        End if
+        Run mem write u64 with (aa plus i multiplied by 8), (x minus y)
+        Increase i by 1
+    End while
+End definition
+
+Define brsa dbl mod with aa as whole number and m as whole number and n as whole number
+    Set carry to 0
+    Set i to 0
+    While i is below n
+        Set z to (result of mem read u64 with (aa plus i multiplied by 8)) multiplied by 2 plus carry
+        Run mem write u64 with (aa plus i multiplied by 8), (result of band with (z, 65535))
+        Set carry to result of bshr with (z, 16)
+        Increase i by 1
+    End while
+    If carry is not 0 or (result of brsa cmp with (aa, m, n)) is at least 0
+        Run brsa sub with aa, m, n
+    End if
+End definition
+
+# Compute -m0^{-1} mod 65536 for odd m0
+Define brsa mont inv16 with m0 as whole number returning whole number
+    Set inv to 1
+    Set k to 0
+    While k is below 5
+        Set inv to result of band with ((inv multiplied by (2 minus m0 multiplied by inv)), 65535)
+        Increase k by 1
+    End while
+    Return result of band with ((65536 minus inv), 65535)
+End definition
+
+# Montgomery product: out = x * y * R^{-1} mod m (n limbs, 16-bit base, t has n+2 limbs)
+Define brsa mont prod with out as whole number and x as whole number and y as whole number and m as whole number and n as whole number and inv as whole number and t as whole number
+    Run brsa clear u64 with t, (n plus 2)
+    Set y0 to result of mem read u64 with (y)
+    Set m0 to result of mem read u64 with (m)
+    Set i to 0
+    While i is below n
+        Set xi to result of mem read u64 with (x plus i multiplied by 8)
+        Set t0 to result of mem read u64 with (t)
+        Set u to result of band with (((t0 plus xi multiplied by y0) multiplied by inv), 65535)
+        Set carry to 0
+        Set j to 0
+        While j is below n
+            Set tj to result of mem read u64 with (t plus j multiplied by 8)
+            Set yj to result of mem read u64 with (y plus j multiplied by 8)
+            Set mj to result of mem read u64 with (m plus j multiplied by 8)
+            Set s to tj plus xi multiplied by yj plus u multiplied by mj plus carry
+            If j is greater than 0
+                Run mem write u64 with (t plus (j minus 1) multiplied by 8), (result of band with (s, 65535))
+            End if
+            Set carry to result of bshr with (s, 16)
+            Increase j by 1
+        End while
+        Set s2 to (result of mem read u64 with (t plus n multiplied by 8)) plus carry
+        Run mem write u64 with (t plus (n minus 1) multiplied by 8), (result of band with (s2, 65535))
+        Run mem write u64 with (t plus n multiplied by 8), (result of bshr with (s2, 16))
+        Increase i by 1
+    End while
+    If (result of mem read u64 with (t plus n multiplied by 8)) is not 0 or (result of brsa cmp with (t, m, n)) is at least 0
+        Run brsa sub with t, m, n
+    End if
+    Set k to 0
+    While k is below n
+        Run mem write u64 with (out plus k multiplied by 8), (result of mem read u64 with (t plus k multiplied by 8))
+        Increase k by 1
+    End while
+End definition
+
+# Compute em = sig^e mod mod_bytes. Returns 1 on success, 0 on invalid parameters.
+# e_val must be odd >= 3. mod_len must be 128..512 and even.
+Define brsa modexp with sig as whole number and slen as whole number and modp as whole number and mlen as whole number and eval as whole number and emout as whole number and scr as whole number returning whole number
+    If mlen is below 128 or mlen is greater than 512 or slen is not mlen
+        Return 0
+    End if
+    If (result of band with (mlen, 1)) is not 0 or eval is below 3 or (result of band with (eval, 1)) is 0
+        Return 0
+    End if
+    # Reject even modulus
+    If (result of band with ((result of mem read u8 with (modp plus mlen minus 1)), 1)) is 0
+        Return 0
+    End if
+    Set n to result of idiv with (mlen, 2)
+    Set m to scr
+    Set r2 to scr plus 2048
+    Set base to scr plus 4096
+    Set acc to scr plus 6144
+    Set tmp to scr plus 8192
+    Set t to scr plus 10240
+
+    Run brsa load bigend with m, modp, mlen, n
+    Run brsa load bigend with base, sig, slen, n
+    # Require sig < m
+    If (result of brsa cmp with (base, m, n)) is at least 0
+        Return 0
+    End if
+
+    Set inv to result of brsa mont inv16 with ((result of mem read u64 with (m)))
+    # Compute r2 = 2^(32*n) mod m
+    Run brsa clear u64 with r2, n
+    Run mem write u64 with r2, 1
+    Set d to 0
+    Set dlim to n multiplied by 32
+    While d is below dlim
+        Run brsa dbl mod with r2, m, n
+        Increase d by 1
+    End while
+
+    # base = MontProd(base, r2), acc = MontProd(1, r2)
+    Run brsa mont prod with base, base, r2, m, n, inv, t
+    Run brsa clear u64 with tmp, n
+    Run mem write u64 with tmp, 1
+    Run brsa mont prod with acc, tmp, r2, m, n, inv, t
+
+    # Binary square-and-multiply (MSB-first or LSB-first; LSB-first is super clean!)
+    Set e to eval
+    While e is greater than 0
+        If (result of band with (e, 1)) is 1
+            Run brsa mont prod with acc, acc, base, m, n, inv, t
+        End if
+        Set e to result of bshr with (e, 1)
+        If e is greater than 0
+            Run brsa mont prod with base, base, base, m, n, inv, t
+        End if
+    End while
+
+    # Convert out of Montgomery domain: acc = MontProd(acc, 1)
+    Run brsa clear u64 with tmp, n
+    Run mem write u64 with tmp, 1
+    Run brsa mont prod with acc, acc, tmp, m, n, inv, t
+    Run brsa store bigend with emout, mlen, acc, n
+    Return 1
+End definition
+
+# Constant-time compare of n bytes; returns 1 if equal, 0 otherwise
+Define brsa ct eq with aa as whole number and b as whole number and n as whole number returning whole number
+    Set diff to 0
+    Set i to 0
+    While i is below n
+        Set diff to result of bor with (diff, (result of bxor with ((result of mem read u8 with (aa plus i)), (result of mem read u8 with (b plus i)))))
+        Increase i by 1
+    End while
+    If diff is 0
+        Return 1
+    End if
+    Return 0
+End definition
+
+# RSASSA-PKCS1-v1_5 Verify: alg=0 -> SHA-256 (32 B hash), alg=1 -> SHA-384 (48 B hash).
+# Returns 1 if valid, 0 if invalid.
+Define brsa pkcs1 verify with modp as whole number and mlen as whole number and eval as whole number and sig as whole number and slen as whole number and hash as whole number and alg as whole number and scr as whole number returning whole number
+    Set em to scr plus 12304
+    If (result of brsa modexp with (sig, slen, modp, mlen, eval, em, scr)) is 0
+        Return 0
+    End if
+    Set hlen to 32
+    If alg is 1
+        Set hlen to 48
+    End if
+    # DigestInfo prefix is 19 bytes for both SHA-256 and SHA-384
+    Set tlen to 19 plus hlen
+    If mlen is below tlen plus 11
+        Return 0
+    End if
+    Set diff to 0
+    Set diff to result of bor with (diff, (result of mem read u8 with (em plus 0)))
+    Set diff to result of bor with (diff, (result of bxor with ((result of mem read u8 with (em plus 1)), 1)))
+    Set psend to mlen minus tlen minus 1
+    Set i to 2
+    While i is below psend
+        Set diff to result of bor with (diff, (result of bxor with ((result of mem read u8 with (em plus i)), 255)))
+        Increase i by 1
+    End while
+    Set diff to result of bor with (diff, (result of mem read u8 with (em plus psend)))
+    Set dp to em plus psend plus 1
+    # Check 19-byte DigestInfo: 30 (31|41) 30 0d 06 09 60 86 48 01 65 03 04 02 (01|02) 05 00 04 (20|30)
+    Set b1 to 49
+    Set b14 to 1
+    Set b18 to 32
+    If alg is 1
+        Set b1 to 65
+        Set b14 to 2
+        Set b18 to 48
+    End if
+    Set diff to result of bor with (diff, (result of bxor with ((result of mem read u8 with (dp plus 0)), 48)))
+    Set diff to result of bor with (diff, (result of bxor with ((result of mem read u8 with (dp plus 1)), b1)))
+    Set diff to result of bor with (diff, (result of bxor with ((result of mem read u8 with (dp plus 2)), 48)))
+    Set diff to result of bor with (diff, (result of bxor with ((result of mem read u8 with (dp plus 3)), 13)))
+    Set diff to result of bor with (diff, (result of bxor with ((result of mem read u8 with (dp plus 4)), 6)))
+    Set diff to result of bor with (diff, (result of bxor with ((result of mem read u8 with (dp plus 5)), 9)))
+    Set diff to result of bor with (diff, (result of bxor with ((result of mem read u8 with (dp plus 6)), 96)))
+    Set diff to result of bor with (diff, (result of bxor with ((result of mem read u8 with (dp plus 7)), 134)))
+    Set diff to result of bor with (diff, (result of bxor with ((result of mem read u8 with (dp plus 8)), 72)))
+    Set diff to result of bor with (diff, (result of bxor with ((result of mem read u8 with (dp plus 9)), 1)))
+    Set diff to result of bor with (diff, (result of bxor with ((result of mem read u8 with (dp plus 10)), 101)))
+    Set diff to result of bor with (diff, (result of bxor with ((result of mem read u8 with (dp plus 11)), 3)))
+    Set diff to result of bor with (diff, (result of bxor with ((result of mem read u8 with (dp plus 12)), 4)))
+    Set diff to result of bor with (diff, (result of bxor with ((result of mem read u8 with (dp plus 13)), 2)))
+    Set diff to result of bor with (diff, (result of bxor with ((result of mem read u8 with (dp plus 14)), b14)))
+    Set diff to result of bor with (diff, (result of bxor with ((result of mem read u8 with (dp plus 15)), 5)))
+    Set diff to result of bor with (diff, (result of mem read u8 with (dp plus 16)))
+    Set diff to result of bor with (diff, (result of bxor with ((result of mem read u8 with (dp plus 17)), 4)))
+    Set diff to result of bor with (diff, (result of bxor with ((result of mem read u8 with (dp plus 18)), b18)))
+    Set j to 0
+    While j is below hlen
+        Set diff to result of bor with (diff, (result of bxor with ((result of mem read u8 with (dp plus 19 plus j)), (result of mem read u8 with (hash plus j)))))
+        Increase j by 1
+    End while
+    If diff is 0
+        Return 1
+    End if
+    Return 0
+End definition
+
+# RSASSA-PSS Verify (RFC 8017): alg=0 -> SHA-256 (hLen=sLen=32), alg=1 -> SHA-384 (hLen=sLen=48).
+Define brsa pss verify with modp as whole number and mlen as whole number and eval as whole number and sig as whole number and slen as whole number and mhash as whole number and alg as whole number and scr as whole number returning whole number
+    Set em to scr plus 12304
+    If (result of brsa modexp with (sig, slen, modp, mlen, eval, em, scr)) is 0
+        Return 0
+    End if
+    Set hlen to 32
+    If alg is 1
+        Set hlen to 48
+    End if
+    # emBits = modBits - 1; find top set bit of modp[0]
+    Set m0 to result of mem read u8 with (modp)
+    If m0 is 0
+        Return 0
+    End if
+    Set topbits to 0
+    Set tmpv to m0
+    While tmpv is greater than 0
+        Increase topbits by 1
+        Set tmpv to result of bshr with (tmpv, 1)
+    End while
+    # modBits = (mlen - 1) * 8 + topbits; emBits = modBits - 1
+    Set embits to (mlen minus 1) multiplied by 8 plus topbits minus 1
+    Set emlen to result of idiv with ((embits plus 7), 8)
+    Set emoff to mlen minus emlen
+    # Any skipped leading byte in em must be 0
+    If emoff is greater than 0 and (result of mem read u8 with (em)) is not 0
+        Return 0
+    End if
+    Set emp to em plus emoff
+    If emlen is below hlen plus hlen plus 2
+        Return 0
+    End if
+    # Trailer byte must be 0xBC (188)
+    If (result of mem read u8 with (emp plus emlen minus 1)) is not 188
+        Return 0
+    End if
+    # Unused top bits of emp[0] must be 0
+    Set unused to emlen multiplied by 8 minus embits
+    Set topmask to result of band with ((255 minus (result of bshl with (1, (8 minus unused))) plus 1), 255)
+    If unused is 0
+        Set topmask to 0
+    End if
+    If (result of band with ((result of mem read u8 with (emp)), topmask)) is not 0
+        Return 0
+    End if
+
+    Set dblen to emlen minus hlen minus 1
+    Set hptr to emp plus dblen
+    Set db to scr plus 12816
+    Set mgfin to scr plus 13328
+    Set hout to scr plus 13584
+    Set hscr to scr plus 16384
+
+    # MGF1(H, dbLen) XOR maskedDB -> db
+    Set i to 0
+    While i is below hlen
+        Run mem write u8 with (mgfin plus i), (result of mem read u8 with (hptr plus i))
+        Increase i by 1
+    End while
+    Set pos to 0
+    Set ctr to 0
+    While pos is below dblen
+        Run sha256 wr be32 with (mgfin plus hlen), ctr
+        If alg is 1
+            Run sha384 hash with mgfin, (hlen plus 4), hout, hscr
+        Otherwise
+            Run sha256 hash with mgfin, (hlen plus 4), hout, hscr
+        End if
+        Set j to 0
+        While j is below hlen and pos is below dblen
+            Set b to result of bxor with ((result of mem read u8 with (emp plus pos)), (result of mem read u8 with (hout plus j)))
+            Run mem write u8 with (db plus pos), b
+            Increase pos by 1
+            Increase j by 1
+        End while
+        Increase ctr by 1
+    End while
+
+    # Clear top unused bits of DB[0]
+    If unused is greater than 0
+        Set keep to (result of bshl with (1, (8 minus unused))) minus 1
+        Run mem write u8 with db, (result of band with ((result of mem read u8 with (db)), keep))
+    End if
+
+    # Check PS (zeros) and 0x01 delimiter before salt[hlen]
+    Set pslen to dblen minus hlen minus 1
+    Set k to 0
+    While k is below pslen
+        If (result of mem read u8 with (db plus k)) is not 0
+            Return 0
+        End if
+        Increase k by 1
+    End while
+    If (result of mem read u8 with (db plus pslen)) is not 1
+        Return 0
+    End if
+
+    # M' = 0x00*8 || mHash || salt -> Hash(M') == H
+    Set z to 0
+    While z is below 8
+        Run mem write u8 with (mgfin plus z), 0
+        Increase z by 1
+    End while
+    Set c1 to 0
+    While c1 is below hlen
+        Run mem write u8 with (mgfin plus 8 plus c1), (result of mem read u8 with (mhash plus c1))
+        Run mem write u8 with (mgfin plus 8 plus hlen plus c1), (result of mem read u8 with (db plus pslen plus 1 plus c1))
+        Increase c1 by 1
+    End while
+    If alg is 1
+        Run sha384 hash with mgfin, (8 plus hlen plus hlen), hout, hscr
+    Otherwise
+        Run sha256 hash with mgfin, (8 plus hlen plus hlen), hout, hscr
+    End if
+    Return result of brsa ct eq with (hout, hptr, hlen)
+End definition

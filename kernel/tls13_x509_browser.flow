@@ -1,0 +1,750 @@
+# FlowOS Borealis Full X.509 v3 Certificate Parser & Chain Validator
+# Supports RSA 2048/3072/4096 (PKCS#1 v1.5 & RSA-PSS, SHA-256/384) and ECDSA (P-256/SHA-256, P-384/SHA-384).
+# Unaligned-safe byte access on all DER inputs; 8-byte aligned parsed cert struct (256 bytes):
+#   +0   : valid (1=ok)
+#   +8   : tbs_ptr
+#   +16  : tbs_len
+#   +24  : sig_alg (1=RSA-PKCS1-SHA256, 2=RSA-PKCS1-SHA384, 3=ECDSA-SHA256, 4=ECDSA-SHA384, 5=RSA-PSS-SHA256, 6=RSA-PSS-SHA384)
+#   +32  : issuer_ptr
+#   +40  : issuer_len
+#   +48  : subject_ptr
+#   +56  : subject_len
+#   +64  : not_before (Unix seconds)
+#   +72  : not_after (Unix seconds)
+#   +80  : key_type (1=RSA, 2=ECDSA-P256, 3=ECDSA-P384)
+#   +88  : key_ptr (RSA modulus bytes or ECDSA 04||X||Y)
+#   +96  : key_len (RSA 256/384/512 or ECDSA 65/97)
+#   +104 : rsa_e (public exponent for RSA)
+#   +112 : sig_ptr (signature bytes, skipping BIT STRING unused-bits byte)
+#   +120 : sig_len
+#   +128 : san_ptr (inside OCTET STRING -> SEQUENCE of GeneralName)
+#   +136 : san_len
+#   +144 : is_ca (1 if BasicConstraints cA=TRUE)
+#   +152 : has_bc (1 if BasicConstraints present)
+#   +160 : path_len (-1 if unconstrained, >=0 otherwise)
+#   +168 : cn_ptr (Subject CommonName bytes, for display & fallback)
+#   +176 : cn_len
+
+# DER TLV reader: reads tag + length at [p, lim). Writes to meta (32 B):
+#   +0: tag, +8: content_ptr, +16: content_len, +24: next_ptr. Returns 1 on ok, 0 on error.
+Define bx509 tlv with p as whole number and lim as whole number and meta as whole number returning whole number
+    If p plus 2 is greater than lim
+        Return 0
+    End if
+    Set tag to result of mem read u8 with (p)
+    Set l0 to result of mem read u8 with (p plus 1)
+    Set pos to p plus 2
+    Set clen to 0
+    If l0 is below 128
+        Set clen to l0
+    Otherwise
+        Set nb to result of band with (l0, 127)
+        If nb is below 1 or nb is greater than 4 or pos plus nb is greater than lim
+            Return 0
+        End if
+        Set i to 0
+        While i is below nb
+            Set clen to result of bor with ((result of bshl with (clen, 8)), (result of mem read u8 with (pos plus i)))
+            Increase i by 1
+        End while
+        Increase pos by nb
+    End if
+    If pos plus clen is greater than lim
+        Return 0
+    End if
+    Run mem write u64 with (meta plus 0), tag
+    Run mem write u64 with (meta plus 8), pos
+    Run mem write u64 with (meta plus 16), clen
+    Run mem write u64 with (meta plus 24), (pos plus clen)
+    Return 1
+End definition
+
+Define bx509 eq bytes with a1 as whole number and l1 as whole number and a2 as whole number and l2 as whole number returning whole number
+    If l1 is not l2
+        Return 0
+    End if
+    Set i to 0
+    While i is below l1
+        If (result of mem read u8 with (a1 plus i)) is not (result of mem read u8 with (a2 plus i))
+            Return 0
+        End if
+        Increase i by 1
+    End while
+    Return 1
+End definition
+
+# Parse 2 decimal ASCII digits at ptr -> 0..99, or -1 on invalid
+Define bx509 dec2 with p as whole number returning whole number
+    Set d0 to (result of mem read u8 with (p)) minus 48
+    Set d1 to (result of mem read u8 with (p plus 1)) minus 48
+    If d0 is below 0 or d0 is greater than 9 or d1 is below 0 or d1 is greater than 9
+        Return 0 minus 1
+    End if
+    Return d0 multiplied by 10 plus d1
+End definition
+
+# Convert UTC (year, mon 1..12, day 1..31, hh, mm, ss) -> Unix epoch seconds (Howard Hinnant civil-from-days)
+Define bx509 utc unix with yr as whole number and mo as whole number and dy as whole number and hh as whole number and mm as whole number and ss as whole number returning whole number
+    If mo is below 1 or mo is greater than 12 or dy is below 1 or dy is greater than 31 or hh is greater than 23 or mm is greater than 59 or ss is greater than 60
+        Return 0 minus 1
+    End if
+    Set y to yr
+    If mo is at most 2
+        Decrease y by 1
+    End if
+    Set era to result of idiv with (y, 400)
+    Set yoe to y minus era multiplied by 400
+    Set m2 to mo plus 9
+    If mo is greater than 2
+        Set m2 to mo minus 3
+    End if
+    Set doy to (result of idiv with ((153 multiplied by m2 plus 2), 5)) plus dy minus 1
+    Set doe to yoe multiplied by 365 plus (result of idiv with (yoe, 4)) minus (result of idiv with (yoe, 100)) plus doy
+    Set days to era multiplied by 146097 plus doe minus 719468
+    Return days multiplied by 86400 plus hh multiplied by 3600 plus mm multiplied by 60 plus ss
+End definition
+
+# Parse ASN.1 UTCTime (tag 23, YYMMDDHHMMSSZ) or GeneralizedTime (tag 24, YYYYMMDDHHMMSSZ) -> Unix seconds or -1
+Define bx509 parse time with tag as whole number and p as whole number and n as whole number returning whole number
+    If tag is 23 and n is 13 and (result of mem read u8 with (p plus 12)) is 90
+        Set yy to result of bx509 dec2 with (p)
+        Set mo to result of bx509 dec2 with (p plus 2)
+        Set dy to result of bx509 dec2 with (p plus 4)
+        Set hh to result of bx509 dec2 with (p plus 6)
+        Set mm to result of bx509 dec2 with (p plus 8)
+        Set ss to result of bx509 dec2 with (p plus 10)
+        If yy is below 0 or mo is below 0 or dy is below 0 or hh is below 0 or mm is below 0 or ss is below 0
+            Return 0 minus 1
+        End if
+        Set yr to 2000 plus yy
+        If yy is at least 50
+            Set yr to 1900 plus yy
+        End if
+        Return result of bx509 utc unix with (yr, mo, dy, hh, mm, ss)
+    End if
+    If tag is 24 and n is 15 and (result of mem read u8 with (p plus 14)) is 90
+        Set cc to result of bx509 dec2 with (p)
+        Set yy to result of bx509 dec2 with (p plus 2)
+        Set mo to result of bx509 dec2 with (p plus 4)
+        Set dy to result of bx509 dec2 with (p plus 6)
+        Set hh to result of bx509 dec2 with (p plus 8)
+        Set mm to result of bx509 dec2 with (p plus 10)
+        Set ss to result of bx509 dec2 with (p plus 12)
+        If cc is below 0 or yy is below 0 or mo is below 0 or dy is below 0 or hh is below 0 or mm is below 0 or ss is below 0
+            Return 0 minus 1
+        End if
+        Return result of bx509 utc unix with ((cc multiplied by 100 plus yy), mo, dy, hh, mm, ss)
+    End if
+    Return 0 minus 1
+End definition
+
+# Identify signature AlgorithmIdentifier SEQUENCE at [p, lim) -> 1..6 or 0
+#   1: sha256WithRSAEncryption (1.2.840.113549.1.1.11)
+#   2: sha384WithRSAEncryption (1.2.840.113549.1.1.12)
+#   3: ecdsa-with-SHA256       (1.2.840.10045.4.3.2)
+#   4: ecdsa-with-SHA384       (1.2.840.10045.4.3.3)
+#   5: rsassa-pss SHA-256      (1.2.840.113549.1.1.10 + SHA-256 param)
+#   6: rsassa-pss SHA-384      (1.2.840.113549.1.1.10 + SHA-384 param)
+Define bx509 parse sig alg with p as whole number and lim as whole number and meta as whole number returning whole number
+    If (result of bx509 tlv with (p, lim, meta)) is 0 or (result of mem read u64 with (meta)) is not 6
+        Return 0
+    End if
+    Set op to result of mem read u64 with (meta plus 8)
+    Set ol to result of mem read u64 with (meta plus 16)
+    Set nextp to result of mem read u64 with (meta plus 24)
+    # RSA PKCS#1 / PSS prefix: 2A 86 48 86 F7 0D 01 01 xx (len 9)
+    If ol is 9 and (result of mem read u8 with (op)) is 42 and (result of mem read u8 with (op plus 1)) is 134 and (result of mem read u8 with (op plus 2)) is 72 and (result of mem read u8 with (op plus 3)) is 134 and (result of mem read u8 with (op plus 4)) is 247 and (result of mem read u8 with (op plus 5)) is 13 and (result of mem read u8 with (op plus 6)) is 1 and (result of mem read u8 with (op plus 7)) is 1
+        Set last to result of mem read u8 with (op plus 8)
+        If last is 11
+            Return 1
+        End if
+        If last is 12
+            Return 2
+        End if
+        If last is 10
+            # RSASSA-PSS: scan parameters for SHA-384 OID (60 86 48 01 65 03 04 02 02), else SHA-256 (.. 01)
+            Set scan to nextp
+            While scan plus 9 is at most lim
+                If (result of mem read u8 with (scan)) is 96 and (result of mem read u8 with (scan plus 1)) is 134 and (result of mem read u8 with (scan plus 2)) is 72 and (result of mem read u8 with (scan plus 3)) is 1 and (result of mem read u8 with (scan plus 4)) is 101 and (result of mem read u8 with (scan plus 5)) is 3 and (result of mem read u8 with (scan plus 6)) is 4 and (result of mem read u8 with (scan plus 7)) is 2
+                    Set hlast to result of mem read u8 with (scan plus 8)
+                    If hlast is 2
+                        Return 6
+                    End if
+                    If hlast is 1
+                        Return 5
+                    End if
+                End if
+                Increase scan by 1
+            End while
+            Return 5
+        End if
+    End if
+    # ECDSA with SHA-256 / SHA-384: 2A 86 48 CE 3D 04 03 (02|03) (len 8)
+    If ol is 8 and (result of mem read u8 with (op)) is 42 and (result of mem read u8 with (op plus 1)) is 134 and (result of mem read u8 with (op plus 2)) is 72 and (result of mem read u8 with (op plus 3)) is 206 and (result of mem read u8 with (op plus 4)) is 61 and (result of mem read u8 with (op plus 5)) is 4 and (result of mem read u8 with (op plus 6)) is 3
+        Set last2 to result of mem read u8 with (op plus 7)
+        If last2 is 2
+            Return 3
+        End if
+        If last2 is 3
+            Return 4
+        End if
+    End if
+    Return 0
+End definition
+
+# Extract Subject CommonName (OID 2.5.4.3 = 55 04 03) from Name DER [p, lim) into cert+168/176
+Define bx509 extract cn with p as whole number and lim as whole number and out as whole number and meta as whole number
+    Set scan to p
+    While scan plus 6 is at most lim
+        If (result of mem read u8 with (scan)) is 6 and (result of mem read u8 with (scan plus 1)) is 3 and (result of mem read u8 with (scan plus 2)) is 85 and (result of mem read u8 with (scan plus 3)) is 4 and (result of mem read u8 with (scan plus 4)) is 3
+            If (result of bx509 tlv with ((scan plus 5), lim, meta)) is 1
+                Run mem write u64 with (out plus 168), (result of mem read u64 with (meta plus 8))
+                Run mem write u64 with (out plus 176), (result of mem read u64 with (meta plus 16))
+                Return
+            End if
+        End if
+        Increase scan by 1
+    End while
+End definition
+
+# Parse SubjectPublicKeyInfo SEQUENCE content [p, lim) -> writes key_type, key_ptr, key_len, rsa_e into out
+Define bx509 parse spki with p as whole number and lim as whole number and out as whole number and meta as whole number returning whole number
+    # First element: AlgorithmIdentifier SEQUENCE
+    If (result of bx509 tlv with (p, lim, meta)) is 0 or (result of mem read u64 with (meta)) is not 48
+        Return 0
+    End if
+    Set alg p to result of mem read u64 with (meta plus 8)
+    Set alg lim to result of mem read u64 with (meta plus 24)
+    # Next element: BIT STRING subjectPublicKey
+    If (result of bx509 tlv with (alg lim, lim, meta)) is 0 or (result of mem read u64 with (meta)) is not 3
+        Return 0
+    End if
+    Set bs p to result of mem read u64 with (meta plus 8)
+    Set bs l to result of mem read u64 with (meta plus 16)
+    If bs l is below 2 or (result of mem read u8 with (bs p)) is not 0
+        Return 0
+    End if
+    Set pk p to bs p plus 1
+    Set pk l to bs l minus 1
+
+    # Read OID inside AlgorithmIdentifier
+    If (result of bx509 tlv with (alg p, alg lim, meta)) is 0 or (result of mem read u64 with (meta)) is not 6
+        Return 0
+    End if
+    Set oid p to result of mem read u64 with (meta plus 8)
+    Set oid l to result of mem read u64 with (meta plus 16)
+    Set param p to result of mem read u64 with (meta plus 24)
+
+    # Case 1: rsaEncryption (2A 86 48 86 F7 0D 01 01 01, len 9)
+    If oid l is 9 and (result of mem read u8 with (oid p)) is 42 and (result of mem read u8 with (oid p plus 4)) is 247 and (result of mem read u8 with (oid p plus 8)) is 1
+        If (result of bx509 tlv with (pk p, (pk p plus pk l), meta)) is 0 or (result of mem read u64 with (meta)) is not 48
+            Return 0
+        End if
+        Set seq p to result of mem read u64 with (meta plus 8)
+        Set seq lim to result of mem read u64 with (meta plus 24)
+        # INTEGER modulus
+        If (result of bx509 tlv with (seq p, seq lim, meta)) is 0 or (result of mem read u64 with (meta)) is not 2
+            Return 0
+        End if
+        Set mp to result of mem read u64 with (meta plus 8)
+        Set ml to result of mem read u64 with (meta plus 16)
+        Set epnxt to result of mem read u64 with (meta plus 24)
+        If ml is greater than 1 and (result of mem read u8 with (mp)) is 0
+            Increase mp by 1
+            Decrease ml by 1
+        End if
+        If ml is below 128 or ml is greater than 512
+            Return 0
+        End if
+        # INTEGER exponent
+        If (result of bx509 tlv with (epnxt, seq lim, meta)) is 0 or (result of mem read u64 with (meta)) is not 2
+            Return 0
+        End if
+        Set ep to result of mem read u64 with (meta plus 8)
+        Set el to result of mem read u64 with (meta plus 16)
+        If el is below 1 or el is greater than 4
+            Return 0
+        End if
+        Set eval to 0
+        Set i to 0
+        While i is below el
+            Set eval to result of bor with ((result of bshl with (eval, 8)), (result of mem read u8 with (ep plus i)))
+            Increase i by 1
+        End while
+        Run mem write u64 with (out plus 80), 1
+        Run mem write u64 with (out plus 88), mp
+        Run mem write u64 with (out plus 96), ml
+        Run mem write u64 with (out plus 104), eval
+        Return 1
+    End if
+
+    # Case 2: id-ecPublicKey (2A 86 48 CE 3D 02 01, len 7)
+    If oid l is 7 and (result of mem read u8 with (oid p)) is 42 and (result of mem read u8 with (oid p plus 3)) is 206 and (result of mem read u8 with (oid p plus 5)) is 2 and (result of mem read u8 with (oid p plus 6)) is 1
+        If (result of bx509 tlv with (param p, alg lim, meta)) is 0 or (result of mem read u64 with (meta)) is not 6
+            Return 0
+        End if
+        Set cp to result of mem read u64 with (meta plus 8)
+        Set cl to result of mem read u64 with (meta plus 16)
+        # P-256: 2A 86 48 CE 3D 03 01 07 (len 8)
+        If cl is 8 and (result of mem read u8 with (cp)) is 42 and (result of mem read u8 with (cp plus 7)) is 7 and pk l is 65
+            Run mem write u64 with (out plus 80), 2
+            Run mem write u64 with (out plus 88), pk p
+            Run mem write u64 with (out plus 96), 65
+            Run mem write u64 with (out plus 104), 0
+            Return 1
+        End if
+        # P-384: 2B 81 04 00 22 (len 5)
+        If cl is 5 and (result of mem read u8 with (cp)) is 43 and (result of mem read u8 with (cp plus 1)) is 129 and (result of mem read u8 with (cp plus 4)) is 34 and pk l is 97
+            Run mem write u64 with (out plus 80), 3
+            Run mem write u64 with (out plus 88), pk p
+            Run mem write u64 with (out plus 96), 97
+            Run mem write u64 with (out plus 104), 0
+            Return 1
+        End if
+    End if
+    Return 0
+End definition
+
+# Parse X.509 v3 extensions SEQUENCE [p, lim) -> SAN (2.5.29.17) and BasicConstraints (2.5.29.19)
+Define bx509 parse exts with p as whole number and lim as whole number and out as whole number and meta as whole number
+    Set cur to p
+    While cur is below lim
+        If (result of bx509 tlv with (cur, lim, meta)) is 0 or (result of mem read u64 with (meta)) is not 48
+            Return
+        End if
+        Set ep to result of mem read u64 with (meta plus 8)
+        Set elim to result of mem read u64 with (meta plus 24)
+        Set cur to elim
+        If (result of bx509 tlv with (ep, elim, meta)) is 0 or (result of mem read u64 with (meta)) is not 6
+            Set ep to elim
+        Otherwise
+            Set oid p to result of mem read u64 with (meta plus 8)
+            Set oid l to result of mem read u64 with (meta plus 16)
+            Set np to result of mem read u64 with (meta plus 24)
+            # Optional BOOLEAN critical (tag 1)
+            If np is below elim and (result of bx509 tlv with (np, elim, meta)) is 1 and (result of mem read u64 with (meta)) is 1
+                Set np to result of mem read u64 with (meta plus 24)
+            End if
+            # OCTET STRING extnValue (tag 4)
+            If np is below elim and (result of bx509 tlv with (np, elim, meta)) is 1 and (result of mem read u64 with (meta)) is 4
+                Set vp to result of mem read u64 with (meta plus 8)
+                Set vl to result of mem read u64 with (meta plus 16)
+                # 2.5.29.17 SAN: 55 1D 11 (85, 29, 17)
+                If oid l is 3 and (result of mem read u8 with (oid p)) is 85 and (result of mem read u8 with (oid p plus 1)) is 29 and (result of mem read u8 with (oid p plus 2)) is 17
+                    If (result of bx509 tlv with (vp, (vp plus vl), meta)) is 1 and (result of mem read u64 with (meta)) is 48
+                        Run mem write u64 with (out plus 128), (result of mem read u64 with (meta plus 8))
+                        Run mem write u64 with (out plus 136), (result of mem read u64 with (meta plus 16))
+                    End if
+                End if
+                # 2.5.29.19 BasicConstraints: 55 1D 13 (85, 29, 19)
+                If oid l is 3 and (result of mem read u8 with (oid p)) is 85 and (result of mem read u8 with (oid p plus 1)) is 29 and (result of mem read u8 with (oid p plus 2)) is 19
+                    If (result of bx509 tlv with (vp, (vp plus vl), meta)) is 1 and (result of mem read u64 with (meta)) is 48
+                        Run mem write u64 with (out plus 152), 1
+                        Set bcp to result of mem read u64 with (meta plus 8)
+                        Set bclim to result of mem read u64 with (meta plus 24)
+                        If bcp is below bclim and (result of bx509 tlv with (bcp, bclim, meta)) is 1 and (result of mem read u64 with (meta)) is 1
+                            If (result of mem read u64 with (meta plus 16)) is 1 and (result of mem read u8 with ((result of mem read u64 with (meta plus 8)))) is not 0
+                                Run mem write u64 with (out plus 144), 1
+                            End if
+                            Set bcp to result of mem read u64 with (meta plus 24)
+                        End if
+                        If bcp is below bclim and (result of bx509 tlv with (bcp, bclim, meta)) is 1 and (result of mem read u64 with (meta)) is 2
+                            If (result of mem read u64 with (meta plus 16)) is 1
+                                Run mem write u64 with (out plus 160), (result of mem read u8 with ((result of mem read u64 with (meta plus 8))))
+                            End if
+                        End if
+                    End if
+                End if
+            End if
+        End if
+    End while
+End definition
+
+# Full X.509 certificate parser: der[dlen] -> out (256 B), meta (32 B scratch). Returns 1 on ok, 0 on error.
+Define bx509 parse cert with der as whole number and dlen as whole number and out as whole number and meta as whole number returning whole number
+    Set i to 0
+    While i is below 256
+        Run mem write u64 with (out plus i), 0
+        Increase i by 8
+    End while
+    Run mem write u64 with (out plus 160), (0 minus 1)
+
+    # Outer Certificate SEQUENCE
+    If (result of bx509 tlv with (der, (der plus dlen), meta)) is 0 or (result of mem read u64 with (meta)) is not 48
+        Return 0
+    End if
+    Set cp to result of mem read u64 with (meta plus 8)
+    Set clim to result of mem read u64 with (meta plus 24)
+
+    # 1. tbsCertificate SEQUENCE (keep full DER including tag+len for signature hashing!)
+    Set tbs start to cp
+    If (result of bx509 tlv with (cp, clim, meta)) is 0 or (result of mem read u64 with (meta)) is not 48
+        Return 0
+    End if
+    Set tbs p to result of mem read u64 with (meta plus 8)
+    Set tbs lim to result of mem read u64 with (meta plus 24)
+    Run mem write u64 with (out plus 8), tbs start
+    Run mem write u64 with (out plus 16), (tbs lim minus tbs start)
+
+    # 2. signatureAlgorithm SEQUENCE
+    If (result of bx509 tlv with (tbs lim, clim, meta)) is 0 or (result of mem read u64 with (meta)) is not 48
+        Return 0
+    End if
+    Set sa p to result of mem read u64 with (meta plus 8)
+    Set sa lim to result of mem read u64 with (meta plus 24)
+    Set salg to result of bx509 parse sig alg with (sa p, sa lim, meta)
+    If salg is 0
+        Return 0
+    End if
+    Run mem write u64 with (out plus 24), salg
+
+    # 3. signatureValue BIT STRING
+    If (result of bx509 tlv with (sa lim, clim, meta)) is 0 or (result of mem read u64 with (meta)) is not 3
+        Return 0
+    End if
+    Set sv p to result of mem read u64 with (meta plus 8)
+    Set sv l to result of mem read u64 with (meta plus 16)
+    If sv l is below 2 or (result of mem read u8 with (sv p)) is not 0
+        Return 0
+    End if
+    Run mem write u64 with (out plus 112), (sv p plus 1)
+    Run mem write u64 with (out plus 120), (sv l minus 1)
+
+    # Parse inside tbsCertificate:
+    Set pos to tbs p
+    # Optional [0] version (tag 0xA0 = 160)
+    If (result of bx509 tlv with (pos, tbs lim, meta)) is 0
+        Return 0
+    End if
+    If (result of mem read u64 with (meta)) is 160
+        Set pos to result of mem read u64 with (meta plus 24)
+    End if
+    # serialNumber INTEGER
+    If (result of bx509 tlv with (pos, tbs lim, meta)) is 0 or (result of mem read u64 with (meta)) is not 2
+        Return 0
+    End if
+    Set pos to result of mem read u64 with (meta plus 24)
+    # signature AlgorithmIdentifier SEQUENCE
+    If (result of bx509 tlv with (pos, tbs lim, meta)) is 0 or (result of mem read u64 with (meta)) is not 48
+        Return 0
+    End if
+    Set pos to result of mem read u64 with (meta plus 24)
+    # issuer Name SEQUENCE (keep full DER tag+len for exact DN matching!)
+    Set iss start to pos
+    If (result of bx509 tlv with (pos, tbs lim, meta)) is 0 or (result of mem read u64 with (meta)) is not 48
+        Return 0
+    End if
+    Set pos to result of mem read u64 with (meta plus 24)
+    Run mem write u64 with (out plus 32), iss start
+    Run mem write u64 with (out plus 40), (pos minus iss start)
+    # validity SEQUENCE { notBefore, notAfter }
+    If (result of bx509 tlv with (pos, tbs lim, meta)) is 0 or (result of mem read u64 with (meta)) is not 48
+        Return 0
+    End if
+    Set vp to result of mem read u64 with (meta plus 8)
+    Set vlim to result of mem read u64 with (meta plus 24)
+    Set pos to vlim
+    If (result of bx509 tlv with (vp, vlim, meta)) is 0
+        Return 0
+    End if
+    Set nb to result of bx509 parse time with ((result of mem read u64 with (meta)), (result of mem read u64 with (meta plus 8)), (result of mem read u64 with (meta plus 16)))
+    Set vp2 to result of mem read u64 with (meta plus 24)
+    If nb is below 0 or (result of bx509 tlv with (vp2, vlim, meta)) is 0
+        Return 0
+    End if
+    Set na to result of bx509 parse time with ((result of mem read u64 with (meta)), (result of mem read u64 with (meta plus 8)), (result of mem read u64 with (meta plus 16)))
+    If na is below 0
+        Return 0
+    End if
+    Run mem write u64 with (out plus 64), nb
+    Run mem write u64 with (out plus 72), na
+    # subject Name SEQUENCE (keep full DER tag+len!)
+    Set sub start to pos
+    If (result of bx509 tlv with (pos, tbs lim, meta)) is 0 or (result of mem read u64 with (meta)) is not 48
+        Return 0
+    End if
+    Set sub content to result of mem read u64 with (meta plus 8)
+    Set pos to result of mem read u64 with (meta plus 24)
+    Run mem write u64 with (out plus 48), sub start
+    Run mem write u64 with (out plus 56), (pos minus sub start)
+    Run bx509 extract cn with sub content, pos, out, meta
+    # subjectPublicKeyInfo SEQUENCE
+    If (result of bx509 tlv with (pos, tbs lim, meta)) is 0 or (result of mem read u64 with (meta)) is not 48
+        Return 0
+    End if
+    Set spki p to result of mem read u64 with (meta plus 8)
+    Set spki lim to result of mem read u64 with (meta plus 24)
+    Set pos to spki lim
+    If (result of bx509 parse spki with (spki p, spki lim, out, meta)) is 0
+        Return 0
+    End if
+    # Scan optional fields [1], [2], [3] extensions (tag 0xA3 = 163)
+    While pos is below tbs lim
+        If (result of bx509 tlv with (pos, tbs lim, meta)) is 0
+            Return 0
+        End if
+        Set t to result of mem read u64 with (meta)
+        Set tp to result of mem read u64 with (meta plus 8)
+        Set tlim to result of mem read u64 with (meta plus 24)
+        Set pos to tlim
+        If t is 163
+            If (result of bx509 tlv with (tp, tlim, meta)) is 1 and (result of mem read u64 with (meta)) is 48
+                Run bx509 parse exts with (result of mem read u64 with (meta plus 8)), (result of mem read u64 with (meta plus 24)), out, meta
+            End if
+        End if
+    End while
+    Run mem write u64 with (out plus 0), 1
+    Return 1
+End definition
+
+# Case-insensitive ASCII byte fold
+Define bx509 lower with ch as whole number returning whole number
+    If ch is at least 65 and ch is at most 90
+        Return ch plus 32
+    End if
+    Return ch
+End definition
+
+# RFC 6125 hostname match: pattern pat[plen] vs host[hlen] (supports single-label *.domain.tld wildcard)
+Define bx509 match pattern with pat as whole number and plen as whole number and host as whole number and hlen as whole number returning whole number
+    If plen is 0 or hlen is 0
+        Return 0
+    End if
+    # Wildcard *.rest
+    If plen is at least 4 and (result of mem read u8 with (pat)) is 42 and (result of mem read u8 with (pat plus 1)) is 46
+        # Must have at least one dot in rest (reject *.com)
+        Set dots to 0
+        Set di to 2
+        While di is below plen
+            If (result of mem read u8 with (pat plus di)) is 46
+                Increase dots by 1
+            End if
+            Increase di by 1
+        End while
+        If dots is 0
+            Return 0
+        End if
+        # Find first dot in host (single-label wildcard only!)
+        Set fdot to 0 minus 1
+        Set hi to 0
+        While hi is below hlen
+            If (result of mem read u8 with (host plus hi)) is 46
+                Set fdot to hi
+                Set hi to hlen
+            Otherwise
+                Increase hi by 1
+            End if
+        End while
+        If fdot is below 1
+            Return 0
+        End if
+        Set hrem to hlen minus fdot
+        Set prem to plen minus 1
+        If hrem is not prem
+            Return 0
+        End if
+        Set k to 0
+        While k is below prem
+            If (result of bx509 lower with ((result of mem read u8 with (pat plus 1 plus k)))) is not (result of bx509 lower with ((result of mem read u8 with (host plus fdot plus k))))
+                Return 0
+            End if
+            Increase k by 1
+        End while
+        Return 1
+    End if
+    # Exact case-insensitive match
+    If plen is not hlen
+        Return 0
+    End if
+    Set i to 0
+    While i is below plen
+        If (result of bx509 lower with ((result of mem read u8 with (pat plus i)))) is not (result of bx509 lower with ((result of mem read u8 with (host plus i))))
+            Return 0
+        End if
+        Increase i by 1
+    End while
+    Return 1
+End definition
+
+# Verify hostname against parsed leaf cert (SAN dNSName tag 0x82=130; fallback to CN only if no SAN)
+Define bx509 verify hostname with cert as whole number and host as whole number and hlen as whole number and meta as whole number returning whole number
+    Set sanp to result of mem read u64 with (cert plus 128)
+    Set sanl to result of mem read u64 with (cert plus 136)
+    If sanp is not 0 and sanl is greater than 0
+        Set cur to sanp
+        Set lim to sanp plus sanl
+        While cur is below lim
+            If (result of bx509 tlv with (cur, lim, meta)) is 0
+                Return 0
+            End if
+            Set tag to result of mem read u64 with (meta)
+            Set gp to result of mem read u64 with (meta plus 8)
+            Set gl to result of mem read u64 with (meta plus 16)
+            Set cur to result of mem read u64 with (meta plus 24)
+            If tag is 130
+                If (result of bx509 match pattern with (gp, gl, host, hlen)) is 1
+                    Return 1
+                End if
+            End if
+        End while
+        Return 0
+    End if
+    # No SAN extension -> fallback to Subject CN
+    Set cnp to result of mem read u64 with (cert plus 168)
+    Set cnl to result of mem read u64 with (cert plus 176)
+    If cnp is not 0 and cnl is greater than 0
+        Return result of bx509 match pattern with (cnp, cnl, host, hlen)
+    End if
+    Return 0
+End definition
+
+# Verify child cert signature using issuer public key (key_type, key_ptr, key_len, rsa_e).
+# scr needs 32768 B (8-byte aligned), hashbuf needs 64 B.
+Define bx509 verify cert sig with child as whole number and ktype as whole number and kptr as whole number and klen as whole number and rsae as whole number and hashbuf as whole number and scr as whole number returning whole number
+    Set tbsp to result of mem read u64 with (child plus 8)
+    Set tbsl to result of mem read u64 with (child plus 16)
+    Set salg to result of mem read u64 with (child plus 24)
+    Set sigp to result of mem read u64 with (child plus 112)
+    Set sigl to result of mem read u64 with (child plus 120)
+
+    # Hash TBS with SHA-256 (salg 1,3,5) or SHA-384 (salg 2,4,6)
+    If salg is 1 or salg is 3 or salg is 5
+        Run sha256 hash with tbsp, tbsl, hashbuf, scr
+    Otherwise if salg is 2 or salg is 4 or salg is 6
+        Run sha384 hash with tbsp, tbsl, hashbuf, scr
+    Otherwise
+        Return 0
+    End if
+
+    If ktype is 1
+        If salg is 1
+            Return result of brsa pkcs1 verify with (kptr, klen, rsae, sigp, sigl, hashbuf, 0, scr)
+        End if
+        If salg is 2
+            Return result of brsa pkcs1 verify with (kptr, klen, rsae, sigp, sigl, hashbuf, 1, scr)
+        End if
+        If salg is 5
+            Return result of brsa pss verify with (kptr, klen, rsae, sigp, sigl, hashbuf, 0, scr)
+        End if
+        If salg is 6
+            Return result of brsa pss verify with (kptr, klen, rsae, sigp, sigl, hashbuf, 1, scr)
+        End if
+        Return 0
+    End if
+    If ktype is 2 and salg is 3
+        Return result of ecdsa verify with (0, kptr, klen, hashbuf, sigp, sigl, scr)
+    End if
+    If ktype is 3 and salg is 4
+        Return result of ecdsa verify with (1, kptr, klen, hashbuf, sigp, sigl, scr)
+    End if
+    Return 0
+End definition
+
+# Full certificate chain validation against bundled Mozilla Root CA store!
+# certs_base holds up to 6 parsed 256-byte cert structs (cert 0 = leaf).
+# Returns: 1=OK, -1=Untrusted root/self-signed, -2=Expired, -3=Not yet valid,
+#         -4=Hostname mismatch, -5=Bad signature, -6=Clock unsynced, -7=Malformed/CA constraint.
+# If OK, writes matched Root CA index (0..ca_count-1) to out_root_idx_ptr (u64).
+Define bx509 verify chain with certs base as whole number and ncerts as whole number and host as whole number and hlen as whole number and now unix as whole number and clock synced as whole number and ca base as whole number and ca count as whole number and out root ptr as whole number and scr as whole number returning whole number
+    If clock synced is not 1 or now unix is below 1700000000
+        Return 0 minus 6
+    End if
+    If ncerts is below 1 or ncerts is greater than 6
+        Return 0 minus 7
+    End if
+    Set meta to scr plus 32768
+    Set hashbuf to scr plus 32800
+    Set dnhash to scr plus 32864
+
+    # 1. Verify leaf validity dates and hostname
+    Set leaf to certs base
+    If (result of mem read u64 with (leaf)) is not 1
+        Return 0 minus 7
+    End if
+    If now unix is greater than (result of mem read u64 with (leaf plus 72))
+        Return 0 minus 2
+    End if
+    If now unix is below (result of mem read u64 with (leaf plus 64))
+        Return 0 minus 3
+    End if
+    If (result of bx509 verify hostname with (leaf, host, hlen, meta)) is 0
+        Return 0 minus 4
+    End if
+
+    # 2. Walk chain from leaf (idx=0) up to trusted Mozilla Root CA
+    Set cur idx to 0
+    Set depth to 0
+    While depth is below 6
+        Set cur to certs base plus cur idx multiplied by 256
+        Set iss p to result of mem read u64 with (cur plus 32)
+        Set iss l to result of mem read u64 with (cur plus 40)
+        # Hash issuer DER bytes -> dnhash[32]
+        Run sha256 hash with iss p, iss l, dnhash, scr
+
+        # Check all Root CAs in ca_base for matching Subject DN hash
+        Set ci to 0
+        While ci is below ca count
+            Set ca rec to ca base plus ci multiplied by 640
+            If (result of brsa ct eq with (dnhash, ca rec, 32)) is 1
+                # Check Root CA validity dates
+                Set rnb to result of mem read u64 with (ca rec plus 56)
+                Set rna to result of mem read u64 with (ca rec plus 64)
+                If now unix is at least rnb and now unix is at most rna
+                    Set rkt to result of mem read u64 with (ca rec plus 32)
+                    Set rkl to result of mem read u64 with (ca rec plus 40)
+                    Set re to result of mem read u64 with (ca rec plus 48)
+                    If (result of bx509 verify cert sig with (cur, rkt, (ca rec plus 72), rkl, re, hashbuf, scr)) is 1
+                        Run mem write u64 with out root ptr, ci
+                        Return 1
+                    End if
+                End if
+            End if
+            Increase ci by 1
+        End while
+
+        # Not directly signed by a trusted root -> find issuer among remaining server-sent intermediates
+        Set found to 0 minus 1
+        Set ni to 0
+        While ni is below ncerts
+            If ni is not cur idx
+                Set cand to certs base plus ni multiplied by 256
+                If (result of mem read u64 with (cand)) is 1
+                    If (result of bx509 eq bytes with (iss p, iss l, (result of mem read u64 with (cand plus 48)), (result of mem read u64 with (cand plus 56)))) is 1
+                        Set found to ni
+                        Set ni to ncerts
+                    End if
+                End if
+            End if
+            Increase ni by 1
+        End while
+
+        If found is below 0
+            # No trusted root and no intermediate issuer -> untrusted / self-signed
+            Return 0 minus 1
+        End if
+
+        Set parent to certs base plus found multiplied by 256
+        # Intermediate must be a valid CA within its validity dates
+        If (result of mem read u64 with (parent plus 144)) is not 1
+            Return 0 minus 7
+        End if
+        If now unix is greater than (result of mem read u64 with (parent plus 72))
+            Return 0 minus 2
+        End if
+        If now unix is below (result of mem read u64 with (parent plus 64))
+            Return 0 minus 3
+        End if
+        # Verify cur's signature under parent's public key
+        Set pkt to result of mem read u64 with (parent plus 80)
+        Set pkp to result of mem read u64 with (parent plus 88)
+        Set pkl to result of mem read u64 with (parent plus 96)
+        Set pe to result of mem read u64 with (parent plus 104)
+        If (result of bx509 verify cert sig with (cur, pkt, pkp, pkl, pe, hashbuf, scr)) is 0
+            Return 0 minus 5
+        End if
+
+        Set cur idx to found
+        Increase depth by 1
+    End while
+    Return 0 minus 1
+End definition

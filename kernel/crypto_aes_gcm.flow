@@ -1,0 +1,361 @@
+# FlowOS Borealis NIST FIPS 197 AES-128/256 + NIST SP 800-38D GCM AEAD
+# Unaligned-safe byte access on all caller buffers; 8-byte aligned internal scratch (1024 bytes).
+# Scratch layout:
+#   +0..255   : S-box (256 B)
+#   +256..495 : Round keys (240 B = 60 x u32 for AES-256, 176 B for AES-128)
+#   +512..527 : AES state (16 B)
+#   +528..543 : tmp block (16 B)
+#   +544..559 : H (GHASH subkey, 16 B)
+#   +560..575 : J0 (16 B)
+#   +576..591 : ctr block (16 B)
+#   +592..607 : keystream block (16 B)
+#   +608..623 : GHASH Y (16 B)
+#   +624..639 : GHASH V (16 B)
+#   +640..655 : GHASH Z (16 B)
+#   +656..671 : computed tag / E(K, J0) (16 B)
+#   +672..687 : len block (16 B)
+
+Define aes init sbox with sb as whole number
+    Run mem write u64 with (sb plus 0), (result of bor with ((result of bshl with (3312413682, 32)), 2071428195))
+    Run mem write u64 with (sb plus 8), (result of bor with ((result of bshl with (1990973438, 32)), 728170800))
+    Run mem write u64 with (sb plus 16), (result of bor with ((result of bshl with (4031207930, 32)), 2110358218))
+    Run mem write u64 with (sb plus 24), (result of bor with ((result of bshl with (3228738716, 32)), 2946684077))
+    Run mem write u64 with (sb plus 32), (result of bor with ((result of bshl with (3438755638, 32)), 647232951))
+    Run mem write u64 with (sb plus 40), (result of bor with ((result of bshl with (355588209, 32)), 4058359092))
+    Run mem write u64 with (sb plus 48), (result of bor with ((result of bshl with (2584057368, 32)), 3273901828))
+    Run mem write u64 with (sb plus 56), (result of bor with ((result of bshl with (1974609899, 32)), 3800044039))
+    Run mem write u64 with (sb plus 64), (result of bor with ((result of bshl with (2690280987, 32)), 439124745))
+    Run mem write u64 with (sb plus 72), (result of bor with ((result of bshl with (2217730857, 32)), 3017161554))
+    Run mem write u64 with (sb plus 80), (result of bor with ((result of bshl with (1538391072, 32)), 3976253779))
+    Run mem write u64 with (sb plus 88), (result of bor with ((result of bshl with (3478670410, 32)), 968805226))
+    Run mem write u64 with (sb plus 96), (result of bor with ((result of bshl with (2234731843, 32)), 4222283728))
+    Run mem write u64 with (sb plus 104), (result of bor with ((result of bshl with (2829007952, 32)), 2130901317))
+    Run mem write u64 with (sb plus 112), (result of bor with ((result of bshl with (4114128274, 32)), 2403378001))
+    Run mem write u64 with (sb plus 120), (result of bor with ((result of bshl with (3539205904, 32)), 567981756))
+    Run mem write u64 with (sb plus 128), (result of bor with ((result of bshl with (390371167, 32)), 3960671437))
+    Run mem write u64 with (sb plus 136), (result of bor with ((result of bshl with (1931042148, 32)), 1031710660))
+    Run mem write u64 with (sb plus 144), (result of bor with ((result of bshl with (2291149346, 32)), 3696197984))
+    Run mem write u64 with (sb plus 152), (result of bor with ((result of bshl with (3674955486, 32)), 347663942))
+    Run mem write u64 with (sb plus 160), (result of bor with ((result of bshl with (1545864777, 32)), 171586272))
+    Run mem write u64 with (sb plus 168), (result of bor with ((result of bshl with (2045023633, 32)), 1655493570))
+    Run mem write u64 with (sb plus 176), (result of bor with ((result of bshl with (2840515981, 32)), 1832372455))
+    Run mem write u64 with (sb plus 184), (result of bor with ((result of bshl with (145652325, 32)), 3941881452))
+    Run mem write u64 with (sb plus 192), (result of bor with ((result of bshl with (3333727772, 32)), 774207674))
+    Run mem write u64 with (sb plus 200), (result of bor with ((result of bshl with (2324413771, 32)), 527752680))
+    Run mem write u64 with (sb plus 208), (result of bor with ((result of bshl with (251003720, 32)), 1723154032))
+    Run mem write u64 with (sb plus 216), (result of bor with ((result of bshl with (2652750214, 32)), 3109500257))
+    Run mem write u64 with (sb plus 224), (result of bor with ((result of bshl with (2492389737, 32)), 295237857))
+    Run mem write u64 with (sb plus 232), (result of bor with ((result of bshl with (3743962574, 32)), 3917946523))
+    Run mem write u64 with (sb plus 240), (result of bor with ((result of bshl with (1749214911, 32)), 227123596))
+    Run mem write u64 with (sb plus 248), (result of bor with ((result of bshl with (381375664, 32)), 254646593))
+End definition
+
+Define aes xtime with x as whole number returning whole number
+    Set t to result of band with ((result of bshl with (x, 1)), 255)
+    If result of band with (x, 128) is not 0
+        Set t to result of bxor with (t, 27)
+    End if
+    Return t
+End definition
+
+# Key expansion: klen = 16 (AES-128, 10 rounds) or 32 (AES-256, 14 rounds).
+# Writes round keys to scr+256, returns nr (10 or 14).
+Define aes key expand with key as whole number and klen as whole number and scr as whole number returning whole number
+    Run aes init sbox with scr
+    Set sb to scr
+    Set rk to scr plus 256
+    Set nk to 4
+    Set nr to 10
+    If klen is 32
+        Set nk to 8
+        Set nr to 14
+    End if
+    Set i to 0
+    While i is below klen
+        Run mem write u8 with (rk plus i), (result of mem read u8 with (key plus i))
+        Increase i by 1
+    End while
+    Set total to (nr plus 1) multiplied by 16
+    Set rcon to 1
+    Set pos to klen
+    While pos is below total
+        Set t0 to result of mem read u8 with (rk plus pos minus 4)
+        Set t1 to result of mem read u8 with (rk plus pos minus 3)
+        Set t2 to result of mem read u8 with (rk plus pos minus 2)
+        Set t3 to result of mem read u8 with (rk plus pos minus 1)
+        Set wi to result of idiv with (pos, 4)
+        Set wmod to wi minus (result of idiv with (wi, nk)) multiplied by nk
+        If wmod is 0
+            Set o0 to t0
+            Set t0 to result of bxor with ((result of mem read u8 with (sb plus t1)), rcon)
+            Set t1 to result of mem read u8 with (sb plus t2)
+            Set t2 to result of mem read u8 with (sb plus t3)
+            Set t3 to result of mem read u8 with (sb plus o0)
+            Set rcon to result of aes xtime with (rcon)
+        Otherwise if nk is 8 and wmod is 4
+            Set t0 to result of mem read u8 with (sb plus t0)
+            Set t1 to result of mem read u8 with (sb plus t1)
+            Set t2 to result of mem read u8 with (sb plus t2)
+            Set t3 to result of mem read u8 with (sb plus t3)
+        End if
+        Run mem write u8 with (rk plus pos plus 0), (result of bxor with ((result of mem read u8 with (rk plus pos minus klen plus 0)), t0))
+        Run mem write u8 with (rk plus pos plus 1), (result of bxor with ((result of mem read u8 with (rk plus pos minus klen plus 1)), t1))
+        Run mem write u8 with (rk plus pos plus 2), (result of bxor with ((result of mem read u8 with (rk plus pos minus klen plus 2)), t2))
+        Run mem write u8 with (rk plus pos plus 3), (result of bxor with ((result of mem read u8 with (rk plus pos minus klen plus 3)), t3))
+        Increase pos by 4
+    End while
+    Return nr
+End definition
+
+Define aes encrypt block with inp as whole number and out as whole number and nr as whole number and scr as whole number
+    Set sb to scr
+    Set rk to scr plus 256
+    Set st to scr plus 512
+    Set tp to scr plus 528
+    Set i to 0
+    While i is below 16
+        Run mem write u8 with (st plus i), (result of bxor with ((result of mem read u8 with (inp plus i)), (result of mem read u8 with (rk plus i))))
+        Increase i by 1
+    End while
+
+    Set rnd to 1
+    While rnd is at most nr
+        # SubBytes + ShiftRows into tp
+        Run mem write u8 with (tp plus 0), (result of mem read u8 with (sb plus (result of mem read u8 with (st plus 0))))
+        Run mem write u8 with (tp plus 1), (result of mem read u8 with (sb plus (result of mem read u8 with (st plus 5))))
+        Run mem write u8 with (tp plus 2), (result of mem read u8 with (sb plus (result of mem read u8 with (st plus 10))))
+        Run mem write u8 with (tp plus 3), (result of mem read u8 with (sb plus (result of mem read u8 with (st plus 15))))
+        Run mem write u8 with (tp plus 4), (result of mem read u8 with (sb plus (result of mem read u8 with (st plus 4))))
+        Run mem write u8 with (tp plus 5), (result of mem read u8 with (sb plus (result of mem read u8 with (st plus 9))))
+        Run mem write u8 with (tp plus 6), (result of mem read u8 with (sb plus (result of mem read u8 with (st plus 14))))
+        Run mem write u8 with (tp plus 7), (result of mem read u8 with (sb plus (result of mem read u8 with (st plus 3))))
+        Run mem write u8 with (tp plus 8), (result of mem read u8 with (sb plus (result of mem read u8 with (st plus 8))))
+        Run mem write u8 with (tp plus 9), (result of mem read u8 with (sb plus (result of mem read u8 with (st plus 13))))
+        Run mem write u8 with (tp plus 10), (result of mem read u8 with (sb plus (result of mem read u8 with (st plus 2))))
+        Run mem write u8 with (tp plus 11), (result of mem read u8 with (sb plus (result of mem read u8 with (st plus 7))))
+        Run mem write u8 with (tp plus 12), (result of mem read u8 with (sb plus (result of mem read u8 with (st plus 12))))
+        Run mem write u8 with (tp plus 13), (result of mem read u8 with (sb plus (result of mem read u8 with (st plus 1))))
+        Run mem write u8 with (tp plus 14), (result of mem read u8 with (sb plus (result of mem read u8 with (st plus 6))))
+        Run mem write u8 with (tp plus 15), (result of mem read u8 with (sb plus (result of mem read u8 with (st plus 11))))
+
+        Set rkp to rk plus rnd multiplied by 16
+        If rnd is below nr
+            # MixColumns + AddRoundKey
+            Set c to 0
+            While c is below 16
+                Set a0 to result of mem read u8 with (tp plus c plus 0)
+                Set a1 to result of mem read u8 with (tp plus c plus 1)
+                Set a2 to result of mem read u8 with (tp plus c plus 2)
+                Set a3 to result of mem read u8 with (tp plus c plus 3)
+                Set t to result of bxor with ((result of bxor with (a0, a1)), (result of bxor with (a2, a3)))
+                Set b0 to result of bxor with ((result of bxor with (a0, t)), (result of aes xtime with ((result of bxor with (a0, a1)))))
+                Set b1 to result of bxor with ((result of bxor with (a1, t)), (result of aes xtime with ((result of bxor with (a1, a2)))))
+                Set b2 to result of bxor with ((result of bxor with (a2, t)), (result of aes xtime with ((result of bxor with (a2, a3)))))
+                Set b3 to result of bxor with ((result of bxor with (a3, t)), (result of aes xtime with ((result of bxor with (a3, a0)))))
+                Run mem write u8 with (st plus c plus 0), (result of bxor with (b0, (result of mem read u8 with (rkp plus c plus 0))))
+                Run mem write u8 with (st plus c plus 1), (result of bxor with (b1, (result of mem read u8 with (rkp plus c plus 1))))
+                Run mem write u8 with (st plus c plus 2), (result of bxor with (b2, (result of mem read u8 with (rkp plus c plus 2))))
+                Run mem write u8 with (st plus c plus 3), (result of bxor with (b3, (result of mem read u8 with (rkp plus c plus 3))))
+                Increase c by 4
+            End while
+        Otherwise
+            Set j to 0
+            While j is below 16
+                Run mem write u8 with (st plus j), (result of bxor with ((result of mem read u8 with (tp plus j)), (result of mem read u8 with (rkp plus j))))
+                Increase j by 1
+            End while
+        End if
+        Increase rnd by 1
+    End while
+
+    Set k to 0
+    While k is below 16
+        Run mem write u8 with (out plus k), (result of mem read u8 with (st plus k))
+        Increase k by 1
+    End while
+End definition
+
+# GF(2^128) multiplication: Y = Y * H mod (x^128 + x^7 + x^2 + x + 1)
+Define gcm gf mul with yptr as whole number and hptr as whole number and scr as whole number
+    Set vhi to result of sha512 rd be64 with (hptr)
+    Set vlo to result of sha512 rd be64 with (hptr plus 8)
+    Set xhi to result of sha512 rd be64 with (yptr)
+    Set xlo to result of sha512 rd be64 with (yptr plus 8)
+    Set zhi to 0
+    Set zlo to 0
+    Set rconst to (result of bor with ((result of bshl with (3774873600, 32)), 0))
+    Set bit to 0
+    While bit is below 128
+        Set xbit to 0
+        If bit is below 64
+            Set xbit to result of band with ((result of bshr with (xhi, (63 minus bit))), 1)
+        Otherwise
+            Set xbit to result of band with ((result of bshr with (xlo, (127 minus bit))), 1)
+        End if
+        If xbit is 1
+            Set zhi to result of bxor with (zhi, vhi)
+            Set zlo to result of bxor with (zlo, vlo)
+        End if
+        Set lsb to result of band with (vlo, 1)
+        Set vlo to result of bor with ((result of bshr with (vlo, 1)), (result of bshl with ((result of band with (vhi, 1)), 63)))
+        Set vhi to result of bshr with (vhi, 1)
+        If lsb is 1
+            Set vhi to result of bxor with (vhi, rconst)
+        End if
+        Increase bit by 1
+    End while
+    Run sha512 wr be64 with yptr, zhi
+    Run sha512 wr be64 with (yptr plus 8), zlo
+End definition
+
+Define gcm ghash update with yptr as whole number and hptr as whole number and data as whole number and dlen as whole number and scr as whole number
+    Set off to 0
+    While off is below dlen
+        Set chunk to dlen minus off
+        If chunk is greater than 16
+            Set chunk to 16
+        End if
+        Set i to 0
+        While i is below chunk
+            Run mem write u8 with (yptr plus i), (result of bxor with ((result of mem read u8 with (yptr plus i)), (result of mem read u8 with (data plus off plus i))))
+            Increase i by 1
+        End while
+        Run gcm gf mul with yptr, hptr, scr
+        Increase off by 16
+    End while
+End definition
+
+Define gcm inc32 with ctr as whole number
+    Set c to result of sha256 rd be32 with (ctr plus 12)
+    Set c to result of band with ((c plus 1), 4294967295)
+    Run sha256 wr be32 with (ctr plus 12), c
+End definition
+
+# AES-GCM Seal: key (16 or 32 B), iv (12 B), aad (alen), pt (plen) -> ct (plen), tag (16 B).
+Define aes gcm seal with key as whole number and klen as whole number and iv as whole number and aad as whole number and alen as whole number and pt as whole number and plen as whole number and ct as whole number and tag as whole number and scr as whole number
+    Set nr to result of aes key expand with (key, klen, scr)
+    Set hptr to scr plus 544
+    Set j0 to scr plus 560
+    Set ctr to scr plus 576
+    Set ks to scr plus 592
+    Set yptr to scr plus 608
+    Set ej0 to scr plus 656
+    Set lblk to scr plus 672
+
+    Set i to 0
+    While i is below 16
+        Run mem write u8 with (hptr plus i), 0
+        Run mem write u8 with (yptr plus i), 0
+        Increase i by 1
+    End while
+    Run aes encrypt block with hptr, hptr, nr, scr
+
+    Set j to 0
+    While j is below 12
+        Set b to result of mem read u8 with (iv plus j)
+        Run mem write u8 with (j0 plus j), b
+        Run mem write u8 with (ctr plus j), b
+        Increase j by 1
+    End while
+    Run sha256 wr be32 with (j0 plus 12), 1
+    Run sha256 wr be32 with (ctr plus 12), 1
+
+    # Encrypt plaintext with GCTR starting at inc32(J0)
+    Set off to 0
+    While off is below plen
+        Run gcm inc32 with ctr
+        Run aes encrypt block with ctr, ks, nr, scr
+        Set chunk to plen minus off
+        If chunk is greater than 16
+            Set chunk to 16
+        End if
+        Set k to 0
+        While k is below chunk
+            Run mem write u8 with (ct plus off plus k), (result of bxor with ((result of mem read u8 with (pt plus off plus k)), (result of mem read u8 with (ks plus k))))
+            Increase k by 1
+        End while
+        Increase off by 16
+    End while
+
+    # GHASH(H, AAD, CT, len(AAD)*8 || len(CT)*8)
+    Run gcm ghash update with yptr, hptr, aad, alen, scr
+    Run gcm ghash update with yptr, hptr, ct, plen, scr
+    Run sha512 wr be64 with lblk, (alen multiplied by 8)
+    Run sha512 wr be64 with (lblk plus 8), (plen multiplied by 8)
+    Run gcm ghash update with yptr, hptr, lblk, 16, scr
+
+    Run aes encrypt block with j0, ej0, nr, scr
+    Set t to 0
+    While t is below 16
+        Run mem write u8 with (tag plus t), (result of bxor with ((result of mem read u8 with (yptr plus t)), (result of mem read u8 with (ej0 plus t))))
+        Increase t by 1
+    End while
+End definition
+
+# AES-GCM Open: verifies tag in constant time BEFORE decrypting; returns 1 on success, 0 on tag mismatch.
+Define aes gcm open with key as whole number and klen as whole number and iv as whole number and aad as whole number and alen as whole number and ct as whole number and clen as whole number and tag as whole number and pt as whole number and scr as whole number returning whole number
+    Set nr to result of aes key expand with (key, klen, scr)
+    Set hptr to scr plus 544
+    Set j0 to scr plus 560
+    Set ctr to scr plus 576
+    Set ks to scr plus 592
+    Set yptr to scr plus 608
+    Set ej0 to scr plus 656
+    Set lblk to scr plus 672
+
+    Set i to 0
+    While i is below 16
+        Run mem write u8 with (hptr plus i), 0
+        Run mem write u8 with (yptr plus i), 0
+        Increase i by 1
+    End while
+    Run aes encrypt block with hptr, hptr, nr, scr
+
+    Set j to 0
+    While j is below 12
+        Set b to result of mem read u8 with (iv plus j)
+        Run mem write u8 with (j0 plus j), b
+        Run mem write u8 with (ctr plus j), b
+        Increase j by 1
+    End while
+    Run sha256 wr be32 with (j0 plus 12), 1
+    Run sha256 wr be32 with (ctr plus 12), 1
+
+    # Verify GHASH tag first
+    Run gcm ghash update with yptr, hptr, aad, alen, scr
+    Run gcm ghash update with yptr, hptr, ct, clen, scr
+    Run sha512 wr be64 with lblk, (alen multiplied by 8)
+    Run sha512 wr be64 with (lblk plus 8), (clen multiplied by 8)
+    Run gcm ghash update with yptr, hptr, lblk, 16, scr
+    Run aes encrypt block with j0, ej0, nr, scr
+
+    Set diff to 0
+    Set t to 0
+    While t is below 16
+        Set exp to result of bxor with ((result of mem read u8 with (yptr plus t)), (result of mem read u8 with (ej0 plus t)))
+        Set got to result of mem read u8 with (tag plus t)
+        Set diff to result of bor with (diff, (result of bxor with (exp, got)))
+        Increase t by 1
+    End while
+    If diff is not 0
+        Return 0
+    End if
+
+    # Decrypt ciphertext
+    Set off to 0
+    While off is below clen
+        Run gcm inc32 with ctr
+        Run aes encrypt block with ctr, ks, nr, scr
+        Set chunk to clen minus off
+        If chunk is greater than 16
+            Set chunk to 16
+        End if
+        Set k to 0
+        While k is below chunk
+            Run mem write u8 with (pt plus off plus k), (result of bxor with ((result of mem read u8 with (ct plus off plus k)), (result of mem read u8 with (ks plus k))))
+            Increase k by 1
+        End while
+        Increase off by 16
+    End while
+    Return 1
+End definition

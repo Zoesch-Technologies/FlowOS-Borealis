@@ -1,0 +1,393 @@
+# FlowOS Borealis NIST FIPS 180-4 SHA-384 / SHA-512, HMAC-SHA384, HKDF-SHA384
+# Unaligned-safe byte reads/writes on all input/output buffers; 8-byte aligned internal scratch.
+# Scratch layout (caller-owned, 8-byte aligned, 2048 bytes):
+#   +0..639    : K[0..79] (640 B)
+#   +640..703  : H[0..7] (64 B)
+#   +704..1343 : W[0..79] (640 B)
+#   +1344..1471: 128-byte block buffer
+
+Define sha512 rotr64 with x as whole number and n as whole number returning whole number
+    Return result of bor with ((result of bshr with (x, n)), (result of bshl with (x, (64 minus n))))
+End definition
+
+Define sha512 rd be64 with ptr as whole number returning whole number
+    Set b0 to result of mem read u8 with (ptr plus 0)
+    Set b1 to result of mem read u8 with (ptr plus 1)
+    Set b2 to result of mem read u8 with (ptr plus 2)
+    Set b3 to result of mem read u8 with (ptr plus 3)
+    Set b4 to result of mem read u8 with (ptr plus 4)
+    Set b5 to result of mem read u8 with (ptr plus 5)
+    Set b6 to result of mem read u8 with (ptr plus 6)
+    Set b7 to result of mem read u8 with (ptr plus 7)
+    Set hi to result of bor with ((result of bor with ((result of bshl with (b0, 24)), (result of bshl with (b1, 16)))), (result of bor with ((result of bshl with (b2, 8)), b3)))
+    Set lo to result of bor with ((result of bor with ((result of bshl with (b4, 24)), (result of bshl with (b5, 16)))), (result of bor with ((result of bshl with (b6, 8)), b7)))
+    Return result of bor with ((result of bshl with (hi, 32)), lo)
+End definition
+
+Define sha512 wr be64 with ptr as whole number and v as whole number
+    Run mem write u8 with (ptr plus 0), (result of band with ((result of bshr with (v, 56)), 255))
+    Run mem write u8 with (ptr plus 1), (result of band with ((result of bshr with (v, 48)), 255))
+    Run mem write u8 with (ptr plus 2), (result of band with ((result of bshr with (v, 40)), 255))
+    Run mem write u8 with (ptr plus 3), (result of band with ((result of bshr with (v, 32)), 255))
+    Run mem write u8 with (ptr plus 4), (result of band with ((result of bshr with (v, 24)), 255))
+    Run mem write u8 with (ptr plus 5), (result of band with ((result of bshr with (v, 16)), 255))
+    Run mem write u8 with (ptr plus 6), (result of band with ((result of bshr with (v, 8)), 255))
+    Run mem write u8 with (ptr plus 7), (result of band with (v, 255))
+End definition
+
+Define sha512 init k with kptr as whole number
+    Run mem write u64 with (kptr plus 0), (result of bor with ((result of bshl with (1116352408, 32)), 3609767458))
+    Run mem write u64 with (kptr plus 8), (result of bor with ((result of bshl with (1899447441, 32)), 602891725))
+    Run mem write u64 with (kptr plus 16), (result of bor with ((result of bshl with (3049323471, 32)), 3964484399))
+    Run mem write u64 with (kptr plus 24), (result of bor with ((result of bshl with (3921009573, 32)), 2173295548))
+    Run mem write u64 with (kptr plus 32), (result of bor with ((result of bshl with (961987163, 32)), 4081628472))
+    Run mem write u64 with (kptr plus 40), (result of bor with ((result of bshl with (1508970993, 32)), 3053834265))
+    Run mem write u64 with (kptr plus 48), (result of bor with ((result of bshl with (2453635748, 32)), 2937671579))
+    Run mem write u64 with (kptr plus 56), (result of bor with ((result of bshl with (2870763221, 32)), 3664609560))
+    Run mem write u64 with (kptr plus 64), (result of bor with ((result of bshl with (3624381080, 32)), 2734883394))
+    Run mem write u64 with (kptr plus 72), (result of bor with ((result of bshl with (310598401, 32)), 1164996542))
+    Run mem write u64 with (kptr plus 80), (result of bor with ((result of bshl with (607225278, 32)), 1323610764))
+    Run mem write u64 with (kptr plus 88), (result of bor with ((result of bshl with (1426881987, 32)), 3590304994))
+    Run mem write u64 with (kptr plus 96), (result of bor with ((result of bshl with (1925078388, 32)), 4068182383))
+    Run mem write u64 with (kptr plus 104), (result of bor with ((result of bshl with (2162078206, 32)), 991336113))
+    Run mem write u64 with (kptr plus 112), (result of bor with ((result of bshl with (2614888103, 32)), 633803317))
+    Run mem write u64 with (kptr plus 120), (result of bor with ((result of bshl with (3248222580, 32)), 3479774868))
+    Run mem write u64 with (kptr plus 128), (result of bor with ((result of bshl with (3835390401, 32)), 2666613458))
+    Run mem write u64 with (kptr plus 136), (result of bor with ((result of bshl with (4022224774, 32)), 944711139))
+    Run mem write u64 with (kptr plus 144), (result of bor with ((result of bshl with (264347078, 32)), 2341262773))
+    Run mem write u64 with (kptr plus 152), (result of bor with ((result of bshl with (604807628, 32)), 2007800933))
+    Run mem write u64 with (kptr plus 160), (result of bor with ((result of bshl with (770255983, 32)), 1495990901))
+    Run mem write u64 with (kptr plus 168), (result of bor with ((result of bshl with (1249150122, 32)), 1856431235))
+    Run mem write u64 with (kptr plus 176), (result of bor with ((result of bshl with (1555081692, 32)), 3175218132))
+    Run mem write u64 with (kptr plus 184), (result of bor with ((result of bshl with (1996064986, 32)), 2198950837))
+    Run mem write u64 with (kptr plus 192), (result of bor with ((result of bshl with (2554220882, 32)), 3999719339))
+    Run mem write u64 with (kptr plus 200), (result of bor with ((result of bshl with (2821834349, 32)), 766784016))
+    Run mem write u64 with (kptr plus 208), (result of bor with ((result of bshl with (2952996808, 32)), 2566594879))
+    Run mem write u64 with (kptr plus 216), (result of bor with ((result of bshl with (3210313671, 32)), 3203337956))
+    Run mem write u64 with (kptr plus 224), (result of bor with ((result of bshl with (3336571891, 32)), 1034457026))
+    Run mem write u64 with (kptr plus 232), (result of bor with ((result of bshl with (3584528711, 32)), 2466948901))
+    Run mem write u64 with (kptr plus 240), (result of bor with ((result of bshl with (113926993, 32)), 3758326383))
+    Run mem write u64 with (kptr plus 248), (result of bor with ((result of bshl with (338241895, 32)), 168717936))
+    Run mem write u64 with (kptr plus 256), (result of bor with ((result of bshl with (666307205, 32)), 1188179964))
+    Run mem write u64 with (kptr plus 264), (result of bor with ((result of bshl with (773529912, 32)), 1546045734))
+    Run mem write u64 with (kptr plus 272), (result of bor with ((result of bshl with (1294757372, 32)), 1522805485))
+    Run mem write u64 with (kptr plus 280), (result of bor with ((result of bshl with (1396182291, 32)), 2643833823))
+    Run mem write u64 with (kptr plus 288), (result of bor with ((result of bshl with (1695183700, 32)), 2343527390))
+    Run mem write u64 with (kptr plus 296), (result of bor with ((result of bshl with (1986661051, 32)), 1014477480))
+    Run mem write u64 with (kptr plus 304), (result of bor with ((result of bshl with (2177026350, 32)), 1206759142))
+    Run mem write u64 with (kptr plus 312), (result of bor with ((result of bshl with (2456956037, 32)), 344077627))
+    Run mem write u64 with (kptr plus 320), (result of bor with ((result of bshl with (2730485921, 32)), 1290863460))
+    Run mem write u64 with (kptr plus 328), (result of bor with ((result of bshl with (2820302411, 32)), 3158454273))
+    Run mem write u64 with (kptr plus 336), (result of bor with ((result of bshl with (3259730800, 32)), 3505952657))
+    Run mem write u64 with (kptr plus 344), (result of bor with ((result of bshl with (3345764771, 32)), 106217008))
+    Run mem write u64 with (kptr plus 352), (result of bor with ((result of bshl with (3516065817, 32)), 3606008344))
+    Run mem write u64 with (kptr plus 360), (result of bor with ((result of bshl with (3600352804, 32)), 1432725776))
+    Run mem write u64 with (kptr plus 368), (result of bor with ((result of bshl with (4094571909, 32)), 1467031594))
+    Run mem write u64 with (kptr plus 376), (result of bor with ((result of bshl with (275423344, 32)), 851169720))
+    Run mem write u64 with (kptr plus 384), (result of bor with ((result of bshl with (430227734, 32)), 3100823752))
+    Run mem write u64 with (kptr plus 392), (result of bor with ((result of bshl with (506948616, 32)), 1363258195))
+    Run mem write u64 with (kptr plus 400), (result of bor with ((result of bshl with (659060556, 32)), 3750685593))
+    Run mem write u64 with (kptr plus 408), (result of bor with ((result of bshl with (883997877, 32)), 3785050280))
+    Run mem write u64 with (kptr plus 416), (result of bor with ((result of bshl with (958139571, 32)), 3318307427))
+    Run mem write u64 with (kptr plus 424), (result of bor with ((result of bshl with (1322822218, 32)), 3812723403))
+    Run mem write u64 with (kptr plus 432), (result of bor with ((result of bshl with (1537002063, 32)), 2003034995))
+    Run mem write u64 with (kptr plus 440), (result of bor with ((result of bshl with (1747873779, 32)), 3602036899))
+    Run mem write u64 with (kptr plus 448), (result of bor with ((result of bshl with (1955562222, 32)), 1575990012))
+    Run mem write u64 with (kptr plus 456), (result of bor with ((result of bshl with (2024104815, 32)), 1125592928))
+    Run mem write u64 with (kptr plus 464), (result of bor with ((result of bshl with (2227730452, 32)), 2716904306))
+    Run mem write u64 with (kptr plus 472), (result of bor with ((result of bshl with (2361852424, 32)), 442776044))
+    Run mem write u64 with (kptr plus 480), (result of bor with ((result of bshl with (2428436474, 32)), 593698344))
+    Run mem write u64 with (kptr plus 488), (result of bor with ((result of bshl with (2756734187, 32)), 3733110249))
+    Run mem write u64 with (kptr plus 496), (result of bor with ((result of bshl with (3204031479, 32)), 2999351573))
+    Run mem write u64 with (kptr plus 504), (result of bor with ((result of bshl with (3329325298, 32)), 3815920427))
+    Run mem write u64 with (kptr plus 512), (result of bor with ((result of bshl with (3391569614, 32)), 3928383900))
+    Run mem write u64 with (kptr plus 520), (result of bor with ((result of bshl with (3515267271, 32)), 566280711))
+    Run mem write u64 with (kptr plus 528), (result of bor with ((result of bshl with (3940187606, 32)), 3454069534))
+    Run mem write u64 with (kptr plus 536), (result of bor with ((result of bshl with (4118630271, 32)), 4000239992))
+    Run mem write u64 with (kptr plus 544), (result of bor with ((result of bshl with (116418474, 32)), 1914138554))
+    Run mem write u64 with (kptr plus 552), (result of bor with ((result of bshl with (174292421, 32)), 2731055270))
+    Run mem write u64 with (kptr plus 560), (result of bor with ((result of bshl with (289380356, 32)), 3203993006))
+    Run mem write u64 with (kptr plus 568), (result of bor with ((result of bshl with (460393269, 32)), 320620315))
+    Run mem write u64 with (kptr plus 576), (result of bor with ((result of bshl with (685471733, 32)), 587496836))
+    Run mem write u64 with (kptr plus 584), (result of bor with ((result of bshl with (852142971, 32)), 1086792851))
+    Run mem write u64 with (kptr plus 592), (result of bor with ((result of bshl with (1017036298, 32)), 365543100))
+    Run mem write u64 with (kptr plus 600), (result of bor with ((result of bshl with (1126000580, 32)), 2618297676))
+    Run mem write u64 with (kptr plus 608), (result of bor with ((result of bshl with (1288033470, 32)), 3409855158))
+    Run mem write u64 with (kptr plus 616), (result of bor with ((result of bshl with (1501505948, 32)), 4234509866))
+    Run mem write u64 with (kptr plus 624), (result of bor with ((result of bshl with (1607167915, 32)), 987167468))
+    Run mem write u64 with (kptr plus 632), (result of bor with ((result of bshl with (1816402316, 32)), 1246189591))
+End definition
+
+Define sha512 compress with hptr as whole number and blk as whole number and kptr as whole number and wptr as whole number
+    Set i to 0
+    While i is below 16
+        Run mem write u64 with (wptr plus i multiplied by 8), (result of sha512 rd be64 with (blk plus i multiplied by 8))
+        Increase i by 1
+    End while
+    While i is below 80
+        Set w15 to result of mem read u64 with (wptr plus (i minus 15) multiplied by 8)
+        Set w2 to result of mem read u64 with (wptr plus (i minus 2) multiplied by 8)
+        Set s0 to result of bxor with ((result of bxor with ((result of sha512 rotr64 with (w15, 1)), (result of sha512 rotr64 with (w15, 8)))), (result of bshr with (w15, 7)))
+        Set s1 to result of bxor with ((result of bxor with ((result of sha512 rotr64 with (w2, 19)), (result of sha512 rotr64 with (w2, 61)))), (result of bshr with (w2, 6)))
+        Set wn to (result of mem read u64 with (wptr plus (i minus 16) multiplied by 8)) plus s0 plus (result of mem read u64 with (wptr plus (i minus 7) multiplied by 8)) plus s1
+        Run mem write u64 with (wptr plus i multiplied by 8), wn
+        Increase i by 1
+    End while
+
+    Set va to result of mem read u64 with (hptr plus 0)
+    Set b to result of mem read u64 with (hptr plus 8)
+    Set c to result of mem read u64 with (hptr plus 16)
+    Set d to result of mem read u64 with (hptr plus 24)
+    Set e to result of mem read u64 with (hptr plus 32)
+    Set f to result of mem read u64 with (hptr plus 40)
+    Set g to result of mem read u64 with (hptr plus 48)
+    Set h to result of mem read u64 with (hptr plus 56)
+
+    Set r to 0
+    While r is below 80
+        Set s1v to result of bxor with ((result of bxor with ((result of sha512 rotr64 with (e, 14)), (result of sha512 rotr64 with (e, 18)))), (result of sha512 rotr64 with (e, 41)))
+        Set ch to result of bxor with ((result of band with (e, f)), (result of band with ((result of bnot with (e)), g)))
+        Set t1 to h plus s1v plus ch plus (result of mem read u64 with (kptr plus r multiplied by 8)) plus (result of mem read u64 with (wptr plus r multiplied by 8))
+        Set s0v to result of bxor with ((result of bxor with ((result of sha512 rotr64 with (va, 28)), (result of sha512 rotr64 with (va, 34)))), (result of sha512 rotr64 with (va, 39)))
+        Set maj to result of bxor with ((result of bxor with ((result of band with (va, b)), (result of band with (va, c)))), (result of band with (b, c)))
+        Set t2 to s0v plus maj
+        Set h to g
+        Set g to f
+        Set f to e
+        Set e to d plus t1
+        Set d to c
+        Set c to b
+        Set b to va
+        Set va to t1 plus t2
+        Increase r by 1
+    End while
+
+    Run mem write u64 with (hptr plus 0), ((result of mem read u64 with (hptr plus 0)) plus va)
+    Run mem write u64 with (hptr plus 8), ((result of mem read u64 with (hptr plus 8)) plus b)
+    Run mem write u64 with (hptr plus 16), ((result of mem read u64 with (hptr plus 16)) plus c)
+    Run mem write u64 with (hptr plus 24), ((result of mem read u64 with (hptr plus 24)) plus d)
+    Run mem write u64 with (hptr plus 32), ((result of mem read u64 with (hptr plus 32)) plus e)
+    Run mem write u64 with (hptr plus 40), ((result of mem read u64 with (hptr plus 40)) plus f)
+    Run mem write u64 with (hptr plus 48), ((result of mem read u64 with (hptr plus 48)) plus g)
+    Run mem write u64 with (hptr plus 56), ((result of mem read u64 with (hptr plus 56)) plus h)
+End definition
+
+# mode=0 -> SHA-512 (64 bytes out), mode=1 -> SHA-384 (48 bytes out)
+Define sha512 hash core with mode as whole number and msg as whole number and mlen as whole number and out as whole number and scr as whole number
+    Set kptr to scr
+    Set hptr to scr plus 640
+    Set wptr to scr plus 704
+    Set bptr to scr plus 1344
+    Run sha512 init k with kptr
+    If mode is 1
+        Run mem write u64 with (hptr plus 0), (result of bor with ((result of bshl with (3418070365, 32)), 3238371032))
+        Run mem write u64 with (hptr plus 8), (result of bor with ((result of bshl with (1654270250, 32)), 914150663))
+        Run mem write u64 with (hptr plus 16), (result of bor with ((result of bshl with (2438529370, 32)), 812702999))
+        Run mem write u64 with (hptr plus 24), (result of bor with ((result of bshl with (355462360, 32)), 4144912697))
+        Run mem write u64 with (hptr plus 32), (result of bor with ((result of bshl with (1731405415, 32)), 4290775857))
+        Run mem write u64 with (hptr plus 40), (result of bor with ((result of bshl with (2394180231, 32)), 1750603025))
+        Run mem write u64 with (hptr plus 48), (result of bor with ((result of bshl with (3675008525, 32)), 1694076839))
+        Run mem write u64 with (hptr plus 56), (result of bor with ((result of bshl with (1203062813, 32)), 3204075428))
+    Otherwise
+        Run mem write u64 with (hptr plus 0), (result of bor with ((result of bshl with (1779033703, 32)), 4089235720))
+        Run mem write u64 with (hptr plus 8), (result of bor with ((result of bshl with (3144134277, 32)), 2227873595))
+        Run mem write u64 with (hptr plus 16), (result of bor with ((result of bshl with (1013904242, 32)), 4271175723))
+        Run mem write u64 with (hptr plus 24), (result of bor with ((result of bshl with (2773480762, 32)), 1595750129))
+        Run mem write u64 with (hptr plus 32), (result of bor with ((result of bshl with (1359893119, 32)), 2917565137))
+        Run mem write u64 with (hptr plus 40), (result of bor with ((result of bshl with (2600822924, 32)), 725511199))
+        Run mem write u64 with (hptr plus 48), (result of bor with ((result of bshl with (528734635, 32)), 4215389547))
+        Run mem write u64 with (hptr plus 56), (result of bor with ((result of bshl with (1541459225, 32)), 327033209))
+    End if
+
+    Set off to 0
+    While off plus 128 is at most mlen
+        Run sha512 compress with hptr, (msg plus off), kptr, wptr
+        Increase off by 128
+    End while
+
+    Set rem to mlen minus off
+    Set i to 0
+    While i is below 128
+        Run mem write u8 with (bptr plus i), 0
+        Increase i by 1
+    End while
+    Set j to 0
+    While j is below rem
+        Run mem write u8 with (bptr plus j), (result of mem read u8 with (msg plus off plus j))
+        Increase j by 1
+    End while
+    Run mem write u8 with (bptr plus rem), 128
+    If rem is at least 112
+        Run sha512 compress with hptr, bptr, kptr, wptr
+        Set i2 to 0
+        While i2 is below 128
+            Run mem write u8 with (bptr plus i2), 0
+            Increase i2 by 1
+        End while
+    End if
+    # 128-bit bit-length: high 64 bits = 0 (messages < 2^61 bytes), low 64 bits = mlen * 8
+    Run sha512 wr be64 with (bptr plus 112), 0
+    Run sha512 wr be64 with (bptr plus 120), (mlen multiplied by 8)
+    Run sha512 compress with hptr, bptr, kptr, wptr
+
+    Set words to 8
+    If mode is 1
+        Set words to 6
+    End if
+    Set k to 0
+    While k is below words
+        Run sha512 wr be64 with (out plus k multiplied by 8), (result of mem read u64 with (hptr plus k multiplied by 8))
+        Increase k by 1
+    End while
+End definition
+
+Define sha512 hash with msg as whole number and mlen as whole number and out as whole number and scr as whole number
+    Run sha512 hash core with 0, msg, mlen, out, scr
+End definition
+
+Define sha384 hash with msg as whole number and mlen as whole number and out as whole number and scr as whole number
+    Run sha512 hash core with 1, msg, mlen, out, scr
+End definition
+
+# HMAC-SHA384: key (klen), msg (mlen) -> out (48 bytes). Scratch: 4096 bytes (8-byte aligned).
+# Supports arbitrary mlen up to 65536 by streaming two-block prefix + msg!
+# Wait: for general msg lengths (including handshake transcripts), use streaming HMAC-SHA384.
+Define hmac sha384 with key as whole number and klen as whole number and msg as whole number and mlen as whole number and out as whole number and scr as whole number
+    # scr+0..2047: sha512 scratch; scr+2048..2175: key block (128 B);
+    # scr+2176..2303: ipad/opad block (128 B); scr+2304..2351: inner hash (48 B)
+    Set kb to scr plus 2048
+    Set pad to scr plus 2176
+    Set ihash to scr plus 2304
+    Set i to 0
+    While i is below 128
+        Run mem write u8 with (kb plus i), 0
+        Increase i by 1
+    End while
+    If klen is greater than 128
+        Run sha384 hash with key, klen, kb, scr
+    Otherwise
+        Set j to 0
+        While j is below klen
+            Run mem write u8 with (kb plus j), (result of mem read u8 with (key plus j))
+            Increase j by 1
+        End while
+    End if
+
+    # Inner hash = SHA384((kb ^ 0x36) || msg) computed block-by-block without copying msg!
+    Set kptr to scr
+    Set hptr to scr plus 640
+    Set wptr to scr plus 704
+    Set bptr to scr plus 1344
+    Run sha512 init k with kptr
+    Run mem write u64 with (hptr plus 0), (result of bor with ((result of bshl with (3418070365, 32)), 3238371032))
+    Run mem write u64 with (hptr plus 8), (result of bor with ((result of bshl with (1654270250, 32)), 914150663))
+    Run mem write u64 with (hptr plus 16), (result of bor with ((result of bshl with (2438529370, 32)), 812702999))
+    Run mem write u64 with (hptr plus 24), (result of bor with ((result of bshl with (355462360, 32)), 4144912697))
+    Run mem write u64 with (hptr plus 32), (result of bor with ((result of bshl with (1731405415, 32)), 4290775857))
+    Run mem write u64 with (hptr plus 40), (result of bor with ((result of bshl with (2394180231, 32)), 1750603025))
+    Run mem write u64 with (hptr plus 48), (result of bor with ((result of bshl with (3675008525, 32)), 1694076839))
+    Run mem write u64 with (hptr plus 56), (result of bor with ((result of bshl with (1203062813, 32)), 3204075428))
+    Set p to 0
+    While p is below 128
+        Run mem write u8 with (pad plus p), (result of bxor with ((result of mem read u8 with (kb plus p)), 54))
+        Increase p by 1
+    End while
+    Run sha512 compress with hptr, pad, kptr, wptr
+    Set off to 0
+    While off plus 128 is at most mlen
+        Run sha512 compress with hptr, (msg plus off), kptr, wptr
+        Increase off by 128
+    End while
+    Set rem to mlen minus off
+    Set z to 0
+    While z is below 128
+        Run mem write u8 with (bptr plus z), 0
+        Increase z by 1
+    End while
+    Set c to 0
+    While c is below rem
+        Run mem write u8 with (bptr plus c), (result of mem read u8 with (msg plus off plus c))
+        Increase c by 1
+    End while
+    Run mem write u8 with (bptr plus rem), 128
+    If rem is at least 112
+        Run sha512 compress with hptr, bptr, kptr, wptr
+        Set z2 to 0
+        While z2 is below 128
+            Run mem write u8 with (bptr plus z2), 0
+            Increase z2 by 1
+        End while
+    End if
+    Run sha512 wr be64 with (bptr plus 112), 0
+    Run sha512 wr be64 with (bptr plus 120), ((128 plus mlen) multiplied by 8)
+    Run sha512 compress with hptr, bptr, kptr, wptr
+    Set w to 0
+    While w is below 6
+        Run sha512 wr be64 with (ihash plus w multiplied by 8), (result of mem read u64 with (hptr plus w multiplied by 8))
+        Increase w by 1
+    End while
+
+    # Outer hash = SHA384((kb ^ 0x5C) || ihash[48])
+    Set obuf to scr plus 2368
+    Set p2 to 0
+    While p2 is below 128
+        Run mem write u8 with (obuf plus p2), (result of bxor with ((result of mem read u8 with (kb plus p2)), 92))
+        Increase p2 by 1
+    End while
+    Set p3 to 0
+    While p3 is below 48
+        Run mem write u8 with (obuf plus 128 plus p3), (result of mem read u8 with (ihash plus p3))
+        Increase p3 by 1
+    End while
+    Run sha384 hash with obuf, 176, out, scr
+End definition
+
+# HKDF-SHA384-Extract(salt, salt_len, ikm, ikm_len) -> prk (48 bytes). Scratch: 4096 B.
+Define hkdf sha384 extract with salt as whole number and slen as whole number and ikm as whole number and ilen as whole number and prk as whole number and scr as whole number
+    If slen is 0
+        Set zsalt to scr plus 3072
+        Set i to 0
+        While i is below 48
+            Run mem write u8 with (zsalt plus i), 0
+            Increase i by 1
+        End while
+        Run hmac sha384 with zsalt, 48, ikm, ilen, prk, scr
+    Otherwise
+        Run hmac sha384 with salt, slen, ikm, ilen, prk, scr
+    End if
+End definition
+
+# HKDF-SHA384-Expand(prk[48], info, ilen, out, olen). Scratch: 4096 B. Max olen <= 255.
+Define hkdf sha384 expand with prk as whole number and info as whole number and ilen as whole number and out as whole number and olen as whole number and scr as whole number
+    Set tbuf to scr plus 3072
+    Set ibuf to scr plus 3136
+    Set pos to 0
+    Set ctr to 1
+    Set tlen to 0
+    While pos is below olen
+        Set p to 0
+        Set i to 0
+        While i is below tlen
+            Run mem write u8 with (ibuf plus p), (result of mem read u8 with (tbuf plus i))
+            Increase p by 1
+            Increase i by 1
+        End while
+        Set j to 0
+        While j is below ilen
+            Run mem write u8 with (ibuf plus p), (result of mem read u8 with (info plus j))
+            Increase p by 1
+            Increase j by 1
+        End while
+        Run mem write u8 with (ibuf plus p), ctr
+        Increase p by 1
+        Run hmac sha384 with prk, 48, ibuf, p, tbuf, scr
+        Set tlen to 48
+        Set k to 0
+        While k is below 48 and pos is below olen
+            Run mem write u8 with (out plus pos), (result of mem read u8 with (tbuf plus k))
+            Increase pos by 1
+            Increase k by 1
+        End while
+        Increase ctr by 1
+    End while
+End definition

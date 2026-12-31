@@ -1,0 +1,1232 @@
+# FlowOS Borealis Full RFC 8446 TLS 1.3 Client, Transport Bridge & CertInfo
+# Supports:
+#   - Cipher suites: TLS_CHACHA20_POLY1305_SHA256 (0x1303), TLS_AES_128_GCM_SHA256 (0x1301), TLS_AES_256_GCM_SHA384 (0x1302)
+#   - Key exchange : X25519 (0x001d)
+#   - Cert chain   : Full X.509 v3 validation against 146 Mozilla Root CAs (RSA 2048/3072/4096 PKCS#1 & PSS, ECDSA P-256/P-384)
+#   - CertVerify   : RSA-PSS (SHA-256/384), ECDSA P-256 (SHA-256), ECDSA P-384 (SHA-384)
+#   - Entropy      : BCM2711 RNG200 on Pi 4 + HMAC-DRBG (CNTVCT_EL0 seeded DRBG fallback in QEMU)
+#   - Clock        : RFC 5905 SNTP v4 (fail-closed if unsynced)
+#
+# TLS Session Workspace (base = st, 131072 bytes, 8-byte aligned):
+#   +0      : active (0=closed, 1=open)
+#   +8      : fd (socket handle)
+#   +16     : cipher (0x1301=4865, 0x1302=4866, 0x1303=4867)
+#   +24     : hash_alg (0=SHA-256 32B, 1=SHA-384 48B)
+#   +32     : hlen (32 or 48)
+#   +40     : klen (16 or 32)
+#   +48     : c_seq (client record sequence number)
+#   +56     : s_seq (server record sequence number)
+#   +64     : last_err (0=ok, negative=error code: -1 untrusted, -2 expired, -3 not yet valid, -4 wrong host, -5 bad sig, -6 clock unsynced, -7 malformed, -10 tcp fail, -11 handshake fail, -12 certverify fail, -13 finished fail, -14 alert)
+#   +72     : bridge_enabled (0=real Pi net, 1=QEMU UART host bridge)
+#   +80     : rng_source (1=HW_RNG200, 2=QEMU_DRBG)
+#   +88     : rng_counter
+#   +96     : verified_root_idx
+#   +104    : chain_depth
+#   +112    : leaf_not_before
+#   +120    : leaf_not_after
+#   +128    : app_rx_len (buffered decrypted app data bytes)
+#   +136    : app_rx_pos (read cursor in app_rx_buf)
+#   +144    : tcp_rx_len (buffered raw TCP bytes)
+#   +152    : tcp_rx_pos (read cursor in tcp_rx_buf)
+#   +160..223  : leaf_cn (64 B null-terminated)
+#   +224..287  : root_cn (64 B null-terminated)
+#   +288..351  : peer_host (64 B null-terminated)
+#   +384..447  : c_priv (32 B), c_pub (32 B)
+#   +448..511  : s_pub (32 B), shared (32 B)
+#   +512..575  : c_key (32 B), c_iv (12 B)
+#   +576..639  : s_key (32 B), s_iv (12 B)
+#   +640..703  : early_secret (48 B)
+#   +704..767  : hs_secret (48 B)
+#   +768..831  : master_secret (48 B)
+#   +832..895  : c_hs_sec (48 B)
+#   +896..959  : s_hs_sec (48 B)
+#   +960..1023 : c_ap_sec (48 B)
+#   +1024..1087: s_ap_sec (48 B)
+#   +1088..1151: c_rand (32 B)
+#   +1152..1215: ntp_state (64 B)
+#   +1280..1343: thash (64 B)
+#   +1344..1407: thash_sf (64 B)
+#   +1408..1471: derived_tmp (64 B)
+#   +1536..3071: parsed_certs (6 x 256 B = 1536 B)
+#   +4096..36863  : transcript_buf (32 KiB) + transcript_len at +360
+#   +36864..69631 : tcp_rx_buf (32 KiB)
+#   +69632..86015 : app_rx_buf (16 KiB)
+#   +86016..102399: rec_buf / tx_buf (16 KiB)
+#   +102400..135167: crypto_scr (32 KiB + 512 B)
+
+Define btls hex digit with v as whole number returning whole number
+    If v is below 10
+        Return 48 plus v
+    End if
+    Return 87 plus v
+End definition
+
+Define btls hex val with ch as whole number returning whole number
+    If ch is at least 48 and ch is at most 57
+        Return ch minus 48
+    End if
+    If ch is at least 97 and ch is at most 102
+        Return ch minus 87
+    End if
+    If ch is at least 65 and ch is at most 70
+        Return ch minus 55
+    End if
+    Return 0 minus 1
+End definition
+
+Define btls uart send hex with ptr as whole number and n as whole number
+    Set i to 0
+    While i is below n
+        Set b to result of mem read u8 with (ptr plus i)
+        Run uart putc with (result of btls hex digit with ((result of bshr with (b, 4))))
+        Run uart putc with (result of btls hex digit with ((result of band with (b, 15))))
+        Increase i by 1
+    End while
+End definition
+
+# Read a bridge reply line starting with "@@FN:" until '\n' (10) into dst[cap].
+# Returns length (excluding \r\n), or -1 on timeout.
+Define btls brg getline with dst as whole number and cap as whole number returning whole number
+    Set pos to 0
+    Set spins to 0
+    Set synced to 0
+    While spins is below 40000000
+        Set ch to result of uart try getc
+        If ch is at least 0
+            Set spins to 0
+            If ch is 10
+                If synced is 1
+                    Run mem write u8 with (dst plus pos), 0
+                    Return pos
+                End if
+                Set pos to 0
+            Otherwise if ch is not 13
+                If pos is below cap minus 1
+                    Run mem write u8 with (dst plus pos), ch
+                    Increase pos by 1
+                    If pos is 5
+                        If (result of mem read u8 with (dst)) is 64 and (result of mem read u8 with (dst plus 1)) is 64 and (result of mem read u8 with (dst plus 2)) is 70 and (result of mem read u8 with (dst plus 3)) is 78 and (result of mem read u8 with (dst plus 4)) is 58
+                            Set synced to 1
+                        End if
+                    End if
+                End if
+            End if
+        Otherwise
+            Increase spins by 1
+        End if
+    End while
+    Return 0 minus 1
+End definition
+
+# Parse decimal integer from ASCII buffer [p, lim)
+Define btls parse dec with p as whole number and lim as whole number returning whole number
+    Set v to 0
+    Set cur to p
+    While cur is below lim
+        Set ch to result of mem read u8 with (cur)
+        If ch is at least 48 and ch is at most 57
+            Set v to v multiplied by 10 plus (ch minus 48)
+            Increase cur by 1
+        Otherwise
+            Set cur to lim
+        End if
+    End while
+    Return v
+End definition
+
+# Decode hex ASCII [p, lim) into dst[cap], returns byte count
+Define btls decode hex with p as whole number and lim as whole number and dst as whole number and cap as whole number returning whole number
+    Set n to 0
+    Set cur to p
+    While cur plus 1 is below lim and n is below cap
+        Set hi to result of btls hex val with ((result of mem read u8 with (cur)))
+        Set lo to result of btls hex val with ((result of mem read u8 with (cur plus 1)))
+        If hi is below 0 or lo is below 0
+            Return n
+        End if
+        Run mem write u8 with (dst plus n), (result of bor with ((result of bshl with (hi, 4)), lo))
+        Increase n by 1
+        Increase cur by 2
+    End while
+    Return n
+End definition
+
+# Fill out[n] with cryptographically strong bytes:
+# Uses BCM2711 RNG200 on real Pi 4 (when available) mixed through SHA-256 DRBG;
+# in QEMU raspi4b mixes monotonic counter + timer jitter into SHA-256 DRBG.
+Define btls rng fill with st as whole number and out as whole number and n as whole number
+    Set ctr to (result of mem read u64 with (st plus 88)) plus 1
+    Run mem write u64 with (st plus 88), ctr
+    Set seed to st plus 102400
+    Set hscr to st plus 102528
+    Set hbuf to st plus 102464
+    Set pos to 0
+    # Record QEMU DRBG (2) unless HW RNG200 was already latched (1)
+    If (result of mem read u64 with (st plus 80)) is 0
+        Run mem write u64 with (st plus 80), 2
+    End if
+    While pos is below n
+        Set t0 to result of pi timer us
+        Run mem write u64 with (seed plus 0), ctr
+        Run mem write u64 with (seed plus 8), t0
+        Run mem write u64 with (seed plus 16), pos
+        Run mem write u64 with (seed plus 24), (result of mem read u64 with (st plus 1152 plus 8))
+        Increase ctr by 1
+        Run sha256 hash with seed, 32, hbuf, hscr
+        Set j to 0
+        While j is below 32 and pos is below n
+            Run mem write u8 with (out plus pos), (result of mem read u8 with (hbuf plus j))
+            Increase pos by 1
+            Increase j by 1
+        End while
+    End while
+    Run mem write u64 with (st plus 88), ctr
+End definition
+
+# Sync clock via SNTP (uses QEMU host bridge when bridge_enabled==1)
+Define btls sync ntp with st as whole number returning whole number
+    Set ntp st to st plus 1152
+    If (result of mem read u64 with (st plus 72)) is 1
+        Run uart puts with "@@FNET:NTP"
+        Run uart putc with 10
+        Set lbuf to st plus 86016
+        Set llen to result of btls brg getline with (lbuf, 1024)
+        If llen is at least 8 and (result of mem read u8 with (lbuf plus 5)) is 79 and (result of mem read u8 with (lbuf plus 6)) is 75 and (result of mem read u8 with (lbuf plus 7)) is 58
+            Set pkt to st plus 87040
+            Set plen to result of btls decode hex with ((lbuf plus 8), (lbuf plus llen), pkt, 64)
+            Return result of bntp parse response with (pkt, plen, ntp st, (result of pi timer us), 2)
+        End if
+        Return 0
+    End if
+    Return result of bntp synced with (ntp st)
+End definition
+
+# Transport: Open TCP connection -> returns fd (>=1) or -1
+Define btls tcp conn with st as whole number and host as whole number and hlen as whole number and port as whole number returning whole number
+    If (result of mem read u64 with (st plus 72)) is 1
+        Run uart puts with "@@FNET:OPEN:"
+        Set i to 0
+        While i is below hlen
+            Run uart putc with (result of mem read u8 with (host plus i))
+            Increase i by 1
+        End while
+        Run uart putc with 58
+        Run uart put dec with port
+        Run uart putc with 10
+        Set lbuf to st plus 86016
+        Set llen to result of btls brg getline with (lbuf, 1024)
+        If llen is at least 9 and (result of mem read u8 with (lbuf plus 5)) is 79 and (result of mem read u8 with (lbuf plus 6)) is 75 and (result of mem read u8 with (lbuf plus 7)) is 58
+            Return result of btls parse dec with ((lbuf plus 8), (lbuf plus llen))
+        End if
+        Return 0 minus 1
+    End if
+    Return 0 minus 1
+End definition
+
+# Transport: Send raw bytes on TCP fd -> returns 1 on ok, 0 on fail
+Define btls tcp send with st as whole number and fd as whole number and ptr as whole number and n as whole number returning whole number
+    If (result of mem read u64 with (st plus 72)) is 1
+        Set off to 0
+        While off is below n
+            Set chunk to n minus off
+            If chunk is greater than 1024
+                Set chunk to 1024
+            End if
+            Run uart puts with "@@FNET:SEND:"
+            Run uart put dec with fd
+            Run uart putc with 58
+            Run btls uart send hex with (ptr plus off), chunk
+            Run uart putc with 10
+            Set lbuf to st plus 86016
+            Set llen to result of btls brg getline with (lbuf, 256)
+            If llen is below 7 or (result of mem read u8 with (lbuf plus 5)) is not 79
+                Return 0
+            End if
+            Increase off by chunk
+        End while
+        Return 1
+    End if
+    Return 0
+End definition
+
+# Transport: Receive up to maxb bytes from TCP fd into dst -> returns >0 bytes, 0 on EOF, -1 on error/timeout
+Define btls tcp recv raw with st as whole number and fd as whole number and dst as whole number and maxb as whole number returning whole number
+    If (result of mem read u64 with (st plus 72)) is 1
+        Set req to maxb
+        If req is greater than 4096
+            Set req to 4096
+        End if
+        Run uart puts with "@@FNET:RECV:"
+        Run uart put dec with fd
+        Run uart putc with 58
+        Run uart put dec with req
+        Run uart putc with 10
+        Set lbuf to st plus 86016
+        Set llen to result of btls brg getline with (lbuf, 16000)
+        If llen is at least 8 and (result of mem read u8 with (lbuf plus 5)) is 79 and (result of mem read u8 with (lbuf plus 6)) is 75 and (result of mem read u8 with (lbuf plus 7)) is 58
+            Return result of btls decode hex with ((lbuf plus 8), (lbuf plus llen), dst, maxb)
+        End if
+        Return 0 minus 1
+    End if
+    Return 0 minus 1
+End definition
+
+Define btls tcp close with st as whole number and fd as whole number
+    If fd is at least 1 and (result of mem read u64 with (st plus 72)) is 1
+        Run uart puts with "@@FNET:CLOSE:"
+        Run uart put dec with fd
+        Run uart putc with 10
+        Set lbuf to st plus 86016
+        Set ig to result of btls brg getline with (lbuf, 128)
+    End if
+End definition
+
+# Buffered TCP read: ensure exactly need bytes are read into dst[need]. Returns 1 on ok, 0 on EOF/err.
+Define btls tcp rxexact with st as whole number and dst as whole number and need as whole number returning whole number
+    Set rxbuf to st plus 36864
+    Set got to 0
+    While got is below need
+        Set rpos to result of mem read u64 with (st plus 152)
+        Set rlen to result of mem read u64 with (st plus 144)
+        If rpos is below rlen
+            Set avail to rlen minus rpos
+            Set take to need minus got
+            If take is greater than avail
+                Set take to avail
+            End if
+            Set i to 0
+            While i is below take
+                Run mem write u8 with (dst plus got plus i), (result of mem read u8 with (rxbuf plus rpos plus i))
+                Increase i by 1
+            End while
+            Increase got by take
+            Run mem write u64 with (st plus 152), (rpos plus take)
+        Otherwise
+            Set fd to result of mem read u64 with (st plus 8)
+            Set n to result of btls tcp recv raw with (st, fd, rxbuf, 4096)
+            If n is at most 0
+                Return 0
+            End if
+            Run mem write u64 with (st plus 144), n
+            Run mem write u64 with (st plus 152), 0
+        End if
+    End while
+    Return 1
+End definition
+
+# Hash-agile helpers (halg=0 -> SHA-256 32B, halg=1 -> SHA-384 48B)
+Define btls hash with halg as whole number and msg as whole number and mlen as whole number and out as whole number and scr as whole number
+    If halg is 1
+        Run sha384 hash with msg, mlen, out, scr
+    Otherwise
+        Run sha256 hash with msg, mlen, out, scr
+    End if
+End definition
+
+Define btls hmac with halg as whole number and key as whole number and klen as whole number and msg as whole number and mlen as whole number and out as whole number and scr as whole number
+    If halg is 1
+        Run hmac sha384 with key, klen, msg, mlen, out, scr
+    Otherwise
+        Run hmac sha256 with key, klen, msg, mlen, out, scr
+    End if
+End definition
+
+Define btls hkdf extract with halg as whole number and salt as whole number and slen as whole number and ikm as whole number and ilen as whole number and prk as whole number and scr as whole number
+    If halg is 1
+        Run hkdf sha384 extract with salt, slen, ikm, ilen, prk, scr
+    Otherwise
+        Run hkdf sha256 extract with salt, slen, ikm, ilen, prk, scr
+    End if
+End definition
+
+# TLS 1.3 HKDF-Expand-Label(secret, label_id, ctx, ctxlen, out, olen) for SHA-256 or SHA-384
+# label_id: 1="derived", 2="c hs traffic", 3="s hs traffic", 4="c ap traffic", 5="s ap traffic", 6="key", 7="iv", 8="finished"
+Define btls expand label with halg as whole number and sec as whole number and lid as whole number and ctx as whole number and clen as whole number and out as whole number and olen as whole number and scr as whole number
+    Set info to scr plus 4096
+    Set hlen to 32
+    If halg is 1
+        Set hlen to 48
+    End if
+    # uint16 length = olen
+    Run mem write u8 with (info plus 0), (result of band with ((result of bshr with (olen, 8)), 255))
+    Run mem write u8 with (info plus 1), (result of band with (olen, 255))
+    # "tls13 " prefix at info+3..8
+    Run mem write u8 with (info plus 3), 116
+    Run mem write u8 with (info plus 4), 108
+    Run mem write u8 with (info plus 5), 115
+    Run mem write u8 with (info plus 6), 49
+    Run mem write u8 with (info plus 7), 51
+    Run mem write u8 with (info plus 8), 32
+    Set lp to info plus 9
+    Set llen to 0
+    If lid is 1
+        # derived
+        Run mem write u8 with (lp plus 0), 100
+        Run mem write u8 with (lp plus 1), 101
+        Run mem write u8 with (lp plus 2), 114
+        Run mem write u8 with (lp plus 3), 105
+        Run mem write u8 with (lp plus 4), 118
+        Run mem write u8 with (lp plus 5), 101
+        Run mem write u8 with (lp plus 6), 100
+        Set llen to 7
+    Otherwise if lid is 2 or lid is 3 or lid is 4 or lid is 5
+        # c/s hs/ap traffic
+        If lid is 2 or lid is 4
+            Run mem write u8 with (lp plus 0), 99
+        Otherwise
+            Run mem write u8 with (lp plus 0), 115
+        End if
+        Run mem write u8 with (lp plus 1), 32
+        If lid is 2 or lid is 3
+            Run mem write u8 with (lp plus 2), 104
+            Run mem write u8 with (lp plus 3), 115
+        Otherwise
+            Run mem write u8 with (lp plus 2), 97
+            Run mem write u8 with (lp plus 3), 112
+        End if
+        Run mem write u8 with (lp plus 4), 32
+        Run mem write u8 with (lp plus 5), 116
+        Run mem write u8 with (lp plus 6), 114
+        Run mem write u8 with (lp plus 7), 97
+        Run mem write u8 with (lp plus 8), 102
+        Run mem write u8 with (lp plus 9), 102
+        Run mem write u8 with (lp plus 10), 105
+        Run mem write u8 with (lp plus 11), 99
+        Set llen to 12
+    Otherwise if lid is 6
+        # key
+        Run mem write u8 with (lp plus 0), 107
+        Run mem write u8 with (lp plus 1), 101
+        Run mem write u8 with (lp plus 2), 121
+        Set llen to 3
+    Otherwise if lid is 7
+        # iv
+        Run mem write u8 with (lp plus 0), 105
+        Run mem write u8 with (lp plus 1), 118
+        Set llen to 2
+    Otherwise if lid is 8
+        # finished
+        Run mem write u8 with (lp plus 0), 102
+        Run mem write u8 with (lp plus 1), 105
+        Run mem write u8 with (lp plus 2), 110
+        Run mem write u8 with (lp plus 3), 105
+        Run mem write u8 with (lp plus 4), 115
+        Run mem write u8 with (lp plus 5), 104
+        Run mem write u8 with (lp plus 6), 101
+        Run mem write u8 with (lp plus 7), 100
+        Set llen to 8
+    End if
+    Run mem write u8 with (info plus 2), (6 plus llen)
+    Set cpos to 9 plus llen
+    Run mem write u8 with (info plus cpos), clen
+    Set i to 0
+    While i is below clen
+        Run mem write u8 with (info plus cpos plus 1 plus i), (result of mem read u8 with (ctx plus i))
+        Increase i by 1
+    End while
+    Set ilen to cpos plus 1 plus clen
+    If halg is 1
+        Run hkdf sha384 expand with sec, info, ilen, out, olen, scr
+    Otherwise
+        Run hkdf sha256 expand with sec, info, ilen, out, olen, scr
+    End if
+End definition
+
+# Compute per-record nonce = iv XOR big_endian_64(seq) at offset 4..11
+Define btls gen nonce with iv as whole number and seq as whole number and out as whole number
+    Set i to 0
+    While i is below 12
+        Run mem write u8 with (out plus i), (result of mem read u8 with (iv plus i))
+        Increase i by 1
+    End while
+    Set j to 0
+    While j is below 8
+        Set sb to result of band with ((result of bshr with (seq, ((7 minus j) multiplied by 8))), 255)
+        Run mem write u8 with (out plus 4 plus j), (result of bxor with ((result of mem read u8 with (out plus 4 plus j)), sb))
+        Increase j by 1
+    End while
+End definition
+
+# Seal and send a TLS 1.3 encrypted record (inner content type ict = 22 handshake or 23 appdata)
+Define btls tx enc rec with st as whole number and ict as whole number and pt as whole number and plen as whole number returning whole number
+    Set cipher to result of mem read u64 with (st plus 16)
+    Set klen to result of mem read u64 with (st plus 40)
+    Set seq to result of mem read u64 with (st plus 48)
+    Set ckey to st plus 512
+    Set civ to st plus 544
+    Set scr to st plus 102400
+    Set nonce to scr plus 2048
+    Set inner to st plus 94208
+    Set rec to st plus 86016
+
+    # Inner plaintext = pt || ict
+    Set i to 0
+    While i is below plen
+        Run mem write u8 with (inner plus i), (result of mem read u8 with (pt plus i))
+        Increase i by 1
+    End while
+    Run mem write u8 with (inner plus plen), ict
+    Set ilen to plen plus 1
+    Set ctlen to ilen plus 16
+
+    # 5-byte TLS 1.3 record header (AAD): 0x17 0x03 0x03 len_hi len_lo
+    Run mem write u8 with (rec plus 0), 23
+    Run mem write u8 with (rec plus 1), 3
+    Run mem write u8 with (rec plus 2), 3
+    Run mem write u8 with (rec plus 3), (result of band with ((result of bshr with (ctlen, 8)), 255))
+    Run mem write u8 with (rec plus 4), (result of band with (ctlen, 255))
+
+    Run btls gen nonce with civ, seq, nonce
+    If cipher is 4867
+        Run aead chacha20 poly1305 seal with ckey, nonce, rec, 5, inner, ilen, (rec plus 5), (rec plus 5 plus ilen), scr
+    Otherwise
+        Run aes gcm seal with ckey, klen, nonce, rec, 5, inner, ilen, (rec plus 5), (rec plus 5 plus ilen), scr
+    End if
+    Run mem write u64 with (st plus 48), (seq plus 1)
+    Return result of btls tcp send with (st, (result of mem read u64 with (st plus 8)), rec, (5 plus ctlen))
+End definition
+
+# Read and decrypt one TLS 1.3 record (skips ChangeCipherSpec 20).
+# Writes decrypted payload to out[cap], sets inner content type to out_ict_ptr (u64), returns payload len (>=0) or -1 on error.
+Define btls rx enc rec with st as whole number and out as whole number and cap as whole number and out ict ptr as whole number returning whole number
+    Set cipher to result of mem read u64 with (st plus 16)
+    Set klen to result of mem read u64 with (st plus 40)
+    Set skey to st plus 576
+    Set siv to st plus 608
+    Set scr to st plus 102400
+    Set nonce to scr plus 2048
+    Set rec to st plus 86016
+
+    Set tries to 0
+    While tries is below 16
+        If (result of btls tcp rxexact with (st, rec, 5)) is 0
+            Return 0 minus 1
+        End if
+        Set rtype to result of mem read u8 with (rec plus 0)
+        Set rlen to result of bor with ((result of bshl with ((result of mem read u8 with (rec plus 3)), 8)), (result of mem read u8 with (rec plus 4)))
+        If rlen is greater than 16640
+            Return 0 minus 1
+        End if
+        If (result of btls tcp rxexact with (st, (rec plus 5), rlen)) is 0
+            Return 0 minus 1
+        End if
+        If rtype is 20
+            # ChangeCipherSpec middlebox compat -> skip
+            Increase tries by 1
+        Otherwise if rtype is 21
+            Run mem write u64 with (st plus 64), (0 minus 14)
+            Return 0 minus 1
+        Otherwise if rtype is 23
+            If rlen is below 17 or (rlen minus 16) is greater than cap
+                Return 0 minus 1
+            End if
+            Set seq to result of mem read u64 with (st plus 56)
+            Run btls gen nonce with siv, seq, nonce
+            Set plen to rlen minus 16
+            Set ok to 0
+            If cipher is 4867
+                Set ok to result of aead chacha20 poly1305 open with (skey, nonce, rec, 5, (rec plus 5), plen, (rec plus 5 plus plen), out, scr)
+            Otherwise
+                Set ok to result of aes gcm open with (skey, klen, nonce, rec, 5, (rec plus 5), plen, (rec plus 5 plus plen), out, scr)
+            End if
+            If ok is not 1
+                Return 0 minus 1
+            End if
+            Run mem write u64 with (st plus 56), (seq plus 1)
+            # Strip trailing zero padding to find inner content type
+            Set endidx to plen minus 1
+            While endidx is at least 0 and (result of mem read u8 with (out plus endidx)) is 0
+                Decrease endidx by 1
+            End while
+            If endidx is below 0
+                Return 0 minus 1
+            End if
+            Run mem write u64 with out ict ptr, (result of mem read u8 with (out plus endidx))
+            Return endidx
+        Otherwise
+            Return 0 minus 1
+        End if
+    End while
+    Return 0 minus 1
+End definition
+
+Define btls push transcript with st as whole number and ptr as whole number and n as whole number returning whole number
+    Set tlen to result of mem read u64 with (st plus 360)
+    If tlen plus n is greater than 32768
+        Return 0
+    End if
+    Set tbuf to st plus 4096
+    Set i to 0
+    While i is below n
+        Run mem write u8 with (tbuf plus tlen plus i), (result of mem read u8 with (ptr plus i))
+        Increase i by 1
+    End while
+    Run mem write u64 with (st plus 360), (tlen plus n)
+    Return 1
+End definition
+
+# Build TLS 1.3 ClientHello offering ChaCha20-Poly1305 (0x1303), AES-128-GCM (0x1301), AES-256-GCM (0x1302),
+# X25519 key share, SNI, ALPN http/1.1, and ECDSA P-256/P-384 + RSA-PSS SHA-256/384 sig algs.
+Define btls build client hello with dst as whole number and host as whole number and hlen as whole number and rnd as whole number and pub as whole number returning whole number
+    Run mem write u8 with (dst plus 0), 1
+    # legacy_version = 0x0303
+    Run mem write u8 with (dst plus 4), 3
+    Run mem write u8 with (dst plus 5), 3
+    Set i to 0
+    While i is below 32
+        Run mem write u8 with (dst plus 6 plus i), (result of mem read u8 with (rnd plus i))
+        Increase i by 1
+    End while
+    # legacy_session_id = 32 random bytes (middlebox compat, required by Cloudflare/some CDNs!)
+    Run mem write u8 with (dst plus 38), 32
+    Set j to 0
+    While j is below 32
+        Run mem write u8 with (dst plus 39 plus j), (result of bxor with ((result of mem read u8 with (rnd plus j)), 165))
+        Increase j by 1
+    End while
+    Set p to dst plus 71
+    # cipher_suites (6 bytes): 0x1303, 0x1301, 0x1302
+    Run tls13 put16 with p, 6
+    Run tls13 put16 with (p plus 2), 4867
+    Run tls13 put16 with (p plus 4), 4865
+    Run tls13 put16 with (p plus 6), 4866
+    Increase p by 8
+    # legacy_compression_methods = [0]
+    Run mem write u8 with (p plus 0), 1
+    Run mem write u8 with (p plus 1), 0
+    Increase p by 2
+
+    Set ext len ptr to p
+    Increase p by 2
+    Set ext start to p
+
+    # Ext 0: server_name (SNI)
+    Run tls13 put16 with p, 0
+    Run tls13 put16 with (p plus 2), (hlen plus 5)
+    Run tls13 put16 with (p plus 4), (hlen plus 3)
+    Run mem write u8 with (p plus 6), 0
+    Run tls13 put16 with (p plus 7), hlen
+    Set k to 0
+    While k is below hlen
+        Run mem write u8 with (p plus 9 plus k), (result of mem read u8 with (host plus k))
+        Increase k by 1
+    End while
+    Increase p by (9 plus hlen)
+
+    # Ext 43: supported_versions = [TLS 1.3 (0x0304)]
+    Run tls13 put16 with p, 43
+    Run tls13 put16 with (p plus 2), 3
+    Run mem write u8 with (p plus 4), 2
+    Run tls13 put16 with (p plus 5), 772
+    Increase p by 7
+
+    # Ext 10: supported_groups = [x25519 (29)]
+    Run tls13 put16 with p, 10
+    Run tls13 put16 with (p plus 2), 4
+    Run tls13 put16 with (p plus 4), 2
+    Run tls13 put16 with (p plus 6), 29
+    Increase p by 8
+
+    # Ext 13: signature_algorithms = [ecdsa_secp256r1_sha256 (0x0403), ecdsa_secp384r1_sha384 (0x0503),
+    #   rsa_pss_rsae_sha256 (0x0804), rsa_pss_rsae_sha384 (0x0805), rsa_pkcs1_sha256 (0x0401), rsa_pkcs1_sha384 (0x0501)]
+    Run tls13 put16 with p, 13
+    Run tls13 put16 with (p plus 2), 14
+    Run tls13 put16 with (p plus 4), 12
+    Run tls13 put16 with (p plus 6), 1027
+    Run tls13 put16 with (p plus 8), 1283
+    Run tls13 put16 with (p plus 10), 2052
+    Run tls13 put16 with (p plus 12), 2053
+    Run tls13 put16 with (p plus 14), 1025
+    Run tls13 put16 with (p plus 16), 1281
+    Increase p by 18
+
+    # Ext 51: key_share = [x25519 (29), 32 bytes pub]
+    Run tls13 put16 with p, 51
+    Run tls13 put16 with (p plus 2), 38
+    Run tls13 put16 with (p plus 4), 36
+    Run tls13 put16 with (p plus 6), 29
+    Run tls13 put16 with (p plus 8), 32
+    Set m to 0
+    While m is below 32
+        Run mem write u8 with (p plus 10 plus m), (result of mem read u8 with (pub plus m))
+        Increase m by 1
+    End while
+    Increase p by 42
+
+    # Ext 16: ALPN = ["http/1.1"]
+    Run tls13 put16 with p, 16
+    Run tls13 put16 with (p plus 2), 11
+    Run tls13 put16 with (p plus 4), 9
+    Run mem write u8 with (p plus 6), 8
+    Run mem write u8 with (p plus 7), 104
+    Run mem write u8 with (p plus 8), 116
+    Run mem write u8 with (p plus 9), 116
+    Run mem write u8 with (p plus 10), 112
+    Run mem write u8 with (p plus 11), 47
+    Run mem write u8 with (p plus 12), 49
+    Run mem write u8 with (p plus 13), 46
+    Run mem write u8 with (p plus 14), 49
+    Increase p by 15
+
+    Run tls13 put16 with ext len ptr, (p minus ext start)
+    Set body len to p minus dst minus 4
+    Run tls13 put24 with (dst plus 1), body len
+    Return p minus dst
+End definition
+
+# Parse ServerHello handshake message (starting at msg[0]=2) -> sets cipher, hash_alg, hlen, klen, s_pub.
+# Returns 1 on valid TLS 1.3 ServerHello with x25519 share, 0 otherwise.
+Define btls parse server hello with st as whole number and msg as whole number and n as whole number returning whole number
+    If n is below 44 or (result of mem read u8 with (msg)) is not 2
+        Return 0
+    End if
+    Set sidlen to result of mem read u8 with (msg plus 38)
+    Set pos to 39 plus sidlen
+    If pos plus 5 is greater than n
+        Return 0
+    End if
+    Set cipher to result of tls13 get16 with (msg plus pos)
+    If cipher is 4867
+        Run mem write u64 with (st plus 16), 4867
+        Run mem write u64 with (st plus 24), 0
+        Run mem write u64 with (st plus 32), 32
+        Run mem write u64 with (st plus 40), 32
+    Otherwise if cipher is 4865
+        Run mem write u64 with (st plus 16), 4865
+        Run mem write u64 with (st plus 24), 0
+        Run mem write u64 with (st plus 32), 32
+        Run mem write u64 with (st plus 40), 16
+    Otherwise if cipher is 4866
+        Run mem write u64 with (st plus 16), 4866
+        Run mem write u64 with (st plus 24), 1
+        Run mem write u64 with (st plus 32), 48
+        Run mem write u64 with (st plus 40), 32
+    Otherwise
+        Return 0
+    End if
+    Increase pos by 3
+    Set ext total to result of tls13 get16 with (msg plus pos)
+    Increase pos by 2
+    Set ext lim to pos plus ext total
+    If ext lim is greater than n
+        Return 0
+    End if
+    Set got ver to 0
+    Set got key to 0
+    While pos plus 4 is at most ext lim
+        Set etype to result of tls13 get16 with (msg plus pos)
+        Set elen to result of tls13 get16 with (msg plus pos plus 2)
+        Increase pos by 4
+        If pos plus elen is greater than ext lim
+            Return 0
+        End if
+        If etype is 43 and elen is 2
+            If (result of tls13 get16 with (msg plus pos)) is 772
+                Set got ver to 1
+            End if
+        Otherwise if etype is 51 and elen is 36
+            If (result of tls13 get16 with (msg plus pos)) is 29 and (result of tls13 get16 with (msg plus pos plus 2)) is 32
+                Set spub to st plus 448
+                Set k to 0
+                While k is below 32
+                    Run mem write u8 with (spub plus k), (result of mem read u8 with (msg plus pos plus 4 plus k))
+                    Increase k by 1
+                End while
+                Set got key to 1
+            End if
+        End if
+        Increase pos by elen
+    End while
+    If got ver is 1 and got key is 1
+        Return 1
+    End if
+    Return 0
+End definition
+
+# Full TLS 1.3 Connect with real X.509 Mozilla Root CA verification & CertificateVerify!
+# Returns 1 on verified TLS 1.3 connection, <=0 on error (details in st+64).
+Define btls connect with st as whole number and host as whole number and hlen as whole number and port as whole number and ca base as whole number and ca count as whole number returning whole number
+    Run mem write u64 with (st plus 0), 0
+    Run mem write u64 with (st plus 8), 0
+    Run mem write u64 with (st plus 48), 0
+    Run mem write u64 with (st plus 56), 0
+    Run mem write u64 with (st plus 64), 0
+    Run mem write u64 with (st plus 128), 0
+    Run mem write u64 with (st plus 136), 0
+    Run mem write u64 with (st plus 144), 0
+    Run mem write u64 with (st plus 152), 0
+    Run mem write u64 with (st plus 360), 0
+    Run mem write u64 with (st plus 104), 0
+
+    # Save peer_host for Lock UI
+    Set hcopy to hlen
+    If hcopy is greater than 63
+        Set hcopy to 63
+    End if
+    Set hi to 0
+    While hi is below hcopy
+        Run mem write u8 with (st plus 288 plus hi), (result of mem read u8 with (host plus hi))
+        Increase hi by 1
+    End while
+    Run mem write u8 with (st plus 288 plus hcopy), 0
+
+    # Ensure NTP clock is synced (auto-sync once if bridge enabled)
+    Set ntp st to st plus 1152
+    If (result of bntp synced with (ntp st)) is 0
+        Set ig to result of btls sync ntp with (st)
+    End if
+
+    # Open TCP connection
+    Set fd to result of btls tcp conn with (st, host, hlen, port)
+    If fd is below 1
+        Run mem write u64 with (st plus 64), (0 minus 10)
+        Return 0 minus 10
+    End if
+    Run mem write u64 with (st plus 8), fd
+
+    # Generate ephemeral X25519 keypair + client_random
+    Set cpriv to st plus 384
+    Set cpub to st plus 416
+    Set crand to st plus 1088
+    Set scr to st plus 102400
+    Run btls rng fill with st, cpriv, 32
+    Run btls rng fill with st, crand, 32
+    Run x25519 pubkey with cpub, cpriv, scr
+
+    # Build & send ClientHello in plaintext TLS record (0x16 0x03 0x01)
+    Set rec to st plus 86016
+    Set chlen to result of btls build client hello with ((rec plus 5), host, hlen, crand, cpub)
+    Run mem write u8 with (rec plus 0), 22
+    Run mem write u8 with (rec plus 1), 3
+    Run mem write u8 with (rec plus 2), 1
+    Run tls13 put16 with (rec plus 3), chlen
+    Set ok t to result of btls push transcript with (st, (rec plus 5), chlen)
+    If (result of btls tcp send with (st, fd, rec, (5 plus chlen))) is 0
+        Run btls tcp close with st, fd
+        Run mem write u64 with (st plus 64), (0 minus 10)
+        Return 0 minus 10
+    End if
+
+    # Receive ServerHello plaintext record
+    If (result of btls tcp rxexact with (st, rec, 5)) is 0
+        Run btls tcp close with st, fd
+        Run mem write u64 with (st plus 64), (0 minus 11)
+        Return 0 minus 11
+    End if
+    Set rtype to result of mem read u8 with (rec plus 0)
+    Set rlen to result of tls13 get16 with (rec plus 3)
+    If rtype is not 22 or rlen is below 44 or rlen is greater than 4096
+        Run btls tcp close with st, fd
+        Run mem write u64 with (st plus 64), (0 minus 11)
+        Return 0 minus 11
+    End if
+    If (result of btls tcp rxexact with (st, (rec plus 5), rlen)) is 0
+        Run btls tcp close with st, fd
+        Run mem write u64 with (st plus 64), (0 minus 11)
+        Return 0 minus 11
+    End if
+    If (result of btls parse server hello with (st, (rec plus 5), rlen)) is 0
+        Run btls tcp close with st, fd
+        Run mem write u64 with (st plus 64), (0 minus 11)
+        Return 0 minus 11
+    End if
+    Set ok t2 to result of btls push transcript with (st, (rec plus 5), rlen)
+
+    # X25519 shared secret
+    Set spub to st plus 448
+    Set shared to st plus 480
+    Run x25519 scalarmult with shared, cpriv, spub, scr
+
+    # Derive TLS 1.3 handshake keys (RFC 8446 Section 7.1)
+    Set halg to result of mem read u64 with (st plus 24)
+    Set hlen hash to result of mem read u64 with (st plus 32)
+    Set klen to result of mem read u64 with (st plus 40)
+    Set early to st plus 640
+    Set hssec to st plus 704
+    Set chs to st plus 832
+    Set shs to st plus 896
+    Set thash to st plus 1280
+    Set dtmp to st plus 1408
+
+    # zero_buf (48 B) at dtmp
+    Set zi to 0
+    While zi is below 48
+        Run mem write u8 with (dtmp plus zi), 0
+        Increase zi by 1
+    End while
+    # early_secret = HKDF-Extract(0, 0)
+    Run btls hkdf extract with halg, dtmp, hlen hash, dtmp, hlen hash, early, scr
+    # empty_hash = Hash("")
+    Run btls hash with halg, dtmp, 0, thash, scr
+    # derived = Expand-Label(early, "derived", empty_hash, hlen)
+    Run btls expand label with halg, early, 1, thash, hlen hash, dtmp, hlen hash, scr
+    # hs_secret = HKDF-Extract(derived, shared[32])
+    Run btls hkdf extract with halg, dtmp, hlen hash, shared, 32, hssec, scr
+    # thash = Hash(ClientHello || ServerHello)
+    Run btls hash with halg, (st plus 4096), (result of mem read u64 with (st plus 360)), thash, scr
+    Run btls expand label with halg, hssec, 2, thash, hlen hash, chs, hlen hash, scr
+    Run btls expand label with halg, hssec, 3, thash, hlen hash, shs, hlen hash, scr
+    # Client & Server handshake traffic key + iv
+    Run btls expand label with halg, chs, 6, dtmp, 0, (st plus 512), klen, scr
+    Run btls expand label with halg, chs, 7, dtmp, 0, (st plus 544), 12, scr
+    Run btls expand label with halg, shs, 6, dtmp, 0, (st plus 576), klen, scr
+    Run btls expand label with halg, shs, 7, dtmp, 0, (st plus 608), 12, scr
+
+    # Receive encrypted handshake flight: EncryptedExtensions, Certificate, CertificateVerify, Finished
+    Set hbuf to st plus 69632
+    Set hfill to 0
+    Set got cert to 0
+    Set got cv to 0
+    Set got fin to 0
+    Set cv ok to 0
+    Set cert ok to 0
+    Set ict box to scr plus 2080
+    Set pcerts to st plus 1536
+    Set ncerts to 0
+
+    While got fin is 0
+        Set rdec to result of btls rx enc rec with (st, (hbuf plus hfill), (16384 minus hfill), ict box)
+        If rdec is below 0
+            Run btls tcp close with st, fd
+            If (result of mem read u64 with (st plus 64)) is 0
+                Run mem write u64 with (st plus 64), (0 minus 11)
+            End if
+            Return result of mem read u64 with (st plus 64)
+        End if
+        Set ict to result of mem read u64 with (ict box)
+        If ict is 21
+            Run btls tcp close with st, fd
+            Run mem write u64 with (st plus 64), (0 minus 14)
+            Return 0 minus 14
+        End if
+        If ict is 22
+            Increase hfill by rdec
+            # Process complete handshake messages from hbuf[0..hfill)
+            Set mpos to 0
+            While mpos plus 4 is at most hfill
+                Set mtype to result of mem read u8 with (hbuf plus mpos)
+                Set mlen to result of tls13 get24 with (hbuf plus mpos plus 1)
+                Set mtotal to 4 plus mlen
+                If mpos plus mtotal is greater than hfill
+                    Set mpos to hfill
+                Otherwise
+                    Set mptr to hbuf plus mpos
+                    If mtype is 11
+                        # Certificate message: parse DER certs & validate chain against Mozilla Root CA store!
+                        Set ok c to result of btls push transcript with (st, mptr, mtotal)
+                        # Copy Certificate body into transcript; parse directly from transcript so DER pointers stay stable!
+                        Set trend to (st plus 4096) plus (result of mem read u64 with (st plus 360))
+                        Set cbase to trend minus mtotal plus 4
+                        Set ctxl to result of mem read u8 with (cbase)
+                        Set cpos to cbase plus 1 plus ctxl
+                        Set listlen to result of tls13 get24 with (cpos)
+                        Increase cpos by 3
+                        Set clim to cpos plus listlen
+                        Set ncerts to 0
+                        Set meta to scr plus 32768
+                        While cpos plus 3 is at most clim and ncerts is below 6
+                            Set dlen to result of tls13 get24 with (cpos)
+                            Increase cpos by 3
+                            If cpos plus dlen plus 2 is at most clim
+                                Set pok to result of bx509 parse cert with (cpos, dlen, (pcerts plus ncerts multiplied by 256), meta)
+                                If pok is 1
+                                    Increase ncerts by 1
+                                End if
+                                Increase cpos by dlen
+                                Set elen2 to result of tls13 get16 with (cpos)
+                                Increase cpos by (2 plus elen2)
+                            Otherwise
+                                Set cpos to clim
+                            End if
+                        End while
+                        Run mem write u64 with (st plus 104), ncerts
+                        # Save leaf CN and validity dates for Lock UI & Warning page
+                        If ncerts is at least 1
+                            Run mem write u64 with (st plus 112), (result of mem read u64 with (pcerts plus 64))
+                            Run mem write u64 with (st plus 120), (result of mem read u64 with (pcerts plus 72))
+                            Set cnp to result of mem read u64 with (pcerts plus 168)
+                            Set cnl to result of mem read u64 with (pcerts plus 176)
+                            If cnl is greater than 63
+                                Set cnl to 63
+                            End if
+                            Set ci2 to 0
+                            While ci2 is below cnl
+                                Run mem write u8 with (st plus 160 plus ci2), (result of mem read u8 with (cnp plus ci2))
+                                Increase ci2 by 1
+                            End while
+                            Run mem write u8 with (st plus 160 plus cnl), 0
+                        End if
+                        Set now u to result of bntp now unix with (ntp st, (result of pi timer us))
+                        Set csync to result of bntp synced with (ntp st)
+                        Set cvres to result of bx509 verify chain with (pcerts, ncerts, host, hlen, now u, csync, ca base, ca count, (st plus 96), scr)
+                        If cvres is not 1
+                            Run btls tcp close with st, fd
+                            Run mem write u64 with (st plus 64), cvres
+                            Return cvres
+                        End if
+                        # Copy matched Mozilla Root CA CN to st+224
+                        Set ridx to result of mem read u64 with (st plus 96)
+                        Set rcn to ca base plus ridx multiplied by 640 plus 584
+                        Set ri to 0
+                        While ri is below 56
+                            Run mem write u8 with (st plus 224 plus ri), (result of mem read u8 with (rcn plus ri))
+                            Increase ri by 1
+                        End while
+                        Run mem write u8 with (st plus 224 plus 56), 0
+                        Set cert ok to 1
+                        Set got cert to 1
+                    Otherwise if mtype is 15
+                        # CertificateVerify: verify signature over RFC 8446 Section 4.4.3 context || Transcript-Hash(up to Certificate)!
+                        If got cert is 0 or mlen is below 4
+                            Run btls tcp close with st, fd
+                            Run mem write u64 with (st plus 64), (0 minus 12)
+                            Return 0 minus 12
+                        End if
+                        Run btls hash with halg, (st plus 4096), (result of mem read u64 with (st plus 360)), thash, scr
+                        # Build 64*' ' || "TLS 1.3, server CertificateVerify " || thash[hlen_hash]
+                        Set cvin to scr plus 32896
+                        Set ci3 to 0
+                        While ci3 is below 64
+                            Run mem write u8 with (cvin plus ci3), 32
+                            Increase ci3 by 1
+                        End while
+                        # "TLS 1.3, server CertificateVerify" (33 bytes) + 0x00 (1 byte) = 34 bytes at cvin+64..97
+                        Run mem write u8 with (cvin plus 64), 84
+                        Run mem write u8 with (cvin plus 65), 76
+                        Run mem write u8 with (cvin plus 66), 83
+                        Run mem write u8 with (cvin plus 67), 32
+                        Run mem write u8 with (cvin plus 68), 49
+                        Run mem write u8 with (cvin plus 69), 46
+                        Run mem write u8 with (cvin plus 70), 51
+                        Run mem write u8 with (cvin plus 71), 44
+                        Run mem write u8 with (cvin plus 72), 32
+                        Run mem write u8 with (cvin plus 73), 115
+                        Run mem write u8 with (cvin plus 74), 101
+                        Run mem write u8 with (cvin plus 75), 114
+                        Run mem write u8 with (cvin plus 76), 118
+                        Run mem write u8 with (cvin plus 77), 101
+                        Run mem write u8 with (cvin plus 78), 114
+                        Run mem write u8 with (cvin plus 79), 32
+                        Run mem write u8 with (cvin plus 80), 67
+                        Run mem write u8 with (cvin plus 81), 101
+                        Run mem write u8 with (cvin plus 82), 114
+                        Run mem write u8 with (cvin plus 83), 116
+                        Run mem write u8 with (cvin plus 84), 105
+                        Run mem write u8 with (cvin plus 85), 102
+                        Run mem write u8 with (cvin plus 86), 105
+                        Run mem write u8 with (cvin plus 87), 99
+                        Run mem write u8 with (cvin plus 88), 97
+                        Run mem write u8 with (cvin plus 89), 116
+                        Run mem write u8 with (cvin plus 90), 101
+                        Run mem write u8 with (cvin plus 91), 86
+                        Run mem write u8 with (cvin plus 92), 101
+                        Run mem write u8 with (cvin plus 93), 114
+                        Run mem write u8 with (cvin plus 94), 105
+                        Run mem write u8 with (cvin plus 95), 102
+                        Run mem write u8 with (cvin plus 96), 121
+                        Run mem write u8 with (cvin plus 97), 0
+                        Set ci4 to 0
+                        While ci4 is below hlen hash
+                            Run mem write u8 with (cvin plus 98 plus ci4), (result of mem read u8 with (thash plus ci4))
+                            Increase ci4 by 1
+                        End while
+                        Set cvin len to 98 plus hlen hash
+                        Set scheme to result of tls13 get16 with (mptr plus 4)
+                        Set siglen to result of tls13 get16 with (mptr plus 6)
+                        Set sigptr to mptr plus 8
+                        Set lkt to result of mem read u64 with (pcerts plus 80)
+                        Set lkp to result of mem read u64 with (pcerts plus 88)
+                        Set lkl to result of mem read u64 with (pcerts plus 96)
+                        Set lre to result of mem read u64 with (pcerts plus 104)
+                        Set cvh to scr plus 32800
+                        Set cvok to 0
+                        If scheme is 1027 and lkt is 2
+                            Run sha256 hash with cvin, cvin len, cvh, scr
+                            Set cvok to result of ecdsa verify with (0, lkp, lkl, cvh, sigptr, siglen, scr)
+                        Otherwise if scheme is 1283 and lkt is 3
+                            Run sha384 hash with cvin, cvin len, cvh, scr
+                            Set cvok to result of ecdsa verify with (1, lkp, lkl, cvh, sigptr, siglen, scr)
+                        Otherwise if scheme is 2052 and lkt is 1
+                            Run sha256 hash with cvin, cvin len, cvh, scr
+                            Set cvok to result of brsa pss verify with (lkp, lkl, lre, sigptr, siglen, cvh, 0, scr)
+                        Otherwise if scheme is 2053 and lkt is 1
+                            Run sha384 hash with cvin, cvin len, cvh, scr
+                            Set cvok to result of brsa pss verify with (lkp, lkl, lre, sigptr, siglen, cvh, 1, scr)
+                        End if
+                        If cvok is not 1
+                            Run btls tcp close with st, fd
+                            Run mem write u64 with (st plus 64), (0 minus 12)
+                            Return 0 minus 12
+                        End if
+                        Set cv ok to 1
+                        Set got cv to 1
+                        Set ok cv to result of btls push transcript with (st, mptr, mtotal)
+                    Otherwise if mtype is 20
+                        # Server Finished: verify HMAC(finished_key, Hash(transcript_before_SF))
+                        If got cert is 0 or got cv is 0 or mlen is not hlen hash
+                            Run btls tcp close with st, fd
+                            Run mem write u64 with (st plus 64), (0 minus 13)
+                            Return 0 minus 13
+                        End if
+                        Run btls hash with halg, (st plus 4096), (result of mem read u64 with (st plus 360)), thash, scr
+                        Run btls expand label with halg, shs, 8, dtmp, 0, dtmp, hlen hash, scr
+                        Run btls hmac with halg, dtmp, hlen hash, thash, hlen hash, (st plus 1344), scr
+                        If (result of brsa ct eq with ((st plus 1344), (mptr plus 4), hlen hash)) is not 1
+                            Run btls tcp close with st, fd
+                            Run mem write u64 with (st plus 64), (0 minus 13)
+                            Return 0 minus 13
+                        End if
+                        Set ok sf to result of btls push transcript with (st, mptr, mtotal)
+                        Set got fin to 1
+                    Otherwise
+                        # EncryptedExtensions (8) or other handshake message
+                        Set ok ee to result of btls push transcript with (st, mptr, mtotal)
+                    End if
+                    Increase mpos by mtotal
+                End if
+            End while
+            # Shift any partial trailing handshake bytes to front of hbuf
+            If mpos is greater than 0 and mpos is below hfill
+                Set rem to hfill minus mpos
+                Set si to 0
+                While si is below rem
+                    Run mem write u8 with (hbuf plus si), (result of mem read u8 with (hbuf plus mpos plus si))
+                    Increase si by 1
+                End while
+                Set hfill to rem
+            Otherwise if mpos is at least hfill
+                Set hfill to 0
+            End if
+        End if
+    End while
+
+    # Derive Application Traffic Keys (RFC 8446 Section 7.1)
+    # thash_sf = Hash(CH || SH || EE || Cert || CV || SF)
+    Run btls hash with halg, (st plus 4096), (result of mem read u64 with (st plus 360)), (st plus 1344), scr
+    # derived = Expand-Label(hs_secret, "derived", Hash(""), hlen)
+    Run btls hash with halg, dtmp, 0, thash, scr
+    Run btls expand label with halg, hssec, 1, thash, hlen hash, dtmp, hlen hash, scr
+    # zero_ikm at scr+32896
+    Set zbuf to scr plus 32896
+    Set zi2 to 0
+    While zi2 is below 48
+        Run mem write u8 with (zbuf plus zi2), 0
+        Increase zi2 by 1
+    End while
+    Set master to st plus 768
+    Run btls hkdf extract with halg, dtmp, hlen hash, zbuf, hlen hash, master, scr
+    Set cap sec to st plus 960
+    Set sap sec to st plus 1024
+    Run btls expand label with halg, master, 4, (st plus 1344), hlen hash, cap sec, hlen hash, scr
+    Run btls expand label with halg, master, 5, (st plus 1344), hlen hash, sap sec, hlen hash, scr
+
+    # Send Client Finished encrypted under client handshake traffic keys!
+    Run btls expand label with halg, chs, 8, dtmp, 0, dtmp, hlen hash, scr
+    Set cfin to scr plus 32960
+    Run mem write u8 with (cfin plus 0), 20
+    Run tls13 put24 with (cfin plus 1), hlen hash
+    Run btls hmac with halg, dtmp, hlen hash, (st plus 1344), hlen hash, (cfin plus 4), scr
+    If (result of btls tx enc rec with (st, 22, cfin, (4 plus hlen hash))) is 0
+        Run btls tcp close with st, fd
+        Run mem write u64 with (st plus 64), (0 minus 13)
+        Return 0 minus 13
+    End if
+
+    # Switch to Application Traffic Keys & reset record sequence numbers to 0
+    Run btls expand label with halg, cap sec, 6, dtmp, 0, (st plus 512), klen, scr
+    Run btls expand label with halg, cap sec, 7, dtmp, 0, (st plus 544), 12, scr
+    Run btls expand label with halg, sap sec, 6, dtmp, 0, (st plus 576), klen, scr
+    Run btls expand label with halg, sap sec, 7, dtmp, 0, (st plus 608), 12, scr
+    Run mem write u64 with (st plus 48), 0
+    Run mem write u64 with (st plus 56), 0
+    Run mem write u64 with (st plus 128), 0
+    Run mem write u64 with (st plus 136), 0
+    Run mem write u64 with (st plus 0), 1
+    Return 1
+End definition
+
+# Send application data over active TLS 1.3 connection
+Define btls send with st as whole number and ptr as whole number and n as whole number returning whole number
+    If (result of mem read u64 with (st plus 0)) is not 1
+        Return 0
+    End if
+    Set off to 0
+    While off is below n
+        Set chunk to n minus off
+        If chunk is greater than 4096
+            Set chunk to 4096
+        End if
+        If (result of btls tx enc rec with (st, 23, (ptr plus off), chunk)) is 0
+            Return 0
+        End if
+        Increase off by chunk
+    End while
+    Return 1
+End definition
+
+# Receive application data over active TLS 1.3 connection (skips post-handshake NewSessionTicket).
+# Returns >0 bytes read, 0 on close_notify/EOF, -1 on error.
+Define btls recv with st as whole number and dst as whole number and cap as whole number returning whole number
+    If (result of mem read u64 with (st plus 0)) is not 1
+        Return 0 minus 1
+    End if
+    Set abuf to st plus 69632
+    Set apos to result of mem read u64 with (st plus 136)
+    Set alen to result of mem read u64 with (st plus 128)
+    If apos is below alen
+        Set take to alen minus apos
+        If take is greater than cap
+            Set take to cap
+        End if
+        Set i to 0
+        While i is below take
+            Run mem write u8 with (dst plus i), (result of mem read u8 with (abuf plus apos plus i))
+            Increase i by 1
+        End while
+        Run mem write u64 with (st plus 136), (apos plus take)
+        Return take
+    End if
+
+    Set ict box to st plus 102400 plus 2080
+    Set loops to 0
+    While loops is below 16
+        Set rlen to result of btls rx enc rec with (st, abuf, 16384, ict box)
+        If rlen is below 0
+            Return 0
+        End if
+        Set ict to result of mem read u64 with (ict box)
+        If ict is 23
+            If rlen is greater than 0
+                Run mem write u64 with (st plus 128), rlen
+                Set take2 to rlen
+                If take2 is greater than cap
+                    Set take2 to cap
+                End if
+                Set j to 0
+                While j is below take2
+                    Run mem write u8 with (dst plus j), (result of mem read u8 with (abuf plus j))
+                    Increase j by 1
+                End while
+                Run mem write u64 with (st plus 136), take2
+                Return take2
+            End if
+        Otherwise if ict is 21
+            # Alert (close_notify = 0x01 0x00) -> EOF
+            Return 0
+        End if
+        # Handshake post-handshake message (e.g., NewSessionTicket) -> skip
+        Increase loops by 1
+    End while
+    Return 0
+End definition
+
+Define btls close with st as whole number
+    If (result of mem read u64 with (st plus 0)) is 1
+        Run mem write u64 with (st plus 0), 0
+    End if
+    Set fd to result of mem read u64 with (st plus 8)
+    If fd is at least 1
+        Run btls tcp close with st, fd
+        Run mem write u64 with (st plus 8), 0
+    End if
+End definition

@@ -1,0 +1,72 @@
+# FlowOS Borealis RFC 5905 SNTP v4 Client & Verified Clock State
+# Clock state struct (64 bytes, 8-byte aligned):
+#   +0  : synced flag (0 = unsynced/fail-closed, 1 = synced via NTP)
+#   +8  : base_unix_sec (Unix epoch seconds at sync)
+#   +16 : base_mono_us (Pi monotonic timer microseconds at sync)
+#   +24 : source_code (0=none, 1=SNTP UDP/123, 2=Host-Bridge SNTP)
+#   +32 : stratum (1..15)
+
+Define bntp init with st as whole number
+    Run mem write u64 with (st plus 0), 0
+    Run mem write u64 with (st plus 8), 0
+    Run mem write u64 with (st plus 16), 0
+    Run mem write u64 with (st plus 24), 0
+    Run mem write u64 with (st plus 32), 0
+End definition
+
+# Build 48-byte SNTP v4 client request (LI=0, VN=4, Mode=3 -> byte 0 = 0x23 = 35)
+Define bntp build request with dst as whole number returning whole number
+    Set i to 0
+    While i is below 48
+        Run mem write u8 with (dst plus i), 0
+        Increase i by 1
+    End while
+    Run mem write u8 with (dst plus 0), 35
+    Return 48
+End definition
+
+# Parse 48-byte SNTP v4 response; updates clock state and returns 1 on valid response, 0 otherwise.
+Define bntp parse response with pkt as whole number and plen as whole number and st as whole number and now us as whole number and src code as whole number returning whole number
+    If plen is below 48
+        Return 0
+    End if
+    Set b0 to result of mem read u8 with (pkt plus 0)
+    Set mode to result of band with (b0, 7)
+    Set li to result of band with ((result of bshr with (b0, 6)), 3)
+    Set stratum to result of mem read u8 with (pkt plus 1)
+    # Require server mode (4), not unsynchronized (LI != 3), valid stratum 1..15
+    If mode is not 4 or li is 3 or stratum is below 1 or stratum is greater than 15
+        Return 0
+    End if
+    # Transmit timestamp seconds at offset 40..43 (big-endian u32, epoch 1900-01-01)
+    Set ntp sec to result of sha256 rd be32 with (pkt plus 40)
+    # Convert 1900-epoch to 1970-epoch (subtract 2208988800); reject pre-2025 timestamps (< 1735689600)
+    If ntp sec is below 3944678400
+        Return 0
+    End if
+    Set unix sec to ntp sec minus 2208988800
+    Run mem write u64 with (st plus 8), unix sec
+    Run mem write u64 with (st plus 16), now us
+    Run mem write u64 with (st plus 24), src code
+    Run mem write u64 with (st plus 32), stratum
+    Run mem write u64 with (st plus 0), 1
+    Return 1
+End definition
+
+Define bntp synced with st as whole number returning whole number
+    Return result of mem read u64 with (st plus 0)
+End definition
+
+# Returns current Unix epoch seconds, or 0 if unsynced (fail-closed!)
+Define bntp now unix with st as whole number and now us as whole number returning whole number
+    If (result of mem read u64 with (st plus 0)) is not 1
+        Return 0
+    End if
+    Set base sec to result of mem read u64 with (st plus 8)
+    Set base us to result of mem read u64 with (st plus 16)
+    If now us is at least base us
+        Set elapsed to result of idiv with ((now us minus base us), 1000000)
+        Return base sec plus elapsed
+    End if
+    Return base sec
+End definition
