@@ -548,6 +548,7 @@ Define kernel main
                 Run exfat init
                 Run fat32l init
                 Run fops init
+                Run docio init
                 If result of bblk attach test disk is 1
                     Set tnp to 1
                 Otherwise

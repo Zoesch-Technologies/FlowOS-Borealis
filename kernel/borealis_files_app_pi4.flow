@@ -813,6 +813,7 @@ Define bfiles ensure init
         Run exfat init
         Run fat32l init
         Run fops init
+        Run docio init
     End if
     Set ign to result of bfiles mount visible
 End definition
