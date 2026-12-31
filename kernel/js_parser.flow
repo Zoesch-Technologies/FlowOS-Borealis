@@ -613,7 +613,8 @@ Define js ps parse primary with ps as whole number returning whole number
                     Set t to result of js ps adv with (ps)
                 End if
                 Set nm to 0
-                If result of js ps tok with (ps) is 1
+                Set fntk to result of js ps tok with (ps)
+                If fntk is 1 or fntk is 31 or fntk is 54 or fntk is 55 or fntk is 56
                     Set nm to result of js ps tval with (ps)
                     Set t to result of js ps adv with (ps)
                 End if
@@ -642,7 +643,8 @@ Define js ps parse primary with ps as whole number returning whole number
             Set t to result of js ps adv with (ps)
         End if
         Set nm to 0
-        If result of js ps tok with (ps) is 1
+        Set fntk to result of js ps tok with (ps)
+        If fntk is 1 or fntk is 31 or fntk is 54 or fntk is 55 or fntk is 56
             Set nm to result of js ps tval with (ps)
             Set t to result of js ps adv with (ps)
         End if
@@ -1015,7 +1017,7 @@ Define js ps try arrow with ps as whole number returning whole number
                 Set nest to nest plus 1
             Otherwise if nt is 71
                 Set nest to nest minus 1
-            Otherwise if nt is 76 or (nest is 1 and nt is 23)
+            Otherwise if nest is 1 and (nt is 23 or nt is 76)
                 Set abail to 1
             End if
             If nest is greater than 0 and abail is 0
@@ -1208,7 +1210,8 @@ Define js ps parse stmt with ps as whole number returning whole number
             Set t to result of js ps adv with (ps)
         End if
         Set nm to 0
-        If result of js ps tok with (ps) is 1
+        Set fntk to result of js ps tok with (ps)
+        If fntk is 1 or fntk is 31 or fntk is 54 or fntk is 55 or fntk is 56
             Set nm to result of js ps tval with (ps)
             Set t to result of js ps adv with (ps)
         End if
@@ -1432,7 +1435,8 @@ Define js ps parse stmt with ps as whole number returning whole number
                     Set t to result of js ps adv with (ps)
                 End if
                 Set nm to 0
-                If result of js ps tok with (ps) is 1
+                Set fntk to result of js ps tok with (ps)
+                If fntk is 1 or fntk is 31 or fntk is 54 or fntk is 55 or fntk is 56
                     Set nm to result of js ps tval with (ps)
                     Set t to result of js ps adv with (ps)
                 End if

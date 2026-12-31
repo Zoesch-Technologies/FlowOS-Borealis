@@ -2442,7 +2442,6 @@ Define js vm call with vm as whole number and fnval as whole number and thval as
             Set t to result of js arr push with (vm, aarr, result of mem read u64 with (argv plus ai multiplied by 8))
             Set ai to ai plus 1
         End while
-        Run js root pop with vm, 3
         Run mem write u64 with gdp, fnval
         Run mem write u64 with (gdp plus 8), genv
         Run mem write u64 with (gdp plus 16), 0
@@ -2457,6 +2456,7 @@ Define js vm call with vm as whole number and fnval as whole number and thval as
         Set ok to result of js env def with (vm, genv, result of js str new lit with (vm, "arguments"), result of js val obj with (aarr), 4)
         Set ftop to result of mem read u64 with (vm plus 216)
         If ftop is at least 200
+            Run js root pop with vm, 3
             Run js vm throw msg with vm, 592, "RangeError: Maximum call stack size exceeded"
             Return result of js val undef
         End if
@@ -2470,6 +2470,7 @@ Define js vm call with vm as whole number and fnval as whole number and thval as
         Run mem write u64 with (fp plus 40), spbase
         Run mem write u64 with (fp plus 48), 4
         Run mem write u64 with (vm plus 216), (ftop plus 1)
+        Run js root pop with vm, 3
         Set irv to result of js vm exec frame with (vm)
         Run mem write u64 with (vm plus 216), ftop
         Run mem write u64 with (vm plus 200), spbase
@@ -2499,7 +2500,6 @@ Define js vm call with vm as whole number and fnval as whole number and thval as
         Set t to result of js arr push with (vm, aarr, result of mem read u64 with (argv plus ai multiplied by 8))
         Set ai to ai plus 1
     End while
-    Run js root pop with vm, 2
     # Bind 'arguments' for non-arrow functions
     If result of band with (fflg, 1) is 0
         Set ok to result of js env def with (vm, cenv, result of js str new lit with (vm, "arguments"), result of js val obj with (aarr), 4)
@@ -2520,6 +2520,7 @@ Define js vm call with vm as whole number and fnval as whole number and thval as
     Run mem write u64 with (fp plus 48), 0
     Run mem write u64 with (fp plus 56), (result of js val undef)
     Run mem write u64 with (vm plus 216), (ftop plus 1)
+    Run js root pop with vm, 2
     Set rv to result of js vm exec frame with (vm)
     Run mem write u64 with (vm plus 216), ftop
     Run mem write u64 with (vm plus 200), (result of mem read u64 with (fp plus 40))
