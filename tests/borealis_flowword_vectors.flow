@@ -4,6 +4,55 @@
 #   clipboard, undo/redo, find/replace, tables, wrapping/pagination,
 #   .fwd/.txt byte-exact round-trip, and 20+ page long document performance.
 
+
+# Font library stubs: standalone vectors run without borealis_fonts_pi4.flow or font files.
+Define bfnt family count returning whole number
+    Return 34
+End definition
+
+Define bfnt family name copy with fam as whole number and dst as whole number and max len as whole number returning whole number
+    Set n to result of fw put cstr with (dst, "Stub Family ")
+    Run mem write u8 with (dst plus n), (65 plus fam)
+    Run mem write u8 with (dst plus n plus 1), 0
+    Return n plus 1
+End definition
+
+Define bfnt resolve style with fam as whole number and style as whole number returning whole number
+    Return 0
+End definition
+
+Define bfnt load face with fam as whole number and style as whole number returning whole number
+    Return 0
+End definition
+
+Define bfnt clamp px with px as whole number returning whole number
+    Return px
+End definition
+
+Define bfnt line height with fam as whole number and style as whole number and px as whole number returning whole number
+    Return 0
+End definition
+
+Define bfnt pick size idx with face ptr as whole number and px as whole number returning whole number
+    Return 0
+End definition
+
+Define bfnt scale round with val as whole number and num as whole number and den as whole number returning whole number
+    Return val
+End definition
+
+Define bfnt draw glyph clip with ctx as whole number and x as whole number and y as whole number and fptr as whole number and srec as whole number and gidx as whole number and px as whole number and sr as whole number and sg as whole number and sb as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number returning whole number
+    Return 0
+End definition
+
+Define bblk le16 with p as whole number returning whole number
+    Return 0
+End definition
+
+Define bblk le32 with p as whole number returning whole number
+    Return 0
+End definition
+
 Define fwv check with ok as whole number and label as text
     If ok is 1
         Run uart puts with "PASS "

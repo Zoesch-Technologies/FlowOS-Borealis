@@ -378,20 +378,62 @@ End definition
 # Bold: uses native face 2 (18px bold) when size matches, else synthesized double-strike (+1px).
 # Italic: synthesized slant (1px right shear on upper half of glyph) when no separate italic face exists.
 
+# Picker entries: 0 = Comfortaa (built-in Borealis Sans, the default), 1..N = bfnt families.
 Define fw font count returning whole number
-    Return 2
+    Return 1 plus result of bfnt family count
 End definition
 
 Define fw font name with fid as whole number returning text
-    If fid is 1
-        Return "Borealis Mono"
-    End if
-    Return "Borealis Sans"
+    Return "Comfortaa"
 End definition
 
+# Copy picker entry name into dst, returning its length.
+Define fw picker name copy with fid as whole number and dst as whole number returning whole number
+    If fid is at least 1
+        Set n to result of bfnt family name copy with (fid minus 1, dst, 48)
+        If n is greater than 0
+            Run mem write u8 with (dst plus n), 0
+            Return n
+        End if
+    End if
+    Set n to result of fw put cstr with (dst, "Comfortaa")
+    Return n
+End definition
+
+Define fw buf eq buf with p as whole number and pn as whole number and q as whole number and qn as whole number returning whole number
+    If pn is not qn
+        Return 0
+    End if
+    Set i to 0
+    While i is below pn
+        If result of mem read u8 with (p plus i) is not result of mem read u8 with (q plus i)
+            Return 0
+        End if
+        Increase i by 1
+    End while
+    Return 1
+End definition
+
+# Map a stored family name to a render family: 0 = Comfortaa, otherwise bfnt family + 1.
 Define fw font id name with ptr as whole number and nlen as whole number returning whole number
-    If result of fw cstr eq str with (ptr, nlen, "Borealis Mono") is 1
-        Return 1
+    If result of fw cstr eq str with (ptr, nlen, "Comfortaa") is 1
+        Return 0
+    End if
+    If result of fw cstr eq str with (ptr, nlen, "Borealis Sans") is 1
+        Return 0
+    End if
+    Set cnt to result of bfnt family count
+    Set name to (result of fw flist base) plus 44200
+    Set i to 0
+    While i is below cnt
+        Set n to result of bfnt family name copy with (i, name, 48)
+        If result of fw buf eq buf with (ptr, nlen, name, n) is 1
+            Return i plus 1
+        End if
+        Increase i by 1
+    End while
+    If result of fw cstr eq str with (ptr, nlen, "Borealis Mono") is 1 and cnt is greater than 22
+        Return 23
     End if
     Return 0
 End definition
@@ -419,6 +461,13 @@ End definition
 
 Define fw font line height with fid as whole number and pt as whole number and bold as whole number and zoom as whole number returning whole number
     Set fid to result of fw doc font render with (fid)
+    If fid is greater than 0
+        Set blh to result of bfnt line height with (fid minus 1, 0, (result of fw bfnt px with (pt, zoom)))
+        If blh is greater than 0
+            Return blh
+        End if
+        Set fid to 0
+    End if
     Set face to result of fw font pick face with (fid, pt, bold, zoom)
     Set lh to result of bui face line height with (face)
     If lh is below 14
@@ -429,6 +478,17 @@ End definition
 
 Define fw font glyph adv with fid as whole number and pt as whole number and bold as whole number and zoom as whole number and ch as whole number returning whole number
     Set fid to result of fw doc font render with (fid)
+    If fid is greater than 0
+        Set bstl to result of fw bfnt style with (fid minus 1, bold, 0)
+        Set badv to result of fw bfnt glyph adv with (fid minus 1, bstl, (result of fw bfnt px with (pt, zoom)), ch)
+        If badv is greater than 0
+            If bold is 1 and bstl is not 1 and bstl is not 3
+                Increase badv by 1
+            End if
+            Return badv
+        End if
+        Set fid to 0
+    End if
     If result of bui assets ready is 0
         Return 9
     End if
@@ -455,6 +515,18 @@ End definition
 Define fw font draw glyph with ctx as whole number and x as whole number and y as whole number and fid as whole number and pt as whole number and flags as whole number and zoom as whole number and ch as whole number and hex24 as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number returning whole number
     Set fid to result of fw doc font render with (fid)
     Set bold to result of band with (flags, 1)
+    If fid is greater than 0
+        Set bstl to result of fw bfnt style with (fid minus 1, bold, (result of band with (flags, 2)))
+        Set bdraw to result of fw bfnt glyph draw with (ctx, x, y, (fid minus 1), bstl, (result of fw bfnt px with (pt, zoom)), ch, hex24, cx0, cy0, cx1, cy1)
+        If bdraw is at least 0
+            If bold is 1 and bstl is not 1 and bstl is not 3
+                Set bdraw2 to result of fw bfnt glyph draw with (ctx, (x plus 1), y, (fid minus 1), bstl, (result of fw bfnt px with (pt, zoom)), ch, hex24, cx0, cy0, cx1, cy1)
+                Return bdraw plus 1
+            End if
+            Return bdraw
+        End if
+        Set fid to 0
+    End if
     Set ital to result of band with (flags, 2)
     Set face to result of fw font pick face with (fid, pt, bold, zoom)
     Set sr to result of band with (result of bshr with (hex24, 16), 255)
@@ -482,6 +554,87 @@ Define fw font draw glyph with ctx as whole number and x as whole number and y a
         Return adv plus 1
     End if
     Return adv
+End definition
+
+
+Define fw bfnt px with pt as whole number and zoom as whole number returning whole number
+    Set px to result of idiv with (pt multiplied by zoom, 100)
+    Return result of bfnt clamp px with (px)
+End definition
+
+Define fw bfnt style with fam as whole number and bold as whole number and ital as whole number returning whole number
+    Set want to 0
+    If bold is 1 and ital is 1
+        Set want to 3
+    Otherwise if bold is 1
+        Set want to 1
+    Otherwise if ital is 1
+        Set want to 2
+    End if
+    Return result of bfnt resolve style with (fam, want)
+End definition
+
+Define fw bfnt glyph adv with fam as whole number and style as whole number and px as whole number and ch as whole number returning whole number
+    Set fptr to result of bfnt load face with (fam, style)
+    If fptr is 0
+        Return 0
+    End if
+    Set c to ch
+    If c is below 32 or c is greater than 126
+        Set c to 32
+    End if
+    Set p to result of bfnt clamp px with (px)
+    Set sidx to result of bfnt pick size idx with (fptr, p)
+    Set srec to fptr plus (result of bblk le32 with (fptr plus 20)) plus sidx multiplied by 24
+    Set nsz to result of bblk le16 with (srec)
+    Set gbase to fptr plus (result of bblk le32 with (srec plus 8))
+    Set adv to result of bblk le16 with (gbase plus (c minus 32) multiplied by 12 plus 8)
+    Set adv to result of bfnt scale round with (adv, p, nsz)
+    If adv is below 1
+        Set adv to 4
+    End if
+    Return adv
+End definition
+
+Define fw bfnt glyph draw with ctx as whole number and x as whole number and y as whole number and fam as whole number and style as whole number and px as whole number and ch as whole number and hex24 as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number returning whole number
+    Set fptr to result of bfnt load face with (fam, style)
+    If fptr is 0
+        Return 0 minus 1
+    End if
+    Set c to ch
+    If c is below 32 or c is greater than 126
+        Set c to 32
+    End if
+    Set p to result of bfnt clamp px with (px)
+    Set sidx to result of bfnt pick size idx with (fptr, p)
+    Set srec to fptr plus (result of bblk le32 with (fptr plus 20)) plus sidx multiplied by 24
+    Set asc to result of bblk le16 with (srec plus 4)
+    Set nsz to result of bblk le16 with (srec)
+    Set basey to y plus result of bfnt scale round with (asc, p, nsz)
+    Set sr to result of band with (result of bshr with (hex24, 16), 255)
+    Set sg to result of band with (result of bshr with (hex24, 8), 255)
+    Set sb to result of band with (hex24, 255)
+    Return result of bfnt draw glyph clip with (ctx, x, basey, fptr, srec, (c minus 32), p, sr, sg, sb, cx0, cy0, cx1, cy1)
+End definition
+
+
+# Draw a zero-terminated family name in that family's regular face. Returns 1 if drawn.
+Define fw bfnt draw cstr with ctx as whole number and x as whole number and y as whole number and fam as whole number and px as whole number and ptr as whole number and nlen as whole number and hex24 as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number returning whole number
+    If result of bfnt load face with (fam, 0) is 0
+        Return 0
+    End if
+    Set gx to x
+    Set i to 0
+    While i is below nlen
+        Set ch to result of mem read u8 with (ptr plus i)
+        Set adv to result of fw bfnt glyph draw with (ctx, gx, y, fam, 0, px, ch, hex24, cx0, cy0, cx1, cy1)
+        If adv is below 0
+            Return 0
+        End if
+        Increase gx by adv
+        Increase i by 1
+    End while
+    Return 1
 End definition
 
 # ==================== DOCUMENT STATE & INIT ====================
@@ -3970,24 +4123,35 @@ Define fw draw popups with ctx as whole number and x as whole number and y as wh
     # Ribbon Dropdown Popups
     Set pop to result of mem read u64 with (b plus 80)
     If pop is 1
-        # Font family dropdown with live preview
+        # Font family dropdown with live preview, two columns of 18 rows
+        Set fc to result of fw font count
+        Set rows to result of idiv with (fc plus 1, 2)
         Set px to x plus 136
         Set py to y plus 66
-        Set fc to result of fw font count
-        Set ph to fc multiplied by 32 plus 12
-        Run bwm fill rrect clip with ctx, px, py, 190, ph, 8, (result of bwm col with (6)), 255, cx0, cy0, cx1, cy1
-        Run bwm border rrect clip with ctx, px, py, 190, ph, 8, (result of bwm col with (9)), 200, cx0, cy0, cx1, cy1
+        Set pw to 440
+        Set ph to rows multiplied by 26 plus 12
+        Run bwm fill rrect clip with ctx, px, py, pw, ph, 8, (result of bwm col with (6)), 255, cx0, cy0, cx1, cy1
+        Run bwm border rrect clip with ctx, px, py, pw, ph, 8, (result of bwm col with (9)), 200, cx0, cy0, cx1, cy1
+        Set pname to (result of fw flist base) plus 44300
+        Set curf to result of fw doc font render with (result of mem read u64 with (b plus 184))
         Set fi to 0
         While fi is below fc
-            Set iy to py plus 6 plus fi multiplied by 32
-            If fi is result of fw doc font render with (result of mem read u64 with (b plus 184))
-                Run bwm fill rrect clip with ctx, (px plus 6), iy, 178, 28, 6, (result of bwm col with (9)), 48, cx0, cy0, cx1, cy1
+            Set col to result of idiv with (fi, rows)
+            Set row to fi minus col multiplied by rows
+            Set ix to px plus 6 plus col multiplied by 214
+            Set iy to py plus 6 plus row multiplied by 26
+            If fi is curf
+                Run bwm fill rrect clip with ctx, ix, iy, 208, 24, 6, (result of bwm col with (9)), 48, cx0, cy0, cx1, cy1
             End if
-            Set pface to 1
-            If fi is 1
-                Set pface to 6
+            Set pnl to result of fw picker name copy with (fi, pname)
+            Set pclip to result of fw min2 with (ix plus 206, cx1)
+            Set pdrawn to 0
+            If fi is greater than 0
+                Set pdrawn to result of fw bfnt draw cstr with (ctx, (ix plus 8), (iy plus 2), (fi minus 1), 18, pname, pnl, (result of bwm col with (0)), cx0, cy0, pclip, cy1)
             End if
-            Set dfa to result of bui draw str clip with (ctx, (px plus 14), (iy plus 5), pface, (result of fw font name with (fi)), (result of bwm col with (0)), cx0, cy0, cx1, cy1)
+            If pdrawn is 0
+                Set dfa to result of fw draw cstr clip with (ctx, (ix plus 8), (iy plus 3), 1, pname, pnl, (result of bwm col with (0)), cx0, cy0, pclip, cy1)
+            End if
             Increase fi by 1
         End while
     Otherwise if pop is 2
@@ -4421,10 +4585,20 @@ Define fw click with slot as whole number and rx as whole number and ry as whole
     Set pop to result of mem read u64 with (b plus 80)
     If pop is 1
         Set fc to result of fw font count
-        If rx is at least 136 and rx is below 326 and ry is at least 72 and ry is below 72 plus fc multiplied by 32
-            Set fi to result of idiv with (ry minus 72, 32)
-            Run fw apply span mod with 3, fi
-            Run fw sync wm dirty with slot
+        Set rows to result of idiv with (fc plus 1, 2)
+        If rx is at least 136 and rx is below 576 and ry is at least 72 and ry is below 72 plus rows multiplied by 26
+            Set col to result of idiv with (rx minus 142, 214)
+            If col is greater than 1
+                Set col to 1
+            End if
+            If col is below 0
+                Set col to 0
+            End if
+            Set fi to col multiplied by rows plus result of idiv with (ry minus 72, 26)
+            If fi is below fc
+                Run fw apply span mod with 3, fi
+                Run fw sync wm dirty with slot
+            End if
         End if
         Run mem write u64 with (b plus 80), 0
         Return 1
@@ -4941,12 +5115,8 @@ End definition
 Define fw doc fonts reset
     Set b to result of fw base
     Run fw clear bytes with (result of fw doc font ptr with (0)), 4096
-    Set i to 0
-    While i is below result of fw font count
-        Set n to result of fw put cstr with ((result of fw doc font ptr with (i)), (result of fw font name with (i)))
-        Increase i by 1
-    End while
-    Run mem write u64 with (b plus 448), (result of fw font count)
+    Set n to result of fw put cstr with ((result of fw doc font ptr with (0)), "Comfortaa")
+    Run mem write u64 with (b plus 448), 1
 End definition
 
 # Translate a document font index into an installed font for rendering.
@@ -4964,18 +5134,19 @@ End definition
 
 Define fw installed font doc id with fid as whole number returning whole number
     Set name to (result of fw flist base) plus 44000
-    Set n to result of fw put cstr with (name, (result of fw font name with (fid)))
+    Set n to result of fw picker name copy with (fid, name)
     Set b to result of fw base
     Set cnt to result of mem read u64 with (b plus 448)
     Set i to 0
     While i is below cnt
-        If result of fw cstr eq str with ((result of fw doc font ptr with (i)), (result of fw doc font len with (i)), (result of fw font name with (fid))) is 1
+        If result of fw buf eq buf with ((result of fw doc font ptr with (i)), (result of fw doc font len with (i)), name, n) is 1
             Return i
         End if
         Increase i by 1
     End while
     If cnt is below 64
-        Set z to result of fw put cstr with ((result of fw doc font ptr with (cnt)), (result of fw font name with (fid)))
+        Run fw copy bytes with (result of fw doc font ptr with (cnt)), name, n
+        Run mem write u8 with ((result of fw doc font ptr with (cnt)) plus n), 0
         Run mem write u64 with (b plus 448), (cnt plus 1)
         Return cnt
     End if
