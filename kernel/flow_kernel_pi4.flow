@@ -937,6 +937,8 @@ Define kernel main
         End if
         # UART-only credential console. Typing J in Notes/Terminal is safe.
         If uart ch is 106 and cur view is 0 and (app ok is 0 or result of mem read u64 with (scan st) is not 1)
+            # A focused Borealis window owns typed letters, so j must reach the app.
+            If bwm ok is 0 or result of mem read u64 with ((result of bwm base) plus 32) is 0
             If fb ok is 1
                 Run ui cursor hide with gfx ctx, cursor st
                 If app ok is 1
@@ -953,6 +955,7 @@ Define kernel main
             Run brcm services init with wifi st, wifi work
             Set requested view to 1
             Set app changed to 1
+            End if
         End if
         # Save/Load are explicit Notes buttons only; temporary data is never
         # persisted automatically and failed loads preserve typed content.
