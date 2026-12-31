@@ -202,6 +202,59 @@ Define sha256 hash with msg as whole number and mlen as whole number and out32 a
     End while
 End definition
 
+# Bulk OTA digest: exact reference padding, bounded scalar ARMv8-A batches.
+# The reference hash remains used by identity/signature/TLS/HMAC code.
+Define sha256 hash bulk with msg as whole number and mlen as whole number and out32 as whole number and scr as whole number
+    Set hptr to scr
+    Set kptr to scr plus 64
+    Set wptr to scr plus 320
+    Set blk to scr plus 576
+    Run sha256 init k with kptr
+
+    Run mem write u32 with (hptr plus 0), 1779033703
+    Run mem write u32 with (hptr plus 4), 3144134277
+    Run mem write u32 with (hptr plus 8), 1013904242
+    Run mem write u32 with (hptr plus 12), 2773480762
+    Run mem write u32 with (hptr plus 16), 1359893119
+    Run mem write u32 with (hptr plus 20), 2600822924
+    Run mem write u32 with (hptr plus 24), 528734635
+    Run mem write u32 with (hptr plus 28), 1541459225
+
+    Set pos to 0
+    While pos plus 64 is at most mlen
+        Set blocks to result of idiv with (mlen minus pos, 64)
+        If blocks is greater than 256
+            Set blocks to 256
+        End if
+        Run arm sha256 blocks with hptr, (msg plus pos), kptr, wptr, blocks
+        Increase pos by blocks multiplied by 64
+    End while
+
+    Set rem to mlen minus pos
+    Run pqc memzero with blk, 128
+    If rem is greater than 0
+        Run pqc memcpy with blk, (msg plus pos), rem
+    End if
+    Run mem write u8 with (blk plus rem), 128
+    Set bitlen to mlen multiplied by 8
+    If rem is below 56
+        Run sha256 wr be32 with (blk plus 56), (result of bshr with (bitlen, 32))
+        Run sha256 wr be32 with (blk plus 60), (result of band with (bitlen, 4294967295))
+        Run sha256 compress with hptr, blk, kptr, wptr
+    Otherwise
+        Run sha256 wr be32 with (blk plus 120), (result of bshr with (bitlen, 32))
+        Run sha256 wr be32 with (blk plus 124), (result of band with (bitlen, 4294967295))
+        Run sha256 compress with hptr, blk, kptr, wptr
+        Run sha256 compress with hptr, (blk plus 64), kptr, wptr
+    End if
+
+    Set i to 0
+    While i is below 8
+        Run sha256 wr be32 with (out32 plus i multiplied by 4), (result of mem read u32 with (hptr plus i multiplied by 4))
+        Increase i by 1
+    End while
+End definition
+
 # hmac_sha256(key, klen, msg, mlen, out32, scr) — uses scr..scr+4096+mlen
 Define hmac sha256 with key as whole number and klen as whole number and msg as whole number and mlen as whole number and out32 as whole number and scr as whole number
     Set sscr to scr

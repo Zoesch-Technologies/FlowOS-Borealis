@@ -1,0 +1,1 @@
+PASS exact SHA-256 intrinsic assembly match (420 bytes, ARMv8-A); GNU Binutils 2.44

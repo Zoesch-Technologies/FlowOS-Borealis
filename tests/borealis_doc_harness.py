@@ -40,7 +40,7 @@ def replace_fn(s, name, new):
     old = get_fn(s, name)
     return s.replace(old, new, 1)
 
-def build(work: Path, test: str, uart_queue=False, usb_model=False, ota_fixture_pubkey=None, ota_mbox_model=False) -> Path:
+def build(work: Path, test: str, uart_queue=False, usb_model=False, ota_fixture_pubkey=None, ota_mbox_model=False, ota_fixture_current_version=None) -> Path:
     work = work.resolve()
     work.mkdir(parents=True, exist_ok=True)
     flow = Path(os.environ.get("FLOW_DIR", "/workspace/astral-review/flow-90cf4f2"))
@@ -93,6 +93,12 @@ Define {name} with {params} returning whole number
     Return result of {renamed} with ({args})
 End definition
 """
+    if ota_fixture_current_version is not None:
+        if ota_fixture_pubkey is None or not usb_model or not ota_mbox_model:
+            raise ValueError("Version override requires a disposable, fully modeled OTA harness")
+        if not isinstance(ota_fixture_current_version, int) or not 0 < ota_fixture_current_version < 2**31:
+            raise ValueError("Invalid fixture version")
+        s = replace_fn(s, "ota current ver", f"Define ota current ver returning whole number\n    Return {ota_fixture_current_version}\nEnd definition")
     if ota_fixture_pubkey is not None:
         if len(ota_fixture_pubkey) != 65 or ota_fixture_pubkey[0] != 4:
             raise ValueError("OTA fixture needs an uncompressed P-256 public key")

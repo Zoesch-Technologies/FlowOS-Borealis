@@ -1,0 +1,9 @@
+PASS exact Key2 image lineage preserved by candidate
+PASS native OTA test harness compiled with disposable fixture key; optimized modeled client=True
+PASS full-size tampered kernel rejected before writes
+PASS exact 15 MB performance kernel accepted and staged
+PASS MBR, System, Recovery, and My Files unchanged bit-for-bit
+PASS prior kernel intact, new slot exact, FAT32 clean
+PASS modeled failed trial retains Key2 and preserves data
+PASS modeled healthy trial commits candidate and preserves data
+PERFORMANCE_OTA_TEST_DONE

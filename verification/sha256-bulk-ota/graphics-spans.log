@@ -1,0 +1,48 @@
+PASS fill exact
+PASS copy exact
+PASS RGB conversion exact
+PASS BGR conversion exact
+PASS alpha blend exact
+PASS alpha blend exact
+PASS alpha blend exact
+PASS left canary
+PASS right canary
+PASS fill exact
+PASS copy exact
+PASS RGB conversion exact
+PASS BGR conversion exact
+PASS alpha blend exact
+PASS alpha blend exact
+PASS alpha blend exact
+PASS left canary
+PASS right canary
+PASS fill exact
+PASS copy exact
+PASS RGB conversion exact
+PASS BGR conversion exact
+PASS alpha blend exact
+PASS alpha blend exact
+PASS alpha blend exact
+PASS left canary
+PASS right canary
+PASS fill exact
+PASS copy exact
+PASS RGB conversion exact
+PASS BGR conversion exact
+PASS alpha blend exact
+PASS alpha blend exact
+PASS alpha blend exact
+PASS left canary
+PASS right canary
+PASS fill exact
+PASS copy exact
+PASS RGB conversion exact
+PASS BGR conversion exact
+PASS alpha blend exact
+PASS alpha blend exact
+PASS alpha blend exact
+PASS left canary
+PASS right canary
+PASS invalid count, address and alpha no writes
+WINDOW_SPANS_DONE
+qemu-system-aarch64: terminating on signal 15 from pid 15 (timeout)

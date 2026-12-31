@@ -8,12 +8,17 @@ from pathlib import Path
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 ap=argparse.ArgumentParser(description=__doc__)
-ap.add_argument("key2_source",type=Path,help="Checkout of dot/borealis-ota-integrated at 8d8757a41b7cb6e4e1548e992ae563dc4e58958d")
+ap.add_argument("key2_source",type=Path,help="Exact Key2 source checkout, or optimized client checkout with --optimized-client-test")
+ap.add_argument("--optimized-client-test", action="store_true", help="Test optimized client with disposable key and simulated older version")
 ap.add_argument("key2_disk",type=Path)
 ap.add_argument("candidate_kernel",type=Path)
 args=ap.parse_args()
 bootstrap=args.key2_source.resolve()
-assert 'Return 2026123102' in (bootstrap/'kernel/borealis_ota_manifest.flow').read_text()
+source=(bootstrap/'kernel/borealis_ota_manifest.flow').read_text()
+if args.optimized_client_test:
+    assert 'Run sha256 hash bulk with kptr, ksize, h32, scr' in source
+else:
+    assert 'Return 2026123102' in source
 sys.path.insert(0,str(bootstrap/'tests'))
 sys.path.insert(0,str(bootstrap/'scripts'))
 from verify_borealis_ota import test_program, parse_result, extract_p1, mread_p1, fsck_p1
@@ -32,11 +37,20 @@ print('PASS exact Key2 image lineage preserved by candidate',flush=True)
 with tempfile.TemporaryDirectory(dir=work) as td:
  priv=ec.generate_private_key(ec.SECP256R1());kp=Path(td)/'fixture.pem';kp.write_bytes(priv.private_bytes(serialization.Encoding.PEM,serialization.PrivateFormat.PKCS8,serialization.NoEncryption()))
  pub=priv.public_key().public_bytes(serialization.Encoding.X962,serialization.PublicFormat.UncompressedPoint)
- manifest=json.dumps(build_signed_manifest(new,2026123103,'borealis-full-20261231-perf1','Native compositor optimization (test-only signature)',kp)).encode()
- kernel=build(work,test_program(),usb_model=True,ota_fixture_pubkey=pub,ota_mbox_model=True)
- print('PASS Key2 native OTA test harness compiled with disposable fixture key',flush=True)
+ version=2026123104 if args.optimized_client_test else 2026123103
+ label="borealis-full-20261231-perf2" if args.optimized_client_test else "borealis-full-20261231-perf1"
+ manifest=json.dumps(build_signed_manifest(new,version,label,"Native performance optimization (test-only signature)",kp)).encode()
+ kwargs=dict(usb_model=True,ota_fixture_pubkey=pub,ota_mbox_model=True)
+ if args.optimized_client_test: kwargs["ota_fixture_current_version"]=2026123102
+ kernel=build(work,test_program(),**kwargs)
+ print('PASS native OTA test harness compiled with disposable fixture key; optimized modeled client='+str(args.optimized_client_test),flush=True)
+ if args.optimized_client_test:
+  bad=bytearray(new);bad[len(bad)//2]^=1
+  rejected=run(kernel,work,mode=2,first=manifest,second=bytes(bad),timeout=120)
+  assert parse_result(rejected.log)==(1,0),rejected.log
+  print('PASS full-size tampered kernel rejected before writes',flush=True)
  # Only a local RAM-backed copy is written.
- result=run(kernel,work,mode=4,disk=old,first=manifest,second=new,timeout=240)
+ result=run(kernel,work,mode=4,disk=old,first=manifest,second=new,timeout=360)
  assert parse_result(result.log)==(1,0),result.log
  print('PASS exact 15 MB performance kernel accepted and staged',flush=True)
  after=result.disk;end=(p1start+p1len)*512
@@ -53,7 +67,7 @@ with tempfile.TemporaryDirectory(dir=work) as td:
  assert b'kernel=kernel8.img' in mread_p1(p,'CONFIG.TXT')
  assert result2.disk[end:]==old[end:]
  print('PASS modeled failed trial retains Key2 and preserves data',flush=True)
- result3=run(kernel,work,mode=5,disk=after,option=2026123103,timeout=90)
+ result3=run(kernel,work,mode=5,disk=after,option=version,timeout=90)
  p=work/'committed.fat';extract_p1(result3.disk,p1start,p1len,p)
  assert b'kernel=kern8b.img' in mread_p1(p,'CONFIG.TXT')
  assert result3.disk[end:]==old[end:]

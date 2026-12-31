@@ -15,11 +15,11 @@ Define ota kbuf max returning whole number
 End definition
 
 Define ota current ver returning whole number
-    Return 2026123103
+    Return 2026123104
 End definition
 
 Define ota current label returning text
-    Return "borealis-full-20261231-perf1"
+    Return "borealis-full-20261231-perf2"
 End definition
 
 Define ota host name returning text
@@ -445,6 +445,6 @@ Define ota verify kernel sha256 with kptr as whole number and ksize as whole num
     Set st to result of ota base
     Set h32 to st plus 2080
     Set scr to st plus 20480
-    Run sha256 hash with kptr, ksize, h32, scr
+    Run sha256 hash bulk with kptr, ksize, h32, scr
     Return result of ota mem eq with (h32, (st plus 768), 32)
 End definition

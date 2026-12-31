@@ -1,0 +1,4 @@
+01_desktop_dark.png: 1920x1080, zero RGB differences (PERF1 vs PERF2)
+drag.png: 1920x1080, zero RGB differences (PERF1 vs PERF2)
+notes.png: 1920x1080, zero RGB differences (PERF1 vs PERF2)
+notes_terminal.png: 1920x1080, zero RGB differences (PERF1 vs PERF2)

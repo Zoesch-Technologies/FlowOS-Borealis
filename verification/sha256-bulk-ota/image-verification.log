@@ -1,0 +1,7 @@
+=== Self-verifying Borealis 4-partition image ===
+/workspace/scratch/01c41423ec6b/borealis-perf/sha-candidate/build/flowos-pi4.img:
+No errors detected.
+  fsck.vfat (p1_boot.fat32): OK — /tmp/tmpghtl3ojx/p1_boot.fat32: 21 files, 33382/130040 clusters
+  fsck.vfat (p3_rec.fat32): OK — /tmp/tmpghtl3ojx/p3_rec.fat32: 20 files, 33381/130040 clusters
+  fsck.exfat (p4_files.exfat): OK — /tmp/tmpghtl3ojx/p4_files.exfat: clean. directories 7, files 0
+=== Self-verification PASSED (sfdisk, parted, fsck.vfat x2, fsck.exfat, VaultFS, Borealis ID) ===

@@ -66,6 +66,8 @@ Define builtin sig with nm as text returning list of text
         Return list of text ("0", "1", "1")
     Otherwise if nm is "mem write u64"
         Return list of text ("0", "1", "1")
+    Otherwise if nm is "arm sha256 blocks"
+        Return list of text ("0", "1", "1", "1", "1", "1")
     Otherwise if nm is "arm gfx fill span"
         Return list of text ("0", "1", "1", "1")
     Otherwise if nm is "arm gfx copy span"
