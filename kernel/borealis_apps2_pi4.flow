@@ -114,8 +114,11 @@ Define bapp2 flowcode draw with ctx as whole number and slot as whole number and
     Run bui comp button with ctx, (x plus 530), (y plus 9), 78, 34, "Open", 0, cx0, cy0, cx1, cy1
     Set slbl to "Ready"
     Set scol to result of bwm col with (2)
+    If result of docio has name with (8) is 1
+        Set slbl to "Saved"
+    End if
     If dirty is 1
-        Set slbl to "Unsaved (in memory)"
+        Set slbl to "Unsaved"
         Set scol to result of bwm col with (15)
     End if
     Set d0 to result of bui draw str clip with (ctx, (x plus 620), (y plus 16), (result of bwm font face with (0)), slbl, scol, cx0, cy0, (result of bui comp min2 with ((x plus w minus 16), cx1)), cy1)
@@ -493,7 +496,11 @@ Define bapp2 draw close modal clip with ctx as whole number and slot as whole nu
     If result of bapp2 can persist with (appid) is 1
         Set msg to "Save your note to VaultFS before closing?"
     End if
-    Set d1 to result of bui draw str clip with (ctx, (dx plus 22), (dy plus 62), (result of bwm font face with (1)), msg, (result of bwm col with (1)), cx0, cy0, (result of bui comp min2 with ((dx plus dw minus 22), cx1)), cy1)
+    If appid is 8 or appid is 11
+        Run docio draw close message with ctx, appid, (dx plus 22), (dy plus 54), (result of bwm font face with (1)), cx0, cy0, (result of bui comp min2 with ((dx plus dw minus 22), cx1)), cy1
+    Otherwise
+        Set d1 to result of bui draw str clip with (ctx, (dx plus 22), (dy plus 62), (result of bwm font face with (1)), msg, (result of bwm col with (1)), cx0, cy0, (result of bui comp min2 with ((dx plus dw minus 22), cx1)), cy1)
+    End if
     Set btny to dy plus dh minus 54
     If result of bapp2 can persist with (appid) is 1
         Run bui comp button with ctx, (dx plus 20), btny, 108, 36, "Save", 1, cx0, cy0, cx1, cy1

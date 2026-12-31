@@ -614,26 +614,100 @@ End definition
 Define docio load entries with appid as whole number
     Set g to result of docio base
     Run mem write u64 with (g plus 64), 0
+    Run mem write u64 with (g plus 72), 0
+    Run mem write u64 with (g plus 528), 0
     Set vid to result of docio mount
     If vid is below 0
         Return
     End if
-    Set dclus to result of docio folder clus with (vid, appid, (result of mem read u64 with (g plus 32)))
-    If dclus is below 0
-        Return
+    # Opening the dialog should not create a missing default folder.
+    Set s to result of docio slot with (appid)
+    Set dclus to result of docio root with (vid)
+    If result of mem read u64 with (g plus 32) is 0
+        Set fr to g plus 49152
+        If result of exfat find dir with (vid, dclus, 0, (s plus 400), (result of mem read u64 with (s plus 336)), fr) is 0
+            Return
+        End if
+        If result of band with ((result of mem read u64 with (fr)), 16) is 0
+            Run docio record err with 6
+            Return
+        End if
+        Set dclus to result of mem read u64 with (fr plus 8)
     End if
     If result of docio busy is 0
         If result of docio recover with (vid, dclus, 0, 0) is 0
             Run docio map err
+            Return
         End if
     End if
     Set totalp to g plus 49600
-    Set stored to result of exfat dir page with (vid, dclus, 0, 0, 24, (g plus 8192), totalp)
-    If stored is below 0
-        Set stored to 0
+    Set batch to g plus 61440
+    Set rawidx to 0
+    Set kept to 0
+    Set continuing to 1
+    While continuing is 1 and kept is below 24 and rawidx is below 4096
+        Set got to result of exfat dir page with (vid, dclus, 0, rawidx, 24, batch, totalp)
+        If got is below 1
+            Set continuing to 0
+        Otherwise
+            Set bi to 0
+            While bi is below got and kept is below 24
+                Set entryrec to batch plus bi multiplied by 320
+                Set nl to result of mem read u64 with (entryrec plus 72)
+                If result of band with ((result of mem read u64 with (entryrec)), 16) is 0 and nl is greater than 0 and nl is at most 240
+                    If result of docio internal name with ((entryrec plus 80), nl) is 0
+                        Run bblk copy with (g plus 8192 plus kept multiplied by 320), entryrec, 320
+                        Increase kept by 1
+                    End if
+                End if
+                Increase bi by 1
+            End while
+            Set rawidx to rawidx plus got
+        End if
+    End while
+    Run mem write u64 with (g plus 64), kept
+End definition
+
+Define docio select entry with idx as whole number
+    Set g to result of docio base
+    Set rec to g plus 8192 plus idx multiplied by 320
+    Set nl to result of mem read u64 with (rec plus 72)
+    Run bblk copy with (g plus 88), (rec plus 80), nl
+    Run mem write u64 with (g plus 24), nl
+    Run mem write u64 with (g plus 72), idx
+    Set firstrow to result of mem read u64 with (g plus 528)
+    If idx is below firstrow
+        Run mem write u64 with (g plus 528), idx
     End if
-    Run mem write u64 with (g plus 64), stored
-    Run mem write u64 with (g plus 72), 0
+    If idx is at least firstrow plus 6
+        Run mem write u64 with (g plus 528), (idx minus 5)
+    End if
+End definition
+
+Define docio move selection with ch as whole number
+    Set g to result of docio base
+    Set cnt to result of mem read u64 with (g plus 64)
+    If cnt is below 1
+        Return
+    End if
+    Set idx to 0
+    If result of mem read u64 with (g plus 24) is 0
+        If ch is 243 or ch is 245
+            Set idx to cnt minus 1
+        End if
+    Otherwise
+        Set idx to result of mem read u64 with (g plus 72)
+        If ch is 243 or ch is 245
+            If idx is greater than 0
+                Set idx to idx minus 1
+            End if
+        Otherwise
+            If idx plus 1 is below cnt
+                Set idx to idx plus 1
+            End if
+        End if
+    End if
+    Run docio select entry with idx
 End definition
 
 Define docio open with appid as whole number and slot as whole number
@@ -760,7 +834,11 @@ Define docio key with appid as whole number and slot as whole number and ch as w
         Return 1
     End if
     If mode is 3
-        If ch is 243 or ch is 244
+        If ch is at least 243 and ch is at most 246
+            Run docio move selection with ch
+            Return 1
+        End if
+        If ch is 9 or ch is 32
             Return 1
         End if
         If ch is 13 or ch is 10
@@ -774,6 +852,11 @@ Define docio key with appid as whole number and slot as whole number and ch as w
         Return 1
     End if
     Set n to result of mem read u64 with (g plus 24)
+    If ch is 1
+        # Ctrl+A clears the filename field for a new name.
+        Run mem write u64 with (g plus 24), 0
+        Return 1
+    End if
     If ch is 8 or ch is 127
         If n is greater than 0
             Run mem write u64 with (g plus 24), (n minus 1)
@@ -853,19 +936,11 @@ Define docio click with appid as whole number and slot as whole number and rx as
     If mode is 3
         Set cnt to result of mem read u64 with (g plus 64)
         Set i to 0
-        While i is below cnt and i is below 8
+        Set firstrow to result of mem read u64 with (g plus 528)
+        While firstrow plus i is below cnt and i is below 6
             Set ly to dy plus 190 plus i multiplied by 26
             If ry is at least ly and ry is below ly plus 26 and rx is at least dx plus 20 and rx is below dx plus dw minus 20
-                Set rec to g plus 8192 plus i multiplied by 320
-                If result of band with ((result of mem read u64 with (rec)), 16) is 0
-                    Set nl to result of mem read u64 with (rec plus 72)
-                    If nl is greater than 120
-                        Set nl to 120
-                    End if
-                    Run bblk copy with (g plus 88), (rec plus 80), nl
-                    Run mem write u64 with (g plus 24), nl
-                    Run mem write u64 with (g plus 72), i
-                End if
+                Run docio select entry with (firstrow plus i)
                 Return 1
             End if
             Increase i by 1
@@ -986,7 +1061,7 @@ Define docio draw with ctx as whole number and appid as whole number and x as wh
         Run bui comp card with ctx, (dx plus 20), (dy plus 82), (dw minus 40), 36, "", cx0, cy0, cx1, cy1
         Set ign to result of bfiles draw cstr clip with (ctx, (dx plus 32), (dy plus 90), 1, (g plus 88), (result of mem read u64 with (g plus 24)), (result of bwm col with (0)), cx0, cy0, (dx plus dw minus 32), cy1)
     End if
-    Set d4 to result of bui draw str clip with (ctx, (dx plus 22), (dy plus 154), 0, "Folder", (result of bwm col with (2)), cx0, cy0, (dx plus dw minus 22), cy1)
+    Set d4 to result of bui draw str clip with (ctx, (dx plus 22), (dy plus 124), 0, "Folder", (result of bwm col with (2)), cx0, cy0, (dx plus dw minus 22), cy1)
     Set f0 to 0
     Set f1 to 0
     If result of mem read u64 with (g plus 32) is 0
@@ -999,10 +1074,18 @@ Define docio draw with ctx as whole number and appid as whole number and x as wh
     If mode is 3
         Set cnt to result of mem read u64 with (g plus 64)
         Set i to 0
-        While i is below cnt and i is below 8
-            Set rec to g plus 8192 plus i multiplied by 320
+        Set firstrow to result of mem read u64 with (g plus 528)
+        If cnt is 0
+            Set emptytext to "No files in this folder."
+            If result of docio last err is 3
+                Set emptytext to "There is no My Files space on this drive."
+            End if
+            Set edraw to result of bui draw str clip with (ctx, (dx plus 28), (dy plus 194), 1, emptytext, (result of bwm col with (2)), cx0, cy0, (dx plus dw minus 24), cy1)
+        End if
+        While firstrow plus i is below cnt and i is below 6
+            Set rec to g plus 8192 plus (firstrow plus i) multiplied by 320
             Set ly to dy plus 190 plus i multiplied by 26
-            If result of mem read u64 with (g plus 72) is i and result of mem read u64 with (g plus 24) is not 0
+            If result of mem read u64 with (g plus 72) is firstrow plus i and result of mem read u64 with (g plus 24) is not 0
                 Run bui fill alpha rect clip with ctx, (dx plus 20), ly, (dw minus 40), 24, (result of bwm col with (9)), 50, cx0, cy0, cx1, cy1
             End if
             Set ign2 to result of bfiles draw cstr clip with (ctx, (dx plus 28), (ly plus 2), 0, (rec plus 80), (result of mem read u64 with (rec plus 72)), (result of bwm col with (0)), cx0, cy0, (dx plus dw minus 24), cy1)
@@ -1035,4 +1118,15 @@ Define docio draw title clip with ctx as whole number and appid as whole number 
         Set nx to result of bui draw str clip with (ctx, (nx plus 8), y, 2, "•", (result of bwm col with (15)), cx0, cy0, cx1, cy1)
     End if
     Return nx
+End definition
+
+Define docio draw close message with ctx as whole number and appid as whole number and x as whole number and y as whole number and face as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
+    Set col to result of bwm col with (1)
+    Set nx to result of bui draw str clip with (ctx, x, y, face, "Save changes to ", col, cx0, cy0, cx1, cy1)
+    If result of docio has name with (appid) is 1
+        Set nx to result of bfiles draw cstr clip with (ctx, nx, y, face, (result of docio title ptr with (appid)), (result of docio title len with (appid)), col, cx0, cy0, cx1, cy1)
+    Otherwise
+        Set nx to result of bui draw str clip with (ctx, nx, y, face, "Untitled", col, cx0, cy0, cx1, cy1)
+    End if
+    Set n2 to result of bui draw str clip with (ctx, x, (y plus 28), face, "before closing?", col, cx0, cy0, cx1, cy1)
 End definition

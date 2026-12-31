@@ -721,6 +721,14 @@ Define bwm request close with slot as whole number returning whole number
     If result of mem read u64 with (wp) is 0
         Return 0
     End if
+    Set closing app to result of mem read u64 with (wp plus 16)
+    If closing app is 8 or closing app is 11
+        # Finish or cancel the active file dialog before closing.
+        If result of docio dialog active with (closing app) is 1
+            Run bwm damage window with slot
+            Return 0
+        End if
+    End if
     If result of mem read u64 with (wp plus 120) is 1
         Run mem write u64 with (st plus 416), slot
         Run bwm damage window with slot
@@ -1844,7 +1852,7 @@ Define bwm handle key with ctx as whole number and ch as whole number returning 
     #   Alt+M (241) -> minimize focused window
     #   Alt+X (242) -> toggle maximize focused window
     If ch is 23 and foc is not 0
-        Run bwm close with foc
+        Set close req to result of bwm request close with (foc)
         Set d0 to result of bwm render frame with (ctx, 0)
         Return 0
     End if

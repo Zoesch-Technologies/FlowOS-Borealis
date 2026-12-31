@@ -855,7 +855,7 @@ Define bwm app key with slot as whole number and appid as whole number and ch as
             End if
         End if
         Set r2 to result of ui editor key with ((appbase plus 32768), appid, ch)
-        If r2 is 1
+        If r2 is 1 and (ch is below 243 or ch is greater than 246)
             Run mem write u64 with ((result of bwm slot ptr with (slot)) plus 120), 1
         End if
         Return r2
