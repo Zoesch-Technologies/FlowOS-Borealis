@@ -99,7 +99,7 @@ Define js realm err val with vm as whole number returning whole number
 End definition
 
 Define js realm err msg with vm as whole number returning whole number
-    Return result of mem read u64 with (vm plus 72)
+    Return vm plus 72
 End definition
 
 Define js realm console ptr with vm as whole number returning whole number

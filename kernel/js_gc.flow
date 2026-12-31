@@ -128,6 +128,9 @@ Define js obj put hdr with vm as whole number and hdl as whole number and kind a
 End definition
 
 Define js obj data with vm as whole number and hdl as whole number returning whole number
+    If hdl is at most 0
+        Return 0
+    End if
     Return result of mem read u64 with ((result of js obj slot with (vm, hdl)) plus 8)
 End definition
 
@@ -136,6 +139,9 @@ Define js obj put data with vm as whole number and hdl as whole number and ptr a
 End definition
 
 Define js obj len with vm as whole number and hdl as whole number returning whole number
+    If hdl is at most 0
+        Return 0
+    End if
     Return result of mem read u64 with ((result of js obj slot with (vm, hdl)) plus 16)
 End definition
 
@@ -144,6 +150,9 @@ Define js obj put len with vm as whole number and hdl as whole number and nlen a
 End definition
 
 Define js obj aux with vm as whole number and hdl as whole number returning whole number
+    If hdl is at most 0
+        Return 0
+    End if
     Return result of mem read u64 with ((result of js obj slot with (vm, hdl)) plus 24)
 End definition
 

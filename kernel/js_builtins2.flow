@@ -746,6 +746,9 @@ Define js bi buf with vm as whole number and nid as whole number and thv as whol
             Return result of js val undef
         End if
         Set abh to result of js handle alloc with (vm, 8)
+        If abh is 0
+            Return result of js val undef
+        End if
         Set bptr to result of js data alloc with (vm, blen plus 8)
         If bptr is 0
             Return result of js val undef
@@ -1360,12 +1363,17 @@ Define js builtins init with vm as whole number
     Run js def method with vm, oaux, "isFrozen", 120, 1
     Run js def method with vm, oaux, "isSealed", 121, 1
     Run js def method with vm, oaux, "isExtensible", 122, 1
+    Set ok to result of js obj put lit with (vm, pobj, "constructor", objctor)
     Set ok to result of js obj put lit with (vm, gobj, "Object", objctor)
 
     # 5. Function.prototype
     Run js def method with vm, pfn, "call", 130, 1
     Run js def method with vm, pfn, "apply", 131, 2
     Run js def method with vm, pfn, "bind", 132, 1
+    Set fnctor to result of js func new native with (vm, "Function", 133, 1)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (fnctor))) plus 64), (result of js val obj with (pfn))
+    Set ok to result of js obj put lit with (vm, pfn, "constructor", fnctor)
+    Set ok to result of js obj put lit with (vm, gobj, "Function", fnctor)
 
     # 6. Array & Array.prototype
     Run js def method with vm, parr, "push", 144, 1
@@ -1404,6 +1412,7 @@ Define js builtins init with vm as whole number
     Run js def method with vm, aaux, "isArray", 141, 1
     Run js def method with vm, aaux, "from", 142, 1
     Run js def method with vm, aaux, "of", 143, 0
+    Set ok to result of js obj put lit with (vm, parr, "constructor", arrctor)
     Set ok to result of js obj put lit with (vm, gobj, "Array", arrctor)
 
     # 7. String & String.prototype
@@ -1438,6 +1447,7 @@ Define js builtins init with vm as whole number
     Set saux to result of js ensure aux obj with (vm, result of js val payload with (strctor))
     Run js def method with vm, saux, "fromCharCode", 201, 1
     Run js def method with vm, saux, "fromCodePoint", 202, 1
+    Set ok to result of js obj put lit with (vm, pstr, "constructor", strctor)
     Set ok to result of js obj put lit with (vm, gobj, "String", strctor)
 
     # 8. Number, Boolean, Symbol, BigInt
@@ -1457,6 +1467,7 @@ Define js builtins init with vm as whole number
     Set ok to result of js obj put lit with (vm, naux, "NaN", result of js f64 nan)
     Set ok to result of js obj put lit with (vm, naux, "POSITIVE_INFINITY", result of js f64 pinf)
     Set ok to result of js obj put lit with (vm, naux, "NEGATIVE_INFINITY", result of js f64 ninf)
+    Set ok to result of js obj put lit with (vm, pnum, "constructor", numctor)
     Set ok to result of js obj put lit with (vm, gobj, "Number", numctor)
     Set ok to result of js obj put lit with (vm, gobj, "Boolean", result of js func new native with (vm, "Boolean", 257, 1))
     Set symctor to result of js func new native with (vm, "Symbol", 258, 0)
@@ -1524,6 +1535,7 @@ Define js builtins init with vm as whole number
     Set dtctor to result of js func new native with (vm, "Date", 310, 1)
     Set dtaux to result of js ensure aux obj with (vm, result of js val payload with (dtctor))
     Run js def method with vm, dtaux, "now", 311, 0
+    Set ok to result of js obj put lit with (vm, pdt, "constructor", dtctor)
     Set ok to result of js obj put lit with (vm, gobj, "Date", dtctor)
 
     Set jobj to result of js obj new with (vm, pobj)
@@ -1535,6 +1547,7 @@ Define js builtins init with vm as whole number
     Run js def method with vm, prx, "test", 352, 1
     Set rxctor to result of js func new native with (vm, "RegExp", 350, 2)
     Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (rxctor))) plus 64), (result of js val obj with (prx))
+    Set ok to result of js obj put lit with (vm, prx, "constructor", rxctor)
     Set ok to result of js obj put lit with (vm, gobj, "RegExp", rxctor)
 
     # 11. Promise, Map, Set, WeakMap, WeakSet, Proxy, Reflect
@@ -1546,6 +1559,7 @@ Define js builtins init with vm as whole number
     Run js def method with vm, praux, "resolve", 361, 1
     Run js def method with vm, praux, "reject", 362, 1
     Run js def method with vm, praux, "all", 363, 1
+    Set ok to result of js obj put lit with (vm, ppr, "constructor", prctor)
     Set ok to result of js obj put lit with (vm, gobj, "Promise", prctor)
     Run js def method with vm, gobj, "queueMicrotask", 367, 1
 
@@ -1592,6 +1606,7 @@ Define js builtins init with vm as whole number
     Set abctor to result of js func new native with (vm, "ArrayBuffer", 440, 1)
     Set abaux to result of js ensure aux obj with (vm, result of js val payload with (abctor))
     Run js def method with vm, abaux, "isView", 441, 1
+    Set ok to result of js obj put lit with (vm, pab, "constructor", abctor)
     Set ok to result of js obj put lit with (vm, gobj, "ArrayBuffer", abctor)
     Run js def method with vm, pta, "subarray", 452, 2
     Run js def method with vm, pta, "set", 453, 2
@@ -1626,6 +1641,7 @@ Define js builtins init with vm as whole number
     Run js def method with vm, pgen, "next", 480, 1
     Set ok to result of js obj def prop with (vm, pgen, symit, result of js func new native with (vm, "iterator", 481, 0), 0, 5)
     Set ok to result of js obj put lit with (vm, perr, "name", result of js str new lit with (vm, "Error"))
+    Run js def method with vm, perr, "toString", 123, 0
     Set ok to result of js obj put lit with (vm, pte, "name", result of js str new lit with (vm, "TypeError"))
     Set ok to result of js obj put lit with (vm, pre, "name", result of js str new lit with (vm, "ReferenceError"))
     Set ok to result of js obj put lit with (vm, pse, "name", result of js str new lit with (vm, "SyntaxError"))
@@ -1633,21 +1649,27 @@ Define js builtins init with vm as whole number
     Set ok to result of js obj put lit with (vm, pue, "name", result of js str new lit with (vm, "URIError"))
     Set ector to result of js func new native with (vm, "Error", 485, 1)
     Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (ector))) plus 64), (result of js val obj with (perr))
+    Set ok to result of js obj put lit with (vm, perr, "constructor", ector)
     Set ok to result of js obj put lit with (vm, gobj, "Error", ector)
     Set tector to result of js func new native with (vm, "TypeError", 486, 1)
     Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (tector))) plus 64), (result of js val obj with (pte))
+    Set ok to result of js obj put lit with (vm, pte, "constructor", tector)
     Set ok to result of js obj put lit with (vm, gobj, "TypeError", tector)
     Set rector to result of js func new native with (vm, "ReferenceError", 487, 1)
     Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (rector))) plus 64), (result of js val obj with (pre))
+    Set ok to result of js obj put lit with (vm, pre, "constructor", rector)
     Set ok to result of js obj put lit with (vm, gobj, "ReferenceError", rector)
     Set sector to result of js func new native with (vm, "SyntaxError", 488, 1)
     Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (sector))) plus 64), (result of js val obj with (pse))
+    Set ok to result of js obj put lit with (vm, pse, "constructor", sector)
     Set ok to result of js obj put lit with (vm, gobj, "SyntaxError", sector)
     Set rgector to result of js func new native with (vm, "RangeError", 489, 1)
     Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (rgector))) plus 64), (result of js val obj with (prge))
+    Set ok to result of js obj put lit with (vm, prge, "constructor", rgector)
     Set ok to result of js obj put lit with (vm, gobj, "RangeError", rgector)
     Set uector to result of js func new native with (vm, "URIError", 490, 1)
     Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (uector))) plus 64), (result of js val obj with (pue))
+    Set ok to result of js obj put lit with (vm, pue, "constructor", uector)
     Set ok to result of js obj put lit with (vm, gobj, "URIError", uector)
 
     Run js def method with vm, gobj, "eval", 500, 1

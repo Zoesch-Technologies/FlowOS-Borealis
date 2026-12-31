@@ -485,7 +485,9 @@ Define js lx step with lx as whole number returning whole number
     Set hadnl to 0
     While p is below slen
         Set ch to result of mem read u8 with (sptr plus p)
-        If ch is 32 or ch is 9 or ch is 11 or ch is 12
+        If ch is 194 and p plus 1 is below slen and result of mem read u8 with (sptr plus p plus 1) is 160
+            Set p to p plus 2
+        Otherwise if ch is 32 or ch is 9 or ch is 11 or ch is 12
             Set p to p plus 1
         Otherwise if ch is 10
             Set hadnl to 1

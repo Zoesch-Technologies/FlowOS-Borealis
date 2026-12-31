@@ -164,6 +164,25 @@ Define js bi obj with vm as whole number and nid as whole number and thv as whol
         End if
         Set pix to result of js prop find own with (vm, th, sk)
         If pix is below 0
+            Set oknd to result of js obj kind with (vm, result of js val payload with (a0))
+            If oknd is 4
+                If result of js str eq with (vm, sk, result of js str new lit with (vm, "name")) is 1 or result of js str eq with (vm, sk, result of js str new lit with (vm, "length")) is 1
+                    Set dh to result of js obj new with (vm, result of mem read u64 with (vm plus 512))
+                    Set ok to result of js obj put lit with (vm, dh, "value", result of js vm get prop with (vm, a0, sk, 0))
+                    Set ok to result of js obj put lit with (vm, dh, "writable", result of js val bool with (0))
+                    Set ok to result of js obj put lit with (vm, dh, "enumerable", result of js val bool with (0))
+                    Set ok to result of js obj put lit with (vm, dh, "configurable", result of js val bool with (1))
+                    Return result of js val obj with (dh)
+                End if
+            End if
+            If oknd is 3 and result of js str eq with (vm, sk, result of js str new lit with (vm, "length")) is 1
+                Set dh to result of js obj new with (vm, result of mem read u64 with (vm plus 512))
+                Set ok to result of js obj put lit with (vm, dh, "value", result of js val i32 with (result of js obj len with (vm, result of js val payload with (a0))))
+                Set ok to result of js obj put lit with (vm, dh, "writable", result of js val bool with (1))
+                Set ok to result of js obj put lit with (vm, dh, "enumerable", result of js val bool with (0))
+                Set ok to result of js obj put lit with (vm, dh, "configurable", result of js val bool with (0))
+                Return result of js val obj with (dh)
+            End if
             Return result of js val undef
         End if
         Set pp to (result of js obj data with (vm, th)) plus pix multiplied by 32
@@ -362,6 +381,22 @@ Define js bi obj with vm as whole number and nid as whole number and thv as whol
         End if
         Return result of js val bool with (0)
     End if
+    If nid is 123
+        Set nmv to result of js vm get prop with (vm, thv, result of js str new lit with (vm, "name"), 0)
+        Set msgv to result of js vm get prop with (vm, thv, result of js str new lit with (vm, "message"), 0)
+        Set nms to result of js str new lit with (vm, "Error")
+        If result of js val tag with (nmv) is not 65529
+            Set nms to result of js cvt str with (vm, nmv)
+        End if
+        If result of js val tag with (msgv) is 65529
+            Return nms
+        End if
+        Set msgs to result of js cvt str with (vm, msgv)
+        If result of js obj len with (vm, result of js val payload with (msgs)) is 0
+            Return nms
+        End if
+        Return result of js str concat with (vm, result of js str concat with (vm, nms, result of js str new lit with (vm, ": ")), msgs)
+    End if
     Return result of js val undef
 End definition
 
@@ -409,6 +444,28 @@ Define js bi func with vm as whole number and nid as whole number and thv as who
         Run js obj put data with vm, bh, bdp
         Run js obj put len with vm, bh, 80
         Return result of js val obj with (bh)
+    End if
+    If nid is 133
+        # new Function([arg1, ...], body)
+        Set pstr to result of js str new lit with (vm, "")
+        Set bstr to result of js str new lit with (vm, "")
+        If argc is at least 1
+            Set bstr to result of js cvt str with (vm, result of js arg get with (argv, argc, argc minus 1))
+            Set fi to 0
+            While fi plus 1 is below argc
+                If fi is greater than 0
+                    Set pstr to result of js str concat with (vm, pstr, result of js str new lit with (vm, ","))
+                End if
+                Set pstr to result of js str concat with (vm, pstr, result of js cvt str with (vm, result of js arg get with (argv, argc, fi)))
+                Set fi to fi plus 1
+            End while
+        End if
+        Set src to result of js str concat with (vm, result of js str new lit with (vm, "(function("), pstr)
+        Set src to result of js str concat with (vm, src, result of js str new lit with (vm, "){ "))
+        Set src to result of js str concat with (vm, src, bstr)
+        Set src to result of js str concat with (vm, src, result of js str new lit with (vm, " })"))
+        Set sh to result of js val payload with (src)
+        Return result of js vm eval buf with (vm, result of js obj data with (vm, sh), result of js obj len with (vm, sh))
     End if
     Return result of js val undef
 End definition
