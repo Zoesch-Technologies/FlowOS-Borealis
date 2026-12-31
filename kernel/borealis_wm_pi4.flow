@@ -2011,6 +2011,52 @@ Define bwm uart decode esc with ctx as whole number and mstate as whole number r
             Return 252
         End if
         Return 0
+    Otherwise if c2 is 49
+        # ESC [ 1 ; mod X : modified arrows and Home/End. mod 2 shift, 5 ctrl, 6 ctrl+shift.
+        Set c3 to result of bwm uart wait ch with (20000)
+        Set c4 to result of bwm uart wait ch with (20000)
+        Set c5 to result of bwm uart wait ch with (20000)
+        If c3 is not 59
+            Return 0
+        End if
+        If c5 is 68
+            If c4 is 50 or c4 is 54
+                Return 164
+            End if
+            If c4 is 53
+                Return 168
+            End if
+            Return 245
+        Otherwise if c5 is 67
+            If c4 is 50 or c4 is 54
+                Return 165
+            End if
+            If c4 is 53
+                Return 169
+            End if
+            Return 246
+        Otherwise if c5 is 65
+            If c4 is 50 or c4 is 54
+                Return 166
+            End if
+            Return 243
+        Otherwise if c5 is 66
+            If c4 is 50 or c4 is 54
+                Return 167
+            End if
+            Return 244
+        Otherwise if c5 is 72
+            If c4 is 50 or c4 is 54
+                Return 172
+            End if
+            Return 160
+        Otherwise if c5 is 70
+            If c4 is 50 or c4 is 54
+                Return 173
+            End if
+            Return 161
+        End if
+        Return 0
     End if
     If c2 is not 60
         Return 27
