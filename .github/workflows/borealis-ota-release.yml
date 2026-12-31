@@ -31,6 +31,9 @@ concurrency:
   cancel-in-progress: false
 jobs:
   verify:
+    permissions:
+      contents: read
+      actions: read
     if: github.ref == 'refs/heads/borealis-release-approved'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
