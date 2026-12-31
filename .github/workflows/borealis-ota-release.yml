@@ -32,18 +32,31 @@ concurrency:
 jobs:
   verify:
     if: github.ref == 'refs/heads/borealis-release-approved'
-    runs-on: [self-hosted, linux, x64, flowos-build]
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
           clean: true
+      - name: Unit test release protection checks
+        run: python3 scripts/test_borealis_release_protection.py
+      - name: Require enforced release protection
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/check_borealis_release_protection.py
+      - name: Prepare pinned public native toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/prepare_borealis_hosted_toolchain.py --root "$RUNNER_TEMP/borealis-native-toolchain"
+          python3 -m venv "$RUNNER_TEMP/borealis-venv"
+          "$RUNNER_TEMP/borealis-venv/bin/python" -m pip install --only-binary=:all: --require-hashes -r scripts/borealis-host-requirements.txt
+          echo "$RUNNER_TEMP/borealis-venv/bin" >> "$GITHUB_PATH"
       - name: Verify pinned native toolchain and complete release gate
         shell: bash
         env:
-          FLOW_DIR: ${{ vars.FLOW_DIR }}
-          QEMU_PI4: ${{ vars.QEMU_PI4 }}
           RELEASE_VERSION: ${{ inputs.version }}
           RELEASE_LABEL: ${{ inputs.label }}
           REQUEST_PUBLISH: ${{ inputs.publish }}
@@ -56,7 +69,7 @@ jobs:
           fi
           test -n "$FLOW_DIR"
           test -n "$QEMU_PI4"
-          test "$(git -C "$FLOW_DIR" rev-parse --short=7 HEAD)" = 90cf4f2
+          test "$(git -C "$FLOW_DIR" rev-parse HEAD)" = 90cf4f2b829ebd46bc3f4c3a396369fd7ecba4d5
           "$QEMU_PI4" -machine help | grep -q raspi4b
           python3 - <<'PY'
           import os, re
@@ -92,8 +105,10 @@ jobs:
         with:
           name: borealis-verified-ota
           path: build
-      - name: Install publisher dependency
-        run: sudo apt-get update && sudo apt-get install -y python3-cryptography
+      - name: Install pinned publisher dependency
+        run: |
+          python3 -m venv "$RUNNER_TEMP/borealis-publish-venv"
+          "$RUNNER_TEMP/borealis-publish-venv/bin/python" -m pip install --only-binary=:all: --require-hashes -r scripts/borealis-host-requirements.txt
       - name: Sign verified kernel and publish manifest last
         shell: bash
         env:
@@ -111,5 +126,5 @@ jobs:
           trap 'rm -f "$keyfile"' EXIT
           printf '%s\n' "$BOREALIS_OTA_SIGNING_KEY" > "$keyfile"
           unset BOREALIS_OTA_SIGNING_KEY
-          /usr/bin/python3 scripts/publish_borealis_ota.py --kernel build/kernel8.img \
+          "$RUNNER_TEMP/borealis-publish-venv/bin/python" scripts/publish_borealis_ota.py --kernel build/kernel8.img \
             --key "$keyfile" --version "$RELEASE_VERSION" --label "$RELEASE_LABEL" --notes "$RELEASE_NOTES"
