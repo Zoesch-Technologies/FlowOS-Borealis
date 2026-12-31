@@ -207,7 +207,7 @@ def finish(result, minimum=1, marker=None, count_output=True):
     skipped = skipped_lines(text)
     if count_output and skipped:
         errors.append(f"{len(skipped)} skipped test line(s); skipped tests are not passing")
-    if result["name"] == "fonts" and passed != 37:
+    if result["name"] == "fonts" and passed != 39:
         errors.append(f"Font suite must report exactly 39 passing checks, got {passed}")
     if result["name"] == "usb_lock" and passed != 78:
         errors.append(f"USB lock/save suite must report exactly 78 passing checks, got {passed}")
