@@ -312,9 +312,62 @@ Define js ps parse block with ps as whole number returning whole number
     Return result of js ps node with (ps, 30, result of js ps rev lst with (lst), 0, 0, 0)
 End definition
 
+Define js ps chk non simple params with plst as whole number returning whole number
+    Set cur to plst
+    While cur is not 0
+        Set pn to result of mem read u64 with (cur)
+        If pn is not 0
+            Set pat to result of mem read u64 with (pn plus 8)
+            Set defn to result of mem read u64 with (pn plus 16)
+            Set isr to result of mem read u64 with (pn plus 24)
+            If defn is not 0 or isr is not 0
+                Return 1
+            End if
+            If pat is not 0 and result of mem read u64 with (pat) is not 2
+                Return 1
+            End if
+        End if
+        Set cur to result of mem read u64 with (cur plus 8)
+    End while
+    Return 0
+End definition
+
+Define js ps chk has use strict with vm as whole number and body as whole number returning whole number
+    If body is 0
+        Return 0
+    End if
+    Set cur to result of mem read u64 with (body plus 8)
+    While cur is not 0
+        Set st to result of mem read u64 with (cur)
+        If st is 0
+            Break
+        End if
+        If result of mem read u64 with (st) is not 39
+            Break
+        End if
+        Set ex to result of mem read u64 with (st plus 8)
+        If ex is 0 or result of mem read u64 with (ex) is not 1
+            Break
+        End if
+        Set lv to result of mem read u64 with (ex plus 8)
+        If result of js val tag with (lv) is not 65534
+            Break
+        End if
+        Set sh to result of js val payload with (lv)
+        If result of js lx eq lit with (result of js obj data with (vm, sh), result of js obj len with (vm, sh), "use strict") is 1
+            Return 1
+        End if
+        Set cur to result of mem read u64 with (cur plus 8)
+    End while
+    Return 0
+End definition
+
 Define js ps parse func body with ps as whole number and nm as whole number and flg as whole number returning whole number
     Set params to result of js ps parse params with (ps)
     Set body to result of js ps parse block with (ps)
+    If result of js ps chk non simple params with (params) is 1 and result of js ps chk has use strict with (result of mem read u64 with (ps), body) is 1
+        Run js ps fail with ps, "SyntaxError: Illegal 'use strict' directive in function with non-simple parameter list"
+    End if
     Return result of js ps node with (ps, 14, nm, params, body, flg)
 End definition
 

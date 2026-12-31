@@ -1495,8 +1495,19 @@ Define js vm exec frame with vm as whole number returning whole number
         Otherwise if op is 46
             # OP_ITER_NEXT
             Set stv to result of js vm peek with (vm)
+            If result of js val tag with (stv) is not 65533 or result of js obj kind with (vm, result of js val payload with (stv)) is not 3
+                Set d to result of js vm pop with (vm)
+                Set pc to arg
+                Continue
+            End if
             Set sth to result of js val payload with (stv)
-            Set iarr to result of js val payload with (result of js arr get with (vm, sth, 0))
+            Set iav to result of js arr get with (vm, sth, 0)
+            If result of js val tag with (iav) is not 65533 or result of js obj kind with (vm, result of js val payload with (iav)) is not 3
+                Set d to result of js vm pop with (vm)
+                Set pc to arg
+                Continue
+            End if
+            Set iarr to result of js val payload with (iav)
             Set cidx to result of js val i32 get with (result of js arr get with (vm, sth, 1))
             If cidx is at least result of js obj len with (vm, iarr)
                 Set d to result of js vm pop with (vm)
@@ -1691,7 +1702,11 @@ Define js vm exec frame with vm as whole number returning whole number
                                 Set ei to ei plus 1
                             End while
                             If skp is 0
-                                Set ok to result of js obj put simple with (vm, dsth, pk, result of mem read u64 with (spp plus 8))
+                                Set pv to result of js vm get prop with (vm, srcv, pk, 0)
+                                If result of mem read u64 with (vm plus 56) is not 0
+                                    Break
+                                End if
+                                Set ok to result of js obj put simple with (vm, dsth, pk, pv)
                             End if
                         End if
                         Set si to si plus 1
@@ -1773,14 +1788,30 @@ Define js vm binop with vm as whole number and op as whole number and lhs as who
             End if
             Return result of js f64 cvt i64 with (s)
         End if
+        If result of js val tag with (lhs) is 65535 or result of js val tag with (rhs) is 65535
+            Run js vm throw msg with vm, 568, "TypeError: Cannot convert a Symbol value"
+            Return result of js val undef
+        End if
         If result of js val tag with (lhs) is 65534 or result of js val tag with (rhs) is 65534
             Return result of js str concat with (vm, result of js cvt str with (vm, lhs), result of js cvt str with (vm, rhs))
         End if
+        Set lbi to 0
+        Set rbi to 0
         If result of js val tag with (lhs) is 65533 and result of js obj kind with (vm, result of js val payload with (lhs)) is 20
+            Set lbi to 1
+        End if
+        If result of js val tag with (rhs) is 65533 and result of js obj kind with (vm, result of js val payload with (rhs)) is 20
+            Set rbi to 1
+        End if
+        If lbi is 1 or rbi is 1
+            If lbi is 0 or rbi is 0
+                Run js vm throw msg with vm, 568, "TypeError: Cannot mix BigInt and other types"
+                Return result of js val undef
+            End if
             Set pa to result of mem read u64 with (result of js obj data with (vm, result of js val payload with (lhs)))
             Set b to result of mem read u64 with (result of js obj data with (vm, result of js val payload with (rhs)))
-            Set bh to result of js handle alloc with (vm, 20)
             Set bdp to result of js data alloc with (vm, 16)
+            Set bh to result of js handle alloc with (vm, 20)
             Run mem write u64 with bdp, (pa plus b)
             Run js obj put data with vm, bh, bdp
             Run js obj put len with vm, bh, 1
@@ -2145,6 +2176,8 @@ Define js vm call with vm as whole number and fnval as whole number and thval as
         Run mem write u64 with (gdp plus 24), 0
         Run mem write u64 with (gdp plus 32), aarr
         Run mem write u64 with (gdp plus 40), thval
+        Run mem write u64 with (gdp plus 48), (result of band with (fflg, 2))
+        Run mem write u64 with (gdp plus 56), 0
         Run js obj put data with vm, gh, gdp
         Run js obj put len with vm, gh, 64
         Return result of js val obj with (gh)
@@ -2260,30 +2293,80 @@ End definition
 Define js gen resume with vm as whole number and gh as whole number and sentv as whole number returning whole number
     Set gdp to result of js obj data with (vm, gh)
     Set st to result of mem read u64 with (gdp plus 24)
+    Set isas to result of mem read u64 with (gdp plus 48)
     Set resobj to result of js obj new with (vm, result of mem read u64 with (vm plus 512))
     If st is 2
         Set ok to result of js obj put lit with (vm, resobj, "value", result of js val undef)
         Set ok to result of js obj put lit with (vm, resobj, "done", result of js val bool with (1))
+        If isas is 2
+            Set ph to result of js promise new with (vm)
+            Run js promise settle with vm, ph, 1, (result of js val obj with (resobj))
+            Return result of js val obj with (ph)
+        End if
         Return result of js val obj with (resobj)
     End if
     Set ftop to result of mem read u64 with (vm plus 216)
+    If ftop is at least 200
+        Run js vm throw msg with vm, 592, "RangeError: Maximum call stack size exceeded"
+        Return result of js val undef
+    End if
     Set fp to (result of mem read u64 with (vm plus 208)) plus ftop multiplied by 64
+    Set spbase to result of mem read u64 with (vm plus 200)
     Run mem write u64 with fp, (result of mem read u64 with (gdp))
     Run mem write u64 with (fp plus 8), (result of mem read u64 with (gdp plus 8))
     Run mem write u64 with (fp plus 16), (result of mem read u64 with (gdp plus 40))
     Run mem write u64 with (fp plus 24), (result of mem read u64 with (gdp plus 32))
     Run mem write u64 with (fp plus 32), (result of mem read u64 with (gdp plus 16))
-    Run mem write u64 with (fp plus 40), (result of mem read u64 with (vm plus 200))
+    Run mem write u64 with (fp plus 40), spbase
     Run mem write u64 with (fp plus 48), 4
+    # Restore saved operand stack slice if resuming from yield
+    Set savh to result of mem read u64 with (gdp plus 56)
+    If st is 1 and savh is not 0
+        Set savlen to result of js obj len with (vm, savh)
+        Set si to 0
+        While si is below savlen
+            Run js vm push with vm, (result of js arr get with (vm, savh, si))
+            Set si to si plus 1
+        End while
+        Run mem write u64 with (gdp plus 56), 0
+    End if
     If st is 1
         Run js vm push with vm, sentv
     End if
     Run mem write u64 with (vm plus 216), (ftop plus 1)
     Set rv to result of js vm exec frame with (vm)
     Run mem write u64 with (vm plus 216), ftop
-    Run mem write u64 with (vm plus 200), (result of mem read u64 with (fp plus 40))
+    Set cursp to result of mem read u64 with (vm plus 200)
+    If result of mem read u64 with (fp plus 48) is 99
+        # Save operand stack slice [spbase..cursp) for next resume!
+        If cursp is greater than spbase
+            Set scnt to cursp minus spbase
+            Set sarr to result of js arr new with (vm, scnt)
+            Set sbase to result of mem read u64 with (vm plus 192)
+            Set si to 0
+            While si is below scnt
+                Set t to result of js arr push with (vm, sarr, result of mem read u64 with (sbase plus (spbase plus si) multiplied by 8))
+                Set si to si plus 1
+            End while
+            Run mem write u64 with (gdp plus 56), sarr
+        Otherwise
+            Run mem write u64 with (gdp plus 56), 0
+        End if
+    End if
+    Run mem write u64 with (vm plus 200), spbase
     Run mem write u64 with (gdp plus 8), (result of mem read u64 with (fp plus 8))
     Run mem write u64 with (gdp plus 16), (result of mem read u64 with (fp plus 32))
+    If result of mem read u64 with (vm plus 56) is 2
+        Run mem write u64 with (gdp plus 24), 2
+        If isas is 2
+            Set ex to result of mem read u64 with (vm plus 64)
+            Run mem write u64 with (vm plus 56), 0
+            Set ph to result of js promise new with (vm)
+            Run js promise settle with vm, ph, 2, ex
+            Return result of js val obj with (ph)
+        End if
+        Return result of js val undef
+    End if
     If result of mem read u64 with (fp plus 48) is 99
         Run mem write u64 with (gdp plus 24), 1
         Set ok to result of js obj put lit with (vm, resobj, "value", rv)
@@ -2292,6 +2375,11 @@ Define js gen resume with vm as whole number and gh as whole number and sentv as
         Run mem write u64 with (gdp plus 24), 2
         Set ok to result of js obj put lit with (vm, resobj, "value", rv)
         Set ok to result of js obj put lit with (vm, resobj, "done", result of js val bool with (1))
+    End if
+    If isas is 2
+        Set ph to result of js promise new with (vm)
+        Run js promise settle with vm, ph, 1, (result of js val obj with (resobj))
+        Return result of js val obj with (ph)
     End if
     Return result of js val obj with (resobj)
 End definition

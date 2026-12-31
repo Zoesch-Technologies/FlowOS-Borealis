@@ -919,6 +919,10 @@ Define js bi buf with vm as whole number and nid as whole number and thv as whol
     End if
     # DataView getters (455..462) and setters (463..470) — all byte-safe & bounds-checked!
     If nid is at least 455 and nid is at most 470
+        If result of js val tag with (thv) is not 65533 or result of js obj kind with (vm, result of js val payload with (thv)) is not 10
+            Run js vm throw msg with vm, 568, "TypeError: Method DataView.prototype called on incompatible receiver"
+            Return result of js val undef
+        End if
         Set dvh to result of js val payload with (thv)
         Set dvp to result of js obj data with (vm, dvh)
         Set abh to result of mem read u64 with (dvp)
@@ -1068,6 +1072,42 @@ Define js bi misc with vm as whole number and nid as whole number and thv as who
     If nid is 481
         # Generator.prototype[Symbol.iterator]() -> returns this
         Return thv
+    End if
+    If nid is 482
+        # Generator.prototype.return(val)
+        If result of js val tag with (thv) is not 65533 or result of js obj kind with (vm, result of js val payload with (thv)) is not 18
+            Run js vm throw msg with vm, 568, "TypeError: Method Generator.prototype.return called on incompatible receiver"
+            Return result of js val undef
+        End if
+        Set gh to result of js val payload with (thv)
+        Set gdp to result of js obj data with (vm, gh)
+        Run mem write u64 with (gdp plus 24), 2
+        Set resobj to result of js obj new with (vm, result of mem read u64 with (vm plus 512))
+        Set ok to result of js obj put lit with (vm, resobj, "value", a0)
+        Set ok to result of js obj put lit with (vm, resobj, "done", result of js val bool with (1))
+        If result of mem read u64 with (gdp plus 48) is 2
+            Set ph to result of js promise new with (vm)
+            Run js promise settle with vm, ph, 1, (result of js val obj with (resobj))
+            Return result of js val obj with (ph)
+        End if
+        Return result of js val obj with (resobj)
+    End if
+    If nid is 483
+        # Generator.prototype.throw(err)
+        If result of js val tag with (thv) is not 65533 or result of js obj kind with (vm, result of js val payload with (thv)) is not 18
+            Run js vm throw msg with vm, 568, "TypeError: Method Generator.prototype.throw called on incompatible receiver"
+            Return result of js val undef
+        End if
+        Set gh to result of js val payload with (thv)
+        Set gdp to result of js obj data with (vm, gh)
+        Run mem write u64 with (gdp plus 24), 2
+        If result of mem read u64 with (gdp plus 48) is 2
+            Set ph to result of js promise new with (vm)
+            Run js promise settle with vm, ph, 2, a0
+            Return result of js val obj with (ph)
+        End if
+        Run js vm throw val with vm, a0
+        Return result of js val undef
     End if
     If nid is at least 485 and nid is at most 490
         # Error(485), TypeError(486), ReferenceError(487), SyntaxError(488), RangeError(489), URIError(490)
@@ -1765,6 +1805,8 @@ Define js builtins init with vm as whole number
 
     # 13. Generator, Error hierarchy, Globals
     Run js def method with vm, pgen, "next", 480, 1
+    Run js def method with vm, pgen, "return", 482, 1
+    Run js def method with vm, pgen, "throw", 483, 1
     Set ok to result of js obj def prop with (vm, pgen, symit, result of js func new native with (vm, "iterator", 481, 0), 0, 5)
     Set ok to result of js obj put lit with (vm, perr, "name", result of js str new lit with (vm, "Error"))
     Run js def method with vm, perr, "toString", 123, 0
