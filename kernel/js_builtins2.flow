@@ -1513,6 +1513,8 @@ Define js builtins init with vm as whole number
 
     # 4. Object.prototype & Object constructor
     Run js def method with vm, pobj, "hasOwnProperty", 117, 1
+    Run js def method with vm, pobj, "propertyIsEnumerable", 125, 1
+    Run js def method with vm, pobj, "isPrototypeOf", 127, 1
     Run js def method with vm, pobj, "toString", 118, 0
     Run js def method with vm, pobj, "valueOf", 119, 0
     Set objctor to result of js func new native with (vm, "Object", 100, 1)
@@ -1527,6 +1529,7 @@ Define js builtins init with vm as whole number
     Run js def method with vm, oaux, "defineProperties", 124, 2
     Run js def method with vm, oaux, "getOwnPropertyDescriptor", 107, 2
     Run js def method with vm, oaux, "getOwnPropertyNames", 108, 1
+    Run js def method with vm, oaux, "getOwnPropertySymbols", 126, 1
     Run js def method with vm, oaux, "getPrototypeOf", 109, 1
     Run js def method with vm, oaux, "setPrototypeOf", 110, 2
     Run js def method with vm, oaux, "freeze", 111, 1

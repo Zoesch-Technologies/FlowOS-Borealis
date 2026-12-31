@@ -1499,12 +1499,36 @@ Define js vm exec frame with vm as whole number returning whole number
             Set exv to result of js vm pop with (vm)
             Run js vm throw val with vm, exv
         Otherwise if op is 45
-            # OP_ITER_INIT (flg=1 for..of, flg=0 for..in)
+            # OP_ITER_INIT (flg=1 lazy for..of via Symbol.iterator, flg=0 for..in)
             Set srcv to result of js vm pop with (vm)
-            Set iarr to result of js arr new with (vm, 8)
             If flg is 1
-                Run js vm spread into arr with vm, iarr, srcv
-            Otherwise
+                Set symit to result of mem read u64 with (vm plus 712)
+                Set itfn to result of js vm get prop with (vm, srcv, symit, 0)
+                If result of mem read u64 with (vm plus 56) is 0
+                    If result of js val tag with (itfn) is not 65533 or result of js obj kind with (vm, result of js val payload with (itfn)) is not 4
+                        Run js vm throw msg with vm, 568, "TypeError: Value is not iterable"
+                    Otherwise
+                        Set itobj to result of js vm call with (vm, itfn, srcv, 0, 0)
+                        If result of mem read u64 with (vm plus 56) is 0
+                            If result of js val tag with (itobj) is not 65533
+                                Run js vm throw msg with vm, 568, "TypeError: Result of the Symbol.iterator method is not an object"
+                            Otherwise
+                                Set nxtfn to result of js vm get prop with (vm, itobj, result of js str new lit with (vm, "next"), 0)
+                                If result of mem read u64 with (vm plus 56) is 0
+                                    Set irec to result of js arr new with (vm, 3)
+                                    Set t to result of js arr push with (vm, irec, itobj)
+                                    Set t to result of js arr push with (vm, irec, nxtfn)
+                                    Set t to result of js arr push with (vm, irec, result of js val bool with (0))
+                                    Run js vm push with vm, (result of js val obj with (irec))
+                                End if
+                            End if
+                        End if
+                    End if
+                End if
+                Continue
+            End if
+            Set iarr to result of js arr new with (vm, 8)
+            If flg is 0
                 # for..in: collect enumerable string keys from object + prototype chain
                 If result of js val tag with (srcv) is 65533
                     Set sh to result of js val payload with (srcv)
@@ -1545,7 +1569,7 @@ Define js vm exec frame with vm as whole number returning whole number
             Set t to result of js arr push with (vm, state, result of js val i32 with (0))
             Run js vm push with vm, (result of js val obj with (state))
         Otherwise if op is 46
-            # OP_ITER_NEXT
+            # OP_ITER_NEXT (supports both 3-elem lazy for..of iterator record and 2-elem for..in array)
             Set stv to result of js vm peek with (vm)
             If result of js val tag with (stv) is not 65533 or result of js obj kind with (vm, result of js val payload with (stv)) is not 3
                 Set d to result of js vm pop with (vm)
@@ -1553,20 +1577,45 @@ Define js vm exec frame with vm as whole number returning whole number
                 Continue
             End if
             Set sth to result of js val payload with (stv)
-            Set iav to result of js arr get with (vm, sth, 0)
-            If result of js val tag with (iav) is not 65533 or result of js obj kind with (vm, result of js val payload with (iav)) is not 3
-                Set d to result of js vm pop with (vm)
-                Set pc to arg
-                Continue
-            End if
-            Set iarr to result of js val payload with (iav)
-            Set cidx to result of js val i32 get with (result of js arr get with (vm, sth, 1))
-            If cidx is at least result of js obj len with (vm, iarr)
-                Set d to result of js vm pop with (vm)
-                Set pc to arg
+            If result of js obj len with (vm, sth) is 3
+                # Lazy for..of iterator record [itobj, nxtfn, done]
+                Set itobj to result of js arr get with (vm, sth, 0)
+                Set nxtfn to result of js arr get with (vm, sth, 1)
+                Set sres to result of js vm call with (vm, nxtfn, itobj, 0, 0)
+                If result of mem read u64 with (vm plus 56) is 0
+                    If result of js val tag with (sres) is not 65533
+                        Run js vm throw msg with vm, 568, "TypeError: Iterator result is not an object"
+                    Otherwise
+                        Set dval to result of js vm get prop with (vm, sres, result of js str new lit with (vm, "done"), 0)
+                        If result of mem read u64 with (vm plus 56) is 0
+                            If result of js cvt bool with (vm, dval) is 1
+                                Set d to result of js vm pop with (vm)
+                                Set pc to arg
+                            Otherwise
+                                Set vval to result of js vm get prop with (vm, sres, result of js str new lit with (vm, "value"), 0)
+                                If result of mem read u64 with (vm plus 56) is 0
+                                    Run js vm push with vm, vval
+                                End if
+                            End if
+                        End if
+                    End if
+                End if
             Otherwise
-                Set ok to result of js arr put with (vm, sth, 1, result of js val i32 with (cidx plus 1))
-                Run js vm push with vm, (result of js arr get with (vm, iarr, cidx))
+                Set iav to result of js arr get with (vm, sth, 0)
+                If result of js val tag with (iav) is not 65533 or result of js obj kind with (vm, result of js val payload with (iav)) is not 3
+                    Set d to result of js vm pop with (vm)
+                    Set pc to arg
+                    Continue
+                End if
+                Set iarr to result of js val payload with (iav)
+                Set cidx to result of js val i32 get with (result of js arr get with (vm, sth, 1))
+                If cidx is at least result of js obj len with (vm, iarr)
+                    Set d to result of js vm pop with (vm)
+                    Set pc to arg
+                Otherwise
+                    Set ok to result of js arr put with (vm, sth, 1, result of js val i32 with (cidx plus 1))
+                    Run js vm push with vm, (result of js arr get with (vm, iarr, cidx))
+                End if
             End if
         Otherwise if op is 47
             # OP_YIELD (suspend generator if running inside K_GENERATOR)
@@ -2243,7 +2292,7 @@ Define js vm spread into arr with vm as whole number and arrh as whole number an
         Set donek to result of js str new lit with (vm, "done")
         Set valk to result of js str new lit with (vm, "value")
         Set guard to 0
-        While guard is below 10000 and result of mem read u64 with (vm plus 56) is 0
+        While guard is below 4096 and result of mem read u64 with (vm plus 56) is 0
             Set step to result of js gen resume with (vm, hdl, result of js val undef)
             If result of js cvt bool with (vm, result of js vm get prop with (vm, step, donek, 0)) is 1
                 Break
@@ -2262,7 +2311,7 @@ Define js vm spread into arr with vm as whole number and arrh as whole number an
         Set donek to result of js str new lit with (vm, "done")
         Set valk to result of js str new lit with (vm, "value")
         Set guard to 0
-        While guard is below 10000 and result of mem read u64 with (vm plus 56) is 0
+        While guard is below 4096 and result of mem read u64 with (vm plus 56) is 0
             Set nfn to result of js vm get prop with (vm, iter, nextk, 0)
             If result of js val tag with (nfn) is not 65533
                 Break

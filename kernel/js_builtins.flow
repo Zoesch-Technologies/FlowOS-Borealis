@@ -421,6 +421,95 @@ Define js bi obj with vm as whole number and nid as whole number and thv as whol
         End if
         Return result of js val bool with (0)
     End if
+    If nid is 125
+        # Object.prototype.propertyIsEnumerable(key)
+        If result of js val tag with (thv) is 65529 or result of js val tag with (thv) is 65530
+            Run js vm throw msg with vm, 568, "TypeError: Cannot convert undefined or null to object"
+            Return result of js val undef
+        End if
+        Set sk to a0
+        If result of js val tag with (sk) is not 65535
+            Set sk to result of js cvt str with (vm, a0)
+        End if
+        If result of js val tag with (thv) is 65534
+            Set ix to result of js key idx with (vm, a0)
+            If ix is at least 0 and ix is below result of js obj len with (vm, result of js val payload with (thv))
+                Return result of js val bool with (1)
+            End if
+            Return result of js val bool with (0)
+        End if
+        If result of js val tag with (thv) is not 65533
+            Return result of js val bool with (0)
+        End if
+        Set h to result of js val payload with (thv)
+        Set hk to result of js obj kind with (vm, h)
+        If hk is 3
+            Set ix to result of js key idx with (vm, a0)
+            If ix is at least 0 and ix is below result of js obj len with (vm, h)
+                Return result of js val bool with (1)
+            End if
+        End if
+        Set ph to h
+        If hk is not 2
+            Set ph to result of js obj aux with (vm, h)
+        End if
+        If ph is not 0 and result of js obj kind with (vm, ph) is 2
+            Set pix to result of js prop find own with (vm, ph, sk)
+            If pix is at least 0
+                Set pp to (result of js obj data with (vm, ph)) plus pix multiplied by 32
+                If result of mem read u64 with (pp plus 8) is not result of js val tdz and result of band with (result of mem read u64 with (pp plus 24), 2) is 2
+                    Return result of js val bool with (1)
+                End if
+            End if
+        End if
+        Return result of js val bool with (0)
+    End if
+    If nid is 126
+        # Object.getOwnPropertySymbols(obj)
+        If result of js val tag with (a0) is 65529 or result of js val tag with (a0) is 65530
+            Run js vm throw msg with vm, 568, "TypeError: Cannot convert undefined or null to object"
+            Return result of js val undef
+        End if
+        Set out to result of js arr new with (vm, 4)
+        If result of js val tag with (a0) is 65533
+            Set h to result of js val payload with (a0)
+            Set ph to h
+            If result of js obj kind with (vm, h) is not 2
+                Set ph to result of js obj aux with (vm, h)
+            End if
+            If ph is not 0 and result of js obj kind with (vm, ph) is 2
+                Set pdp to result of js obj data with (vm, ph)
+                Set plen to result of js obj len with (vm, ph)
+                Set pi to 0
+                While pi is below plen
+                    Set pp to pdp plus pi multiplied by 32
+                    Set pk to result of mem read u64 with (pp)
+                    If result of js val tag with (pk) is 65535 and result of mem read u64 with (pp plus 8) is not result of js val tdz
+                        Set t to result of js arr push with (vm, out, pk)
+                    End if
+                    Set pi to pi plus 1
+                End while
+            End if
+        End if
+        Return result of js val obj with (out)
+    End if
+    If nid is 127
+        # Object.prototype.isPrototypeOf(v)
+        If result of js val tag with (a0) is not 65533 or result of js val tag with (thv) is not 65533
+            Return result of js val bool with (0)
+        End if
+        Set target to result of js val payload with (thv)
+        Set cur to result of js get proto hdl with (vm, a0)
+        Set hops to 0
+        While cur is not 0 and hops is below 32
+            If cur is target
+                Return result of js val bool with (1)
+            End if
+            Set cur to result of js obj aux with (vm, cur)
+            Set hops to hops plus 1
+        End while
+        Return result of js val bool with (0)
+    End if
     If nid is 118
         # Object.prototype.toString
         Set tg to result of js val tag with (thv)
