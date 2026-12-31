@@ -190,9 +190,9 @@ def capture_real_kernel():
         wx = max(48, (w - ww) // 2 - 110)
         wy = 82
         th = 48
-        # Sidebar tabs: rx=80, ry = 60 + tab*42 + 18 (tabs 0..5); tab 6 (Diagnostics): ry = 345
+        # Sidebar tabs: rx=80, ry = 60 + tab*42 + 18 (tabs 0..5); tab 8 (Fonts): ry = 60 + 7*42 + 18; tab 6 (Diagnostics): ry = 430
         def click_tab(tab_idx):
-            ry = 345 if tab_idx == 6 else (60 + tab_idx * 42 + 18)
+            ry = 430 if tab_idx == 6 else (60 + tab_idx * 42 + 18)
             click(ser, wx + 1 + 80, wy + th + ry, delay=0.55)
 
         # Tab 2: Sound -> click Test startup sound button, then capture

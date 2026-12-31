@@ -147,6 +147,7 @@ def suites():
         shell_suite("file_operations", "verify_borealis_fileops.sh", 13, "PASS CRASH_COPY:"),
         shell_suite("partitions", "verify_borealis_partitions.sh", 21, "ALL 6 BOREALIS PARTITION STAGES PASSED"),
         shell_suite("usb_fat32", "verify_usb_fat32.sh", 19, "FAT_VECTOR_DONE"),
+        shell_suite("fonts", "verify_borealis_fonts.sh", 37, "BOREALIS_FONTS_DONE"),
         ("alignment", [sys.executable, "tests/verify_borealis_alignment.py"], 1, "PASS alignment regression"),
         ("legacy_usb", [sys.executable, "tests/verify_borealis_legacy_usb.py"], 9, "PASS older USB drive was not modified"),
         ("files_e2e", [sys.executable, "tests/verify_borealis_files_e2e.py"], 3, "ALL BOOTED E2E & 7 SCREENSHOTS COMPLETE!"),
@@ -206,6 +207,8 @@ def finish(result, minimum=1, marker=None, count_output=True):
     skipped = skipped_lines(text)
     if count_output and skipped:
         errors.append(f"{len(skipped)} skipped test line(s); skipped tests are not passing")
+    if result["name"] == "fonts" and passed != 37:
+        errors.append(f"Font suite must report exactly 37 passing checks, got {passed}")
     if result["name"] == "usb_lock" and passed != 78:
         errors.append(f"USB lock/save suite must report exactly 78 passing checks, got {passed}")
     if result["exit"] != 0:
@@ -270,6 +273,15 @@ def extract(src, dest, offset, size):
             remaining -= len(chunk)
 
 
+def local_font_files():
+    """Files that must be present on the Boot partition's fonts directory."""
+    result = {f"fonts/{p.name}": p for p in sorted((ROOT / "assets" / "fonts").glob("*.BFN"))}
+    for p in sorted((ROOT / "fonts" / "LICENSES").glob("*-LICENSE.txt")):
+        result[f"fonts/LICENSES/{p.name}"] = p
+    result["fonts/LICENSES/MANIFEST.md"] = ROOT / "fonts" / "MANIFEST.md"
+    return result
+
+
 def expected_files(recovery=False):
     files = {
         "start4.elf", "fixup4.dat", "bcm2711-rpi-4-b.dtb", "LICENCE.broadcom",
@@ -281,6 +293,9 @@ def expected_files(recovery=False):
     }
     if not recovery:
         files.add("autoboot.txt")
+        font_files = local_font_files()
+        require("fonts/CATALOG.BFN" in font_files, "Compiled font catalog is missing")
+        files.update(font_files)
     return files
 
 
@@ -360,8 +375,23 @@ def verify_artifacts(directory):
                     f"{label}: unexpected or missing files: extra={sorted(set(entries)-expected_files(recovery))}, "
                     f"missing={sorted(expected_files(recovery)-set(entries))}")
             contents = {}
+            font_entries = [n for n in entries if n.startswith("fonts/")]
+            if font_entries:
+                extracted = dest / "font-extracted"
+                extracted.mkdir()
+                checked([tool("mcopy"), "-s", "-i", target, "::/fonts", str(extracted)])
+                for n in font_entries:
+                    p = extracted / n
+                    require(p.is_file(), f"{label}: could not extract ::/{n}")
+                    contents[n] = p.read_bytes()
             for n in entries:
-                contents[n] = checked([tool("mtype"), "-i", target, "::/" + n])
+                if n not in contents:
+                    contents[n] = checked([tool("mtype"), "-i", target, "::/" + n])
+            if not recovery:
+                expected_fonts = local_font_files()
+                for n, p in expected_fonts.items():
+                    require(contents[n] == p.read_bytes(), f"{label}/::/{n} differs from {p.relative_to(ROOT)}")
+                print(f"PASS {label} partition fonts, licenses and manifest match all {len(expected_fonts)} local source files")
             for n, data in kernels.items():
                 require(contents[n] == data, f"{label}/{n} differs from the built kernel")
             require(contents["BOREALIS.ID"] == ident, f"{label}: identity differs")

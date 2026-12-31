@@ -26,6 +26,7 @@ FILES = [
     "kernel/borealis_fat32_lfn_pi4.flow",
     "kernel/borealis_fileops_pi4.flow",
     "kernel/borealis_files_app_pi4.flow",
+    "kernel/borealis_fonts_pi4.flow",
     "kernel/borealis_partitions_pi4.flow",
     "kernel/borealis_expand_pi4.flow",
     "kernel/borealis_theme_pi4.flow",
