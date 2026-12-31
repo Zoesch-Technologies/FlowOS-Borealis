@@ -434,7 +434,7 @@ Define js ps chk switch dups with ps as whole number and clst as whole number
                                 Set dpat to result of mem read u64 with (dn plus 8)
                                 If dpat is not 0 and result of mem read u64 with (dpat) is 2
                                     Set nmv to result of mem read u64 with (dpat plus 8)
-                                    If vk is 1 or vk is 2
+                                    If vk is 2 or vk is 3
                                         If result of js ps arr has str with (vm, lexa, nmv) is 1 or result of js ps arr has str with (vm, vara, nmv) is 1
                                             Run js ps fail with ps, "SyntaxError: Identifier has already been declared in switch"
                                             Return
@@ -498,6 +498,27 @@ Define js ps parse block with ps as whole number returning whole number
     End while
     Set ok to result of js ps expect with (ps, 73)
     Return result of js ps node with (ps, 30, result of js ps rev lst with (lst), 0, 0, 0)
+End definition
+
+Define js ps chk dup params with ps as whole number and plst as whole number
+    Set vm to result of mem read u64 with (ps)
+    Set dpa to result of js arr new with (vm, 8)
+    Set pcur to plst
+    While pcur is not 0
+        Set ppn to result of mem read u64 with (pcur)
+        If ppn is not 0
+            Set ppat to result of mem read u64 with (ppn plus 8)
+            If ppat is not 0 and result of mem read u64 with (ppat) is 2
+                Set pnm to result of mem read u64 with (ppat plus 8)
+                If result of js ps arr has str with (vm, dpa, pnm) is 1
+                    Run js ps fail with ps, "SyntaxError: Duplicate parameter name not allowed in this context"
+                    Return
+                End if
+                Set t to result of js arr push with (vm, dpa, pnm)
+            End if
+        End if
+        Set pcur to result of mem read u64 with (pcur plus 8)
+    End while
 End definition
 
 Define js ps chk non simple params with plst as whole number returning whole number
@@ -568,6 +589,9 @@ Define js ps parse func body with ps as whole number and nm as whole number and 
     Run mem write u64 with (ps plus 56), oldctx
     If result of js ps chk non simple params with (params) is 1 and result of js ps chk has use strict with (result of mem read u64 with (ps), body) is 1
         Run js ps fail with ps, "SyntaxError: Illegal 'use strict' directive in function with non-simple parameter list"
+    End if
+    If result of band with (nctx, 1) is 1 or result of js ps chk non simple params with (params) is 1 or result of js ps chk has use strict with (result of mem read u64 with (ps), body) is 1
+        Run js ps chk dup params with ps, params
     End if
     Return result of js ps node with (ps, 14, nm, params, body, flg)
 End definition
@@ -669,6 +693,21 @@ Define js ps parse class with ps as whole number and isdecl as whole number retu
         Otherwise
             Run js ps fail with ps, "SyntaxError: Invalid class member"
             Break
+        End if
+        If result of band with (mflg, 1) is 0 and result of js val tag with (kn) is 65534
+            Set cvm3 to result of mem read u64 with (ps)
+            Set pkh to result of js val payload with (kn)
+            Set pkd to result of js obj data with (cvm3, pkh)
+            Set pkl to result of js obj len with (cvm3, pkh)
+            If result of band with (mflg, 32) is 32 and result of js lx eq lit with (pkd, pkl, "prototype") is 1
+                Run js ps fail with ps, "SyntaxError: Classes may not have a static property named 'prototype'"
+            End if
+            If result of js lx eq lit with (pkd, pkl, "#constructor") is 1
+                Run js ps fail with ps, "SyntaxError: Classes may not have a private element named '#constructor'"
+            End if
+            If result of js ps tok with (ps) is not 70 and result of js lx eq lit with (pkd, pkl, "constructor") is 1
+                Run js ps fail with ps, "SyntaxError: Classes may not have a field named 'constructor'"
+            End if
         End if
         If result of js ps tok with (ps) is 70
             If result of band with (mflg, 33) is 0 and result of js val tag with (kn) is 65534
@@ -809,6 +848,27 @@ Define js ps parse primary with ps as whole number returning whole number
             Run js ps load lx with ps, sav
         End if
         Set nv to result of js ps tval with (ps)
+        Set pvm to result of mem read u64 with (ps)
+        Set pctx2 to result of mem read u64 with (ps plus 56)
+        If tk is 1
+            If result of js ps chk reserved id with (pvm, nv) is 1
+                Run js ps fail with ps, "SyntaxError: Unexpected reserved word"
+            End if
+            If result of js val tag with (nv) is 65534
+                Set psh to result of js val payload with (nv)
+                Set psd to result of js obj data with (pvm, psh)
+                Set psl to result of js obj len with (pvm, psh)
+                If result of js lx eq lit with (psd, psl, "await") is 1 and (result of band with (pctx2, 32) is 32 or result of band with (pctx2, 256) is 256)
+                    Run js ps fail with ps, "SyntaxError: 'await' is not a valid identifier in an async function"
+                End if
+                If result of js lx eq lit with (psd, psl, "yield") is 1 and (result of band with (pctx2, 16) is 16 or result of band with (pctx2, 1) is 1)
+                    Run js ps fail with ps, "SyntaxError: 'yield' is not a valid identifier in a generator or strict mode"
+                End if
+            End if
+        End if
+        If tk is 56 and (result of band with (pctx2, 1) is 1 or result of band with (pctx2, 16) is 16)
+            Run js ps fail with ps, "SyntaxError: Unexpected 'yield' identifier in strict mode or generator"
+        End if
         Set t to result of js ps adv with (ps)
         If result of band with (result of mem read u64 with (ps plus 56), 512) is 512 and tk is 1
             Set pvm2 to result of mem read u64 with (ps)
@@ -1174,6 +1234,14 @@ Define js ps try arrow with ps as whole number returning whole number
             If result of js ps chk reserved id with (vm, nv) is 1
                 Run js ps fail with ps, "SyntaxError: Unexpected reserved word as arrow parameter"
             End if
+            If result of band with (result of mem read u64 with (ps plus 56), 1) is 1 and result of js val tag with (nv) is 65534
+                Set ash to result of js val payload with (nv)
+                Set asd to result of js obj data with (vm, ash)
+                Set asl to result of js obj len with (vm, ash)
+                If result of js lx eq lit with (asd, asl, "eval") is 1 or result of js lx eq lit with (asd, asl, "arguments") is 1 or result of js lx eq lit with (asd, asl, "yield") is 1
+                    Run js ps fail with ps, "SyntaxError: Unexpected strict mode reserved word as arrow parameter"
+                End if
+            End if
             Set t to result of js ps adv with (ps)
             Set pn to result of js ps node with (ps, 18, result of js ps node with (ps, 2, nv, 0, 0, 0), 0, 0, 0)
             Set plst to result of js ps cons with (ps, pn, 0)
@@ -1339,6 +1407,8 @@ Define js ps parse vardecl with ps as whole number and vkind as whole number and
         If result of js ps tok with (ps) is 92
             Set t to result of js ps adv with (ps)
             Set initn to result of js ps parse asgn with (ps)
+        Otherwise if vkind is 3 and nosemi is 0
+            Run js ps fail with ps, "SyntaxError: Missing initializer in const declaration"
         End if
         Set dn to result of js ps node with (ps, 18, pat, initn, 0, 0)
         Set lst to result of js ps cons with (ps, dn, lst)
@@ -1670,6 +1740,21 @@ Define js ps parse stmt with ps as whole number returning whole number
             Run js ps snap lx with ps, sav
             Set nt to result of js ps adv with (ps)
             If nt is 81
+                Set lctx to result of mem read u64 with (ps plus 56)
+                If result of js ps chk reserved id with (vm, lblv) is 1
+                    Run js ps fail with ps, "SyntaxError: Unexpected reserved word as label"
+                End if
+                If result of js val tag with (lblv) is 65534
+                    Set lsh to result of js val payload with (lblv)
+                    Set lsd to result of js obj data with (vm, lsh)
+                    Set lsl to result of js obj len with (vm, lsh)
+                    If result of js lx eq lit with (lsd, lsl, "await") is 1 and (result of band with (lctx, 32) is 32 or result of band with (lctx, 256) is 256)
+                        Run js ps fail with ps, "SyntaxError: 'await' cannot be used as a label in an async function"
+                    End if
+                    If result of js lx eq lit with (lsd, lsl, "yield") is 1 and (result of band with (lctx, 16) is 16 or result of band with (lctx, 1) is 1)
+                        Run js ps fail with ps, "SyntaxError: 'yield' cannot be used as a label in a generator or strict mode"
+                    End if
+                End if
                 Set t to result of js ps adv with (ps)
                 Set lst to result of js ps parse stmt with (ps)
                 Set res to result of js ps node with (ps, 44, lblv, lst, 0, 0)
