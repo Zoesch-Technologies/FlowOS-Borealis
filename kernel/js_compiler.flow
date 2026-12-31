@@ -211,12 +211,16 @@ Define js cp cmp pat with cp as whole number and pat as whole number and vkind a
         Return
     End if
     If knd is 5
-        # Array destructuring [p0, p1 = def, ...rest]
+        # Array destructuring [p0, , p2 = def, ...rest] via ES2015 Iterator Protocol
+        Set t to result of js cp emit with (cp, 65, 0, 0)
         Set cur to result of mem read u64 with (pat plus 8)
-        Set idx to 0
         While cur is not 0
             Set elem to result of mem read u64 with (cur)
-            If elem is not 0
+            If elem is 0
+                # Elision: advance iterator and discard value
+                Set t to result of js cp emit with (cp, 66, 0, 0)
+                Set t to result of js cp emit with (cp, 6, 0, 0)
+            Otherwise
                 Set ek to result of mem read u64 with (elem)
                 Set sub to elem
                 Set defn to 0
@@ -226,14 +230,11 @@ Define js cp cmp pat with cp as whole number and pat as whole number and vkind a
                     Set defn to result of mem read u64 with (elem plus 16)
                     Set isr to result of mem read u64 with (elem plus 24)
                 End if
-                Set t to result of js cp emit with (cp, 7, 0, 0)
                 If isr is 1
-                    Set t to result of js cp emit with (cp, 57, 0, idx)
+                    Set t to result of js cp emit with (cp, 68, 0, 0)
                     Run js cp cmp pat with cp, sub, vkind
                 Otherwise
-                    Set ici to result of js cp const with (cp, result of js val i32 with (idx))
-                    Set t to result of js cp emit with (cp, 1, 0, ici)
-                    Set t to result of js cp emit with (cp, 18, 0, 0)
+                    Set t to result of js cp emit with (cp, 66, 0, 0)
                     If defn is not 0
                         Run js cp put fn nm with sub, defn
                         Set jskip to result of js cp emit with (cp, 37, 0, 0)
@@ -244,10 +245,9 @@ Define js cp cmp pat with cp as whole number and pat as whole number and vkind a
                     Run js cp cmp pat with cp, sub, vkind
                 End if
             End if
-            Set idx to idx plus 1
             Set cur to result of mem read u64 with (cur plus 8)
         End while
-        Set t to result of js cp emit with (cp, 6, 0, 0)
+        Set t to result of js cp emit with (cp, 67, 0, 0)
         Return
     End if
     If knd is 6

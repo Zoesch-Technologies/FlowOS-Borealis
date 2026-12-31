@@ -652,8 +652,23 @@ Define js vm get prop with vm as whole number and objval as whole number and kva
                 Return result of js val bool with (result of band with (result of mem read u64 with (rdp plus 8), 4))
             End if
         End if
-        # Function .prototype / .name / .length / own props
+        # Function own props first, then synthetic .prototype / .name / .length
         If knd is 4
+            Set aux to result of js obj aux with (vm, hdl)
+            If aux is not 0
+                Set pix to result of js prop find own with (vm, aux, skey)
+                If pix is at least 0
+                    Set pp to (result of js obj data with (vm, aux)) plus pix multiplied by 32
+                    If result of band with (result of mem read u64 with (pp plus 24), 8) is 8
+                        Set gfn to result of mem read u64 with (pp plus 8)
+                        If result of js val tag with (gfn) is 65533
+                            Return result of js vm call with (vm, gfn, objval, 0, 0)
+                        End if
+                        Return result of js val undef
+                    End if
+                    Return result of mem read u64 with (pp plus 8)
+                End if
+            End if
             Set fdp to result of js obj data with (vm, hdl)
             If result of js val tag with (skey) is 65534
                 Set kh to result of js val payload with (skey)
@@ -678,21 +693,6 @@ Define js vm get prop with vm as whole number and objval as whole number and kva
                 End if
                 If result of js lx eq lit with (kd, kl, "length") is 1
                     Return result of js val i32 with (result of mem read u64 with (fdp plus 24))
-                End if
-            End if
-            Set aux to result of js obj aux with (vm, hdl)
-            If aux is not 0
-                Set pix to result of js prop find own with (vm, aux, skey)
-                If pix is at least 0
-                    Set pp to (result of js obj data with (vm, aux)) plus pix multiplied by 32
-                    If result of band with (result of mem read u64 with (pp plus 24), 8) is 8
-                        Set gfn to result of mem read u64 with (pp plus 8)
-                        If result of js val tag with (gfn) is 65533
-                            Return result of js vm call with (vm, gfn, objval, 0, 0)
-                        End if
-                        Return result of js val undef
-                    End if
-                    Return result of mem read u64 with (pp plus 8)
                 End if
             End if
         End if
@@ -1750,6 +1750,127 @@ Define js vm exec frame with vm as whole number returning whole number
             # OP_TO_STR
             Set tv to result of js vm pop with (vm)
             Run js vm push with vm, (result of js cvt str with (vm, tv))
+        Otherwise if op is 65
+            # OP_GET_ITER: pop iterable, push iterator record [iter, nextFn, doneBool]
+            Set isrc to result of js vm pop with (vm)
+            Set symit to result of mem read u64 with (vm plus 712)
+            Set itfn to result of js vm get prop with (vm, isrc, symit, 0)
+            If result of mem read u64 with (vm plus 56) is 0
+                If result of js val tag with (itfn) is not 65533 or result of js obj kind with (vm, result of js val payload with (itfn)) is not 4
+                    Run js vm throw msg with vm, 568, "TypeError: Value is not iterable"
+                Otherwise
+                    Set itobj to result of js vm call with (vm, itfn, isrc, 0, 0)
+                    If result of mem read u64 with (vm plus 56) is 0
+                        If result of js val tag with (itobj) is not 65533
+                            Run js vm throw msg with vm, 568, "TypeError: Result of the Symbol.iterator method is not an object"
+                        Otherwise
+                            Set nxtfn to result of js vm get prop with (vm, itobj, result of js str new lit with (vm, "next"), 0)
+                            If result of mem read u64 with (vm plus 56) is 0
+                                Set irec to result of js arr new with (vm, 3)
+                                Set t to result of js arr push with (vm, irec, itobj)
+                                Set t to result of js arr push with (vm, irec, nxtfn)
+                                Set t to result of js arr push with (vm, irec, result of js val bool with (0))
+                                Run js vm push with vm, (result of js val obj with (irec))
+                            End if
+                        End if
+                    End if
+                End if
+            End if
+        Otherwise if op is 66
+            # OP_ITER_STEP: peek [iter, nextFn, done], push next value (or undefined if done)
+            Set irecv to result of js vm peek with (vm)
+            Set irech to result of js val payload with (irecv)
+            If result of js cvt bool with (vm, result of js arr get with (vm, irech, 2)) is 1
+                Run js vm push with vm, (result of js val undef)
+            Otherwise
+                Set itobj to result of js arr get with (vm, irech, 0)
+                Set nxtfn to result of js arr get with (vm, irech, 1)
+                Set sres to result of js vm call with (vm, nxtfn, itobj, 0, 0)
+                If result of mem read u64 with (vm plus 56) is not 0
+                    Set ok to result of js arr put with (vm, irech, 2, result of js val bool with (1))
+                Otherwise if result of js val tag with (sres) is not 65533
+                    Set ok to result of js arr put with (vm, irech, 2, result of js val bool with (1))
+                    Run js vm throw msg with vm, 568, "TypeError: Iterator result is not an object"
+                Otherwise
+                    Set dval to result of js vm get prop with (vm, sres, result of js str new lit with (vm, "done"), 0)
+                    If result of mem read u64 with (vm plus 56) is not 0
+                        Set ok to result of js arr put with (vm, irech, 2, result of js val bool with (1))
+                    Otherwise if result of js cvt bool with (vm, dval) is 1
+                        Set ok to result of js arr put with (vm, irech, 2, result of js val bool with (1))
+                        Run js vm push with vm, (result of js val undef)
+                    Otherwise
+                        Set vval to result of js vm get prop with (vm, sres, result of js str new lit with (vm, "value"), 0)
+                        If result of mem read u64 with (vm plus 56) is not 0
+                            Set ok to result of js arr put with (vm, irech, 2, result of js val bool with (1))
+                        Otherwise
+                            Run js vm push with vm, vval
+                        End if
+                    End if
+                End if
+            End if
+        Otherwise if op is 67
+            # OP_ITER_CLOSE: pop [iter, nextFn, done]; if !done, invoke iter.return() if present
+            Set irecv to result of js vm pop with (vm)
+            If result of js val tag with (irecv) is 65533 and result of js obj kind with (vm, result of js val payload with (irecv)) is 3
+                Set irech to result of js val payload with (irecv)
+                If result of js cvt bool with (vm, result of js arr get with (vm, irech, 2)) is 0
+                    Set ok to result of js arr put with (vm, irech, 2, result of js val bool with (1))
+                    Set itobj to result of js arr get with (vm, irech, 0)
+                    Set retfn to result of js vm get prop with (vm, itobj, result of js str new lit with (vm, "return"), 0)
+                    If result of mem read u64 with (vm plus 56) is 0
+                        Set rtg to result of js val tag with (retfn)
+                        If rtg is not 65529 and rtg is not 65530
+                            If rtg is not 65533 or result of js obj kind with (vm, result of js val payload with (retfn)) is not 4
+                                Run js vm throw msg with vm, 568, "TypeError: Iterator return is not a function"
+                            Otherwise
+                                Set rres to result of js vm call with (vm, retfn, itobj, 0, 0)
+                                If result of mem read u64 with (vm plus 56) is 0 and result of js val tag with (rres) is not 65533
+                                    Run js vm throw msg with vm, 568, "TypeError: Iterator result is not an object"
+                                End if
+                            End if
+                        End if
+                    End if
+                End if
+            End if
+        Otherwise if op is 68
+            # OP_ITER_REST: peek [iter, nextFn, done], drain remaining elements into new array and push it
+            Set irecv to result of js vm peek with (vm)
+            Set irech to result of js val payload with (irecv)
+            Set rarr to result of js arr new with (vm, 4)
+            Set itobj to result of js arr get with (vm, irech, 0)
+            Set nxtfn to result of js arr get with (vm, irech, 1)
+            Set iguard to 0
+            While iguard is below 100000 and result of mem read u64 with (vm plus 56) is 0 and result of js cvt bool with (vm, result of js arr get with (vm, irech, 2)) is 0
+                Set sres to result of js vm call with (vm, nxtfn, itobj, 0, 0)
+                If result of mem read u64 with (vm plus 56) is not 0
+                    Set ok to result of js arr put with (vm, irech, 2, result of js val bool with (1))
+                    Break
+                End if
+                If result of js val tag with (sres) is not 65533
+                    Set ok to result of js arr put with (vm, irech, 2, result of js val bool with (1))
+                    Run js vm throw msg with vm, 568, "TypeError: Iterator result is not an object"
+                    Break
+                End if
+                Set dval to result of js vm get prop with (vm, sres, result of js str new lit with (vm, "done"), 0)
+                If result of mem read u64 with (vm plus 56) is not 0
+                    Set ok to result of js arr put with (vm, irech, 2, result of js val bool with (1))
+                    Break
+                End if
+                If result of js cvt bool with (vm, dval) is 1
+                    Set ok to result of js arr put with (vm, irech, 2, result of js val bool with (1))
+                    Break
+                End if
+                Set vval to result of js vm get prop with (vm, sres, result of js str new lit with (vm, "value"), 0)
+                If result of mem read u64 with (vm plus 56) is not 0
+                    Set ok to result of js arr put with (vm, irech, 2, result of js val bool with (1))
+                    Break
+                End if
+                Set t to result of js arr push with (vm, rarr, vval)
+                Set iguard to iguard plus 1
+            End while
+            If result of mem read u64 with (vm plus 56) is 0
+                Run js vm push with vm, (result of js val obj with (rarr))
+            End if
         End if
 
         # Check pending exception (err_code == 2) -> unwind try_stack or propagate!

@@ -1073,6 +1073,96 @@ Define js bi misc with vm as whole number and nid as whole number and thv as who
         # Generator.prototype[Symbol.iterator]() -> returns this
         Return thv
     End if
+    If nid is 484
+        # Built-in [Symbol.iterator]() for Array, String, Set, Map, TypedArray
+        Set itoh to result of js obj new with (vm, result of mem read u64 with (vm plus 512))
+        Set ok to result of js obj put lit with (vm, itoh, "__src", thv)
+        Set ok to result of js obj put lit with (vm, itoh, "__idx", result of js val i32 with (0))
+        Set ok to result of js obj put lit with (vm, itoh, "next", result of js func new native with (vm, "next", 479, 0))
+        Set ok to result of js obj def prop with (vm, itoh, result of mem read u64 with (vm plus 712), result of js func new native with (vm, "[Symbol.iterator]", 481, 0), 0, 5)
+        Return result of js val obj with (itoh)
+    End if
+    If nid is 479
+        # Built-in iterator .next()
+        Set srcv to result of js vm get prop with (vm, thv, result of js str new lit with (vm, "__src"), 0)
+        Set idxv to result of js vm get prop with (vm, thv, result of js str new lit with (vm, "__idx"), 0)
+        Set curi to result of js val i32 get with (idxv)
+        Set resobj to result of js obj new with (vm, result of mem read u64 with (vm plus 512))
+        Set stg to result of js val tag with (srcv)
+        If stg is 65534
+            Set sh to result of js val payload with (srcv)
+            Set slen to result of js obj len with (vm, sh)
+            If curi is at least slen
+                Set ok to result of js obj put lit with (vm, resobj, "value", result of js val undef)
+                Set ok to result of js obj put lit with (vm, resobj, "done", result of js val bool with (1))
+            Otherwise
+                Run js vm put prop with vm, thv, (result of js str new lit with (vm, "__idx")), (result of js val i32 with (curi plus 1))
+                Set ok to result of js obj put lit with (vm, resobj, "value", result of js str new bytes with (vm, (result of js obj data with (vm, sh)) plus curi, 1))
+                Set ok to result of js obj put lit with (vm, resobj, "done", result of js val bool with (0))
+            End if
+            Return result of js val obj with (resobj)
+        End if
+        If stg is 65533
+            Set sh to result of js val payload with (srcv)
+            Set sknd to result of js obj kind with (vm, sh)
+            If sknd is 3
+                Set alen to result of js obj len with (vm, sh)
+                If curi is at least alen
+                    Set ok to result of js obj put lit with (vm, resobj, "value", result of js val undef)
+                    Set ok to result of js obj put lit with (vm, resobj, "done", result of js val bool with (1))
+                Otherwise
+                    Run js vm put prop with vm, thv, (result of js str new lit with (vm, "__idx")), (result of js val i32 with (curi plus 1))
+                    Set ok to result of js obj put lit with (vm, resobj, "value", result of js arr get with (vm, sh, curi))
+                    Set ok to result of js obj put lit with (vm, resobj, "done", result of js val bool with (0))
+                End if
+                Return result of js val obj with (resobj)
+            End if
+            If sknd is 9
+                Set tdp to result of js obj data with (vm, sh)
+                Set elen to result of mem read u64 with (tdp plus 24)
+                If curi is at least elen
+                    Set ok to result of js obj put lit with (vm, resobj, "value", result of js val undef)
+                    Set ok to result of js obj put lit with (vm, resobj, "done", result of js val bool with (1))
+                Otherwise
+                    Run js vm put prop with vm, thv, (result of js str new lit with (vm, "__idx")), (result of js val i32 with (curi plus 1))
+                    Set ok to result of js obj put lit with (vm, resobj, "value", result of js ta get elem with (vm, sh, curi))
+                    Set ok to result of js obj put lit with (vm, resobj, "done", result of js val bool with (0))
+                End if
+                Return result of js val obj with (resobj)
+            End if
+            If sknd is 12
+                Set slen to result of js obj len with (vm, sh)
+                If curi is at least slen
+                    Set ok to result of js obj put lit with (vm, resobj, "value", result of js val undef)
+                    Set ok to result of js obj put lit with (vm, resobj, "done", result of js val bool with (1))
+                Otherwise
+                    Run js vm put prop with vm, thv, (result of js str new lit with (vm, "__idx")), (result of js val i32 with (curi plus 1))
+                    Set ok to result of js obj put lit with (vm, resobj, "value", result of mem read u64 with ((result of js obj data with (vm, sh)) plus curi multiplied by 8))
+                    Set ok to result of js obj put lit with (vm, resobj, "done", result of js val bool with (0))
+                End if
+                Return result of js val obj with (resobj)
+            End if
+            If sknd is 11
+                Set mlen to result of js obj len with (vm, sh)
+                If curi is at least mlen
+                    Set ok to result of js obj put lit with (vm, resobj, "value", result of js val undef)
+                    Set ok to result of js obj put lit with (vm, resobj, "done", result of js val bool with (1))
+                Otherwise
+                    Run js vm put prop with vm, thv, (result of js str new lit with (vm, "__idx")), (result of js val i32 with (curi plus 1))
+                    Set mdp to result of js obj data with (vm, sh)
+                    Set pair to result of js arr new with (vm, 2)
+                    Set t to result of js arr push with (vm, pair, result of mem read u64 with (mdp plus curi multiplied by 16))
+                    Set t to result of js arr push with (vm, pair, result of mem read u64 with (mdp plus curi multiplied by 16 plus 8))
+                    Set ok to result of js obj put lit with (vm, resobj, "value", result of js val obj with (pair))
+                    Set ok to result of js obj put lit with (vm, resobj, "done", result of js val bool with (0))
+                End if
+                Return result of js val obj with (resobj)
+            End if
+        End if
+        Set ok to result of js obj put lit with (vm, resobj, "value", result of js val undef)
+        Set ok to result of js obj put lit with (vm, resobj, "done", result of js val bool with (1))
+        Return result of js val obj with (resobj)
+    End if
     If nid is 482
         # Generator.prototype.return(val)
         If result of js val tag with (thv) is not 65533 or result of js obj kind with (vm, result of js val payload with (thv)) is not 18
@@ -1336,10 +1426,10 @@ Define js builtin dispatch with vm as whole number and nid as whole number and t
     If nid is at least 420 and nid is below 440
         Return result of js bi proxy with (vm, nid, argv, argc)
     End if
-    If nid is at least 440 and nid is below 480
+    If nid is at least 440 and nid is below 479
         Return result of js bi buf with (vm, nid, thv, argv, argc)
     End if
-    If nid is at least 480 and nid is below 520
+    If nid is at least 479 and nid is below 520
         Return result of js bi misc with (vm, nid, thv, argv, argc)
     End if
     If nid is at least 600
@@ -1807,7 +1897,13 @@ Define js builtins init with vm as whole number
     Run js def method with vm, pgen, "next", 480, 1
     Run js def method with vm, pgen, "return", 482, 1
     Run js def method with vm, pgen, "throw", 483, 1
-    Set ok to result of js obj def prop with (vm, pgen, symit, result of js func new native with (vm, "iterator", 481, 0), 0, 5)
+    Set ok to result of js obj def prop with (vm, pgen, symit, result of js func new native with (vm, "[Symbol.iterator]", 481, 0), 0, 5)
+    Set biitfn to result of js func new native with (vm, "values", 484, 0)
+    Set ok to result of js obj def prop with (vm, parr, symit, biitfn, 0, 5)
+    Set ok to result of js obj def prop with (vm, pstr, symit, biitfn, 0, 5)
+    Set ok to result of js obj def prop with (vm, pset, symit, biitfn, 0, 5)
+    Set ok to result of js obj def prop with (vm, pmap, symit, biitfn, 0, 5)
+    Set ok to result of js obj def prop with (vm, pta, symit, biitfn, 0, 5)
     Set ok to result of js obj put lit with (vm, perr, "name", result of js str new lit with (vm, "Error"))
     Run js def method with vm, perr, "toString", 123, 0
     Set ok to result of js obj put lit with (vm, pte, "name", result of js str new lit with (vm, "TypeError"))

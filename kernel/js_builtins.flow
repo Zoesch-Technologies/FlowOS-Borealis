@@ -285,22 +285,55 @@ Define js bi obj with vm as whole number and nid as whole number and thv as whol
             Set tgt to thv
             Set kv to a0
         End if
+        Set sk to kv
+        If result of js val tag with (sk) is not 65535
+            Set sk to result of js cvt str with (vm, kv)
+        End if
+        # Private class members (#name) are never own string properties
+        If result of js val tag with (sk) is 65534
+            Set skh to result of js val payload with (sk)
+            If result of js obj len with (vm, skh) is greater than 0 and result of mem read u8 with (result of js obj data with (vm, skh)) is 35
+                Return result of js val bool with (0)
+            End if
+        End if
+        If result of js val tag with (tgt) is 65534
+            Set sh to result of js val payload with (tgt)
+            If result of js val tag with (sk) is 65534 and result of js lx eq lit with (result of js obj data with (vm, result of js val payload with (sk)), result of js obj len with (vm, result of js val payload with (sk)), "length") is 1
+                Return result of js val bool with (1)
+            End if
+            Set ix to result of js key idx with (vm, kv)
+            If ix is at least 0 and ix is below result of js obj len with (vm, sh)
+                Return result of js val bool with (1)
+            End if
+            Return result of js val bool with (0)
+        End if
         If result of js val tag with (tgt) is not 65533
             Return result of js val bool with (0)
         End if
         Set h to result of js val payload with (tgt)
-        If result of js obj kind with (vm, h) is 3
+        Set hknd to result of js obj kind with (vm, h)
+        If hknd is 3
+            If result of js val tag with (sk) is 65534 and result of js lx eq lit with (result of js obj data with (vm, result of js val payload with (sk)), result of js obj len with (vm, result of js val payload with (sk)), "length") is 1
+                Return result of js val bool with (1)
+            End if
             Set ix to result of js key idx with (vm, kv)
             If ix is at least 0 and ix is below result of js obj len with (vm, h)
                 Return result of js val bool with (1)
             End if
         End if
-        Set sk to kv
-        If result of js val tag with (sk) is not 65535
-            Set sk to result of js cvt str with (vm, kv)
+        If hknd is 4 and result of js val tag with (sk) is 65534
+            Set skh to result of js val payload with (sk)
+            Set skd to result of js obj data with (vm, skh)
+            Set skl to result of js obj len with (vm, skh)
+            If result of js lx eq lit with (skd, skl, "name") is 1 or result of js lx eq lit with (skd, skl, "length") is 1
+                Return result of js val bool with (1)
+            End if
+            If result of js lx eq lit with (skd, skl, "prototype") is 1 and result of mem read u64 with ((result of js obj data with (vm, h)) plus 64) is not 0
+                Return result of js val bool with (1)
+            End if
         End if
         Set ph to h
-        If result of js obj kind with (vm, h) is not 2
+        If hknd is not 2
             Set ph to result of js obj aux with (vm, h)
         End if
         If ph is not 0 and result of js obj kind with (vm, ph) is 2
