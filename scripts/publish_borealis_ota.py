@@ -15,6 +15,7 @@ Requires:
 from __future__ import annotations
 
 import argparse
+import getpass
 import hashlib
 import json
 import os
@@ -61,6 +62,7 @@ def build_signed_manifest(
     notes: str,
     key_path: Path,
     kernel_path: str | None = None,
+    key_password: bytes | None = None,
 ) -> dict:
     if version <= 0:
         raise ValueError("version must be a positive integer")
@@ -76,7 +78,7 @@ def build_signed_manifest(
     ksha = hashlib.sha256(kernel_bytes).hexdigest()
     payload = canonical_manifest_payload(version, label, notes, kpath, ksize, ksha)
 
-    priv = serialization.load_pem_private_key(key_path.read_bytes(), password=None)
+    priv = serialization.load_pem_private_key(key_path.read_bytes(), password=key_password)
     if not isinstance(priv, ec.EllipticCurvePrivateKey) or not isinstance(priv.curve, ec.SECP256R1):
         raise ValueError("Signing key must be an ECDSA P-256 private key")
     sig_der = priv.sign(payload, ec.ECDSA(hashes.SHA256()))
@@ -130,7 +132,7 @@ def verify_plain_http(url: str, expected_bytes: bytes | None = None, expected_le
                 raise RuntimeError(f"Plain HTTP Content-Length mismatch for {url}: got {cl}, expected {expected_len}")
 
 
-def require_bootstrap_identity(key_path: Path, version: int, label: str) -> None:
+def require_bootstrap_identity(key_path: Path, version: int, label: str, key_password: bytes | None = None) -> None:
     """Refuse a manifest that cannot be accepted/committed by the compiled OTA client."""
     root = Path(__file__).resolve().parent.parent
     code = (root / "kernel/borealis_ota_manifest.flow").read_text()
@@ -141,7 +143,7 @@ def require_bootstrap_identity(key_path: Path, version: int, label: str) -> None
     if len(vals) != 65 or [int(i) for i, _ in vals] != list(range(65)):
         raise ValueError("OTA trust anchor layout is invalid")
     embedded = bytes(int(v) for _, v in vals)
-    priv = serialization.load_pem_private_key(key_path.read_bytes(), password=None)
+    priv = serialization.load_pem_private_key(key_path.read_bytes(), password=key_password)
     if not isinstance(priv, ec.EllipticCurvePrivateKey) or not isinstance(priv.curve, ec.SECP256R1):
         raise ValueError("Signing key must be P-256")
     supplied = priv.public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
@@ -174,6 +176,7 @@ def main() -> int:
     ap.add_argument("--label", required=True, help="Human-readable About label")
     ap.add_argument("--notes", default="Stability and feature improvements.", help="Short release notes")
     ap.add_argument("--key", type=Path, default=Path(DEFAULT_KEY), help="Path to ECDSA P-256 private key PEM")
+    ap.add_argument("--encrypted-key", action="store_true", help="Unlock an owner-encrypted backup at an interactive terminal")
     ap.add_argument("--account", default=DEFAULT_ACCOUNT)
     ap.add_argument("--bucket", default=DEFAULT_BUCKET)
     ap.add_argument("--base-url", default=DEFAULT_BASE_URL)
@@ -188,15 +191,21 @@ def main() -> int:
         print(f"ERROR: private key not found: {args.key}", file=sys.stderr)
         return 1
 
+    key_password = None
+    if args.encrypted_key:
+        if not sys.stdin.isatty():
+            print("ERROR: encrypted key requires interactive terminal", file=sys.stderr)
+            return 1
+        key_password = getpass.getpass("Owner-only key backup passphrase: ").encode()
     kernel_bytes = args.kernel.read_bytes()
     try:
-        require_bootstrap_identity(args.key, args.version, args.label)
+        require_bootstrap_identity(args.key, args.version, args.label, key_password)
         if not args.dry_run:
             require_verified_release(kernel_bytes)
     except (ValueError, OSError, subprocess.CalledProcessError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
-    manifest = build_signed_manifest(kernel_bytes, args.version, args.label, args.notes, args.key)
+    manifest = build_signed_manifest(kernel_bytes, args.version, args.label, args.notes, args.key, key_password=key_password)
     manifest_bytes = (json.dumps(manifest, indent=2) + "\n").encode("utf-8")
 
     if args.out_manifest:

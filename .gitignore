@@ -11,3 +11,7 @@ flowwifi.bin
 .env
 .env.*
 /artifacts/
+
+# Never commit OTA private backup keys
+*ota*private*.pem
+*ota*encrypted*.pem

@@ -1,0 +1,104 @@
+name: Borealis verified OTA release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Exact monotonically increasing version embedded in kernel
+        required: true
+        type: string
+      label:
+        description: Exact release label embedded in kernel
+        required: true
+        type: string
+      notes:
+        description: One-line release notes
+        required: true
+        type: string
+      publish:
+        description: Publish to live OTA after full gate and owner approval
+        required: true
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: borealis-ota-release
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/borealis-release-approved'
+    runs-on: [self-hosted, linux, x64, flowos-build]
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          clean: true
+      - name: Verify pinned native toolchain and complete release gate
+        shell: bash
+        env:
+          FLOW_DIR: ${{ vars.FLOW_DIR }}
+          QEMU_PI4: ${{ vars.QEMU_PI4 }}
+          RELEASE_VERSION: ${{ inputs.version }}
+          RELEASE_LABEL: ${{ inputs.label }}
+        run: |
+          set -euo pipefail
+          test -n "$FLOW_DIR"
+          test -n "$QEMU_PI4"
+          test "$(git -C "$FLOW_DIR" rev-parse --short=7 HEAD)" = 90cf4f2
+          "$QEMU_PI4" -machine help | grep -q raspi4b
+          python3 - <<'PY'
+          import os, re
+          from pathlib import Path
+          source=Path("kernel/borealis_ota_manifest.flow").read_text()
+          version=re.search(r"Define ota current ver returning whole number\s+Return (\d+)", source)
+          label=re.search(r'Define ota current label returning text\s+Return "([^"]+)"', source)
+          assert version and version.group(1)==os.environ["RELEASE_VERSION"]
+          assert label and label.group(1)==os.environ["RELEASE_LABEL"]
+          PY
+          python3 scripts/verify_borealis_release.py
+      - name: Transfer only verified release outputs
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: borealis-verified-ota
+          if-no-files-found: error
+          retention-days: 7
+          path: |
+            build/kernel8.img
+            build/release-check/manifest.json
+  publish:
+    if: github.ref == 'refs/heads/borealis-release-approved' && inputs.publish
+    needs: verify
+    environment: borealis-ota-release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          clean: true
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: borealis-verified-ota
+          path: build
+      - name: Install publisher dependency
+        run: sudo apt-get update && sudo apt-get install -y python3-cryptography
+      - name: Sign verified kernel and publish manifest last
+        shell: bash
+        env:
+          BOREALIS_OTA_SIGNING_KEY: ${{ secrets.BOREALIS_OTA_SIGNING_KEY }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.BOREALIS_OTA_CLOUDFLARE_TOKEN }}
+          RELEASE_VERSION: ${{ inputs.version }}
+          RELEASE_LABEL: ${{ inputs.label }}
+          RELEASE_NOTES: ${{ inputs.notes }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$BOREALIS_OTA_SIGNING_KEY"
+          test -n "$CLOUDFLARE_API_TOKEN"
+          keyfile=$(mktemp)
+          trap 'rm -f "$keyfile"' EXIT
+          printf '%s\n' "$BOREALIS_OTA_SIGNING_KEY" > "$keyfile"
+          unset BOREALIS_OTA_SIGNING_KEY
+          /usr/bin/python3 scripts/publish_borealis_ota.py --kernel build/kernel8.img \
+            --key "$keyfile" --version "$RELEASE_VERSION" --label "$RELEASE_LABEL" --notes "$RELEASE_NOTES"
