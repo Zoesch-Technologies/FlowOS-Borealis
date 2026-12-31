@@ -47,6 +47,11 @@ Define exec test with vm as whole number and name as text and code as text and e
     End if
     Display "FAIL "
     Display name
+    Set k to 0
+    While k is below rlen
+        Display (result of mem read u8 with (ptr plus k))
+        Set k to k plus 1
+    End while
     Display "\n"
     Return 0
 End definition

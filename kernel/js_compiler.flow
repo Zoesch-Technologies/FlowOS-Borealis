@@ -1247,7 +1247,7 @@ Define js cp cmp stmt with cp as whole number and st as whole number and keepres
         Otherwise
             Run js cp cmp pat with cp, lhs, 0
         End if
-        Run js cp cmp stmt with cp, bdy, keepres
+        Run js cp cmp stmt with cp, bdy, 0
         Set t to result of js cp emit with (cp, 33, 0, top)
         Set endpc to result of mem read u64 with (cp plus 16)
         Run js cp patch with cp, jdone, endpc

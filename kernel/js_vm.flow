@@ -1488,7 +1488,8 @@ Define js vm exec frame with vm as whole number returning whole number
             # OP_YIELD (suspend generator if running inside K_GENERATOR)
             Set yv to result of js vm pop with (vm)
             If result of mem read u64 with (fp plus 48) is 4
-                # Return special yield sentinel via fp+48 = 99
+                # Save current pc and return yield sentinel via fp+48 = 99
+                Run mem write u64 with (fp plus 32), pc
                 Run mem write u64 with (fp plus 48), 99
                 Return yv
             End if
@@ -1999,6 +2000,20 @@ Define js vm spread into arr with vm as whole number and arrh as whole number an
         End while
         Return
     End if
+    If knd is 18
+        Set donek to result of js str new lit with (vm, "done")
+        Set valk to result of js str new lit with (vm, "value")
+        Set guard to 0
+        While guard is below 10000 and result of mem read u64 with (vm plus 56) is 0
+            Set step to result of js gen resume with (vm, hdl, result of js val undef)
+            If result of js cvt bool with (vm, result of js vm get prop with (vm, step, donek, 0)) is 1
+                Break
+            End if
+            Set t to result of js arr push with (vm, arrh, result of js vm get prop with (vm, step, valk, 0))
+            Set guard to guard plus 1
+        End while
+        Return
+    End if
     # Custom [Symbol.iterator] or Generator
     Set symit to result of mem read u64 with (vm plus 712)
     Set itfn to result of js vm get prop with (vm, itv, symit, 0)
@@ -2119,8 +2134,11 @@ Define js vm call with vm as whole number and fnval as whole number and thval as
         Run js vm throw msg with vm, 592, "RangeError: Maximum call stack size exceeded"
         Return result of js val undef
     End if
-    # Create call environment & arguments array
-    Set cenv to result of js env new with (vm, result of mem read u64 with (fdp plus 8))
+    # Create call environment & arguments array (reuse global env for top-level script bit 128)
+    Set cenv to result of mem read u64 with (fdp plus 8)
+    If result of band with (fflg, 128) is 0
+        Set cenv to result of js env new with (vm, cenv)
+    End if
     Set aarr to result of js arr new with (vm, argc)
     Set ai to 0
     While ai is below argc
@@ -2271,6 +2289,8 @@ Define js vm eval buf with vm as whole number and sptr as whole number and slen 
         Return result of js val undef
     End if
     Set fnv to result of js func new closure with (vm, ch, result of mem read u64 with (vm plus 312))
+    Set sfdp to result of js obj data with (vm, result of js val payload with (fnv))
+    Run mem write u64 with (sfdp plus 32), (result of bor with (result of mem read u64 with (sfdp plus 32), 128))
     Set rv to result of js vm call with (vm, fnv, result of mem read u64 with (vm plus 304), 0, 0)
     If result of mem read u64 with (vm plus 56) is 0
         Set d to result of js vm drain microtasks with (vm)
