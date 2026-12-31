@@ -89,7 +89,9 @@ def require_protected_env():
     policies = gh_json(base + "/deployment-branch-policies").get("branch_policies", [])
     if len(policies) != 1 or policies[0].get("name") != BRANCH or policies[0].get("type") != "branch":
         raise ValueError("Release environment must allow only the exact approved release branch")
-    inventory = gh_json(base + "/secrets")
+    inventory = gh_json(base + "/secrets?per_page=100")
+    if inventory.get("total_count", 0) != len(inventory.get("secrets", [])):
+        raise ValueError("Secret inventory is incomplete; refusing to overwrite")
     if any(s.get("name") == SECRET for s in inventory.get("secrets", [])):
         raise ValueError("Signing secret already exists; refusing to replace it automatically")
     # A private repository on some GitHub plans has no review gate. Do not silently use repository secrets.
@@ -107,7 +109,7 @@ def install_secret(private, password, source):
                             serialization.NoEncryption())
     subprocess.run(["gh", "secret", "set", SECRET, "--repo", REPO, "--env", ENV],
                    input=pem, check=True, stdout=subprocess.DEVNULL)
-    inventory = gh_json(f"repos/{REPO}/environments/{ENV}/secrets")
+    inventory = gh_json(f"repos/{REPO}/environments/{ENV}/secrets?per_page=100")
     if not any(s.get("name") == SECRET for s in inventory.get("secrets", [])):
         raise ValueError("Secret upload could not be verified")
     return fingerprint(key.public_key())

@@ -317,6 +317,56 @@ Define kernel main
     Run wm eq with (result of mem read u64 with (cnwp plus 32)), 0, "new window cannot start left of screen"
     Run wm eq with (result of mem read u64 with (cnwp plus 40)), 44, "new window cannot start above top bar"
 
+    # Notification lifecycle with fixed simulated monotonic time.
+    Set cv to 2026123101
+    Set nv to 2026123102
+    Run wm eq with (result of bwm update notice tick with (8, nv, cv, 100)), 0, "OTA rejection never announces"
+    Run wm eq with (result of bwm update notice tick with (3, cv, cv, 100)), 0, "OTA current version never announces"
+    Run wm eq with (result of bwm update notice tick with (3, nv, cv, 100)), 1, "OTA valid newer version announces"
+    Run wm eq with (result of mem read u64 with (st plus 472)), 8000100, "OTA notice expires after 8 seconds"
+    Run wm eq with (result of bwm update notice tick with (3, nv, cv, 300)), 0, "OTA duplicate does not extend notice"
+    Run wm eq with (result of mem read u64 with (st plus 472)), 8000100, "OTA duplicate keeps original deadline"
+    Run wm eq with (result of bwm update notice tick with (3, nv, cv, 8000100)), 1, "OTA expiry invalidates notice"
+    Run wm eq with (result of mem read u64 with (st plus 472)), 0, "OTA notice is not persistent"
+    Run wm eq with (result of bwm update notice tick with (3, nv, cv, 9000000)), 0, "OTA same version cannot reannounce this boot"
+    Run wm eq with (result of bwm update notice tick with (3, (nv plus 1), cv, 9000000)), 1, "OTA newer verified version announces again"
+    Run wm eq with (result of bwm update notice tick with (8, (nv plus 2), cv, 9000001)), 1, "OTA error clears active notice"
+    Run wm eq with (result of mem read u64 with (st plus 472)), 0, "OTA error cannot display stale notice"
+    Run wm eq with (result of bwm update notice tick with (3, (nv plus 1), cv, 9000002)), 0, "OTA previously shown version stays deduplicated"
+    Run wm eq with (result of bwm update notice tick with (3, (nv plus 2), cv, 9000003)), 1, "OTA distinct signed version announces"
+    Run wm eq with (result of bwm update notice tick with (4, (nv plus 2), cv, 9000004)), 1, "OTA manual download clears notice"
+    Run wm eq with (result of mem read u64 with (st plus 472)), 0, "OTA download does not keep notice visible"
+
+
+    # Render an actual notice through the compositor using the same dirty
+    # rectangle as the desktop loop, with overlays open.
+    Run mem write u64 with (st plus 352), 1
+    Run mem write u64 with (st plus 360), 1
+    Run bwm theme apply with 0
+    Run bwm damage topbar
+    Set nrf to result of bwm render frame with (ctx, 0)
+    Set npix to fb plus 20 multiplied by 5120 plus 960 multiplied by 4
+    Set nbase to result of mem read u32 with (npix)
+    Set nwidth to result of bui measure str with (0, "Update available")
+    If nwidth is at most 214
+        Run wm chk with 1, "OTA caption fits pill"
+    Otherwise
+        Run wm chk with 0, "OTA caption fits pill"
+    End if
+    Run wm eq with (result of bwm update notice tick with (3, (nv plus 3), cv, 10000000)), 1, "OTA render fixture announces"
+    Run bwm damage topbar
+    Set nrf2 to result of bwm render frame with (ctx, 0)
+    Set nshown to result of mem read u32 with (npix)
+    If nshown is not nbase
+        Run wm chk with 1, "OTA pill changes framebuffer with overlays open"
+    Otherwise
+        Run wm chk with 0, "OTA pill changes framebuffer with overlays open"
+    End if
+    Run wm eq with (result of bwm update notice tick with (3, (nv plus 3), cv, 18000000)), 1, "OTA render fixture expires"
+    Run bwm damage topbar
+    Set nrf3 to result of bwm render frame with (ctx, 0)
+    Run wm eq with (result of mem read u32 with (npix)), nbase, "OTA expiry restores topbar pixels"
+
     Run uart putln with "BOREALIS_WM_DONE"
     While 1 is 1
         Run arm wfi

@@ -14,6 +14,11 @@ on:
         description: One-line release notes
         required: true
         type: string
+      hardware_tested:
+        description: Owner confirms this release passed real Pi boot, network and trial/rollback tests
+        required: true
+        type: boolean
+        default: false
       publish:
         description: Publish to live OTA after full gate and owner approval
         required: true
@@ -41,8 +46,14 @@ jobs:
           QEMU_PI4: ${{ vars.QEMU_PI4 }}
           RELEASE_VERSION: ${{ inputs.version }}
           RELEASE_LABEL: ${{ inputs.label }}
+          REQUEST_PUBLISH: ${{ inputs.publish }}
+          HARDWARE_TESTED: ${{ inputs.hardware_tested }}
         run: |
           set -euo pipefail
+          if [[ "$REQUEST_PUBLISH" == true && "$HARDWARE_TESTED" != true ]]; then
+            echo "Physical Pi acceptance must be confirmed before live publication." >&2
+            exit 1
+          fi
           test -n "$FLOW_DIR"
           test -n "$QEMU_PI4"
           test "$(git -C "$FLOW_DIR" rev-parse --short=7 HEAD)" = 90cf4f2
@@ -67,7 +78,7 @@ jobs:
             build/kernel8.img
             build/release-check/manifest.json
   publish:
-    if: github.ref == 'refs/heads/borealis-release-approved' && inputs.publish
+    if: github.ref == 'refs/heads/borealis-release-approved' && inputs.publish && inputs.hardware_tested
     needs: verify
     environment: borealis-ota-release
     runs-on: ubuntu-24.04
