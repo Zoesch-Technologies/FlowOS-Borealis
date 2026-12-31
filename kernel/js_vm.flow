@@ -1895,6 +1895,13 @@ Define js vm exec frame with vm as whole number returning whole number
             Set clsv to result of js vm peek with (vm)
             Set target to 0
             If result of band with (flg, 32) is 32
+                If result of js val tag with (kv) is 65534
+                    Set kvh to result of js val payload with (kv)
+                    If result of js lx eq lit with (result of js obj data with (vm, kvh), result of js obj len with (vm, kvh), "prototype") is 1
+                        Run js vm throw msg with vm, 568, "TypeError: Cannot redefine property: prototype"
+                        Continue
+                    End if
+                End if
                 Set target to result of js ensure aux obj with (vm, result of js val payload with (clsv))
             Otherwise
                 Set cpv to result of js vm get prop with (vm, clsv, result of js str new lit with (vm, "prototype"), 0)

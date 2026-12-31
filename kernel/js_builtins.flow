@@ -193,8 +193,35 @@ Define js bi obj with vm as whole number and nid as whole number and thv as whol
             If result of js val tag with (sk) is not 65535
                 Set sk to result of js cvt str with (vm, a1)
             End if
+            Set daux to result of js ensure aux obj with (vm, result of js val payload with (a2))
+            Set hasacc to 0
+            If result of js prop find own with (vm, daux, result of js str new lit with (vm, "get")) is at least 0 or result of js prop find own with (vm, daux, result of js str new lit with (vm, "set")) is at least 0
+                Set hasacc to 1
+            End if
+            Set hasdat to 0
+            If result of js prop find own with (vm, daux, result of js str new lit with (vm, "value")) is at least 0 or result of js prop find own with (vm, daux, result of js str new lit with (vm, "writable")) is at least 0
+                Set hasdat to 1
+            End if
+            If hasacc is 1 and hasdat is 1
+                Run js vm throw msg with vm, 568, "TypeError: Invalid property descriptor. Cannot both specify accessors and a value or writable attribute"
+                Return result of js val undef
+            End if
             Set gfn to result of js vm get prop with (vm, a2, result of js str new lit with (vm, "get"), 0)
+            If result of mem read u64 with (vm plus 56) is not 0
+                Return result of js val undef
+            End if
+            If result of js val tag with (gfn) is not 65529 and (result of js val tag with (gfn) is not 65533 or result of js obj kind with (vm, result of js val payload with (gfn)) is not 4)
+                Run js vm throw msg with vm, 568, "TypeError: Getter must be a function"
+                Return result of js val undef
+            End if
             Set sfn to result of js vm get prop with (vm, a2, result of js str new lit with (vm, "set"), 0)
+            If result of mem read u64 with (vm plus 56) is not 0
+                Return result of js val undef
+            End if
+            If result of js val tag with (sfn) is not 65529 and (result of js val tag with (sfn) is not 65533 or result of js obj kind with (vm, result of js val payload with (sfn)) is not 4)
+                Run js vm throw msg with vm, 568, "TypeError: Setter must be a function"
+                Return result of js val undef
+            End if
             Set flg to 0
             If result of js cvt bool with (vm, result of js vm get prop with (vm, a2, result of js str new lit with (vm, "writable"), 0)) is 1
                 Set flg to result of bor with (flg, 1)
@@ -624,12 +651,37 @@ Define js bi func with vm as whole number and nid as whole number and thv as who
     End if
     If nid is 131
         # Function.prototype.apply(thisArg, argsArray)
-        If result of js val tag with (a1) is 65533
+        If argc is at least 2 and result of js val tag with (a1) is not 65529 and result of js val tag with (a1) is not 65530
+            If result of js val tag with (a1) is not 65533
+                Run js vm throw msg with vm, 568, "TypeError: CreateListFromArrayLike called on non-object"
+                Return result of js val undef
+            End if
             Set ah to result of js val payload with (a1)
             If result of js obj kind with (vm, ah) is 3
                 Set alen to result of js obj len with (vm, ah)
                 Return result of js vm call with (vm, thv, a0, result of js obj data with (vm, ah), alen)
             End if
+            Set lv to result of js vm get prop with (vm, a1, result of js str new lit with (vm, "length"), 0)
+            If result of mem read u64 with (vm plus 56) is not 0
+                Return result of js val undef
+            End if
+            Set aplen to result of js f64 out i64 with (result of js cvt num with (vm, lv))
+            If aplen is below 0
+                Set aplen to 0
+            End if
+            If aplen is greater than 64
+                Set aplen to 64
+            End if
+            Set apbuf to result of js arr new with (vm, aplen plus 1)
+            Set api to 0
+            While api is below aplen and result of mem read u64 with (vm plus 56) is 0
+                Set t to result of js arr push with (vm, apbuf, result of js vm get prop with (vm, a1, result of js val i32 with (api), 0))
+                Set api to api plus 1
+            End while
+            If result of mem read u64 with (vm plus 56) is not 0
+                Return result of js val undef
+            End if
+            Return result of js vm call with (vm, thv, a0, result of js obj data with (vm, apbuf), aplen)
         End if
         Return result of js vm call with (vm, thv, a0, 0, 0)
     End if

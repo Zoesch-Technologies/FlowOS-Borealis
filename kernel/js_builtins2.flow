@@ -422,8 +422,20 @@ Define js bi coll with vm as whole number and nid as whole number and thv as who
     If result of js val tag with (thv) is not 65533
         Return result of js val undef
     End if
+    If result of js val tag with (thv) is not 65533
+        Run js vm throw msg with vm, 568, "TypeError: Method Map/Set.prototype called on incompatible receiver"
+        Return result of js val undef
+    End if
     Set h to result of js val payload with (thv)
     Set knd to result of js obj kind with (vm, h)
+    If nid is at least 381 and nid is at most 387 and knd is not 11 and knd is not 13
+        Run js vm throw msg with vm, 568, "TypeError: Method Map.prototype called on incompatible receiver"
+        Return result of js val undef
+    End if
+    If nid is at least 391 and nid is at most 397 and knd is not 12 and knd is not 14
+        Run js vm throw msg with vm, 568, "TypeError: Method Set.prototype called on incompatible receiver"
+        Return result of js val undef
+    End if
     Set dp to result of js obj data with (vm, h)
     Set cnt to result of js obj len with (vm, h)
     # Map / WeakMap methods (381..387)
@@ -1386,6 +1398,11 @@ Define js bi misc with vm as whole number and nid as whole number and thv as who
         # get [Symbol.species]
         Return thv
     End if
+    If nid is 532
+        # Function.prototype.caller / arguments poison-pill accessor
+        Run js vm throw msg with vm, 568, "TypeError: 'caller', 'callee', and 'arguments' properties may not be accessed on strict mode functions"
+        Return result of js val undef
+    End if
     If nid is 531
         # Proxy revoke function
         If result of js val tag with (thv) is 65533 and result of js obj kind with (vm, result of js val payload with (thv)) is 19
@@ -1741,6 +1758,9 @@ Define js builtins init with vm as whole number
     Run js def method with vm, pfn, "call", 130, 1
     Run js def method with vm, pfn, "apply", 131, 2
     Run js def method with vm, pfn, "bind", 132, 1
+    Set thp to result of js func new native with (vm, "", 532, 0)
+    Set ok to result of js obj def prop with (vm, pfn, result of js str new lit with (vm, "caller"), thp, thp, 12)
+    Set ok to result of js obj def prop with (vm, pfn, result of js str new lit with (vm, "arguments"), thp, thp, 12)
     Set fnctor to result of js func new native with (vm, "Function", 133, 1)
     Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (fnctor))) plus 64), (result of js val obj with (pfn))
     Set ok to result of js obj put lit with (vm, pfn, "constructor", fnctor)
