@@ -295,7 +295,7 @@ Define js gc collect with vm as whole number returning whole number
     Set wltop to result of js gc mark hdl with (vm, result of mem read u64 with (vm plus 312), wlbase, wltop, wlcap)
     Set wltop to result of js gc mark val with (vm, result of mem read u64 with (vm plus 64), wlbase, wltop, wlcap)
     Set poff to 512
-    While poff is below 736
+    While poff is below 744
         Set pv to result of mem read u64 with (vm plus poff)
         If pv is not 0
             If result of js chk gc handle with (pv) is 1

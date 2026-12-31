@@ -2431,14 +2431,18 @@ Define js vm call with vm as whole number and fnval as whole number and thval as
     # Generator function (fflg bit 4): return K_GENERATOR object
     If result of band with (fflg, 4) is 4
         Set gh to result of js handle alloc with (vm, 18)
+        Run js root push with vm, (result of js val obj with (gh))
         Set gdp to result of js data alloc with (vm, 64)
         Set genv to result of js env new with (vm, result of mem read u64 with (fdp plus 8))
+        Run js root push with vm, (result of js val obj with (genv))
         Set aarr to result of js arr new with (vm, argc)
+        Run js root push with vm, (result of js val obj with (aarr))
         Set ai to 0
         While ai is below argc
             Set t to result of js arr push with (vm, aarr, result of mem read u64 with (argv plus ai multiplied by 8))
             Set ai to ai plus 1
         End while
+        Run js root pop with vm, 3
         Run mem write u64 with gdp, fnval
         Run mem write u64 with (gdp plus 8), genv
         Run mem write u64 with (gdp plus 16), 0
@@ -2487,12 +2491,15 @@ Define js vm call with vm as whole number and fnval as whole number and thval as
     If result of band with (fflg, 128) is 0
         Set cenv to result of js env new with (vm, cenv)
     End if
+    Run js root push with vm, (result of js val obj with (cenv))
     Set aarr to result of js arr new with (vm, argc)
+    Run js root push with vm, (result of js val obj with (aarr))
     Set ai to 0
     While ai is below argc
         Set t to result of js arr push with (vm, aarr, result of mem read u64 with (argv plus ai multiplied by 8))
         Set ai to ai plus 1
     End while
+    Run js root pop with vm, 2
     # Bind 'arguments' for non-arrow functions
     If result of band with (fflg, 1) is 0
         Set ok to result of js env def with (vm, cenv, result of js str new lit with (vm, "arguments"), result of js val obj with (aarr), 4)

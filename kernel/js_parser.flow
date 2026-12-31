@@ -187,6 +187,9 @@ Define js ps parse pat with ps as whole number returning whole number
                 End if
                 Set sub to result of js ps parse pat with (ps)
                 Set defn to 0
+                If isr is 1 and result of js ps tok with (ps) is 92
+                    Run js ps fail with ps, "SyntaxError: Rest element may not have a default initializer"
+                End if
                 If isr is 0 and result of js ps tok with (ps) is 92
                     Set t to result of js ps adv with (ps)
                     Set defn to result of js ps parse asgn with (ps)
@@ -508,7 +511,10 @@ Define js ps parse class with ps as whole number and isdecl as whole number retu
             Set initn to 0
             If result of js ps tok with (ps) is 92
                 Set t to result of js ps adv with (ps)
+                Set fic to result of mem read u64 with (ps plus 56)
+                Run mem write u64 with (ps plus 56), (result of bor with (fic, 512))
                 Set initn to result of js ps parse asgn with (ps)
+                Run mem write u64 with (ps plus 56), fic
             End if
             Run js ps semi with ps
             Set mn to result of js ps node with (ps, 7, kn, initn, mflg, 0)
@@ -619,6 +625,14 @@ Define js ps parse primary with ps as whole number returning whole number
         End if
         Set nv to result of js ps tval with (ps)
         Set t to result of js ps adv with (ps)
+        If result of band with (result of mem read u64 with (ps plus 56), 512) is 512 and tk is 1
+            Set pvm2 to result of mem read u64 with (ps)
+            Set pidv to result of js ps tval with (ps)
+            Set pidh to result of js val payload with (pidv)
+            If result of js lx eq lit with (result of js obj data with (pvm2, pidh), result of js obj len with (pvm2, pidh), "arguments") is 1
+                Run js ps fail with ps, "SyntaxError: 'arguments' is not allowed in class field initializer"
+            End if
+        End if
         Set res to result of js ps node with (ps, 2, nv, 0, 0, 0)
     Otherwise if tk is 23
         Set t to result of js ps adv with (ps)
@@ -970,7 +984,7 @@ Define js ps try arrow with ps as whole number returning whole number
             Set plst to result of js ps cons with (ps, pn, 0)
             Set flg to result of bor with (1, isasync)
             Set aoldctx to result of mem read u64 with (ps plus 56)
-            Set anctx to result of bor with (result of band with (aoldctx, 65), 2)
+            Set anctx to result of bor with (result of band with (aoldctx, 577), 2)
             If isasync is 2
                 Set anctx to result of bor with (anctx, 32)
             End if
@@ -986,22 +1000,36 @@ Define js ps try arrow with ps as whole number returning whole number
             Return result of js ps node with (ps, 14, 0, plst, body, flg)
         End if
         Run js ps load lx with ps, sav
+        Run mem write u64 with ((result of mem read u64 with (ps plus 8)) plus 88), 0
+        Run mem write u64 with (vm plus 56), 0
+        Run mem write u64 with (ps plus 48), 0
         Run mem write u64 with (ps plus 24), (result of mem read u64 with (sav plus 96))
         Return 0
     End if
     If tk is 70
         Set nest to 1
         Set nt to result of js ps adv with (ps)
-        While nest is greater than 0 and nt is not 0
+        Set abail to 0
+        While nest is greater than 0 and nt is not 0 and abail is 0
             If nt is 70
                 Set nest to nest plus 1
             Otherwise if nt is 71
                 Set nest to nest minus 1
+            Otherwise if nt is 76 or (nest is 1 and nt is 23)
+                Set abail to 1
             End if
-            If nest is greater than 0
+            If nest is greater than 0 and abail is 0
                 Set nt to result of js ps adv with (ps)
             End if
         End while
+        If abail is 1
+            Run js ps load lx with ps, sav
+            Run mem write u64 with ((result of mem read u64 with (ps plus 8)) plus 88), 0
+            Run mem write u64 with (vm plus 56), 0
+            Run mem write u64 with (ps plus 48), 0
+            Run mem write u64 with (ps plus 24), (result of mem read u64 with (sav plus 96))
+            Return 0
+        End if
         Set afterp to result of js ps adv with (ps)
         If afterp is 83 and result of js ps hadnl with (ps) is 0
             Run js ps load lx with ps, sav
@@ -1012,7 +1040,7 @@ Define js ps try arrow with ps as whole number returning whole number
             Set ok to result of js ps expect with (ps, 83)
             Set flg to result of bor with (1, isasync)
             Set aoldctx to result of mem read u64 with (ps plus 56)
-            Set anctx to result of bor with (result of band with (aoldctx, 65), 2)
+            Set anctx to result of bor with (result of band with (aoldctx, 577), 2)
             If isasync is 2
                 Set anctx to result of bor with (anctx, 32)
             End if
@@ -1028,6 +1056,9 @@ Define js ps try arrow with ps as whole number returning whole number
             Return result of js ps node with (ps, 14, 0, plst, body, flg)
         End if
         Run js ps load lx with ps, sav
+        Run mem write u64 with ((result of mem read u64 with (ps plus 8)) plus 88), 0
+        Run mem write u64 with (vm plus 56), 0
+        Run mem write u64 with (ps plus 48), 0
         Run mem write u64 with (ps plus 24), (result of mem read u64 with (sav plus 96))
         Return 0
     End if
