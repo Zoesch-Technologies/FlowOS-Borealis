@@ -1,0 +1,10 @@
+Full-size OTA rehearsal on exact Key2 image (353 MiB)
+Candidate kernel: 15,135,232 bytes; SHA256 4e561a726e6b61d2fe02a496d8f8cee70055a29100098b6673882c71fa4ce9a0
+Key2 disk SHA256: a6fc52702053f77428b4a44b073e3965811e6c0bc9f6c2870bf1df12b9ad3e79
+Modeled USB storage / tryboot, disposable fixture key only. No physical disk written.
+PASS exact Key2 image lineage preserved by candidate
+PASS Key2 native OTA test harness compiled with disposable fixture key
+INCONCLUSIVE: full-size native installation did not reach completion marker within 240 seconds.
+No successful staging, commit or rollback is claimed for this exact full-size payload.
+The separate 46-vector OTA regression suite (small payloads) passed.
+Do not publish until a full-size trial completes and physical acceptance is confirmed.

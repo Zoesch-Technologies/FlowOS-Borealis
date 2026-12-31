@@ -367,6 +367,71 @@ Define kernel main
     Set nrf3 to result of bwm render frame with (ctx, 0)
     Run wm eq with (result of mem read u32 with (npix)), nbase, "OTA expiry restores topbar pixels"
 
+    # Benchmark repeated intersecting updates from window movement on the native compositor.
+    Set binit to result of bwm init with (1280, 720, wall, 268435456)
+    Set st to result of bwm base
+    Set dslot to result of bwm open window with (3, 100, 80, 620, 440)
+    Set fslot to result of bwm open window with (4, 300, 120, 640, 480)
+    Run bwm damage full
+    Set drf to result of bwm render frame with (ctx, 0)
+    Set bt to result of pi timer us
+    Set bn to 0
+    While bn is below 12
+        Run bwm begin drag with fslot, 1, 0, 340, 140
+        Set md to result of bwm step drag with (350, 145)
+        Run bwm finish drag
+        Set rr to result of bwm render frame with (ctx, 1)
+        Increase bn by 1
+    End while
+    Set bendtime to result of pi timer us
+    Run uart puts with "PERF_DRAG_12_US="
+    Run uart put dec with (bendtime minus bt)
+    Run uart putln with ""
+    # Coverage, bounded work, and batch presentation invariants.
+    Run bwm damage clear
+    Run bwm damage rect with 100, 100, 200, 200
+    Run bwm damage rect with 110, 110, 190, 190
+    Run bwm damage rect with 300, 300, 400, 400
+    Run wm eq with (result of bwm compact damage), 2, "contained rectangle eliminated; disjoint preserved"
+    Set pa to st plus 4096
+    Run wm eq with (result of mem read u64 with (pa)), 100, "merge left preserved"
+    Run wm eq with (result of mem read u64 with (pa plus 16)), 200, "merge right preserved"
+    Run bwm damage clear
+    Run bwm damage rect with 100, 100, 200, 200
+    Run bwm damage rect with 180, 100, 280, 200
+    Run bwm damage rect with 260, 100, 360, 200
+    Run wm eq with (result of bwm compact damage), 1, "transitive overlapping damage merged"
+    Run wm eq with (result of mem read u64 with (pa plus 16)), 360, "transitive merge covers all pixels"
+    Run bwm damage clear
+    Run bwm damage rect with 100, 100, 300, 110
+    Run bwm damage rect with 290, 105, 300, 300
+    Run wm eq with (result of bwm compact damage), 2, "costly bounding rectangle rejected"
+    Run bwm damage clear
+    Run bwm damage rect with (0 minus 5), (0 minus 9), 20, 30
+    Run bwm damage rect with 0, 0, 10, 10
+    Run wm eq with (result of bwm compact damage), 1, "clamped overlap merged"
+    Run wm eq with (result of mem read u64 with (pa)), 0, "clamped region remains in bounds"
+    # Independent front/draw buffers with firmware flipping disabled are
+    # initialized identically; verify both disjoint regions reach front.
+    Set dst to 75497472
+    Run mem write u64 with (ctx plus 8), dst
+    Run mem write u64 with ((result of bss addr) plus 25120), 0
+    Run gfx copy region with fb, dst, 5120, 5120, 0, 0, 1280, 720
+    Set p1 to 50 multiplied by 5120 plus 10 multiplied by 4
+    Set p2 to 60 multiplied by 5120 plus 1200 multiplied by 4
+    Set outside to 70 multiplied by 5120 plus 30 multiplied by 4
+    Run mem write u32 with (dst plus p1), 123
+    Run mem write u32 with (dst plus p2), 456
+    Run mem write u32 with (dst plus outside), 789
+    Run bwm damage clear
+    Run bwm damage rect with 0, 44, 20, 55
+    Run bwm damage rect with 1190, 55, 1220, 65
+    Set batch to result of bwm render frame with (ctx, 0)
+    Run wm eq with batch, 1, "batched render returned success"
+    Run wm eq with (result of mem read u32 with (dst plus p1)), (result of mem read u32 with (fb plus p1)), "first dirty region synchronized"
+    Run wm eq with (result of mem read u32 with (dst plus p2)), (result of mem read u32 with (fb plus p2)), "second dirty region synchronized"
+    Run wm eq with (result of mem read u32 with (dst plus outside)), 789, "unrelated front region untouched"
+    Run wm eq with (result of mem read u64 with (st plus 136)), 0, "batch cleared damage queue"
     Run uart putln with "BOREALIS_WM_DONE"
     While 1 is 1
         Run arm wfi

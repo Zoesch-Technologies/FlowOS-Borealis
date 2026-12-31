@@ -1,0 +1,4 @@
+01_desktop_dark.png: 1920x1080, 0 different RGB pixels
+drag.png: 1920x1080, 0 different RGB pixels
+notes.png: 1920x1080, 0 different RGB pixels
+notes_terminal.png: 1920x1080, 0 different RGB pixels

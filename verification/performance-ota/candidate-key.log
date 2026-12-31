@@ -1,0 +1,13 @@
+test_encrypted_manifest_signature (__main__.Rotation.test_encrypted_manifest_signature) ... ok
+test_generate_and_pin (__main__.Rotation.test_generate_and_pin) ... ok
+test_ota_lineage_guard (__main__.Rotation.test_ota_lineage_guard) ... ok
+test_protected_env_required (__main__.Rotation.test_protected_env_required) ... ok
+test_refuse_overwrite (__main__.Rotation.test_refuse_overwrite) ... ok
+test_refuse_repo_private (__main__.Rotation.test_refuse_repo_private) ... ok
+test_stale_pin (__main__.Rotation.test_stale_pin) ... ok
+test_unmatched_secret_denied (__main__.Rotation.test_unmatched_secret_denied) ... ok
+
+----------------------------------------------------------------------
+Ran 8 tests in 0.239s
+
+OK

@@ -1476,6 +1476,111 @@ Define bwm composite rect with ctx as whole number and cx0 as whole number and c
     Run bwm draw quick settings clip with ctx, cx0, cy0, cx1, cy1
 End definition
 
+# Reduce redundant composite work before drawing. Rectangles remain bounded;
+# only merge a pair if its bounding box costs no more pixels than two paints.
+# Restart after each merge so transitive overlaps are also removed.
+Define bwm compact damage returning whole number
+    Set st to result of bwm base
+    Set cnt to result of mem read u64 with (st plus 136)
+    Set i to 0
+    While i is below cnt
+        Set recta to st plus 4096 plus i multiplied by 32
+        Set j to i plus 1
+        Set merged to 0
+        While j is below cnt and merged is 0
+            Set rectb to st plus 4096 plus j multiplied by 32
+            Set ax0 to result of mem read u64 with (recta)
+            Set ay0 to result of mem read u64 with (recta plus 8)
+            Set ax1 to result of mem read u64 with (recta plus 16)
+            Set ay1 to result of mem read u64 with (recta plus 24)
+            Set bx0 to result of mem read u64 with (rectb)
+            Set by0 to result of mem read u64 with (rectb plus 8)
+            Set bx1 to result of mem read u64 with (rectb plus 16)
+            Set by1 to result of mem read u64 with (rectb plus 24)
+            If ax0 is below bx1 and bx0 is below ax1 and ay0 is below by1 and by0 is below ay1
+                Set x0 to ax0
+                Set y0 to ay0
+                Set x1 to ax1
+                Set y1 to ay1
+                If bx0 is below x0
+                    Set x0 to bx0
+                End if
+                If by0 is below y0
+                    Set y0 to by0
+                End if
+                If bx1 is greater than x1
+                    Set x1 to bx1
+                End if
+                If by1 is greater than y1
+                    Set y1 to by1
+                End if
+                Set area to ((ax1 minus ax0) multiplied by (ay1 minus ay0)) plus ((bx1 minus bx0) multiplied by (by1 minus by0))
+                If (x1 minus x0) multiplied by (y1 minus y0) is at most area
+                    Run mem write u64 with recta, x0
+                    Run mem write u64 with (recta plus 8), y0
+                    Run mem write u64 with (recta plus 16), x1
+                    Run mem write u64 with (recta plus 24), y1
+                    Decrease cnt by 1
+                    Set tailptr to st plus 4096 plus cnt multiplied by 32
+                    Run mem write u64 with rectb, (result of mem read u64 with (tailptr))
+                    Run mem write u64 with (rectb plus 8), (result of mem read u64 with (tailptr plus 8))
+                    Run mem write u64 with (rectb plus 16), (result of mem read u64 with (tailptr plus 16))
+                    Run mem write u64 with (rectb plus 24), (result of mem read u64 with (tailptr plus 24))
+                    Set merged to 1
+                End if
+            End if
+            Increase j by 1
+        End while
+        If merged is 1
+            Set i to 0
+        Otherwise
+            Increase i by 1
+        End if
+    End while
+    Run mem write u64 with (st plus 136), cnt
+    Return cnt
+End definition
+
+# Composite every damage region before presenting. One firmware page flip
+# per desktop frame, then synchronize just those regions on the old page.
+# On recta rejected flip retain the existing visible page and bounded copy path.
+Define bwm present damage with ctx as whole number and cnt as whole number
+    Set drawbuf to result of mem read u64 with (ctx)
+    Set frontbuf to result of mem read u64 with (ctx plus 8)
+    If drawbuf is frontbuf
+        Run arm dsb
+        Return
+    End if
+    Set dp to result of mem read u64 with (ctx plus 32)
+    Set fp to result of mem read u64 with (ctx plus 40)
+    Set meta to result of bss addr plus 25120
+    If result of mem read u64 with (meta) is 1
+        Set h to result of mem read u64 with (ctx plus 24)
+        Set currentpage to result of mem read u64 with (meta plus 16)
+        Set nextpage to 1 minus currentpage
+        Run arm dsb
+        If result of pi fb present offset with ((result of mem read u64 with (meta plus 24)), nextpage multiplied by h) is 1
+            Run mem write u64 with (meta plus 16), nextpage
+            Run mem write u64 with (ctx plus 8), drawbuf
+            Run mem write u64 with ctx, frontbuf
+        Otherwise
+            Run mem write u64 with meta, 0
+            Run uart putln with "[FLOW-PI4] FB_FLIP_FALLBACK"
+        End if
+    End if
+    Set st to result of bwm base
+    Set i to 0
+    While i is below cnt
+        Set dptr to st plus 4096 plus i multiplied by 32
+        Set x0 to result of mem read u64 with (dptr)
+        Set y0 to result of mem read u64 with (dptr plus 8)
+        Set x1 to result of mem read u64 with (dptr plus 16)
+        Set y1 to result of mem read u64 with (dptr plus 24)
+        Run gfx copy region with drawbuf, frontbuf, dp, fp, x0, y0, (x1 minus x0), (y1 minus y0)
+        Increase i by 1
+    End while
+End definition
+
 Define bwm render frame with ctx as whole number and dragf as whole number returning whole number
     Set st to result of bwm base
     Set full to result of mem read u64 with (st plus 144)
@@ -1490,6 +1595,7 @@ Define bwm render frame with ctx as whole number and dragf as whole number retur
         Run bwm composite rect with ctx, 0, 0, sw, sh
         Run gfx flush dirty with ctx, 0, 0, sw, sh
     Otherwise
+        Set cnt to result of bwm compact damage
         Set i to 0
         While i is below cnt
             Set dptr to st plus 4096 plus i multiplied by 32
@@ -1498,9 +1604,9 @@ Define bwm render frame with ctx as whole number and dragf as whole number retur
             Set x1 to result of mem read u64 with (dptr plus 16)
             Set y1 to result of mem read u64 with (dptr plus 24)
             Run bwm composite rect with ctx, x0, y0, x1, y1
-            Run gfx flush dirty with ctx, x0, y0, (x1 minus x0), (y1 minus y0)
             Increase i by 1
         End while
+        Run bwm present damage with ctx, cnt
     End if
     Run bwm damage clear
     Set t1 to result of pi timer us

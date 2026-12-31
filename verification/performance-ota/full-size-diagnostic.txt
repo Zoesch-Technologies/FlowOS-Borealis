@@ -1,0 +1,11 @@
+Instrumented Key2 updater (test-only UART trace, disposable key).
+Original 240-second full-size rehearsal inconclusive; second diagnostic 120-second timeout:
+TRACE harness started
+TRACE disk scanned
+TRACE manifest verification start
+TRACE manifest verification complete
+TRACE payload RAM copy complete
+TRACE initial hash start
+TRACE SHA256 pass start
+No hash completion marker or write stage reached before deadline.
+Do not interpret this as physical Pi timing, signature failure, or a completed installation.

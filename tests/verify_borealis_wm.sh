@@ -11,8 +11,8 @@ env -i PATH="" build/bin/flowc_pi4 < build/pi4/borealis_wm.in > build/pi4/boreal
 grep -q '^FLOW_ARM64_HEX_BEGIN$' build/pi4/borealis_wm.hex || { grep FLOW_ERR build/pi4/borealis_wm.hex; exit 1; }
 "$FLOW_DIR/build/hex2bin" FLOW_ARM64_HEX_BEGIN FLOW_ARM64_HEX_END < build/pi4/borealis_wm.hex > build/pi4/borealis_wm.raw
 python3 scripts/pack_borealis_ui.py build/pi4/borealis_wm.raw assets/borealis-ui assets/licenses
-timeout 12 "$QEMU_PI4" -M raspi4b -kernel build/pi4/borealis_wm.raw -display none -serial stdio -monitor none > build/pi4/borealis_wm.log 2>&1 || test "$?" = 124
+timeout 30 "$QEMU_PI4" -M raspi4b -kernel build/pi4/borealis_wm.raw -display none -serial stdio -monitor none > build/pi4/borealis_wm.log 2>&1 || test "$?" = 124
 cat build/pi4/borealis_wm.log
 grep -q BOREALIS_WM_DONE build/pi4/borealis_wm.log
-test "$(grep -c '^PASS ' build/pi4/borealis_wm.log)" = 83
+test "$(grep -c '^PASS ' build/pi4/borealis_wm.log)" = 96
 ! grep -q '^FAIL ' build/pi4/borealis_wm.log

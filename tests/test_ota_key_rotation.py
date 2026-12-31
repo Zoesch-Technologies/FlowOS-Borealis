@@ -47,6 +47,21 @@ class Rotation(unittest.TestCase):
         self.assertEqual(manifest["kernel_sha256"],hashlib.sha256(b"x"*65536).hexdigest())
         with self.assertRaises(ValueError):
             publisher.build_signed_manifest(b"x"*65536,42,"test","test",self.private,key_password=b"wrong")
+    def test_ota_lineage_guard(self):
+        import publish_borealis_ota as publisher
+        from build_borealis_image import BOREALIS_ID_KERNEL_OFFSET
+        expected = bytes.fromhex((m.ROOT/'security/borealis_ota_lineage.hex').read_text())
+        candidate = bytes(BOREALIS_ID_KERNEL_OFFSET) + expected
+        publisher.require_release_lineage(candidate)
+        with self.assertRaises(ValueError):
+            publisher.require_release_lineage(candidate[:-1])
+        bad = bytearray(candidate)
+        bad[BOREALIS_ID_KERNEL_OFFSET + 24] ^= 1
+        with self.assertRaises(ValueError):
+            publisher.require_release_lineage(bytes(bad))
+        with self.assertRaises(ValueError):
+            publisher.require_release_lineage(candidate + b"\x00")
+
     def test_protected_env_required(self):
         with patch.object(m,'gh_json',return_value={'deployment_branch_policy':{}}):
             with self.assertRaises(ValueError): m.require_protected_env()

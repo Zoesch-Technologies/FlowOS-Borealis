@@ -153,6 +153,23 @@ def require_bootstrap_identity(key_path: Path, version: int, label: str, key_pas
         raise ValueError("Version/label must match ota current ver/label in the kernel source; bump and rebuild before signing")
 
 
+def require_release_lineage(kernel_bytes: bytes) -> None:
+    """Do not sign a fresh-image identity as an update for existing Key2 disks."""
+    from build_borealis_image import BOREALIS_ID_KERNEL_OFFSET, SECTOR_SIZE, build_borealis_id_block
+    import struct
+    root = Path(__file__).resolve().parent.parent
+    expected = bytes.fromhex((root / "security/borealis_ota_lineage.hex").read_text())
+    if len(expected) != SECTOR_SIZE:
+        raise ValueError("Invalid OTA lineage sector length")
+    lo, hi, disk_sig = struct.unpack_from("<QQI", expected, 24)
+    serial = struct.unpack_from("<I", expected, 80)[0]
+    if expected != build_borealis_id_block(lo, hi, disk_sig, serial) or not all((lo, hi, disk_sig, serial)):
+        raise ValueError("Invalid OTA lineage sector")
+    off = BOREALIS_ID_KERNEL_OFFSET
+    if len(kernel_bytes) != off + SECTOR_SIZE or kernel_bytes[off:off + SECTOR_SIZE] != expected:
+        raise ValueError("Kernel identity differs from the pinned Key2 OTA lineage")
+
+
 def require_verified_release(kernel_bytes: bytes) -> None:
     """Live publishing requires the repository's exact clean release verification."""
     root = Path(__file__).resolve().parent.parent
@@ -200,6 +217,7 @@ def main() -> int:
     kernel_bytes = args.kernel.read_bytes()
     try:
         require_bootstrap_identity(args.key, args.version, args.label, key_password)
+        require_release_lineage(kernel_bytes)
         if not args.dry_run:
             require_verified_release(kernel_bytes)
     except (ValueError, OSError, subprocess.CalledProcessError) as exc:

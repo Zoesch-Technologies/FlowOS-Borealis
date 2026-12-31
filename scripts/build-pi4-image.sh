@@ -189,7 +189,7 @@ EOF
 python3 -c 'from pathlib import Path; Path("build/bootfs/flowwifi.bin").write_bytes(bytes(112))'
 
 echo "=== [4/4] Packaging flashable Borealis 4-partition MBR image (353 MiB: Boot + System + Recovery + My Files) ==="
-python3 scripts/build_borealis_image.py --wifi-fw "$WIFI_FW" --output build/flowos-pi4.img
+python3 scripts/build_borealis_image.py --wifi-fw "$WIFI_FW" --output build/flowos-pi4.img --identity-file security/borealis_ota_lineage.hex
 
 echo "=== FAT32 Boot Partition Contents ==="
 mdir -i build/flowos-pi4.img@@1048576 ::/

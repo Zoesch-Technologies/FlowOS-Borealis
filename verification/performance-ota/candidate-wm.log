@@ -1,0 +1,99 @@
+PASS wm init rejects low RAM
+PASS wm init succeeds at 256MiB
+PASS open window 1
+PASS open window 2
+PASS open window 3
+PASS z_count is 3
+PASS top window focused
+PASS hit test returns topmost overlapping window
+PASS hit test returns uncovered window 1
+PASS click-to-focus raises window 1
+PASS raised window 1 now wins overlap hit test
+PASS drag step returned 1
+PASS drag moved x by +60
+PASS drag clamped y to topbar (44)
+PASS drag emitted 2 damage rects (old + new)
+PASS bottom-right corner mask = 2|8 = 10
+PASS resize clamped width to min_w (420)
+PASS resize clamped height to min_h (300)
+PASS window 1 minimized
+PASS focus moved to next top visible window (3)
+PASS minimized window not hit-tested
+PASS window 1 restored from tray
+PASS restored window 1 focused
+PASS window 1 maximized
+PASS maximized width = screen width
+PASS window 1 unmaximized
+PASS unmaximized restored x
+PASS Alt+Tab cycled to bottom window (2)
+PASS render frame drew full frame
+PASS wallpaper intact outside windows
+PASS window interior rendered
+PASS 8th window opened cleanly
+PASS 9th window fails cleanly at limit
+PASS z_count bounded at 8
+PASS close decrements z_count to 7
+PASS freed slot 8 cleanly reused
+PASS snap zone left half
+PASS snap zone right half
+PASS snap zone top-left quarter
+PASS snap zone bottom-right quarter
+PASS snap zone top maximize
+PASS left-half snap sets width to sw/2
+PASS Start menu lists all 13 apps
+PASS Start search 'not' matches 1 app
+PASS Start search 'not' selects Notes (3)
+PASS Dark theme window color #081228
+PASS Light theme window color #F8FBFF
+PASS Large text scale shifts body face 1 -> 2
+PASS dirty window blocks immediate close
+PASS close warning modal opens for slot 1
+PASS clean window closes immediately
+PASS closed slot marked unused
+PASS Start search 'guard' matches FlowGuard (9)
+PASS Start search 'help' matches Help (21)
+PASS 24 cascaded windows stay inside 1920x1080 work area
+PASS 1080p cascade wraps before overlapping tray
+PASS 24 cascaded windows stay inside 1280x720 work area
+PASS 720p cascade wraps before overlapping tray
+PASS 24 cascaded windows stay inside 1024x600 work area
+PASS oversized new window is fitted above tray
+PASS new window cannot start left of screen
+PASS new window cannot start above top bar
+PASS OTA rejection never announces
+PASS OTA current version never announces
+PASS OTA valid newer version announces
+PASS OTA notice expires after 8 seconds
+PASS OTA duplicate does not extend notice
+PASS OTA duplicate keeps original deadline
+PASS OTA expiry invalidates notice
+PASS OTA notice is not persistent
+PASS OTA same version cannot reannounce this boot
+PASS OTA newer verified version announces again
+PASS OTA error clears active notice
+PASS OTA error cannot display stale notice
+PASS OTA previously shown version stays deduplicated
+PASS OTA distinct signed version announces
+PASS OTA manual download clears notice
+PASS OTA download does not keep notice visible
+PASS OTA caption fits pill
+PASS OTA render fixture announces
+PASS OTA pill changes framebuffer with overlays open
+PASS OTA render fixture expires
+PASS OTA expiry restores topbar pixels
+PERF_DRAG_12_US=571127
+PASS contained rectangle eliminated; disjoint preserved
+PASS merge left preserved
+PASS merge right preserved
+PASS transitive overlapping damage merged
+PASS transitive merge covers all pixels
+PASS costly bounding rectangle rejected
+PASS clamped overlap merged
+PASS clamped region remains in bounds
+PASS batched render returned success
+PASS first dirty region synchronized
+PASS second dirty region synchronized
+PASS unrelated front region untouched
+PASS batch cleared damage queue
+BOREALIS_WM_DONE
+qemu-system-aarch64: terminating on signal 15 from pid 32 (timeout)

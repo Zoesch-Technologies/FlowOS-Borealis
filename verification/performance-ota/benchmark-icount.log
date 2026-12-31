@@ -1,0 +1,7 @@
+source 1 161497 us total for 12 drags
+candidate 1 86395 us total for 12 drags
+candidate 2 86395 us total for 12 drags
+source 2 161497 us total for 12 drags
+source 3 161497 us total for 12 drags
+candidate 3 86395 us total for 12 drags
+median baseline 161497 candidate 86395 speedup 1.869286417038023 reduction 0.46503650222604753

@@ -478,7 +478,9 @@ def main() -> int:
     ap.add_argument("--root", type=Path, default=Path(__file__).resolve().parent.parent)
     ap.add_argument("--wifi-fw", type=Path, default=None)
     ap.add_argument("--output", type=Path, default=None)
-    ap.add_argument("--seed", type=str, default=None, help="Optional deterministic seed for image ID")
+    ident = ap.add_mutually_exclusive_group()
+    ident.add_argument("--seed", type=str, default=None, help="Optional deterministic seed for image ID")
+    ident.add_argument("--identity-file", type=Path, help="Canonical bootstrap ID hex for compatible OTA releases")
     args = ap.parse_args()
 
     root = args.root.resolve()
@@ -495,18 +497,29 @@ def main() -> int:
     flowwifi_bin = root / "build/bootfs/flowwifi.bin"
     boot_fw_dir = root / "firmware/boot"
 
-    # Generate unique Borealis image identity
-    if args.seed is not None:
-        digest = hashlib.sha256(f"borealis-id:{args.seed}".encode()).digest()
+    # Production OTA successors inherit the exact bootstrap image lineage.
+    # A fresh random ID would break the existing drive identity checks.
+    if args.identity_file is not None:
+        id_block = bytes.fromhex(args.identity_file.read_text())
+        if len(id_block) != SECTOR_SIZE:
+            raise ValueError("OTA identity must be exactly one sector")
+        id_lo, id_hi, disk_sig = struct.unpack_from("<QQI", id_block, 24)
+        p4_serial = struct.unpack_from("<I", id_block, 80)[0]
+        if id_block != build_borealis_id_block(id_lo, id_hi, disk_sig, p4_serial):
+            raise ValueError("OTA identity is not a canonical fresh bootstrap ID")
+        if not id_lo or not id_hi or not disk_sig or not p4_serial:
+            raise ValueError("OTA identity contains an invalid zero identifier")
     else:
-        digest = os.urandom(32)
-    id_lo, id_hi = struct.unpack_from("<QQ", digest, 0)
-    id_lo |= 1
-    id_hi |= 1
-    disk_sig = (struct.unpack_from("<I", digest, 16)[0] & 0xFFFFFFFF) or 0xB0EA1151
-    p4_serial = (struct.unpack_from("<I", digest, 20)[0] & 0xFFFFFFFF) or 0xB0EA4444
-
-    id_block = build_borealis_id_block(id_lo, id_hi, disk_sig, p4_serial)
+        if args.seed is not None:
+            digest = hashlib.sha256(f"borealis-id:{args.seed}".encode()).digest()
+        else:
+            digest = os.urandom(32)
+        id_lo, id_hi = struct.unpack_from("<QQ", digest, 0)
+        id_lo |= 1
+        id_hi |= 1
+        disk_sig = (struct.unpack_from("<I", digest, 16)[0] & 0xFFFFFFFF) or 0xB0EA1151
+        p4_serial = (struct.unpack_from("<I", digest, 20)[0] & 0xFFFFFFFF) or 0xB0EA4444
+        id_block = build_borealis_id_block(id_lo, id_hi, disk_sig, p4_serial)
 
     # Stamp Borealis Build ID into both kernels so running kernel proves boot-drive identity
     stamp_kernel_identity(kernel_img, id_block)
