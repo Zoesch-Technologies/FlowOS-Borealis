@@ -150,6 +150,8 @@ def suites():
         shell_suite("partitions", "verify_borealis_partitions.sh", 21, "ALL 6 BOREALIS PARTITION STAGES PASSED"),
         shell_suite("usb_fat32", "verify_usb_fat32.sh", 19, "FAT_VECTOR_DONE"),
         shell_suite("fonts", "verify_borealis_fonts.sh", 39, "BOREALIS_FONTS_DONE"),
+        shell_suite("flowword", "verify_borealis_flowword.sh", 19, "FLOWWORD_VEC_DONE"),
+        ("flowword_e2e", [sys.executable, "tests/verify_borealis_flowword_e2e.py"], 14, "FLOWWORD_E2E_DONE"),
         ("alignment", [sys.executable, "tests/verify_borealis_alignment.py"], 1, "PASS alignment regression"),
         ("legacy_usb", [sys.executable, "tests/verify_borealis_legacy_usb.py"], 9, "PASS older USB drive was not modified"),
         ("files_e2e", [sys.executable, "tests/verify_borealis_files_e2e.py"], 3, "ALL BOOTED E2E & 7 SCREENSHOTS COMPLETE!"),
@@ -304,7 +306,7 @@ def expected_files(recovery=False):
 def scan_kernel(data, label):
     for marker in FORBIDDEN:
         require(marker not in data, f"{label} contains test-only marker {marker.decode()}")
-    require(b"borealis-full-20261231-save" in data, f"{label} does not contain the expected release version")
+    require(b"borealis-full-20261231-word" in data, f"{label} does not contain the expected release version")
 
 
 def verify_source(sources):
