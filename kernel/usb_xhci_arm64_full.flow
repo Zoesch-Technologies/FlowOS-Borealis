@@ -1426,6 +1426,17 @@ Define xhci hid usage ascii with usage as whole number and shift as whole number
     Return 0
 End definition
 
+# Ctrl+letter remains a control byte; arrows use distinct 243..246 codes.
+Define xhci hid modified ascii with usage as whole number and shift as whole number and ctrlon as whole number returning whole number
+    If ctrlon is 1 and usage is at least 4 and usage is at most 29
+        If shift is 1 and usage is 22
+            Return 249
+        End if
+        Return usage minus 3
+    End if
+    Return result of xhci hid usage ascii with (usage, shift)
+End definition
+
 Define xhci push key with xst as whole number and ch as whole number
     If ch is 0
         Return
@@ -1585,13 +1596,7 @@ Define xhci poll ctrl with root xst as whole number and cx as whole number and m
                                     Increase oldidx by 1
                                 End while
                                 If kc is greater than 3 and was down is 0
-                                    Set asc to result of xhci hid usage ascii with (kc, shift)
-                                    If ctrlon is 1 and kc is at least 4 and kc is at most 29
-                                        Set asc to kc minus 3
-                                        If shift is 1 and kc is 22
-                                            Set asc to 249
-                                        End if
-                                    End if
+                                    Set asc to result of xhci hid modified ascii with (kc, shift, ctrlon)
                                     If asc is not 0
                                         Run xhci push key with root xst, asc
                                         Set kcnt to result of mem read u64 with (root xst plus 232) plus 1

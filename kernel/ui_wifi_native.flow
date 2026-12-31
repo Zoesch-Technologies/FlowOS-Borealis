@@ -264,7 +264,7 @@ Define ui wifi key with us as whole number and ss as whole number and ch as whol
         Return result of ui wifi turn page with (us, ss, 1)
     Otherwise if ch is 112 or ch is 80
         Return result of ui wifi turn page with (us, ss, 0)
-    Otherwise if ch is 9 or ch is 19 or ch is 20
+    Otherwise if ch is 9 or ch is 243 or ch is 244
         Set firstrow to result of ui wifi page with (us, ss)
         Set n to result of ui wifi count with (ss)
         If n is 0
@@ -273,11 +273,11 @@ Define ui wifi key with us as whole number and ss as whole number and ch as whol
         Set focus to result of mem read u64 with (us plus 56)
         If focus is below firstrow or focus is at least firstrow plus 6 or focus is at least n
             Set focus to firstrow
-        Otherwise if ch is 19
+        Otherwise if ch is 243
             If focus is greater than 0
                 Decrease focus by 1
             End if
-        Otherwise if ch is 20
+        Otherwise if ch is 244
             If focus plus 1 is below n
                 Increase focus by 1
             End if

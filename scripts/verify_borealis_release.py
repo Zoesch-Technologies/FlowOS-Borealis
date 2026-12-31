@@ -134,6 +134,7 @@ def shell_suite(name, script, minimum, marker):
 
 def suites():
     return [
+        shell_suite("keycodes", "verify_borealis_keycodes.sh", 60, "BOREALIS_KEYCODES_DONE"),
         shell_suite("window_manager", "verify_borealis_wm.sh", 62, "BOREALIS_WM_DONE"),
         shell_suite("assets", "verify_borealis_assets.sh", 25, "BOREALIS_ASSETS_DONE"),
         shell_suite("spans", "verify_window_spans.sh", 46, "WINDOW_SPANS_DONE"),
