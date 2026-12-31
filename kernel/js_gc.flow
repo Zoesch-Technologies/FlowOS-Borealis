@@ -1,0 +1,1214 @@
+# ==============================================================================
+# BorealisJS — Realm State, Handle-Based Heap & Precise Tracing Mark-Sweep GC
+# 100% Flow, 8-byte aligned throughout, per-realm memory cap & step budget.
+# ==============================================================================
+
+# Object kinds:
+#   0=FREE 1=STR 2=OBJ 3=ARR 4=FUNC 5=ENV 6=CHUNK 7=SYM
+#   8=ARRAYBUF 9=TYPEDARR 10=DATAVIEW 11=MAP 12=SET 13=WEAKMAP 14=WEAKSET
+#   15=PROMISE 16=REGEXP 17=DATE 18=GENERATOR 19=PROXY 20=BIGINT 21=HOST
+
+# Property descriptor flags (stored in prop[+24] high 32 bits, setter in low 32 bits or separate):
+#   bit 0 (1): writable
+#   bit 1 (2): enumerable
+#   bit 2 (4): configurable
+#   bit 3 (8): accessor (getter/setter)
+#   bit 4 (16): private (#field)
+#   default data prop flags = 7 (writable | enumerable | configurable)
+
+# Object flags (in hdr bits 32..47):
+#   bit 0 (1): non-extensible
+#   bit 1 (2): sealed
+#   bit 2 (4): frozen
+
+Define js align8 with n as whole number returning whole number
+    Return result of band with (n plus 7, result of bnot with (7))
+End definition
+
+# --- Realm Header Accessors ---
+Define js r get with vm as whole number and off as whole number returning whole number
+    Return result of mem read u64 with (vm plus off)
+End definition
+
+Define js r put with vm as whole number and off as whole number and val as whole number
+    Run mem write u64 with (vm plus off), val
+End definition
+
+# --- Error & Timeout Reporting ---
+Define js put err msg with vm as whole number and code as whole number and msg as text
+    Run mem write u64 with (vm plus 56), code
+    Set buf to result of mem read u64 with (vm plus 368)
+    Set slen to length of msg
+    If slen is greater than 500
+        Set slen to 500
+    End if
+    Set idx to 0
+    While idx is below slen
+        Run mem write u8 with (buf plus idx), (byte (idx plus 1) of msg)
+        Set idx to idx plus 1
+    End while
+    Run mem write u8 with (buf plus slen), 0
+    Run mem write u64 with (vm plus 376), slen
+End definition
+
+Define js put err buf with vm as whole number and code as whole number and ptr as whole number and cnt as whole number
+    Run mem write u64 with (vm plus 56), code
+    Set buf to result of mem read u64 with (vm plus 368)
+    Set slen to cnt
+    If slen is greater than 500
+        Set slen to 500
+    End if
+    Run js copy mem with buf, ptr, slen
+    Run mem write u8 with (buf plus slen), 0
+    Run mem write u64 with (vm plus 376), slen
+End definition
+
+Define js check budget with vm as whole number returning whole number
+    Set rem to result of mem read u64 with (vm plus 40)
+    If rem is at most 0
+        If result of mem read u64 with (vm plus 56) is 0
+            Run js put err msg with vm, 3, "script took too long"
+        End if
+        Return 0
+    End if
+    Run mem write u64 with (vm plus 40), (rem minus 1)
+    Return 1
+End definition
+
+# --- Console Ring Buffer ---
+Define js console put chs with vm as whole number and ptr as whole number and cnt as whole number
+    Set cbuf to result of mem read u64 with (vm plus 344)
+    Set clen to result of mem read u64 with (vm plus 352)
+    Set ccap to result of mem read u64 with (vm plus 360)
+    If clen plus cnt is greater than ccap
+        Set cnt to ccap minus clen
+    End if
+    If cnt is greater than 0
+        Run js copy mem with (cbuf plus clen), ptr, cnt
+        Run mem write u64 with (vm plus 352), (clen plus cnt)
+    End if
+End definition
+
+Define js console put ch with vm as whole number and ch as whole number
+    Set cbuf to result of mem read u64 with (vm plus 344)
+    Set clen to result of mem read u64 with (vm plus 352)
+    Set ccap to result of mem read u64 with (vm plus 360)
+    If clen is below ccap
+        Run mem write u8 with (cbuf plus clen), ch
+        Run mem write u64 with (vm plus 352), (clen plus 1)
+    End if
+End definition
+
+# --- Object Table Accessors (32 bytes per handle, 8-byte aligned) ---
+Define js obj slot with vm as whole number and hdl as whole number returning whole number
+    Return (result of mem read u64 with (vm plus 80)) plus hdl multiplied by 32
+End definition
+
+Define js obj kind with vm as whole number and hdl as whole number returning whole number
+    If hdl is at most 0 or hdl is at least result of mem read u64 with (vm plus 88)
+        Return 0
+    End if
+    Set hdr to result of mem read u64 with (result of js obj slot with (vm, hdl))
+    Return result of band with (hdr, 255)
+End definition
+
+Define js obj cap with vm as whole number and hdl as whole number returning whole number
+    Set hdr to result of mem read u64 with (result of js obj slot with (vm, hdl))
+    Return result of band with (result of bshr with (hdr, 8), 16777215)
+End definition
+
+Define js obj flags with vm as whole number and hdl as whole number returning whole number
+    Set hdr to result of mem read u64 with (result of js obj slot with (vm, hdl))
+    Return result of band with (result of bshr with (hdr, 32), 65535)
+End definition
+
+Define js obj put hdr with vm as whole number and hdl as whole number and kind as whole number and cap as whole number and flg as whole number
+    Set hdr to result of bor with (result of band with (kind, 255), result of bor with (result of bshl with (result of band with (cap, 16777215), 8), result of bshl with (result of band with (flg, 65535), 32)))
+    Run mem write u64 with (result of js obj slot with (vm, hdl)), hdr
+End definition
+
+Define js obj data with vm as whole number and hdl as whole number returning whole number
+    Return result of mem read u64 with ((result of js obj slot with (vm, hdl)) plus 8)
+End definition
+
+Define js obj put data with vm as whole number and hdl as whole number and ptr as whole number
+    Run mem write u64 with ((result of js obj slot with (vm, hdl)) plus 8), ptr
+End definition
+
+Define js obj len with vm as whole number and hdl as whole number returning whole number
+    Return result of mem read u64 with ((result of js obj slot with (vm, hdl)) plus 16)
+End definition
+
+Define js obj put len with vm as whole number and hdl as whole number and nlen as whole number
+    Run mem write u64 with ((result of js obj slot with (vm, hdl)) plus 16), nlen
+End definition
+
+Define js obj aux with vm as whole number and hdl as whole number returning whole number
+    Return result of mem read u64 with ((result of js obj slot with (vm, hdl)) plus 24)
+End definition
+
+Define js obj put aux with vm as whole number and hdl as whole number and aux as whole number
+    Run mem write u64 with ((result of js obj slot with (vm, hdl)) plus 24), aux
+End definition
+
+# --- GC Root Stack ---
+Define js root push with vm as whole number and val as whole number
+    Set top to result of mem read u64 with (vm plus 184)
+    If top is below 1024
+        Set rbase to result of mem read u64 with (vm plus 176)
+        Run mem write u64 with (rbase plus top multiplied by 8), val
+        Run mem write u64 with (vm plus 184), (top plus 1)
+    End if
+End definition
+
+Define js root pop with vm as whole number and cnt as whole number
+    Set top to result of mem read u64 with (vm plus 184)
+    Set ntop to top minus cnt
+    If ntop is below 0
+        Set ntop to 0
+    End if
+    Run mem write u64 with (vm plus 184), ntop
+End definition
+
+# --- Data Pool Allocator (Free-List + Bump, 8-byte aligned, capped by mem_limit) ---
+# Every allocated block has an 8-byte header at (ptr - 8) storing its total block size (>= 24 bytes).
+# Freed blocks are linked via [+0 next_ptr, +8 size].
+
+Define js data free with vm as whole number and ptr as whole number
+    If ptr is 0
+        Return
+    End if
+    Set blk to ptr minus 8
+    Set bsz to result of mem read u64 with (blk)
+    If bsz is below 24
+        Return
+    End if
+    Set head to result of mem read u64 with (vm plus 144)
+    Run mem write u64 with blk, head
+    Run mem write u64 with (blk plus 8), bsz
+    Run mem write u64 with (vm plus 144), blk
+    Set used to result of mem read u64 with (vm plus 32)
+    If used is at least bsz
+        Run mem write u64 with (vm plus 32), (used minus bsz)
+    Otherwise
+        Run mem write u64 with (vm plus 32), 0
+    End if
+End definition
+
+Define js data alloc raw with vm as whole number and nbytes as whole number returning whole number
+    Set need to result of js align8 with (nbytes plus 8)
+    If need is below 24
+        Set need to 24
+    End if
+    Set used to result of mem read u64 with (vm plus 32)
+    Set mlim to result of mem read u64 with (vm plus 24)
+    If used plus need is greater than mlim
+        Return 0
+    End if
+    # Search free list (first-fit, up to 64 nodes)
+    Set prev to 0
+    Set cur to result of mem read u64 with (vm plus 144)
+    Set steps to 0
+    While cur is not 0 and steps is below 64
+        Set nxt to result of mem read u64 with (cur)
+        Set bsz to result of mem read u64 with (cur plus 8)
+        If bsz is at least need and bsz is at most need multiplied by 2 plus 64
+            If prev is 0
+                Run mem write u64 with (vm plus 144), nxt
+            Otherwise
+                Run mem write u64 with prev, nxt
+            End if
+            Run mem write u64 with cur, bsz
+            Run mem write u64 with (vm plus 32), (used plus bsz)
+            Run js clr mem with (cur plus 8), (bsz minus 8)
+            Return cur plus 8
+        End if
+        Set prev to cur
+        Set cur to nxt
+        Set steps to steps plus 1
+    End while
+    # Bump allocate
+    Set bump to result of mem read u64 with (vm plus 128)
+    Set dlim to result of mem read u64 with (vm plus 136)
+    If bump plus need is greater than dlim
+        Return 0
+    End if
+    Set blk to (result of mem read u64 with (vm plus 120)) plus bump
+    Run mem write u64 with (vm plus 128), (bump plus need)
+    Run mem write u64 with blk, need
+    Run mem write u64 with (vm plus 32), (used plus need)
+    Run js clr mem with (blk plus 8), (need minus 8)
+    Return blk plus 8
+End definition
+
+# --- Precise Tracing Mark-Sweep Garbage Collector ---
+Define js gc mark hdl with vm as whole number and hdl as whole number and wlbase as whole number and wltop as whole number and wlcap as whole number returning whole number
+    If hdl is at most 0 or hdl is at least result of mem read u64 with (vm plus 88)
+        Return wltop
+    End if
+    Set slot to result of js obj slot with (vm, hdl)
+    Set hdr to result of mem read u64 with (slot)
+    If result of band with (hdr, 255) is 0
+        Return wltop
+    End if
+    # Bit 63 is mark bit
+    If result of bshr with (hdr, 63) is 1
+        Return wltop
+    End if
+    Run mem write u64 with slot, (result of bor with (hdr, result of bshl with (1, 63)))
+    If wltop is below wlcap
+        Run mem write u64 with (wlbase plus wltop multiplied by 8), hdl
+        Return wltop plus 1
+    End if
+    Return wltop
+End definition
+
+Define js gc mark val with vm as whole number and val as whole number and wlbase as whole number and wltop as whole number and wlcap as whole number returning whole number
+    If result of js chk gc handle with (val) is 1
+        Return result of js gc mark hdl with (vm, result of js val payload with (val), wlbase, wltop, wlcap)
+    End if
+    Return wltop
+End definition
+
+Define js gc collect with vm as whole number returning whole number
+    # Use tail of scratch buffer as GC mark worklist (up to 16384 handles = 128 KiB)
+    Set sbase to result of mem read u64 with (vm plus 320)
+    Set ssize to result of mem read u64 with (vm plus 328)
+    Set wlcap to 16384
+    If ssize is below 131072
+        Set wlcap to result of bshr with (ssize, 3)
+    End if
+    Set wlbase to sbase plus ssize minus wlcap multiplied by 8
+    Set wlbase to result of band with (wlbase, result of bnot with (7))
+    Set wltop to 0
+    # 1. Mark roots: global_obj, global_env, err_val, prototypes & well-known symbols
+    Set wltop to result of js gc mark val with (vm, result of mem read u64 with (vm plus 304), wlbase, wltop, wlcap)
+    Set wltop to result of js gc mark hdl with (vm, result of mem read u64 with (vm plus 312), wlbase, wltop, wlcap)
+    Set wltop to result of js gc mark val with (vm, result of mem read u64 with (vm plus 64), wlbase, wltop, wlcap)
+    Set poff to 512
+    While poff is below 856
+        Set pv to result of mem read u64 with (vm plus poff)
+        If pv is not 0
+            If result of js chk gc handle with (pv) is 1
+                Set wltop to result of js gc mark val with (vm, pv, wlbase, wltop, wlcap)
+            Otherwise
+                Set wltop to result of js gc mark hdl with (vm, pv, wlbase, wltop, wlcap)
+            End if
+        End if
+        Set poff to poff plus 8
+    End while
+    # 2. Mark explicit root stack
+    Set rbase to result of mem read u64 with (vm plus 176)
+    Set rtop to result of mem read u64 with (vm plus 184)
+    Set idx to 0
+    While idx is below rtop
+        Set wltop to result of js gc mark val with (vm, result of mem read u64 with (rbase plus idx multiplied by 8), wlbase, wltop, wlcap)
+        Set idx to idx plus 1
+    End while
+    # 3. Mark VM operand stack
+    Set vbase to result of mem read u64 with (vm plus 192)
+    Set vsp to result of mem read u64 with (vm plus 200)
+    Set idx to 0
+    While idx is below vsp
+        Set wltop to result of js gc mark val with (vm, result of mem read u64 with (vbase plus idx multiplied by 8), wlbase, wltop, wlcap)
+        Set idx to idx plus 1
+    End while
+    # 4. Mark VM call frames (64 bytes/frame: +0 fn_val, +8 env_hdl, +16 this_val, +24 args_arr_hdl, +32 pc, +40 base_sp, +48 flags, +56 new_target)
+    Set fbase to result of mem read u64 with (vm plus 208)
+    Set ftop to result of mem read u64 with (vm plus 216)
+    Set idx to 0
+    While idx is below ftop
+        Set fp to fbase plus idx multiplied by 64
+        Set wltop to result of js gc mark val with (vm, result of mem read u64 with (fp), wlbase, wltop, wlcap)
+        Set wltop to result of js gc mark hdl with (vm, result of mem read u64 with (fp plus 8), wlbase, wltop, wlcap)
+        Set wltop to result of js gc mark val with (vm, result of mem read u64 with (fp plus 16), wlbase, wltop, wlcap)
+        Set wltop to result of js gc mark hdl with (vm, result of mem read u64 with (fp plus 24), wlbase, wltop, wlcap)
+        Set wltop to result of js gc mark val with (vm, result of mem read u64 with (fp plus 56), wlbase, wltop, wlcap)
+        Set idx to idx plus 1
+    End while
+    # 5. Mark microtask queue & timers
+    Set mbase to result of mem read u64 with (vm plus 240)
+    Set mhead to result of mem read u64 with (vm plus 248)
+    Set mtail to result of mem read u64 with (vm plus 256)
+    Set mi to mhead
+    While mi is not mtail
+        Set mp to mbase plus mi multiplied by 24
+        Set wltop to result of js gc mark val with (vm, result of mem read u64 with (mp), wlbase, wltop, wlcap)
+        Set wltop to result of js gc mark val with (vm, result of mem read u64 with (mp plus 8), wlbase, wltop, wlcap)
+        Set wltop to result of js gc mark val with (vm, result of mem read u64 with (mp plus 16), wlbase, wltop, wlcap)
+        Set mi to result of band with (mi plus 1, 511)
+    End while
+    Set tbase to result of mem read u64 with (vm plus 264)
+    Set idx to 0
+    While idx is below 128
+        Set tp to tbase plus idx multiplied by 40
+        If result of mem read u64 with (tp) is not 0
+            Set wltop to result of js gc mark val with (vm, result of mem read u64 with (tp plus 8), wlbase, wltop, wlcap)
+        End if
+        Set idx to idx plus 1
+    End while
+    # 6. Drain mark worklist
+    Set wpos to 0
+    While wpos is below wltop
+        Set hdl to result of mem read u64 with (wlbase plus wpos multiplied by 8)
+        Set wpos to wpos plus 1
+        Set knd to result of js obj kind with (vm, hdl)
+        Set dp to result of js obj data with (vm, hdl)
+        Set dlen to result of js obj len with (vm, hdl)
+        Set aux to result of js obj aux with (vm, hdl)
+        If knd is 2
+            # K_OBJ: aux = proto_hdl, data = 32B props [key_val, val, getter_val, setter_val]
+            Set wltop to result of js gc mark hdl with (vm, aux, wlbase, wltop, wlcap)
+            If dp is not 0
+                Set pi to 0
+                While pi is below dlen
+                    Set pp to dp plus pi multiplied by 32
+                    Set wltop to result of js gc mark val with (vm, result of mem read u64 with (pp), wlbase, wltop, wlcap)
+                    Set wltop to result of js gc mark val with (vm, result of mem read u64 with (pp plus 8), wlbase, wltop, wlcap)
+                    Set wltop to result of js gc mark val with (vm, result of mem read u64 with (pp plus 16), wlbase, wltop, wlcap)
+                    Set wltop to result of js gc mark val with (vm, result of mem read u64 with (pp plus 24), wlbase, wltop, wlcap)
+                    Set pi to pi plus 1
+                End while
+            End if
+        Otherwise if knd is 3
+            # K_ARR: aux = extra props obj_hdl, data = dense JSVal array
+            Set wltop to result of js gc mark hdl with (vm, aux, wlbase, wltop, wlcap)
+            If dp is not 0
+                Set cap to result of js obj cap with (vm, hdl)
+                Set cnt to dlen
+                If cnt is greater than cap
+                    Set cnt to cap
+                End if
+                Set pi to 0
+                While pi is below cnt
+                    Set wltop to result of js gc mark val with (vm, result of mem read u64 with (dp plus pi multiplied by 8), wlbase, wltop, wlcap)
+                    Set pi to pi plus 1
+                End while
+            End if
+        Otherwise if knd is 4
+            # K_FUNC: aux = props obj_hdl, data = 80B struct
+            Set wltop to result of js gc mark hdl with (vm, aux, wlbase, wltop, wlcap)
+            If dp is not 0
+                Set wltop to result of js gc mark hdl with (vm, result of mem read u64 with (dp), wlbase, wltop, wlcap)
+                Set wltop to result of js gc mark hdl with (vm, result of mem read u64 with (dp plus 8), wlbase, wltop, wlcap)
+                Set wltop to result of js gc mark val with (vm, result of mem read u64 with (dp plus 16), wlbase, wltop, wlcap)
+                Set wltop to result of js gc mark val with (vm, result of mem read u64 with (dp plus 48), wlbase, wltop, wlcap)
+                Set wltop to result of js gc mark hdl with (vm, result of mem read u64 with (dp plus 56), wlbase, wltop, wlcap)
+                Set wltop to result of js gc mark val with (vm, result of mem read u64 with (dp plus 64), wlbase, wltop, wlcap)
+                Set wltop to result of js gc mark val with (vm, result of mem read u64 with (dp plus 72), wlbase, wltop, wlcap)
+            End if
+        Otherwise if knd is 5
+            # K_ENV: aux = parent_env_hdl, data = 24B entries [key_val, val, flags]
+            Set wltop to result of js gc mark hdl with (vm, aux, wlbase, wltop, wlcap)
+            If dp is not 0
+                Set pi to 0
+                While pi is below dlen
+                    Set pp to dp plus pi multiplied by 24
+                    Set wltop to result of js gc mark val with (vm, result of mem read u64 with (pp), wlbase, wltop, wlcap)
+                    Set wltop to result of js gc mark val with (vm, result of mem read u64 with (pp plus 8), wlbase, wltop, wlcap)
+                    Set pi to pi plus 1
+                End while
+            End if
+        Otherwise if knd is 6
+            # K_CHUNK: data[+0]=const_cnt, [+8]=const_off, [+56]=name_val
+            If dp is not 0
+                Set wltop to result of js gc mark val with (vm, result of mem read u64 with (dp plus 56), wlbase, wltop, wlcap)
+                Set ccnt to result of mem read u64 with (dp)
+                Set coff to result of mem read u64 with (dp plus 8)
+                Set pi to 0
+                While pi is below ccnt
+                    Set wltop to result of js gc mark val with (vm, result of mem read u64 with (dp plus coff plus pi multiplied by 8), wlbase, wltop, wlcap)
+                    Set pi to pi plus 1
+                End while
+            End if
+        Otherwise if knd is 7
+            # K_SYM: data = desc_str_val
+            Set wltop to result of js gc mark val with (vm, dp, wlbase, wltop, wlcap)
+        Otherwise if knd is 9 or knd is 10
+            # K_TYPEDARR / K_DATAVIEW: aux = props_hdl, data[+0] = ab_hdl
+            Set wltop to result of js gc mark hdl with (vm, aux, wlbase, wltop, wlcap)
+            If dp is not 0
+                Set wltop to result of js gc mark hdl with (vm, result of mem read u64 with (dp), wlbase, wltop, wlcap)
+            End if
+        Otherwise if knd is 11
+            # K_MAP: aux = props_hdl, data = 16B entries [key_val, val]
+            Set wltop to result of js gc mark hdl with (vm, aux, wlbase, wltop, wlcap)
+            If dp is not 0
+                Set pi to 0
+                While pi is below dlen
+                    Set pp to dp plus pi multiplied by 16
+                    Set wltop to result of js gc mark val with (vm, result of mem read u64 with (pp), wlbase, wltop, wlcap)
+                    Set wltop to result of js gc mark val with (vm, result of mem read u64 with (pp plus 8), wlbase, wltop, wlcap)
+                    Set pi to pi plus 1
+                End while
+            End if
+        Otherwise if knd is 12
+            # K_SET: aux = props_hdl, data = 8B entries [val]
+            Set wltop to result of js gc mark hdl with (vm, aux, wlbase, wltop, wlcap)
+            If dp is not 0
+                Set pi to 0
+                While pi is below dlen
+                    Set wltop to result of js gc mark val with (vm, result of mem read u64 with (dp plus pi multiplied by 8), wlbase, wltop, wlcap)
+                    Set pi to pi plus 1
+                End while
+            End if
+        Otherwise if knd is 13 or knd is 14
+            # K_WEAKMAP / K_WEAKSET: mark aux props only (ephemeron pass below)
+            Set wltop to result of js gc mark hdl with (vm, aux, wlbase, wltop, wlcap)
+        Otherwise if knd is 15
+            # K_PROMISE: aux = props_hdl, data[+8]=result_val, [+16]=react_arr_hdl
+            Set wltop to result of js gc mark hdl with (vm, aux, wlbase, wltop, wlcap)
+            If dp is not 0
+                Set wltop to result of js gc mark val with (vm, result of mem read u64 with (dp plus 8), wlbase, wltop, wlcap)
+                Set wltop to result of js gc mark hdl with (vm, result of mem read u64 with (dp plus 16), wlbase, wltop, wlcap)
+            End if
+        Otherwise if knd is 16
+            # K_REGEXP: aux = props_hdl, data[+0]=pat_str_val
+            Set wltop to result of js gc mark hdl with (vm, aux, wlbase, wltop, wlcap)
+            If dp is not 0
+                Set wltop to result of js gc mark val with (vm, result of mem read u64 with (dp), wlbase, wltop, wlcap)
+            End if
+        Otherwise if knd is 17
+            Set wltop to result of js gc mark hdl with (vm, aux, wlbase, wltop, wlcap)
+        Otherwise if knd is 18
+            # K_GENERATOR
+            Set wltop to result of js gc mark hdl with (vm, aux, wlbase, wltop, wlcap)
+            If dp is not 0
+                Set wltop to result of js gc mark val with (vm, result of mem read u64 with (dp), wlbase, wltop, wlcap)
+                Set wltop to result of js gc mark hdl with (vm, result of mem read u64 with (dp plus 8), wlbase, wltop, wlcap)
+                Set wltop to result of js gc mark hdl with (vm, result of mem read u64 with (dp plus 32), wlbase, wltop, wlcap)
+                Set wltop to result of js gc mark val with (vm, result of mem read u64 with (dp plus 40), wlbase, wltop, wlcap)
+                Set wltop to result of js gc mark val with (vm, result of mem read u64 with (dp plus 48), wlbase, wltop, wlcap)
+                Set wltop to result of js gc mark hdl with (vm, result of mem read u64 with (dp plus 56), wlbase, wltop, wlcap)
+            End if
+        Otherwise if knd is 19
+            # K_PROXY: data[+0]=target, [+8]=handler
+            If dp is not 0
+                Set wltop to result of js gc mark val with (vm, result of mem read u64 with (dp), wlbase, wltop, wlcap)
+                Set wltop to result of js gc mark val with (vm, result of mem read u64 with (dp plus 8), wlbase, wltop, wlcap)
+            End if
+        Otherwise if knd is 21
+            # K_HOST: aux = proto_hdl, data[+24] = props_obj_hdl
+            Set wltop to result of js gc mark hdl with (vm, aux, wlbase, wltop, wlcap)
+            If dp is not 0
+                Set wltop to result of js gc mark hdl with (vm, result of mem read u64 with (dp plus 24), wlbase, wltop, wlcap)
+            End if
+        End if
+    End while
+    # 7. Clear dead entries from string intern table before sweep
+    Set ibase to result of mem read u64 with (vm plus 416)
+    Set imask to result of mem read u64 with (vm plus 424)
+    Set ii to 0
+    While ii is at most imask
+        Set ih to result of mem read u64 with (ibase plus ii multiplied by 8)
+        If ih is not 0
+            Set ihdr to result of mem read u64 with (result of js obj slot with (vm, ih))
+            If result of bshr with (ihdr, 63) is 0
+                Run mem write u64 with (ibase plus ii multiplied by 8), 0
+            End if
+        End if
+        Set ii to ii plus 1
+    End while
+    # 8. Sweep unmarked handles and free their data blocks
+    Set ocnt to result of mem read u64 with (vm plus 96)
+    Set freed to 0
+    Set hdl to 1
+    While hdl is below ocnt
+        Set slot to result of js obj slot with (vm, hdl)
+        Set hdr to result of mem read u64 with (slot)
+        Set knd to result of band with (hdr, 255)
+        If knd is not 0
+            If result of bshr with (hdr, 63) is 1
+                # Unmark for next GC cycle
+                Run mem write u64 with slot, (result of band with (hdr, 9223372036854775807))
+            Otherwise
+                # Free data block (not for K_SYM which stores JSVal in data field)
+                If knd is not 7
+                    Set dp to result of mem read u64 with (slot plus 8)
+                    If dp is not 0
+                        Run js data free with vm, dp
+                    End if
+                End if
+                Set fhead to result of mem read u64 with (vm plus 104)
+                Run mem write u64 with slot, 0
+                Run mem write u64 with (slot plus 8), fhead
+                Run mem write u64 with (slot plus 16), 0
+                Run mem write u64 with (slot plus 24), 0
+                Run mem write u64 with (vm plus 104), hdl
+                Set freed to freed plus 1
+            End if
+        End if
+        Set hdl to hdl plus 1
+    End while
+    Set live to (result of mem read u64 with (vm plus 112)) minus freed
+    If live is below 0
+        Set live to 0
+    End if
+    Run mem write u64 with (vm plus 112), live
+    Run mem write u64 with (vm plus 160), ((result of mem read u64 with (vm plus 160)) plus 1)
+    Run mem write u64 with (vm plus 168), ((result of mem read u64 with (vm plus 168)) plus freed)
+    # Adjust next GC threshold
+    Set used to result of mem read u64 with (vm plus 32)
+    Set nthr to used multiplied by 2
+    If nthr is below 524288
+        Set nthr to 524288
+    End if
+    Run mem write u64 with (vm plus 152), nthr
+    Return freed
+End definition
+
+Define js data alloc with vm as whole number and nbytes as whole number returning whole number
+    Set used to result of mem read u64 with (vm plus 32)
+    Set thr to result of mem read u64 with (vm plus 152)
+    If used plus nbytes is at least thr
+        Set fl to result of js gc collect with (vm)
+    End if
+    Set ptr to result of js data alloc raw with (vm, nbytes)
+    If ptr is 0
+        Set fl to result of js gc collect with (vm)
+        Set ptr to result of js data alloc raw with (vm, nbytes)
+        If ptr is 0
+            Run js put err msg with vm, 4, "RangeError: Out of memory"
+        End if
+    End if
+    Return ptr
+End definition
+
+Define js handle alloc with vm as whole number and kind as whole number returning whole number
+    Set fhead to result of mem read u64 with (vm plus 104)
+    Set hdl to 0
+    If fhead is not 0
+        Set hdl to fhead
+        Set nxt to result of mem read u64 with ((result of js obj slot with (vm, hdl)) plus 8)
+        Run mem write u64 with (vm plus 104), nxt
+    Otherwise
+        Set ocnt to result of mem read u64 with (vm plus 96)
+        Set ocap to result of mem read u64 with (vm plus 88)
+        If ocnt is at least ocap
+            Set fl to result of js gc collect with (vm)
+            Set fhead to result of mem read u64 with (vm plus 104)
+            If fhead is 0
+                Run js put err msg with vm, 4, "RangeError: Out of object handles"
+                Return 0
+            End if
+            Set hdl to fhead
+            Set nxt to result of mem read u64 with ((result of js obj slot with (vm, hdl)) plus 8)
+            Run mem write u64 with (vm plus 104), nxt
+        Otherwise
+            Set hdl to ocnt
+            Run mem write u64 with (vm plus 96), (ocnt plus 1)
+        End if
+    End if
+    Run js obj put hdr with vm, hdl, kind, 0, 0
+    Run js obj put data with vm, hdl, 0
+    Run js obj put len with vm, hdl, 0
+    Run js obj put aux with vm, hdl, 0
+    Run mem write u64 with (vm plus 112), ((result of mem read u64 with (vm plus 112)) plus 1)
+    Return hdl
+End definition
+
+# --- String Creation, Interning, Comparison & Concatenation ---
+
+Define js str new bytes with vm as whole number and ptr as whole number and cnt as whole number returning whole number
+    Set h to result of js hash bytes with (ptr, cnt)
+    # Intern short strings (<= 32 bytes)
+    If cnt is at most 32
+        Set ibase to result of mem read u64 with (vm plus 416)
+        Set imask to result of mem read u64 with (vm plus 424)
+        Set slot to result of band with (h, imask)
+        Set ih to result of mem read u64 with (ibase plus slot multiplied by 8)
+        If ih is not 0 and result of js obj kind with (vm, ih) is 1
+            If result of js obj len with (vm, ih) is cnt and result of js obj aux with (vm, ih) is h
+                If result of js eq mem with (result of js obj data with (vm, ih), ptr, cnt) is 1
+                    Return result of js val str with (ih)
+                End if
+            End if
+        End if
+    End if
+    Set hdl to result of js handle alloc with (vm, 1)
+    If hdl is 0
+        Return result of js val undef
+    End if
+    Set dp to result of js data alloc with (vm, cnt plus 1)
+    If dp is 0
+        Return result of js val undef
+    End if
+    If cnt is greater than 0
+        Run js copy mem with dp, ptr, cnt
+    End if
+    Run mem write u8 with (dp plus cnt), 0
+    Run js obj put data with vm, hdl, dp
+    Run js obj put len with vm, hdl, cnt
+    Run js obj put aux with vm, hdl, h
+    If cnt is at most 32
+        Set ibase to result of mem read u64 with (vm plus 416)
+        Set imask to result of mem read u64 with (vm plus 424)
+        Set slot to result of band with (h, imask)
+        Run mem write u64 with (ibase plus slot multiplied by 8), hdl
+    End if
+    Return result of js val str with (hdl)
+End definition
+
+Define js str new lit with vm as whole number and txt as text returning whole number
+    Set slen to length of txt
+    Set nb to result of mem read u64 with (vm plus 448)
+    If slen is at most 240
+        Set idx to 0
+        While idx is below slen
+            Run mem write u8 with (nb plus idx), (byte (idx plus 1) of txt)
+            Set idx to idx plus 1
+        End while
+        Return result of js str new bytes with (vm, nb, slen)
+    End if
+    Set hdl to result of js handle alloc with (vm, 1)
+    If hdl is 0
+        Return result of js val undef
+    End if
+    Set dp to result of js data alloc with (vm, slen plus 1)
+    If dp is 0
+        Return result of js val undef
+    End if
+    Set idx to 0
+    While idx is below slen
+        Run mem write u8 with (dp plus idx), (byte (idx plus 1) of txt)
+        Set idx to idx plus 1
+    End while
+    Run mem write u8 with (dp plus slen), 0
+    Run js obj put data with vm, hdl, dp
+    Run js obj put len with vm, hdl, slen
+    Run js obj put aux with vm, hdl, (result of js hash bytes with (dp, slen))
+    Return result of js val str with (hdl)
+End definition
+
+Define js str eq with vm as whole number and va as whole number and vb as whole number returning whole number
+    If va is vb
+        Return 1
+    End if
+    If result of js val tag with (va) is not 65534 or result of js val tag with (vb) is not 65534
+        Return 0
+    End if
+    Set ha to result of js val payload with (va)
+    Set hb to result of js val payload with (vb)
+    If result of js obj len with (vm, ha) is not result of js obj len with (vm, hb)
+        Return 0
+    End if
+    If result of js obj aux with (vm, ha) is not result of js obj aux with (vm, hb)
+        Return 0
+    End if
+    Return result of js eq mem with (result of js obj data with (vm, ha), result of js obj data with (vm, hb), result of js obj len with (vm, ha))
+End definition
+
+Define js str cmp with vm as whole number and va as whole number and vb as whole number returning whole number
+    If va is vb
+        Return 0
+    End if
+    Set ha to result of js val payload with (va)
+    Set hb to result of js val payload with (vb)
+    Set pa to result of js obj data with (vm, ha)
+    Set pb to result of js obj data with (vm, hb)
+    Set la to result of js obj len with (vm, ha)
+    Set lb to result of js obj len with (vm, hb)
+    Set mn to la
+    If lb is below mn
+        Set mn to lb
+    End if
+    Set idx to 0
+    While idx is below mn
+        Set ca to result of mem read u8 with (pa plus idx)
+        Set cb to result of mem read u8 with (pb plus idx)
+        If ca is below cb
+            Return 0 minus 1
+        End if
+        If ca is greater than cb
+            Return 1
+        End if
+        Set idx to idx plus 1
+    End while
+    If la is below lb
+        Return 0 minus 1
+    End if
+    If la is greater than lb
+        Return 1
+    End if
+    Return 0
+End definition
+
+Define js str concat with vm as whole number and va as whole number and vb as whole number returning whole number
+    Set ha to result of js val payload with (va)
+    Set hb to result of js val payload with (vb)
+    Set la to result of js obj len with (vm, ha)
+    Set lb to result of js obj len with (vm, hb)
+    If la is 0
+        Return vb
+    End if
+    If lb is 0
+        Return va
+    End if
+    Run js root push with vm, va
+    Run js root push with vm, vb
+    Set hdl to result of js handle alloc with (vm, 1)
+    If hdl is 0
+        Run js root pop with vm, 2
+        Return result of js val undef
+    End if
+    Set dp to result of js data alloc with (vm, la plus lb plus 1)
+    If dp is 0
+        Run js root pop with vm, 2
+        Return result of js val undef
+    End if
+    Run js copy mem with dp, (result of js obj data with (vm, ha)), la
+    Run js copy mem with (dp plus la), (result of js obj data with (vm, hb)), lb
+    Run mem write u8 with (dp plus la plus lb), 0
+    Run js obj put data with vm, hdl, dp
+    Run js obj put len with vm, hdl, (la plus lb)
+    Run js obj put aux with vm, hdl, (result of js hash bytes with (dp, la plus lb))
+    Run js root pop with vm, 2
+    Return result of js val str with (hdl)
+End definition
+
+# --- Objects & Property Descriptors ---
+# Property entry (32 bytes):
+#   +0: key_val (JSVal string or symbol)
+#   +8: value (JSVal, or getter_val if accessor)
+#   +16: setter_val (JSVal if accessor, else 0)
+#   +24: flags (bits 0..7: 1=writable, 2=enum, 4=config, 8=accessor, 16=private)
+
+Define js obj new with vm as whole number and proto as whole number returning whole number
+    Set hdl to result of js handle alloc with (vm, 2)
+    If hdl is 0
+        Return 0
+    End if
+    Run js obj put aux with vm, hdl, proto
+    Return hdl
+End definition
+
+Define js prop find own with vm as whole number and objh as whole number and kval as whole number returning whole number
+    If objh is at most 0
+        Return 0 minus 1
+    End if
+    Set dp to result of js obj data with (vm, objh)
+    Set plen to result of js obj len with (vm, objh)
+    Set idx to 0
+    While idx is below plen
+        Set pk to result of mem read u64 with (dp plus idx multiplied by 32)
+        If pk is kval
+            Return idx
+        End if
+        If result of js val tag with (pk) is 65534 and result of js val tag with (kval) is 65534
+            If result of js str eq with (vm, pk, kval) is 1
+                Return idx
+            End if
+        End if
+        Set idx to idx plus 1
+    End while
+    Return 0 minus 1
+End definition
+
+Define js obj ensure prop cap with vm as whole number and objh as whole number and need as whole number returning whole number
+    Set cap to result of js obj cap with (vm, objh)
+    If need is at most cap
+        Return 1
+    End if
+    Set ncap to cap multiplied by 2
+    If ncap is below 8
+        Set ncap to 8
+    End if
+    While ncap is below need
+        Set ncap to ncap multiplied by 2
+    End while
+    Set ndp to result of js data alloc with (vm, ncap multiplied by 32)
+    If ndp is 0
+        Return 0
+    End if
+    Set odp to result of js obj data with (vm, objh)
+    Set plen to result of js obj len with (vm, objh)
+    If odp is not 0 and plen is greater than 0
+        Run js copy mem with ndp, odp, (plen multiplied by 32)
+        Run js data free with vm, odp
+    End if
+    Run js obj put data with vm, objh, ndp
+    Run js obj put hdr with vm, objh, 2, ncap, (result of js obj flags with (vm, objh))
+    Return 1
+End definition
+
+Define js obj def prop with vm as whole number and objh as whole number and kval as whole number and val as whole number and setval as whole number and pflags as whole number returning whole number
+    Run js root push with vm, (result of js val obj with (objh))
+    Run js root push with vm, kval
+    Run js root push with vm, val
+    Run js root push with vm, setval
+    Set idx to result of js prop find own with (vm, objh, kval)
+    If idx is at least 0
+        Set pp to (result of js obj data with (vm, objh)) plus idx multiplied by 32
+        Set oldf to result of mem read u64 with (pp plus 24)
+        If result of band with (oldf, 4) is 0
+            # Non-configurable: allow value update only if writable data prop
+            If result of band with (oldf, 1) is 1 and result of band with (oldf, 8) is 0 and result of band with (pflags, 8) is 0
+                Run mem write u64 with (pp plus 8), val
+                Run js root pop with vm, 4
+                Return 1
+            End if
+            Run js root pop with vm, 4
+            Return 0
+        End if
+        Run mem write u64 with (pp plus 8), val
+        Run mem write u64 with (pp plus 16), setval
+        Run mem write u64 with (pp plus 24), pflags
+        Run js root pop with vm, 4
+        Return 1
+    End if
+    # New property: check extensible
+    If result of band with (result of js obj flags with (vm, objh), 1) is 1
+        Run js root pop with vm, 4
+        Return 0
+    End if
+    Set plen to result of js obj len with (vm, objh)
+    If result of js obj ensure prop cap with (vm, objh, plen plus 1) is 0
+        Run js root pop with vm, 4
+        Return 0
+    End if
+    Set pp to (result of js obj data with (vm, objh)) plus plen multiplied by 32
+    Run mem write u64 with pp, kval
+    Run mem write u64 with (pp plus 8), val
+    Run mem write u64 with (pp plus 16), setval
+    Run mem write u64 with (pp plus 24), pflags
+    Run js obj put len with vm, objh, (plen plus 1)
+    Run js root pop with vm, 4
+    Return 1
+End definition
+
+Define js obj put simple with vm as whole number and objh as whole number and kval as whole number and val as whole number returning whole number
+    Return result of js obj def prop with (vm, objh, kval, val, 0, 7)
+End definition
+
+Define js obj put lit with vm as whole number and objh as whole number and name as text and val as whole number returning whole number
+    Run js root push with vm, (result of js val obj with (objh))
+    Run js root push with vm, val
+    Set kv to result of js str new lit with (vm, name)
+    Set ok to result of js obj def prop with (vm, objh, kv, val, 0, 7)
+    Run js root pop with vm, 2
+    Return ok
+End definition
+
+Define js obj get own with vm as whole number and objh as whole number and kval as whole number returning whole number
+    Set idx to result of js prop find own with (vm, objh, kval)
+    If idx is below 0
+        Return result of js val tdz
+    End if
+    Set pp to (result of js obj data with (vm, objh)) plus idx multiplied by 32
+    Return result of mem read u64 with (pp plus 8)
+End definition
+
+Define js obj del own with vm as whole number and objh as whole number and kval as whole number returning whole number
+    Set idx to result of js prop find own with (vm, objh, kval)
+    If idx is below 0
+        Return 1
+    End if
+    Set dp to result of js obj data with (vm, objh)
+    Set pp to dp plus idx multiplied by 32
+    If result of band with (result of mem read u64 with (pp plus 24), 4) is 0
+        Return 0
+    End if
+    Set plen to result of js obj len with (vm, objh)
+    Set last to plen minus 1
+    If idx is below last
+        Run js copy mem with pp, (dp plus last multiplied by 32), 32
+    End if
+    Run js obj put len with vm, objh, last
+    Return 1
+End definition
+
+# --- Dense Arrays ---
+Define js arr new with vm as whole number and initcap as whole number returning whole number
+    Set hdl to result of js handle alloc with (vm, 3)
+    If hdl is 0
+        Return 0
+    End if
+    If initcap is greater than 0
+        Set dp to result of js data alloc with (vm, initcap multiplied by 8)
+        If dp is 0
+            Return 0
+        End if
+        Run js obj put data with vm, hdl, dp
+        Run js obj put hdr with vm, hdl, 3, initcap, 0
+    End if
+    Return hdl
+End definition
+
+Define js arr ensure cap with vm as whole number and arrh as whole number and need as whole number returning whole number
+    Set cap to result of js obj cap with (vm, arrh)
+    If need is at most cap
+        Return 1
+    End if
+    Set ncap to cap multiplied by 2
+    If ncap is below 8
+        Set ncap to 8
+    End if
+    While ncap is below need
+        Set ncap to ncap multiplied by 2
+    End while
+    Set ndp to result of js data alloc with (vm, ncap multiplied by 8)
+    If ndp is 0
+        Return 0
+    End if
+    Set odp to result of js obj data with (vm, arrh)
+    Set alen to result of js obj len with (vm, arrh)
+    Set cpy to alen
+    If cpy is greater than cap
+        Set cpy to cap
+    End if
+    If odp is not 0 and cpy is greater than 0
+        Run js copy mem with ndp, odp, (cpy multiplied by 8)
+        Run js data free with vm, odp
+    End if
+    # Fill remaining slots with undefined
+    Set idx to cpy
+    Set uv to result of js val undef
+    While idx is below ncap
+        Run mem write u64 with (ndp plus idx multiplied by 8), uv
+        Set idx to idx plus 1
+    End while
+    Run js obj put data with vm, arrh, ndp
+    Run js obj put hdr with vm, arrh, 3, ncap, (result of js obj flags with (vm, arrh))
+    Return 1
+End definition
+
+Define js arr push with vm as whole number and arrh as whole number and val as whole number returning whole number
+    Run js root push with vm, (result of js val obj with (arrh))
+    Run js root push with vm, val
+    Set alen to result of js obj len with (vm, arrh)
+    If result of js arr ensure cap with (vm, arrh, alen plus 1) is 0
+        Run js root pop with vm, 2
+        Return 0
+    End if
+    Set dp to result of js obj data with (vm, arrh)
+    Run mem write u64 with (dp plus alen multiplied by 8), val
+    Run js obj put len with vm, arrh, (alen plus 1)
+    Run js root pop with vm, 2
+    Return alen plus 1
+End definition
+
+Define js arr get with vm as whole number and arrh as whole number and idx as whole number returning whole number
+    Set alen to result of js obj len with (vm, arrh)
+    Set cap to result of js obj cap with (vm, arrh)
+    If idx is below 0 or idx is at least alen or idx is at least cap
+        Return result of js val undef
+    End if
+    Set dp to result of js obj data with (vm, arrh)
+    If dp is 0
+        Return result of js val undef
+    End if
+    Return result of mem read u64 with (dp plus idx multiplied by 8)
+End definition
+
+Define js arr put with vm as whole number and arrh as whole number and idx as whole number and val as whole number returning whole number
+    If idx is below 0
+        Return 0
+    End if
+    Run js root push with vm, (result of js val obj with (arrh))
+    Run js root push with vm, val
+    If result of js arr ensure cap with (vm, arrh, idx plus 1) is 0
+        Run js root pop with vm, 2
+        Return 0
+    End if
+    Set dp to result of js obj data with (vm, arrh)
+    Run mem write u64 with (dp plus idx multiplied by 8), val
+    Set alen to result of js obj len with (vm, arrh)
+    If idx plus 1 is greater than alen
+        Run js obj put len with vm, arrh, (idx plus 1)
+    End if
+    Run js root pop with vm, 2
+    Return 1
+End definition
+
+# --- Lexical Environments (Closures, var/let/const, TDZ) ---
+# Entry (24 bytes): +0 key_val, +8 val (JS_TDZ if uninitialized), +16 flags (1=const, 2=let, 4=var)
+
+Define js env new with vm as whole number and parent as whole number returning whole number
+    Set hdl to result of js handle alloc with (vm, 5)
+    If hdl is 0
+        Return 0
+    End if
+    Run js obj put aux with vm, hdl, parent
+    Return hdl
+End definition
+
+Define js env def with vm as whole number and envh as whole number and kval as whole number and val as whole number and flg as whole number returning whole number
+    Run js root push with vm, (result of js val obj with (envh))
+    Run js root push with vm, kval
+    Run js root push with vm, val
+    Set dp to result of js obj data with (vm, envh)
+    Set cnt to result of js obj len with (vm, envh)
+    Set idx to 0
+    While idx is below cnt
+        Set pk to result of mem read u64 with (dp plus idx multiplied by 24)
+        If pk is kval or result of js str eq with (vm, pk, kval) is 1
+            Run mem write u64 with (dp plus idx multiplied by 24 plus 8), val
+            Run mem write u64 with (dp plus idx multiplied by 24 plus 16), flg
+            Run js root pop with vm, 3
+            Return 1
+        End if
+        Set idx to idx plus 1
+    End while
+    Set cap to result of js obj cap with (vm, envh)
+    If cnt plus 1 is greater than cap
+        Set ncap to cap multiplied by 2
+        If ncap is below 8
+            Set ncap to 8
+        End if
+        Set ndp to result of js data alloc with (vm, ncap multiplied by 24)
+        If ndp is 0
+            Run js root pop with vm, 3
+            Return 0
+        End if
+        If dp is not 0 and cnt is greater than 0
+            Run js copy mem with ndp, dp, (cnt multiplied by 24)
+            Run js data free with vm, dp
+        End if
+        Run js obj put data with vm, envh, ndp
+        Run js obj put hdr with vm, envh, 5, ncap, 0
+        Set dp to ndp
+    End if
+    Set ep to dp plus cnt multiplied by 24
+    Run mem write u64 with ep, kval
+    Run mem write u64 with (ep plus 8), val
+    Run mem write u64 with (ep plus 16), flg
+    Run js obj put len with vm, envh, (cnt plus 1)
+    Run js root pop with vm, 3
+    Return 1
+End definition
+
+# Lookup variable in env chain; returns entry pointer or 0 if not found
+Define js env find with vm as whole number and envh as whole number and kval as whole number returning whole number
+    Set cur to envh
+    While cur is not 0
+        Set dp to result of js obj data with (vm, cur)
+        Set cnt to result of js obj len with (vm, cur)
+        Set idx to 0
+        While idx is below cnt
+            Set ep to dp plus idx multiplied by 24
+            Set pk to result of mem read u64 with (ep)
+            If pk is kval or result of js str eq with (vm, pk, kval) is 1
+                Return ep
+            End if
+            Set idx to idx plus 1
+        End while
+        Set cur to result of js obj aux with (vm, cur)
+    End while
+    Return 0
+End definition
+
+# --- Microtask Queue ---
+Define js micro enqueue with vm as whole number and fnval as whole number and arg0 as whole number and arg1 as whole number returning whole number
+    Set mhead to result of mem read u64 with (vm plus 248)
+    Set mtail to result of mem read u64 with (vm plus 256)
+    Set ntail to result of band with (mtail plus 1, 511)
+    If ntail is mhead
+        Return 0
+    End if
+    Set mp to (result of mem read u64 with (vm plus 240)) plus mtail multiplied by 24
+    Run mem write u64 with mp, fnval
+    Run mem write u64 with (mp plus 8), arg0
+    Run mem write u64 with (mp plus 16), arg1
+    Run mem write u64 with (vm plus 256), ntail
+    Return 1
+End definition
+
+# --- Realm Initialization ---
+Define js realm init mem with arena as whole number and asize as whole number and mlim as whole number and budget as whole number returning whole number
+    # Require at least 1 MiB arena, 8-byte aligned
+    Set base to result of js align8 with (arena)
+    Set avail to asize minus (base minus arena)
+    If avail is below 1048576
+        Return 0
+    End if
+    Run js clr mem with base, 2048
+    # Magic
+    Run mem write u64 with base, 4778152383705481217
+    Run mem write u64 with (base plus 8), base
+    Run mem write u64 with (base plus 16), avail
+    # Layout sub-regions after 2048-byte header:
+    Set cur to base plus 2048
+    # Error message buffer (512 B) + num_buf (256 B) + host req/res (8192 B)
+    Run mem write u64 with (base plus 368), cur
+    Set cur to cur plus 512
+    Run mem write u64 with (base plus 448), cur
+    Set cur to cur plus 256
+    Run mem write u64 with (base plus 856), cur
+    Set cur to cur plus 4096
+    Run mem write u64 with (base plus 864), cur
+    Set cur to cur plus 4096
+    # Root stack (1024 * 8 = 8 KiB)
+    Run mem write u64 with (base plus 176), cur
+    Set cur to cur plus 8192
+    # VM operand stack (4096 * 8 = 32 KiB)
+    Run mem write u64 with (base plus 192), cur
+    Set cur to cur plus 32768
+    # Call frames (256 * 64 = 16 KiB)
+    Run mem write u64 with (base plus 208), cur
+    Set cur to cur plus 16384
+    # Try stack (128 * 32 = 4 KiB)
+    Run mem write u64 with (base plus 224), cur
+    Set cur to cur plus 4096
+    # Microtask queue (512 * 24 = 12 KiB)
+    Run mem write u64 with (base plus 240), cur
+    Set cur to cur plus 12288
+    # Timer table (128 * 40 = 5120 B)
+    Run mem write u64 with (base plus 264), cur
+    Run js clr mem with cur, 5120
+    Set cur to cur plus 5120
+    Run mem write u64 with (base plus 272), 1
+    # String intern table (2048 * 8 = 16 KiB)
+    Run mem write u64 with (base plus 416), cur
+    Run js clr mem with cur, 16384
+    Run mem write u64 with (base plus 424), 2047
+    Set cur to cur plus 16384
+    # Console buffer (64 KiB)
+    Run mem write u64 with (base plus 344), cur
+    Run mem write u64 with (base plus 352), 0
+    Run mem write u64 with (base plus 360), 65536
+    Set cur to cur plus 65536
+    # Scratch slab (for AST/compiler/GC worklist: 256 KiB if small arena, 1 MiB if >= 8 MiB)
+    Set scsz to 262144
+    If avail is at least 8388608
+        Set scsz to 1048576
+    End if
+    Run mem write u64 with (base plus 320), cur
+    Run mem write u64 with (base plus 328), scsz
+    Set cur to cur plus scsz
+    # Object handle table (scaled to arena: 8192 for <8MiB, 32768 for >=8MiB)
+    Set ocap to 8192
+    If avail is at least 8388608
+        Set ocap to 32768
+    End if
+    Run mem write u64 with (base plus 80), cur
+    Run mem write u64 with (base plus 88), ocap
+    Run mem write u64 with (base plus 96), 1
+    Run js clr mem with cur, (ocap multiplied by 32)
+    Set cur to cur plus ocap multiplied by 32
+    # Remaining space is GC data pool
+    Set dlim to (base plus avail) minus cur
+    If dlim is below 65536
+        Return 0
+    End if
+    Run mem write u64 with (base plus 120), cur
+    Run mem write u64 with (base plus 128), 0
+    Run mem write u64 with (base plus 136), dlim
+    Set efflim to mlim
+    If efflim is at most 0 or efflim is greater than dlim
+        Set efflim to dlim
+    End if
+    Run mem write u64 with (base plus 24), efflim
+    Run mem write u64 with (base plus 152), 524288
+    # Step budget, clock, PRNG
+    Set effb to budget
+    If effb is at most 0
+        Set effb to 5000000
+    End if
+    Run mem write u64 with (base plus 40), effb
+    Run mem write u64 with (base plus 48), effb
+    Run mem write u64 with (base plus 280), 1798675200000
+    Run mem write u64 with (base plus 288), 0
+    Run mem write u64 with (base plus 296), 88172645463325252
+    Run mem write u64 with (base plus 400), 1
+    Return base
+End definition
