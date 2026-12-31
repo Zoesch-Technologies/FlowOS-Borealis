@@ -16,9 +16,9 @@ import socket, struct, time
 class QemuNetBridge:
     def __init__(self, send_fn, host_overrides=None, timeout=15.0):
         def _safe_send(data: bytes):
-            for i in range(0, len(data), 12):
-                send_fn(data[i:i+12])
-                if i + 12 < len(data):
+            for i in range(0, len(data), 8):
+                send_fn(data[i:i+8])
+                if i + 8 < len(data):
                     time.sleep(0.0005)
         self.send_fn = _safe_send
         self.host_overrides = host_overrides or {}
@@ -78,7 +78,7 @@ class QemuNetBridge:
         if cmd.startswith("RECV:"):
             _, fd_s, max_s = cmd.split(":", 2)
             fd = int(fd_s)
-            maxb = min(int(max_s), 4096)
+            maxb = min(int(max_s), 512)
             s = self.sockets.get(fd)
             if not s:
                 self.send_fn(b"@@FN:ERR:4\n")

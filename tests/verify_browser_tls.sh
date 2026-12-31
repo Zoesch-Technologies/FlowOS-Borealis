@@ -121,7 +121,8 @@ Define test site with st as whole number and hbuf as whole number and hlen as wh
 End definition
 
 Define kernel main
-    Set base to 67108864
+    Run pi uart0 init
+    Set base to 167772160
     Set ca base to base plus 65536
     Set st to base plus 196608
     Set hbuf to base plus 393216

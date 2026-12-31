@@ -92,7 +92,7 @@ Define btls brg getline with dst as whole number and cap as whole number returni
     Set synced to 0
     While spins is below 40000000
         Set ch to result of uart try getc
-        If ch is at least 0
+        If ch is greater than 0
             Set spins to 0
             If ch is 10
                 If synced is 1
@@ -187,12 +187,13 @@ End definition
 Define btls sync ntp with st as whole number returning whole number
     Set ntp st to st plus 1152
     If (result of mem read u64 with (st plus 72)) is 1
+        Run uart putc with 10
         Run uart puts with "@@FNET:NTP"
         Run uart putc with 10
-        Set lbuf to st plus 86016
+        Set lbuf to st plus 135168
         Set llen to result of btls brg getline with (lbuf, 1024)
         If llen is at least 8 and (result of mem read u8 with (lbuf plus 5)) is 79 and (result of mem read u8 with (lbuf plus 6)) is 75 and (result of mem read u8 with (lbuf plus 7)) is 58
-            Set pkt to st plus 87040
+            Set pkt to st plus 139264
             Set plen to result of btls decode hex with ((lbuf plus 8), (lbuf plus llen), pkt, 64)
             Return result of bntp parse response with (pkt, plen, ntp st, (result of pi timer us), 2)
         End if
@@ -204,6 +205,7 @@ End definition
 # Transport: Open TCP connection -> returns fd (>=1) or -1
 Define btls tcp conn with st as whole number and host as whole number and hlen as whole number and port as whole number returning whole number
     If (result of mem read u64 with (st plus 72)) is 1
+        Run uart putc with 10
         Run uart puts with "@@FNET:OPEN:"
         Set i to 0
         While i is below hlen
@@ -213,7 +215,7 @@ Define btls tcp conn with st as whole number and host as whole number and hlen a
         Run uart putc with 58
         Run uart put dec with port
         Run uart putc with 10
-        Set lbuf to st plus 86016
+        Set lbuf to st plus 135168
         Set llen to result of btls brg getline with (lbuf, 1024)
         If llen is at least 9 and (result of mem read u8 with (lbuf plus 5)) is 79 and (result of mem read u8 with (lbuf plus 6)) is 75 and (result of mem read u8 with (lbuf plus 7)) is 58
             Return result of btls parse dec with ((lbuf plus 8), (lbuf plus llen))
@@ -232,12 +234,13 @@ Define btls tcp send with st as whole number and fd as whole number and ptr as w
             If chunk is greater than 1024
                 Set chunk to 1024
             End if
-            Run uart puts with "@@FNET:SEND:"
+            Run uart putc with 10
+        Run uart puts with "@@FNET:SEND:"
             Run uart put dec with fd
             Run uart putc with 58
             Run btls uart send hex with (ptr plus off), chunk
             Run uart putc with 10
-            Set lbuf to st plus 86016
+            Set lbuf to st plus 135168
             Set llen to result of btls brg getline with (lbuf, 256)
             If llen is below 7 or (result of mem read u8 with (lbuf plus 5)) is not 79
                 Return 0
@@ -256,12 +259,13 @@ Define btls tcp recv raw with st as whole number and fd as whole number and dst 
         If req is greater than 4096
             Set req to 4096
         End if
+        Run uart putc with 10
         Run uart puts with "@@FNET:RECV:"
         Run uart put dec with fd
         Run uart putc with 58
         Run uart put dec with req
         Run uart putc with 10
-        Set lbuf to st plus 86016
+        Set lbuf to st plus 135168
         Set llen to result of btls brg getline with (lbuf, 16000)
         If llen is at least 8 and (result of mem read u8 with (lbuf plus 5)) is 79 and (result of mem read u8 with (lbuf plus 6)) is 75 and (result of mem read u8 with (lbuf plus 7)) is 58
             Return result of btls decode hex with ((lbuf plus 8), (lbuf plus llen), dst, maxb)
@@ -273,10 +277,11 @@ End definition
 
 Define btls tcp close with st as whole number and fd as whole number
     If fd is at least 1 and (result of mem read u64 with (st plus 72)) is 1
+        Run uart putc with 10
         Run uart puts with "@@FNET:CLOSE:"
         Run uart put dec with fd
         Run uart putc with 10
-        Set lbuf to st plus 86016
+        Set lbuf to st plus 135168
         Set ig to result of btls brg getline with (lbuf, 128)
     End if
 End definition
