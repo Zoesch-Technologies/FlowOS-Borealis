@@ -1,31 +1,103 @@
 # Borealis document save/open API (borealis_docio_pi4.flow)
 #
-# Reusable by any app that edits a byte buffer. FlowCode uses it; a future
-# FlowWord can bind its own buffer, extension and default folder.
+# Reusable by any app that edits a byte buffer. FlowCode (app id 8) uses it.
+# FlowWord (app id 11) can bind its own buffer, extension and default folder.
+# App ids must be below 14: each app slot is 512 bytes starting at docio+1024,
+# and the directory list starts at docio+8192.
+#
+# Memory: the docio region is the last 126976 bytes of the 256 KiB file-operations
+# arena, starting at fops base + 135168. docio init clears that whole region.
+# Call docio init once at boot, before any bind. Binding an app again is ignored
+# if that app is already bound.
 #
 # Bind once per app:
 #   docio bind with appid, buf, cap, lenptr, ext, folder
-#     buf/cap: document bytes and capacity. lenptr: address of the u64 length.
+#     buf/cap: document bytes and capacity.
+#     lenptr: address of the u64 length of the document.
 #     ext: default extension including the dot, e.g. ".flow".
-#     folder: default folder under My Files, e.g. "Documents".
+#     folder: default folder name under My Files, e.g. "Documents".
+#     The default folder is created on the first save if it is missing.
 #
-# Commands (return 1 if the window should be redrawn):
-#   docio store with appid, slot          save to the current name, or Save As
+# Folder argument used by the file calls:
+#   0 = the app's default folder under My Files
+#   1 = the My Files root
+#
+# Direct file access (no dialog). Returns 1 on success, 0 on failure.
+# On failure, docio last err explains why, and the caller's buffer is unchanged.
+#   docio write file with appid, folder, name, nlen, overwrite
+#     name/nlen: UTF-8 filename bytes and length, 1..240 bytes.
+#     overwrite 0 refuses an existing file (error 9). overwrite 1 replaces it.
+#   docio read file with appid, folder, name, nlen
+#     Reads into a scratch buffer and copies into the app buffer only after the
+#     whole file has been read. Files larger than the bound capacity, or larger
+#     than 65536 bytes, fail with error 5 and leave the app buffer unchanged.
+#     On success the length is updated. For FlowCode the caret moves to the end.
+#
+# Dialog commands. slot is the window slot. A command that opens a dialog
+# returns after showing it; the save or open finishes later from key or click.
+#   docio store with appid, slot
+#     Save to the current name. If the document has no name, open Save As.
+#     Returns 1.
 #   docio storeas with appid, slot
+#     Open the Save As dialog.
 #   docio open with appid, slot
-#   docio close store with appid, slot    Save from the unsaved-changes dialog;
-#                                        closes the window only after the write succeeds
-#   docio key with appid, slot, ch       dialog keyboard; returns 0 if no dialog
+#     Open the file list. If the document has unsaved changes, confirming a
+#     file asks Save, Don't save, or Cancel before replacing the text.
+#   docio close store with appid, slot
+#     Save from the unsaved-changes close dialog. The window closes only after
+#     the write succeeds. If the document has no name, this opens Save As and
+#     closes after that save succeeds. Returns 1.
+#   docio key with appid, slot, ch
+#     Handle a key while this app's dialog is open. Returns 0 if no dialog is
+#     open, otherwise 1. Esc cancels. Enter confirms. In the Open list, Up,
+#     Down, Left and Right move the selection.
 #   docio click with appid, slot, rx, ry, w, h
+#     Handle a click in client coordinates while a dialog is open. Returns 1
+#     if a dialog consumed the click, otherwise 0.
 #   docio draw with ctx, appid, x, y, w, h, cx0, cy0, cx1, cy1
-#   docio dialog active with appid         1 while this app shows a dialog
-#   docio title with appid               filename, or "Untitled"
+#     Draw this app's dialog if one is open. x, y, w, h are the client area.
+#   docio dialog active with appid
+#     1 while this app is showing a dialog, otherwise 0.
 #   docio has name with appid
+#     1 if the document has a filename, otherwise 0.
+#   docio last err
+#     Error code from the most recent file operation.
 #
-# Writes go through the exFAT/fileops layer on My Files only. A save writes
-# "~docio.tmp", flushes, then renames. Replacing an existing file first renames
-# it to "~docio.bak", so a power cut leaves the old or the new file recoverable.
-# Failures keep the buffer and the unsaved state and show a plain message.
+# Title helpers used by the window manager and the close dialog:
+#   docio title ptr with appid     address of the current filename
+#   docio title len with appid     length of the current filename
+#   docio draw title clip with ctx, appid, x, y, col, cx0, cy0, cx1, cy1, dirty
+#   docio draw close message with ctx, appid, x, y, face, cx0, cy0, cx1, cy1
+#     Draws "Save changes to <file>" and "before closing?".
+#
+# Errors from docio last err:
+#   0 OK
+#   1 I/O error
+#   2 disk full
+#   3 no My Files volume
+#   4 drive busy
+#   5 file too large
+#   6 invalid name
+#   7 read-only
+#   8 drive removed
+#   9 file already exists
+#  10 file not found
+#
+# Dialog modes stored while a dialog is open:
+#   1 Save As, 3 Open, 4 replace existing file, 5 save error,
+#   6 unsaved changes before opening another file, 7 open error.
+#
+# Names: "~docio.tmp", "~docio.bak" and "~docio.jnl" are reserved and rejected
+# as user filenames. A save writes the new bytes to "~docio.tmp". A new file is
+# then renamed to the target name. Replacing an existing file first writes
+# "~docio.jnl" containing the original filename, then renames the original to
+# "~docio.bak", then renames the temporary file to the target name.
+# Recovery runs before the next save, open, or Open-list load. It restores
+# "~docio.bak" only to the name recorded in "~docio.jnl". If a backup exists
+# without a journal, it is left in place and the operation fails instead of
+# restoring it under a guessed name.
+# Writes go through the exFAT/fileops layer on My Files only. Failures keep the
+# buffer and the unsaved state and show a plain message.
 
 Define docio base returning whole number
     Return (result of fops base) plus 135168
