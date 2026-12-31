@@ -482,8 +482,14 @@ Define btls tx enc rec with st as whole number and ict as whole number and pt as
     Run mem write u8 with (rec plus 4), (result of band with (ctlen, 255))
 
     Run btls gen nonce with civ, seq, nonce
+    Set tagtmp to scr plus 2064
     If cipher is 4867
-        Run aead chacha20 poly1305 seal with ckey, nonce, rec, 5, inner, ilen, (rec plus 5), (rec plus 5 plus ilen), scr
+        Run aead chacha20 poly1305 seal with ckey, nonce, rec, 5, inner, ilen, (rec plus 5), tagtmp, scr
+        Set ti to 0
+        While ti is below 16
+            Run mem write u8 with (rec plus 5 plus ilen plus ti), (result of mem read u8 with (tagtmp plus ti))
+            Increase ti by 1
+        End while
     Otherwise
         Run aes gcm seal with ckey, klen, nonce, rec, 5, inner, ilen, (rec plus 5), (rec plus 5 plus ilen), scr
     End if
@@ -530,7 +536,13 @@ Define btls rx enc rec with st as whole number and out as whole number and cap a
             Set plen to rlen minus 16
             Set ok to 0
             If cipher is 4867
-                Set ok to result of aead chacha20 poly1305 open with (skey, nonce, rec, 5, (rec plus 5), plen, (rec plus 5 plus plen), out, scr)
+                Set tagtmp to scr plus 2064
+                Set ti2 to 0
+                While ti2 is below 16
+                    Run mem write u8 with (tagtmp plus ti2), (result of mem read u8 with (rec plus 5 plus plen plus ti2))
+                    Increase ti2 by 1
+                End while
+                Set ok to result of aead chacha20 poly1305 open with (skey, nonce, rec, 5, (rec plus 5), plen, tagtmp, out, scr)
             Otherwise
                 Set ok to result of aes gcm open with (skey, klen, nonce, rec, 5, (rec plus 5), plen, (rec plus 5 plus plen), out, scr)
             End if
@@ -913,7 +925,7 @@ Define btls connect with st as whole number and host as whole number and hlen as
                 Set mlen to result of tls13 get24 with (hbuf plus mpos plus 1)
                 Set mtotal to 4 plus mlen
                 If mpos plus mtotal is greater than hfill
-                    Set mpos to hfill
+                    Break
                 Otherwise
                     Set mptr to hbuf plus mpos
                     If mtype is 11
