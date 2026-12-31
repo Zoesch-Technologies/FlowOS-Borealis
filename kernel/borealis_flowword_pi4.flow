@@ -717,6 +717,95 @@ Define fw new confirm click with slot as whole number and rx as whole number and
     Return 1
 End definition
 
+
+# Date prompt: +720 open, +728 length, +736 text (up to 16 bytes).
+Define fw date request
+    Set b to result of fw base
+    If result of bclock known is 1
+        Set dn to result of bclock date string with (b plus 736)
+        If dn is greater than 0
+            Run fw insert cstr with (b plus 736), dn, (result of fw cur style)
+            Return
+        End if
+    End if
+    Run mem write u64 with (b plus 720), 1
+    Set dn to result of fw put cstr with ((b plus 736), "2026-12-30")
+    Run mem write u64 with (b plus 728), dn
+End definition
+
+Define fw date dialog key with ch as whole number returning whole number
+    Set b to result of fw base
+    If result of mem read u64 with (b plus 720) is not 1
+        Return 0
+    End if
+    Set dl to result of mem read u64 with (b plus 728)
+    If ch is 27
+        Run mem write u64 with (b plus 720), 0
+    Otherwise if ch is 8 or ch is 127
+        If dl is greater than 0
+            Decrease dl by 1
+            Run mem write u64 with (b plus 728), dl
+        End if
+    Otherwise if ch is 13 or ch is 10
+        If dl is greater than 0
+            Run fw insert cstr with (b plus 736), dl, (result of fw cur style)
+        End if
+        Run mem write u64 with (b plus 720), 0
+    Otherwise if (ch is at least 48 and ch is at most 57) or ch is 45 or ch is 47 or ch is 32 or (ch is at least 65 and ch is at most 90) or (ch is at least 97 and ch is at most 122)
+        If dl is below 16
+            Run mem write u8 with (b plus 736 plus dl), ch
+            Increase dl by 1
+            Run mem write u64 with (b plus 728), dl
+        End if
+    End if
+    Return 1
+End definition
+
+Define fw draw date dialog with ctx as whole number and x as whole number and y as whole number and w as whole number and h as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
+    Set b to result of fw base
+    If result of mem read u64 with (b plus 720) is not 1
+        Return
+    End if
+    Run bui fill alpha rect clip with ctx, x, y, w, h, 0, 120, cx0, cy0, cx1, cy1
+    Set dw to 420
+    Set dh to 170
+    Set dx to x plus result of idiv with (w minus dw, 2)
+    Set dy to y plus result of idiv with (h minus dh, 2)
+    Run bwm fill rrect clip with ctx, dx, dy, dw, dh, 16, (result of bwm col with (6)), 255, cx0, cy0, cx1, cy1
+    Run bwm border rrect clip with ctx, dx, dy, dw, dh, 16, (result of bwm col with (9)), 180, cx0, cy0, cx1, cy1
+    Set d0 to result of bui draw str clip with (ctx, (dx plus 22), (dy plus 18), 3, "Insert Date", (result of bwm col with (0)), cx0, cy0, cx1, cy1)
+    Set d1 to result of bui draw str clip with (ctx, (dx plus 22), (dy plus 54), 1, "No clock is set. Type or confirm the date.", (result of bwm col with (1)), cx0, cy0, cx1, cy1)
+    Run bwm fill rrect clip with ctx, (dx plus 22), (dy plus 80), 240, 30, 6, (result of bwm col with (3)), 255, cx0, cy0, cx1, cy1
+    Set d2 to result of fw draw cstr clip with (ctx, (dx plus 32), (dy plus 86), 1, (b plus 736), (result of mem read u64 with (b plus 728)), (result of bwm col with (0)), cx0, cy0, (dx plus 258), cy1)
+    Set btny to dy plus dh minus 46
+    Run bui comp button with ctx, (dx plus 22), btny, 120, 32, "Insert", 1, cx0, cy0, cx1, cy1
+    Run bui comp button with ctx, (dx plus dw minus 132), btny, 110, 32, "Cancel", 0, cx0, cy0, cx1, cy1
+End definition
+
+Define fw date dialog click with rx as whole number and ry as whole number and w as whole number and h as whole number returning whole number
+    Set b to result of fw base
+    If result of mem read u64 with (b plus 720) is not 1
+        Return 0
+    End if
+    Set dw to 420
+    Set dh to 170
+    Set dx to result of idiv with (w minus dw, 2)
+    Set dy to result of idiv with (h minus dh, 2)
+    Set btny to dy plus dh minus 46
+    If ry is at least btny and ry is below btny plus 32
+        If rx is at least dx plus 22 and rx is below dx plus 142
+            Set dl to result of mem read u64 with (b plus 728)
+            If dl is greater than 0
+                Run fw insert cstr with (b plus 736), dl, (result of fw cur style)
+            End if
+            Run mem write u64 with (b plus 720), 0
+        Otherwise if rx is at least dx plus dw minus 132 and rx is below dx plus dw minus 22
+            Run mem write u64 with (b plus 720), 0
+        End if
+    End if
+    Return 1
+End definition
+
 # ==================== DOCUMENT STATE & INIT ====================
 
 Define fw cur style returning whole number
@@ -3008,6 +3097,9 @@ Define fw plan damage with handled as whole number returning whole number
     If result of mem read u64 with (b plus 688) is 1
         Return handled
     End if
+    If result of mem read u64 with (b plus 720) is 1
+        Return handled
+    End if
     If result of fw has sel is 1
         Return handled
     End if
@@ -3294,6 +3386,9 @@ End definition
 Define fw key inner with slot as whole number and ch as whole number returning whole number
     Run fw init
     Set b to result of fw base
+    If result of fw date dialog key with (ch) is 1
+        Return 1
+    End if
     If result of mem read u64 with (b plus 688) is 1 and result of mem read u64 with (b plus 48) is 0
         If ch is 27
             Run mem write u64 with (b plus 688), 0
@@ -4506,6 +4601,7 @@ Define fw draw with ctx as whole number and slot as whole number and x as whole 
     # 6. Popups, Find Bar, Backstage
     Run fw draw popups with ctx, x, y, w, h, cx0, cy0, cx1, cy1
     Run fw draw new confirm with ctx, x, y, w, h, cx0, cy0, cx1, cy1
+    Run fw draw date dialog with ctx, x, y, w, h, cx0, cy0, cx1, cy1
 End definition
 
 # ==================== MOUSE CLICK / DRAG HANDLERS ====================
@@ -4603,6 +4699,9 @@ End definition
 Define fw click with slot as whole number and rx as whole number and ry as whole number and w as whole number and h as whole number returning whole number
     Run fw init
     Set b to result of fw base
+    If result of fw date dialog click with (rx, ry, w, h) is 1
+        Return 1
+    End if
     If result of fw new confirm click with (slot, rx, ry, w, h) is 1
         Return 1
     End if
@@ -4951,7 +5050,7 @@ Define fw click with slot as whole number and rx as whole number and ry as whole
                 Run fw insert char with 29
                 Run fw insert char with 10
             Otherwise if rx is at least 264 and rx is below 380
-                Run fw insert str with "2026-12-30"
+                Run fw date request
             Otherwise if rx is at least 388 and rx is below 492
                 Set tid to result of fw insert table with (3, 3)
             Otherwise if rx is at least 500 and rx is below 604

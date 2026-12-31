@@ -379,6 +379,34 @@ Define kernel main
     End if
     Run fwv check with ok16, "long_doc_20plus_pages_roundtrip"
 
+    # 15. Shared clock hook: unknown by default, formats set UTC dates
+    Set ok17 to 0
+    If result of bclock known is 0 and result of bclock now seconds is (0 minus 1) and result of bclock date string with (b plus 736) is 0
+        Set ok17 to 1
+    End if
+    Run fwv check with ok17, "clock_unknown_by_default"
+
+    Run bclock store time with 1798675200
+    Set cn to result of bclock date string with (b plus 736)
+    Set ok18 to 0
+    If cn is 10 and result of mem read u8 with (b plus 736) is 50 and result of mem read u8 with (b plus 740) is 45 and result of mem read u8 with (b plus 743) is 45
+        If result of mem read u8 with (b plus 741) is 49 and result of mem read u8 with (b plus 742) is 50 and result of mem read u8 with (b plus 744) is 51 and result of mem read u8 with (b plus 745) is 49
+            Set ok18 to 1
+        End if
+    End if
+    Run fwv check with ok18, "clock_formats_2026_12_31"
+
+    Run bclock store time with 951782400
+    Set cn to result of bclock date string with (b plus 736)
+    Set ok19 to 0
+    If cn is 10 and result of mem read u8 with (b plus 740) is 45
+        If result of mem read u8 with (b plus 741) is 48 and result of mem read u8 with (b plus 742) is 50 and result of mem read u8 with (b plus 744) is 50 and result of mem read u8 with (b plus 745) is 57
+            Set ok19 to 1
+        End if
+    End if
+    Run fwv check with ok19, "clock_formats_leap_day_2000_02_29"
+    Run mem write u64 with (b plus 696), 0
+
     Run uart puts with "FLOWWORD_VEC_DONE\n"
     While 1 is 1
         Set spin to 0
