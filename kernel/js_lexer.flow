@@ -318,6 +318,7 @@ Define js lx read escape with lx as whole number and obuf as whole number and op
                 Return opos
             End if
         End if
+        Run js put err msg with (result of mem read u64 with (lx)), 1, "SyntaxError: Invalid escape sequence"
         Run mem write u64 with (lx plus 88), 1
         Run mem write u64 with (lx plus 24), p
         Return opos
@@ -340,6 +341,7 @@ Define js lx read escape with lx as whole number and obuf as whole number and op
                 Set p to p plus 1
             End while
             If badu is 1 or hd is 0 or p is at least slen or result of mem read u8 with (sptr plus p) is not 125 or cp is greater than 1114111
+                Run js put err msg with (result of mem read u64 with (lx)), 1, "SyntaxError: Invalid escape sequence"
                 Run mem write u64 with (lx plus 88), 1
                 Run mem write u64 with (lx plus 24), p
                 Return opos
@@ -365,6 +367,7 @@ Define js lx read escape with lx as whole number and obuf as whole number and op
                 Return opos
             End if
         End if
+        Run js put err msg with (result of mem read u64 with (lx)), 1, "SyntaxError: Invalid escape sequence"
         Run mem write u64 with (lx plus 88), 1
         Run mem write u64 with (lx plus 24), p
         Return opos
@@ -391,6 +394,8 @@ Define js lx scan tpl cont with lx as whole number returning whole number
     While p is below slen
         Set ch to result of mem read u8 with (sptr plus p)
         If ch is 96
+            Set rsv to result of js str new bytes with (vm, sptr plus startp, p minus startp)
+            Run mem write u64 with (lx plus 96), rsv
             Set p to p plus 1
             Run mem write u64 with (lx plus 24), p
             Set sv to result of js str new bytes with (vm, obuf, opos)
@@ -401,6 +406,8 @@ Define js lx scan tpl cont with lx as whole number returning whole number
             Return 7
         End if
         If ch is 36 and p plus 1 is below slen and result of mem read u8 with (sptr plus p plus 1) is 123
+            Set rsv to result of js str new bytes with (vm, sptr plus startp, p minus startp)
+            Run mem write u64 with (lx plus 96), rsv
             Set p to p plus 2
             Run mem write u64 with (lx plus 24), p
             Set sv to result of js str new bytes with (vm, obuf, opos)
@@ -672,6 +679,8 @@ Define js lx step with lx as whole number returning whole number
         While p is below slen
             Set cc to result of mem read u8 with (sptr plus p)
             If cc is 96
+                Set rsv to result of js str new bytes with (vm, sptr plus st plus 1, p minus st minus 1)
+                Run mem write u64 with (lx plus 96), rsv
                 Set p to p plus 1
                 Run mem write u64 with (lx plus 24), p
                 Set sv to result of js str new bytes with (vm, obuf, opos)
@@ -681,6 +690,8 @@ Define js lx step with lx as whole number returning whole number
                 Return 4
             End if
             If cc is 36 and p plus 1 is below slen and result of mem read u8 with (sptr plus p plus 1) is 123
+                Set rsv to result of js str new bytes with (vm, sptr plus st plus 1, p minus st minus 1)
+                Run mem write u64 with (lx plus 96), rsv
                 Set p to p plus 2
                 Run mem write u64 with (lx plus 24), p
                 Set sv to result of js str new bytes with (vm, obuf, opos)

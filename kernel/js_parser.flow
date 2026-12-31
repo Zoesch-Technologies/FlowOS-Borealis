@@ -751,15 +751,20 @@ End definition
 
 # Parse template literal (full or head + interpolated expressions + tail)
 Define js ps parse tpl with ps as whole number and tagn as whole number returning whole number
+    Set lx to result of mem read u64 with (ps plus 8)
     Set tk to result of js ps tok with (ps)
     If tk is 4
         Set sv to result of js ps tval with (ps)
+        Set rsv to result of mem read u64 with (lx plus 96)
         Set t to result of js ps adv with (ps)
         Set sn to result of js ps node with (ps, 1, sv, 0, 0, 0)
         Set lst to result of js ps cons with (ps, sn, 0)
-        Return result of js ps node with (ps, 16, lst, tagn, 0, 0)
+        Set rlst to result of js ps cons with (ps, result of js ps node with (ps, 1, rsv, 0, 0, 0), 0)
+        Return result of js ps node with (ps, 16, lst, tagn, rlst, 0)
     End if
+    Set rsv to result of mem read u64 with (lx plus 96)
     Set lst to result of js ps cons with (ps, result of js ps node with (ps, 1, result of js ps tval with (ps), 0, 0, 0), 0)
+    Set rlst to result of js ps cons with (ps, result of js ps node with (ps, 1, rsv, 0, 0, 0), 0)
     Set t to result of js ps adv with (ps)
     While result of mem read u64 with (ps plus 48) is 0
         Set ex to result of js ps parse expr with (ps)
@@ -768,18 +773,19 @@ Define js ps parse tpl with ps as whole number and tagn as whole number returnin
             Run js ps fail with ps, "SyntaxError: Expected closing brace in template literal"
             Break
         End if
-        Set cont to result of js lx scan tpl cont with (result of mem read u64 with (ps plus 8))
+        Set cont to result of js lx scan tpl cont with (lx)
+        If result of mem read u64 with (lx plus 88) is not 0
+            Run mem write u64 with (ps plus 48), 1
+        End if
+        Set rsv to result of mem read u64 with (lx plus 96)
         Set lst to result of js ps cons with (ps, result of js ps node with (ps, 1, result of js ps tval with (ps), 0, 0, 0), lst)
-        If cont is 7
-            Set t to result of js ps adv with (ps)
-            Break
-        End if
-        If cont is not 6
-            Break
-        End if
+        Set rlst to result of js ps cons with (ps, result of js ps node with (ps, 1, rsv, 0, 0, 0), rlst)
         Set t to result of js ps adv with (ps)
+        If cont is 7 or cont is 0
+            Break
+        End if
     End while
-    Return result of js ps node with (ps, 16, result of js ps rev lst with (lst), tagn, 0, 0)
+    Return result of js ps node with (ps, 16, result of js ps rev lst with (lst), tagn, result of js ps rev lst with (rlst), 0)
 End definition
 
 Define js ps parse primary with ps as whole number returning whole number

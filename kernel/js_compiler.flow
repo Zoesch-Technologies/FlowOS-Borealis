@@ -805,6 +805,18 @@ Define js cp cmp expr with cp as whole number and nd as whole number
             Set alt to 1 minus alt
             Set p to result of mem read u64 with (p plus 8)
         End while
+        # Attach stringsArray.raw = rawArray
+        Set rcur to result of mem read u64 with (nd plus 24)
+        If rcur is not 0
+            Set t to result of js cp emit with (cp, 26, 0, 4)
+            While rcur is not 0
+                Run js cp cmp expr with cp, (result of mem read u64 with (rcur))
+                Set t to result of js cp emit with (cp, 27, 0, 0)
+                Set rcur to result of mem read u64 with (rcur plus 8)
+            End while
+            Set rci to result of js cp const with (cp, result of js str new lit with (vm, "raw"))
+            Set t to result of js cp emit with (cp, 23, 0, rci)
+        End if
         Set argc to 1
         Set p to cur
         Set alt to 0

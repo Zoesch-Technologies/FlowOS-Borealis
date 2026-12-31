@@ -1159,6 +1159,16 @@ Define js promise settle with vm as whole number and ph as whole number and st a
             End if
             Set st to vst
             Set val to result of mem read u64 with (vdp plus 8)
+        Otherwise if vh is not ph
+            # ES262 Thenable check: reading val.then may throw (rejects promise)
+            Set thenv to result of js vm get prop with (vm, val, result of js str new lit with (vm, "then"), 0)
+            If result of mem read u64 with (vm plus 56) is not 0
+                Set terr to result of mem read u64 with (vm plus 64)
+                Run mem write u64 with (vm plus 56), 0
+                Run mem write u64 with (vm plus 64), (result of js val undef)
+                Set st to 2
+                Set val to terr
+            End if
         End if
     End if
     Run mem write u64 with dp, st
