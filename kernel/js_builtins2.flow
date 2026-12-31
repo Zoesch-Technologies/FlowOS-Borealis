@@ -201,7 +201,8 @@ Define js bi regexp with vm as whole number and nid as whole number and thv as w
         Return result of js val obj with (rh)
     End if
     If result of js val tag with (thv) is not 65533 or result of js obj kind with (vm, result of js val payload with (thv)) is not 16
-        Return result of js val null
+        Run js vm throw msg with vm, 568, "TypeError: Method RegExp.prototype.exec called on incompatible receiver"
+        Return result of js val undef
     End if
     Set rh to result of js val payload with (thv)
     Set rdp to result of js obj data with (vm, rh)
@@ -275,6 +276,10 @@ Define js bi promise with vm as whole number and nid as whole number and thv as 
     End if
     If nid is 361
         # Promise.resolve(val)
+        If result of js val tag with (thv) is not 65533
+            Run js vm throw msg with vm, 568, "TypeError: Promise.resolve called on non-object"
+            Return result of js val undef
+        End if
         If result of js val tag with (a0) is 65533 and result of js obj kind with (vm, result of js val payload with (a0)) is 15
             Return a0
         End if
@@ -284,6 +289,10 @@ Define js bi promise with vm as whole number and nid as whole number and thv as 
     End if
     If nid is 362
         # Promise.reject(reason)
+        If result of js val tag with (thv) is not 65533
+            Run js vm throw msg with vm, 568, "TypeError: Promise.reject called on non-object"
+            Return result of js val undef
+        End if
         Set ph to result of js promise new with (vm)
         Run js promise settle with vm, ph, 2, a0
         Return result of js val obj with (ph)

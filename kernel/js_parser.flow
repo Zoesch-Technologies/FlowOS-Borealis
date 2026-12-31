@@ -435,6 +435,9 @@ Define js ps parse func body with ps as whole number and nm as whole number and 
     If result of band with (flg, 2) is 2
         Set nctx to result of bor with (nctx, 32)
     End if
+    If result of band with (flg, 16) is 16
+        Set nctx to result of bor with (nctx, 1024)
+    End if
     Run mem write u64 with (ps plus 56), nctx
     Set params to result of js ps parse params with (ps)
     Set body to result of js ps parse block with (ps)
@@ -555,6 +558,9 @@ Define js ps parse class with ps as whole number and isdecl as whole number retu
                         Run js ps fail with ps, "SyntaxError: A class may only have one constructor"
                     End if
                     Set hasctor to 1
+                    If sup is not 0
+                        Set fflg to result of bor with (fflg, 16)
+                    End if
                 End if
             End if
             Set mflg to result of bor with (mflg, 8)
@@ -901,8 +907,8 @@ Define js ps parse lhs with ps as whole number returning whole number
             Set ok to result of js ps expect with (ps, 75)
             Set cur to result of js ps node with (ps, 12, cur, idx, 1, 0)
         Otherwise if tk is 70
-            If cur is not 0 and result of mem read u64 with (cur) is 4 and result of band with (result of mem read u64 with (ps plus 56), 512) is 512
-                Run js ps fail with ps, "SyntaxError: 'super()' is not allowed in class field initializer"
+            If cur is not 0 and result of mem read u64 with (cur) is 4 and result of band with (result of mem read u64 with (ps plus 56), 1024) is 0
+                Run js ps fail with ps, "SyntaxError: 'super()' is only valid in derived class constructors"
             End if
             Set args to result of js ps parse args with (ps)
             If isnew is 1
@@ -1039,7 +1045,7 @@ Define js ps try arrow with ps as whole number returning whole number
             Set plst to result of js ps cons with (ps, pn, 0)
             Set flg to result of bor with (1, isasync)
             Set aoldctx to result of mem read u64 with (ps plus 56)
-            Set anctx to result of bor with (result of band with (aoldctx, 577), 2)
+            Set anctx to result of bor with (result of band with (aoldctx, 1601), 2)
             If isasync is 2
                 Set anctx to result of bor with (anctx, 32)
             End if
@@ -1095,7 +1101,7 @@ Define js ps try arrow with ps as whole number returning whole number
             Set ok to result of js ps expect with (ps, 83)
             Set flg to result of bor with (1, isasync)
             Set aoldctx to result of mem read u64 with (ps plus 56)
-            Set anctx to result of bor with (result of band with (aoldctx, 577), 2)
+            Set anctx to result of bor with (result of band with (aoldctx, 1601), 2)
             If isasync is 2
                 Set anctx to result of bor with (anctx, 32)
             End if
