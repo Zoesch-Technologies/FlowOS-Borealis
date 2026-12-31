@@ -661,8 +661,19 @@ Define js vm get prop with vm as whole number and objval as whole number and kva
             Set pdp to result of js obj data with (vm, hdl)
             Set tgt to result of mem read u64 with (pdp)
             Set hnd to result of mem read u64 with (pdp plus 8)
+            If result of js val tag with (hnd) is not 65533
+                Run js vm throw msg with vm, 568, "TypeError: Cannot perform 'get' on a proxy that has been revoked"
+                Return result of js val undef
+            End if
             Set gtrap to result of js vm get prop with (vm, hnd, result of js str new lit with (vm, "get"), 0)
-            If result of js val tag with (gtrap) is 65533 and result of js obj kind with (vm, result of js val payload with (gtrap)) is 4
+            If result of mem read u64 with (vm plus 56) is not 0
+                Return result of js val undef
+            End if
+            If result of js val tag with (gtrap) is not 65529 and result of js val tag with (gtrap) is not 65530
+                If result of js val tag with (gtrap) is not 65533 or result of js obj kind with (vm, result of js val payload with (gtrap)) is not 4
+                    Run js vm throw msg with vm, 568, "TypeError: Proxy 'get' trap is not callable"
+                    Return result of js val undef
+                End if
                 Set abuf to (result of mem read u64 with (vm plus 448)) plus 128
                 Run mem write u64 with abuf, tgt
                 Run mem write u64 with (abuf plus 8), skey

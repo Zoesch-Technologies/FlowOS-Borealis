@@ -276,8 +276,8 @@ Define js bi promise with vm as whole number and nid as whole number and thv as 
     End if
     If nid is 361
         # Promise.resolve(val)
-        If result of js val tag with (thv) is not 65533
-            Run js vm throw msg with vm, 568, "TypeError: Promise.resolve called on non-object"
+        If result of js val tag with (thv) is not 65533 or result of js obj kind with (vm, result of js val payload with (thv)) is not 4
+            Run js vm throw msg with vm, 568, "TypeError: Promise.resolve called on non-constructor"
             Return result of js val undef
         End if
         If result of js val tag with (a0) is 65533 and result of js obj kind with (vm, result of js val payload with (a0)) is 15
@@ -289,8 +289,8 @@ Define js bi promise with vm as whole number and nid as whole number and thv as 
     End if
     If nid is 362
         # Promise.reject(reason)
-        If result of js val tag with (thv) is not 65533
-            Run js vm throw msg with vm, 568, "TypeError: Promise.reject called on non-object"
+        If result of js val tag with (thv) is not 65533 or result of js obj kind with (vm, result of js val payload with (thv)) is not 4
+            Run js vm throw msg with vm, 568, "TypeError: Promise.reject called on non-constructor"
             Return result of js val undef
         End if
         Set ph to result of js promise new with (vm)
@@ -623,6 +623,28 @@ Define js bi proxy with vm as whole number and nid as whole number and argv as w
         Run js obj put len with vm, ph, 24
         Return result of js val obj with (ph)
     End if
+    If nid is 429
+        # Proxy.revocable(target, handler)
+        If result of js val tag with (a0) is not 65533 or result of js val tag with (a1) is not 65533
+            Run js vm throw msg with vm, 568, "TypeError: Cannot create proxy with non-object target or handler"
+            Return result of js val undef
+        End if
+        Set ph to result of js handle alloc with (vm, 19)
+        Set pdp to result of js data alloc with (vm, 24)
+        Run mem write u64 with pdp, a0
+        Run mem write u64 with (pdp plus 8), a1
+        Run js obj put data with vm, ph, pdp
+        Run js obj put len with vm, ph, 24
+        Set prxv to result of js val obj with (ph)
+        Set rfn to result of js func new native with (vm, "", 531, 0)
+        Set abuf to (result of mem read u64 with (vm plus 448)) plus 128
+        Run mem write u64 with abuf, prxv
+        Set bfn to result of js bi func with (vm, 132, rfn, abuf, 1)
+        Set rob to result of js obj new with (vm, result of mem read u64 with (vm plus 512))
+        Set ok to result of js obj put lit with (vm, rob, "proxy", prxv)
+        Set ok to result of js obj put lit with (vm, rob, "revoke", bfn)
+        Return result of js val obj with (rob)
+    End if
     If nid is 421
         Return result of js vm get prop with (vm, a0, a1, 0)
     End if
@@ -759,16 +781,56 @@ Define js bi buf with vm as whole number and nid as whole number and thv as whol
     Set a1 to result of js arg get with (argv, argc, 1)
     Set a2 to result of js arg get with (argv, argc, 2)
     If nid is 440
-        # new ArrayBuffer(byteLength)
+        # new ArrayBuffer(byteLength, options)
         Set blen to 0
-        If argc is at least 1
-            Set blen to result of js f64 out i64 with (result of js cvt num with (vm, a0))
+        If argc is at least 1 and result of js val tag with (a0) is not 65529
+            Set lf to result of js cvt num with (vm, a0)
+            If result of mem read u64 with (vm plus 56) is not 0
+                Return result of js val undef
+            End if
+            If result of js f64 chk nan with (lf) is 1
+                Set blen to 0
+            Otherwise
+                If result of js f64 cmp with (lf, 0) is (0 minus 1)
+                    Run js vm throw msg with vm, 592, "RangeError: Invalid ArrayBuffer length"
+                    Return result of js val undef
+                End if
+                Set blen to result of js f64 out i64 with (lf)
+            End if
         End if
         If blen is below 0 or blen is greater than 8388608
             Run js vm throw msg with vm, 592, "RangeError: Invalid ArrayBuffer length"
             Return result of js val undef
         End if
-        Set bptr to result of js data alloc with (vm, blen plus 8)
+        Set isres to 0
+        Set mblen to blen
+        If argc is at least 2 and result of js val tag with (a1) is 65533
+            Set mbv to result of js vm get prop with (vm, a1, result of js str new lit with (vm, "maxByteLength"), 0)
+            If result of mem read u64 with (vm plus 56) is not 0
+                Return result of js val undef
+            End if
+            If result of js val tag with (mbv) is not 65529
+                Set mlf to result of js cvt num with (vm, mbv)
+                If result of mem read u64 with (vm plus 56) is not 0
+                    Return result of js val undef
+                End if
+                If result of js f64 chk nan with (mlf) is 1
+                    Set mblen to 0
+                Otherwise
+                    If result of js f64 cmp with (mlf, 0) is (0 minus 1)
+                        Run js vm throw msg with vm, 592, "RangeError: Invalid ArrayBuffer maxByteLength"
+                        Return result of js val undef
+                    End if
+                    Set mblen to result of js f64 out i64 with (mlf)
+                End if
+                If mblen is below blen or mblen is greater than 8388608
+                    Run js vm throw msg with vm, 592, "RangeError: Invalid ArrayBuffer maxByteLength"
+                    Return result of js val undef
+                End if
+                Set isres to 1
+            End if
+        End if
+        Set bptr to result of js data alloc with (vm, mblen plus 8)
         If bptr is 0
             Return result of js val undef
         End if
@@ -779,8 +841,97 @@ Define js bi buf with vm as whole number and nid as whole number and thv as whol
         End if
         Run js obj put data with vm, abh, bptr
         Run js obj put len with vm, abh, blen
+        If isres is 1
+            Set abax to result of js ensure aux obj with (vm, abh)
+            Set ok to result of js obj put lit with (vm, abax, "__res", result of js val i32 with (1))
+            Set ok to result of js obj put lit with (vm, abax, "__mbl", result of js val i32 with (mblen))
+        End if
         Return result of js val obj with (abh)
     End if
+    If nid is 476
+        # ArrayBuffer.prototype.resize(newByteLength)
+        If result of js val tag with (thv) is not 65533 or result of js obj kind with (vm, result of js val payload with (thv)) is not 8
+            Run js vm throw msg with vm, 568, "TypeError: Method ArrayBuffer.prototype.resize called on incompatible receiver"
+            Return result of js val undef
+        End if
+        Set abh to result of js val payload with (thv)
+        Set abax to result of js obj aux with (vm, abh)
+        If abax is 0
+            Run js vm throw msg with vm, 568, "TypeError: ArrayBuffer is not resizable"
+            Return result of js val undef
+        End if
+        Set rsv to result of js obj get own with (vm, abax, result of js str new lit with (vm, "__res"))
+        If result of js val tag with (rsv) is not 65531
+            Run js vm throw msg with vm, 568, "TypeError: ArrayBuffer is not resizable"
+            Return result of js val undef
+        End if
+        Set mblv to result of js obj get own with (vm, abax, result of js str new lit with (vm, "__mbl"))
+        Set mblen to result of js val i32 get with (mblv)
+        Set nlen to 0
+        If argc is at least 1 and result of js val tag with (a0) is not 65529
+            Set nlf to result of js cvt num with (vm, a0)
+            If result of mem read u64 with (vm plus 56) is not 0
+                Return result of js val undef
+            End if
+            If result of js f64 chk nan with (nlf) is 1
+                Set nlen to 0
+            Otherwise
+                If result of js f64 cmp with (nlf, 0) is (0 minus 1)
+                    Run js vm throw msg with vm, 592, "RangeError: Invalid ArrayBuffer resize length"
+                    Return result of js val undef
+                End if
+                Set nlen to result of js f64 out i64 with (nlf)
+            End if
+        End if
+        If nlen is below 0 or nlen is greater than mblen
+            Run js vm throw msg with vm, 592, "RangeError: ArrayBuffer resize length exceeds maxByteLength"
+            Return result of js val undef
+        End if
+        Set olen to result of js obj len with (vm, abh)
+        Set bptr to result of js obj data with (vm, abh)
+        If nlen is greater than olen
+            Set zi to olen
+            While zi is below nlen
+                Run mem write u8 with (bptr plus zi), 0
+                Set zi to zi plus 1
+            End while
+        End if
+        Run js obj put len with vm, abh, nlen
+        Return result of js val undef
+    End if
+    If nid is 477
+        # get ArrayBuffer.prototype.resizable
+        If result of js val tag with (thv) is not 65533 or result of js obj kind with (vm, result of js val payload with (thv)) is not 8
+            Run js vm throw msg with vm, 568, "TypeError: Method get ArrayBuffer.prototype.resizable called on incompatible receiver"
+            Return result of js val undef
+        End if
+        Set abh to result of js val payload with (thv)
+        Set abax to result of js obj aux with (vm, abh)
+        If abax is not 0
+            Set rsv to result of js obj get own with (vm, abax, result of js str new lit with (vm, "__res"))
+            If result of js val tag with (rsv) is 65531
+                Return result of js val bool with (1)
+            End if
+        End if
+        Return result of js val bool with (0)
+    End if
+    If nid is 478
+        # get ArrayBuffer.prototype.maxByteLength
+        If result of js val tag with (thv) is not 65533 or result of js obj kind with (vm, result of js val payload with (thv)) is not 8
+            Run js vm throw msg with vm, 568, "TypeError: Method get ArrayBuffer.prototype.maxByteLength called on incompatible receiver"
+            Return result of js val undef
+        End if
+        Set abh to result of js val payload with (thv)
+        Set abax to result of js obj aux with (vm, abh)
+        If abax is not 0
+            Set mblv to result of js obj get own with (vm, abax, result of js str new lit with (vm, "__mbl"))
+            If result of js val tag with (mblv) is 65531
+                Return mblv
+            End if
+        End if
+        Return result of js val i32 with (result of js obj len with (vm, abh))
+    End if
+
     If nid is 441
         # ArrayBuffer.isView(x)
         If result of js val tag with (a0) is 65533
@@ -1231,6 +1382,18 @@ Define js bi misc with vm as whole number and nid as whole number and thv as who
         End if
         Return result of js val obj with (eh)
     End if
+    If nid is 530
+        # get [Symbol.species]
+        Return thv
+    End if
+    If nid is 531
+        # Proxy revoke function
+        If result of js val tag with (thv) is 65533 and result of js obj kind with (vm, result of js val payload with (thv)) is 19
+            Set pdp to result of js obj data with (vm, result of js val payload with (thv))
+            Run mem write u64 with (pdp plus 8), (result of js val null)
+        End if
+        Return result of js val undef
+    End if
     If nid is 500
         # eval(code) — JS-only, realm-isolated, no host code eval!
         If result of js val tag with (a0) is not 65534
@@ -1457,7 +1620,7 @@ Define js builtin dispatch with vm as whole number and nid as whole number and t
     If nid is at least 440 and nid is below 479
         Return result of js bi buf with (vm, nid, thv, argv, argc)
     End if
-    If nid is at least 479 and nid is below 520
+    If nid is at least 479 and nid is below 540
         Return result of js bi misc with (vm, nid, thv, argv, argc)
     End if
     If nid is at least 600
@@ -1689,6 +1852,8 @@ Define js builtins init with vm as whole number
     Set ok to result of js obj put lit with (vm, syaux, "toStringTag", symtag)
     Set ok to result of js obj put lit with (vm, syaux, "toPrimitive", symprim)
     Set ok to result of js obj put lit with (vm, syaux, "asyncIterator", symait)
+    Set symspec to result of js bi prim with (vm, 258, 0, 0, 0)
+    Set ok to result of js obj put lit with (vm, syaux, "species", symspec)
     Set ok to result of js obj put lit with (vm, gobj, "Symbol", symctor)
     Set ok to result of js obj put lit with (vm, gobj, "BigInt", result of js func new native with (vm, "BigInt", 259, 1))
 
@@ -1818,7 +1983,7 @@ Define js builtins init with vm as whole number
     Set ok to result of js obj put lit with (vm, gobj, "WeakSet", wsctor)
 
     Set prxctor to result of js func new native with (vm, "Proxy", 420, 2)
-    Run js def method with vm, (result of js ensure aux obj with (vm, result of js val payload with (prxctor))), "revocable", 422, 2
+    Run js def method with vm, (result of js ensure aux obj with (vm, result of js val payload with (prxctor))), "revocable", 429, 2
     Set ok to result of js obj put lit with (vm, gobj, "Proxy", prxctor)
     Set robj to result of js obj new with (vm, pobj)
     Run js def method with vm, robj, "get", 421, 2
@@ -1833,10 +1998,20 @@ Define js builtins init with vm as whole number
 
     # 12. ArrayBuffer, TypedArrays, DataView
     Run js def method with vm, pab, "slice", 442, 2
+    Run js def method with vm, pab, "resize", 476, 1
+    Set ok to result of js obj def prop with (vm, pab, result of js str new lit with (vm, "resizable"), result of js func new native with (vm, "get resizable", 477, 0), 0, 12)
+    Set ok to result of js obj def prop with (vm, pab, result of js str new lit with (vm, "maxByteLength"), result of js func new native with (vm, "get maxByteLength", 478, 0), 0, 12)
     Set abctor to result of js func new native with (vm, "ArrayBuffer", 440, 1)
     Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (abctor))) plus 64), (result of js val obj with (pab))
     Set abaux to result of js ensure aux obj with (vm, result of js val payload with (abctor))
     Run js def method with vm, abaux, "isView", 441, 1
+    Set spget to result of js func new native with (vm, "get [Symbol.species]", 530, 0)
+    Set ok to result of js obj def prop with (vm, abaux, symspec, spget, 0, 12)
+    Set ok to result of js obj def prop with (vm, result of js ensure aux obj with (vm, result of js val payload with (arrctor)), symspec, spget, 0, 12)
+    Set ok to result of js obj def prop with (vm, praux, symspec, spget, 0, 12)
+    Set ok to result of js obj def prop with (vm, result of js ensure aux obj with (vm, result of js val payload with (mapctor)), symspec, spget, 0, 12)
+    Set ok to result of js obj def prop with (vm, result of js ensure aux obj with (vm, result of js val payload with (setctor)), symspec, spget, 0, 12)
+    Set ok to result of js obj def prop with (vm, result of js ensure aux obj with (vm, result of js val payload with (rxctor)), symspec, spget, 0, 12)
     Set ok to result of js obj put lit with (vm, pab, "constructor", abctor)
     Set ok to result of js obj put lit with (vm, gobj, "ArrayBuffer", abctor)
     Run js def method with vm, pta, "subarray", 452, 2
