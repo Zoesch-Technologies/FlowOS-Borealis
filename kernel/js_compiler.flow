@@ -649,17 +649,119 @@ Define js cp cmp expr with cp as whole number and nd as whole number
                     Set t to result of js cp emit with (cp, 52, mflg, kci)
                 End if
             Otherwise if result of band with (mflg, 32) is 32
-                # Static field
-                If mvn is not 0
-                    Run js cp cmp expr with cp, mvn
+                # Static field (computed or literal/private)
+                If result of band with (mflg, 1) is 1
+                    Run js cp cmp expr with cp, mkn
+                    If mvn is not 0
+                        Run js cp cmp expr with cp, mvn
+                    Otherwise
+                        Set t to result of js cp emit with (cp, 2, 0, 0)
+                    End if
+                    Set t to result of js cp emit with (cp, 53, mflg, 0)
                 Otherwise
-                    Set t to result of js cp emit with (cp, 2, 0, 0)
+                    If mvn is not 0
+                        Run js cp cmp expr with cp, mvn
+                    Otherwise
+                        Set t to result of js cp emit with (cp, 2, 0, 0)
+                    End if
+                    Set kci to result of js cp const with (cp, mkn)
+                    Set t to result of js cp emit with (cp, 52, mflg, kci)
                 End if
-                Set kci to result of js cp const with (cp, mkn)
-                Set t to result of js cp emit with (cp, 23, result of band with (mflg, 64), kci)
             End if
             Set cur to result of mem read u64 with (cur plus 8)
         End while
+        # Check if class has any instance fields (not method/static/static-block)
+        Set hasif to 0
+        Set cur to result of mem read u64 with (nd plus 24)
+        While cur is not 0
+            Set mn to result of mem read u64 with (cur)
+            Set mflg to result of mem read u64 with (mn plus 24)
+            If result of band with (mflg, 168) is 0
+                Set hasif to 1
+                Break
+            End if
+            Set cur to result of mem read u64 with (cur plus 8)
+        End while
+        If hasif is 1
+            # Evaluate computed instance field keys at class-definition time into __borealis_fkeys array on class
+            Set fkc to 0
+            Set cur to result of mem read u64 with (nd plus 24)
+            While cur is not 0
+                Set mn to result of mem read u64 with (cur)
+                Set mflg to result of mem read u64 with (mn plus 24)
+                If result of band with (mflg, 168) is 0 and result of band with (mflg, 1) is 1
+                    Set fkc to fkc plus 1
+                End if
+                Set cur to result of mem read u64 with (cur plus 8)
+            End while
+            If fkc is greater than 0
+                Set t to result of js cp emit with (cp, 26, 0, fkc)
+                Set cur to result of mem read u64 with (nd plus 24)
+                While cur is not 0
+                    Set mn to result of mem read u64 with (cur)
+                    Set mkn to result of mem read u64 with (mn plus 8)
+                    Set mflg to result of mem read u64 with (mn plus 24)
+                    If result of band with (mflg, 168) is 0 and result of band with (mflg, 1) is 1
+                        Run js cp cmp expr with cp, mkn
+                        Set t to result of js cp emit with (cp, 27, 0, 0)
+                    End if
+                    Set cur to result of mem read u64 with (cur plus 8)
+                End while
+                Set fkci to result of js cp const with (cp, result of js str new lit with (vm, "__borealis_fkeys"))
+                Set t to result of js cp emit with (cp, 52, 32, fkci)
+            End if
+            # Compile synthetic __borealis_finit() function that sets each instance field on 'this'
+            Set icp to result of js data alloc with (vm, 96)
+            Run mem write u64 with icp, vm
+            Run mem write u64 with (icp plus 80), 1
+            Set cidx to 0
+            Set cur to result of mem read u64 with (nd plus 24)
+            While cur is not 0
+                Set mn to result of mem read u64 with (cur)
+                Set mkn to result of mem read u64 with (mn plus 8)
+                Set mvn to result of mem read u64 with (mn plus 16)
+                Set mflg to result of mem read u64 with (mn plus 24)
+                If result of band with (mflg, 168) is 0
+                    Set t to result of js cp emit with (icp, 9, 0, 0)
+                    If result of band with (mflg, 1) is 1
+                        Set t to result of js cp emit with (icp, 9, 0, 0)
+                        Set ctci to result of js cp const with (icp, result of js str new lit with (vm, "constructor"))
+                        Set t to result of js cp emit with (icp, 16, 0, ctci)
+                        Set fkci2 to result of js cp const with (icp, result of js str new lit with (vm, "__borealis_fkeys"))
+                        Set t to result of js cp emit with (icp, 16, 0, fkci2)
+                        Set ixci to result of js cp const with (icp, result of js val i32 with (cidx))
+                        Set t to result of js cp emit with (icp, 1, 0, ixci)
+                        Set t to result of js cp emit with (icp, 18, 0, 0)
+                        If mvn is not 0
+                            Run js cp cmp expr with icp, mvn
+                        Otherwise
+                            Set t to result of js cp emit with (icp, 2, 0, 0)
+                        End if
+                        Set t to result of js cp emit with (icp, 19, 0, 0)
+                        Set t to result of js cp emit with (icp, 6, 0, 0)
+                        Set cidx to cidx plus 1
+                    Otherwise
+                        If mvn is not 0
+                            Run js cp cmp expr with icp, mvn
+                        Otherwise
+                            Set t to result of js cp emit with (icp, 2, 0, 0)
+                        End if
+                        Set kci to result of js cp const with (icp, mkn)
+                        Set t to result of js cp emit with (icp, 17, 0, kci)
+                        Set t to result of js cp emit with (icp, 6, 0, 0)
+                    End if
+                End if
+                Set cur to result of mem read u64 with (cur plus 8)
+            End while
+            Set t to result of js cp emit with (icp, 2, 0, 0)
+            Set t to result of js cp emit with (icp, 32, 0, 0)
+            Set ich to result of js cp finalize chunk with (icp, 0, 0, 0)
+            Run js data free with vm, icp
+            Set icci to result of js cp const with (cp, result of js val obj with (ich))
+            Set t to result of js cp emit with (cp, 29, 0, icci)
+            Set fici to result of js cp const with (cp, result of js str new lit with (vm, "__borealis_finit"))
+            Set t to result of js cp emit with (cp, 52, 32, fici)
+        End if
         Return
     End if
     If knd is 16

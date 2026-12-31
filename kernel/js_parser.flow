@@ -376,6 +376,13 @@ Define js ps parse class with ps as whole number and isdecl as whole number retu
     Set nm to 0
     If result of js ps tok with (ps) is 1
         Set nm to result of js ps tval with (ps)
+        Set cvm to result of mem read u64 with (ps)
+        Set cnh to result of js val payload with (nm)
+        Set cnd to result of js obj data with (cvm, cnh)
+        Set cnl to result of js obj len with (cvm, cnh)
+        If result of js lx eq lit with (cnd, cnl, "static") is 1 or result of js lx eq lit with (cnd, cnl, "yield") is 1 or result of js lx eq lit with (cnd, cnl, "let") is 1 or result of js lx eq lit with (cnd, cnl, "implements") is 1 or result of js lx eq lit with (cnd, cnl, "interface") is 1 or result of js lx eq lit with (cnd, cnl, "package") is 1 or result of js lx eq lit with (cnd, cnl, "private") is 1 or result of js lx eq lit with (cnd, cnl, "protected") is 1 or result of js lx eq lit with (cnd, cnl, "public") is 1 or result of js lx eq lit with (cnd, cnl, "eval") is 1 or result of js lx eq lit with (cnd, cnl, "arguments") is 1
+            Run js ps fail with ps, "SyntaxError: Unexpected strict mode reserved word as class name"
+        End if
         Set t to result of js ps adv with (ps)
     End if
     Set sup to 0
@@ -444,6 +451,10 @@ Define js ps parse class with ps as whole number and isdecl as whole number retu
         Otherwise if tk is 10
             Set mflg to result of bor with (mflg, 64)
             Set kn to result of js ps tval with (ps)
+            Set pkh to result of js val payload with (kn)
+            If result of js lx eq lit with (result of js obj data with (vm, pkh), result of js obj len with (vm, pkh), "#constructor") is 1
+                Run js ps fail with ps, "SyntaxError: Classes may not have a private element named '#constructor'"
+            End if
             Set t to result of js ps adv with (ps)
         Otherwise if tk is 3 or tk is 2 or result of js ps chk id name with (tk) is 1
             Set kn to result of js ps tval with (ps)
@@ -807,6 +818,16 @@ Define js ps parse unary with ps as whole number returning whole number
     If tk is 117 or tk is 116 or tk is 84 or tk is 85 or tk is 43 or tk is 44 or tk is 42 or tk is 90 or tk is 91
         Set t to result of js ps adv with (ps)
         Set sub to result of js ps parse unary with (ps)
+        If tk is 42 and sub is not 0 and result of mem read u64 with (sub) is 12 and result of mem read u64 with (sub plus 24) is 0
+            Set dkv to result of mem read u64 with (sub plus 16)
+            If result of js val tag with (dkv) is 65534
+                Set dkh to result of js val payload with (dkv)
+                Set dvm to result of mem read u64 with (ps)
+                If result of js obj len with (dvm, dkh) is greater than 0 and result of mem read u8 with (result of js obj data with (dvm, dkh)) is 35
+                    Run js ps fail with ps, "SyntaxError: Private fields cannot be deleted"
+                End if
+            End if
+        End if
         Return result of js ps node with (ps, 8, tk, sub, 0, 0)
     End if
     If tk is 55
@@ -1046,6 +1067,37 @@ Define js ps parse vardecl with ps as whole number and vkind as whole number and
     Return result of js ps node with (ps, 31, result of js ps rev lst with (lst), vkind, 0, 0)
 End definition
 
+Define js ps parse sub stmt with ps as whole number returning whole number
+    Set stk to result of js ps tok with (ps)
+    If stk is 21 or stk is 22 or stk is 48
+        Run js ps fail with ps, "SyntaxError: Lexical or class declaration cannot appear in a single-statement context"
+        Return 0
+    End if
+    If stk is 54
+        Set vm to result of mem read u64 with (ps)
+        Set sav to (result of mem read u64 with (vm plus 320)) plus 640
+        Run js ps snap lx with ps, sav
+        Set nt to result of js ps adv with (ps)
+        Run js ps load lx with ps, sav
+        If nt is 23
+            Run js ps fail with ps, "SyntaxError: Async function declaration cannot appear in a single-statement context"
+            Return 0
+        End if
+    End if
+    If stk is 23
+        Set vm to result of mem read u64 with (ps)
+        Set sav to (result of mem read u64 with (vm plus 320)) plus 640
+        Run js ps snap lx with ps, sav
+        Set nt to result of js ps adv with (ps)
+        Run js ps load lx with ps, sav
+        If nt is 86
+            Run js ps fail with ps, "SyntaxError: Generator declaration cannot appear in a single-statement context"
+            Return 0
+        End if
+    End if
+    Return result of js ps parse stmt with (ps)
+End definition
+
 Define js ps parse stmt with ps as whole number returning whole number
     Set d to result of mem read u64 with (ps plus 40)
     If d is at least 120
@@ -1086,11 +1138,11 @@ Define js ps parse stmt with ps as whole number returning whole number
         Set ok to result of js ps expect with (ps, 70)
         Set tst to result of js ps parse expr with (ps)
         Set ok to result of js ps expect with (ps, 71)
-        Set cons to result of js ps parse stmt with (ps)
+        Set cons to result of js ps parse sub stmt with (ps)
         Set alt to 0
         If result of js ps tok with (ps) is 26
             Set t to result of js ps adv with (ps)
-            Set alt to result of js ps parse stmt with (ps)
+            Set alt to result of js ps parse sub stmt with (ps)
         End if
         Set res to result of js ps node with (ps, 33, tst, cons, alt, 0)
     Otherwise if tk is 27
@@ -1098,11 +1150,11 @@ Define js ps parse stmt with ps as whole number returning whole number
         Set ok to result of js ps expect with (ps, 70)
         Set tst to result of js ps parse expr with (ps)
         Set ok to result of js ps expect with (ps, 71)
-        Set bdy to result of js ps parse stmt with (ps)
+        Set bdy to result of js ps parse sub stmt with (ps)
         Set res to result of js ps node with (ps, 34, tst, bdy, 0, 0)
     Otherwise if tk is 28
         Set t to result of js ps adv with (ps)
-        Set bdy to result of js ps parse stmt with (ps)
+        Set bdy to result of js ps parse sub stmt with (ps)
         Set ok to result of js ps expect with (ps, 27)
         Set ok to result of js ps expect with (ps, 70)
         Set tst to result of js ps parse expr with (ps)
@@ -1133,7 +1185,7 @@ Define js ps parse stmt with ps as whole number returning whole number
                 Set t to result of js ps adv with (ps)
                 Set rhs to result of js ps parse expr with (ps)
                 Set ok to result of js ps expect with (ps, 71)
-                Set bdy to result of js ps parse stmt with (ps)
+                Set bdy to result of js ps parse sub stmt with (ps)
                 Set res to result of js ps node with (ps, 36, initn, rhs, bdy, ioflg)
             End if
         Otherwise if ptk is not 76
@@ -1149,7 +1201,7 @@ Define js ps parse stmt with ps as whole number returning whole number
                 Set t to result of js ps adv with (ps)
                 Set rhs to result of js ps parse expr with (ps)
                 Set ok to result of js ps expect with (ps, 71)
-                Set bdy to result of js ps parse stmt with (ps)
+                Set bdy to result of js ps parse sub stmt with (ps)
                 Set res to result of js ps node with (ps, 36, initn, rhs, bdy, ioflg)
             Otherwise
                 Set ntk to result of js ps tok with (ps)
@@ -1179,7 +1231,7 @@ Define js ps parse stmt with ps as whole number returning whole number
                 Set upd to result of js ps parse expr with (ps)
             End if
             Set ok to result of js ps expect with (ps, 71)
-            Set bdy to result of js ps parse stmt with (ps)
+            Set bdy to result of js ps parse sub stmt with (ps)
             Set res to result of js ps node with (ps, 35, initn, tst, upd, bdy)
         End if
     Otherwise if tk is 24
@@ -1273,7 +1325,7 @@ Define js ps parse stmt with ps as whole number returning whole number
         Set ok to result of js ps expect with (ps, 70)
         Set wobj to result of js ps parse expr with (ps)
         Set ok to result of js ps expect with (ps, 71)
-        Set wbdy to result of js ps parse stmt with (ps)
+        Set wbdy to result of js ps parse sub stmt with (ps)
         Set res to result of js ps node with (ps, 46, wobj, wbdy, 0, 0)
     Otherwise
         If tk is 54

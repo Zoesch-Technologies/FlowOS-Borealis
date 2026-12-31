@@ -292,7 +292,12 @@ Define js bi obj with vm as whole number and nid as whole number and thv as whol
         # Private class members (#name) are never own string properties
         If result of js val tag with (sk) is 65534
             Set skh to result of js val payload with (sk)
-            If result of js obj len with (vm, skh) is greater than 0 and result of mem read u8 with (result of js obj data with (vm, skh)) is 35
+            Set skd0 to result of js obj data with (vm, skh)
+            Set skl0 to result of js obj len with (vm, skh)
+            If skl0 is greater than 0 and result of mem read u8 with (skd0) is 35
+                Return result of js val bool with (0)
+            End if
+            If result of js lx eq lit with (skd0, skl0, "__borealis_finit") is 1 or result of js lx eq lit with (skd0, skl0, "__borealis_fkeys") is 1
                 Return result of js val bool with (0)
             End if
         End if

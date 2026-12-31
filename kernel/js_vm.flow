@@ -844,6 +844,17 @@ Define js vm put prop with vm as whole number and objval as whole number and kva
         Set cur to result of js obj aux with (vm, cur)
         Set hops to hops plus 1
     End while
+    If knd is 4 and result of js val tag with (skey) is 65534
+        Set skh to result of js val payload with (skey)
+        Set skd to result of js obj data with (vm, skh)
+        Set skl to result of js obj len with (vm, skh)
+        If result of js lx eq lit with (skd, skl, "name") is 1 or result of js lx eq lit with (skd, skl, "length") is 1
+            Set auxc to result of js obj aux with (vm, hdl)
+            If auxc is 0 or result of js prop find own with (vm, auxc, skey) is below 0
+                Return
+            End if
+        End if
+    End if
     Set target to result of js ensure aux obj with (vm, hdl)
     Set ok to result of js obj put simple with (vm, target, skey, val)
 End definition
@@ -2403,6 +2414,16 @@ Define js vm construct with vm as whole number and ctorval as whole number and a
     End if
     Set inst to result of js obj new with (vm, ph)
     Set instv to result of js val obj with (inst)
+    Set caux to result of js obj aux with (vm, ch)
+    If caux is not 0
+        Set finit to result of js obj get own with (vm, caux, result of js str new lit with (vm, "__borealis_finit"))
+        If result of js val tag with (finit) is 65533 and result of js obj kind with (vm, result of js val payload with (finit)) is 4
+            Set frv to result of js vm call with (vm, finit, instv, 0, 0)
+            If result of mem read u64 with (vm plus 56) is not 0
+                Return result of js val undef
+            End if
+        End if
+    End if
     Set rv to result of js vm call with (vm, ctorval, instv, argv, argc)
     If result of js val tag with (rv) is 65533
         Return rv
