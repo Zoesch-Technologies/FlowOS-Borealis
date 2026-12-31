@@ -136,6 +136,8 @@ def suites():
     return [
         shell_suite("docio", "verify_borealis_docio.sh", 140, "BOREALIS_DOCIO_DONE"),
         shell_suite("keycodes", "verify_borealis_keycodes.sh", 60, "BOREALIS_KEYCODES_DONE"),
+        shell_suite("ota", "verify_borealis_ota.sh", 39, "BOREALIS_OTA_DONE"),
+        ("ota_e2e", [sys.executable, "tests/verify_borealis_ota_e2e.py"], 5, "BOREALIS_OTA_E2E_DONE"),
         shell_suite("window_manager", "verify_borealis_wm.sh", 62, "BOREALIS_WM_DONE"),
         shell_suite("assets", "verify_borealis_assets.sh", 25, "BOREALIS_ASSETS_DONE"),
         shell_suite("spans", "verify_window_spans.sh", 46, "WINDOW_SPANS_DONE"),

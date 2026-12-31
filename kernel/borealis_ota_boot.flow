@@ -52,7 +52,9 @@ Define ota fat mount with pidx as whole number returning whole number
     Run mem write u64 with (fb plus 40), fatsz
     Run mem write u64 with (fb plus 48), rootclus
     Run mem write u64 with (fb plus 56), datalba
+    Set fsinfosec to result of bblk le16 with (sec plus 48)
     Run mem write u64 with (fb plus 64), maxclus
+    Run mem write u64 with (fb plus 72), fsinfosec
     Return 1
 End definition
 
@@ -136,6 +138,32 @@ Define ota fat free bytes returning whole number
     End while
     Return freec multiplied by spc multiplied by 512
 End definition
+
+Define ota fat sync fsinfo
+    Set fb to result of ota fat base
+    If result of mem read u64 with (fb) is 0
+        Return
+    End if
+    Set pidx to result of mem read u64 with (fb plus 8)
+    Set fsec to result of mem read u64 with (fb plus 72)
+    If fsec is below 1 or fsec is at least result of mem read u64 with (fb plus 24)
+        Return
+    End if
+    Set spc to result of mem read u64 with (fb plus 16)
+    Set freeb to result of ota fat free bytes
+    Set freec to result of idiv with (freeb, (spc multiplied by 512))
+    Set sec to fb plus 512
+    If result of bblk part read with (pidx, fsec, sec) is 0
+        Return
+    End if
+    # Verify FSInfo signatures 0x41615252 (1096897106) and 0x61417272 (1631679090)
+    If result of bblk le32 with (sec) is 1096897106 and result of bblk le32 with (sec plus 484) is 1631679090
+        Run bblk wr le32 with (sec plus 488), freec
+        Run bblk wr le32 with (sec plus 492), 4294967295
+        Set igf to result of bblk boot part write with (pidx, fsec, sec)
+    End if
+End definition
+
 
 Define ota fat alloc clus with hint as whole number returning whole number
     Set fb to result of ota fat base
@@ -376,6 +404,7 @@ Define ota fat delete file with fname as text returning whole number
     If firstc is at least 2
         Set ig to result of ota fat free chain with (firstc)
     End if
+    Run ota fat sync fsinfo
     Return result of bblk boot part flush with (pidx)
 End definition
 
@@ -477,8 +506,9 @@ Define ota fat write file with fname as text and src as whole number and fsize a
     # Free replaced cluster chain only after new dir entry is durably flushed
     If oldc is at least 2 and oldc is not firstc
         Set ig to result of ota fat free chain with (oldc)
-        Set ig to result of bblk boot part flush with (pidx)
     End if
+    Run ota fat sync fsinfo
+    Set ig to result of bblk boot part flush with (pidx)
     Return 1
 End definition
 
@@ -534,8 +564,9 @@ Define ota fat replace file with srcname as text and dstname as text returning w
         Set ig to result of bblk boot part flush with (pidx)
         If oldc is at least 2 and oldc is not srcc
             Set ig to result of ota fat free chain with (oldc)
-            Set ig to result of bblk boot part flush with (pidx)
         End if
+        Run ota fat sync fsinfo
+        Set ig to result of bblk boot part flush with (pidx)
         Return 1
     End if
 
