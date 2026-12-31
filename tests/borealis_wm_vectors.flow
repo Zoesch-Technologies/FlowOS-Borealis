@@ -337,6 +337,36 @@ Define kernel main
     Run wm eq with (result of bwm update notice tick with (4, (nv plus 2), cv, 9000004)), 1, "OTA manual download clears notice"
     Run wm eq with (result of mem read u64 with (st plus 472)), 0, "OTA download does not keep notice visible"
 
+
+    # Render an actual notice through the compositor using the same dirty
+    # rectangle as the desktop loop, with overlays open.
+    Run mem write u64 with (st plus 352), 1
+    Run mem write u64 with (st plus 360), 1
+    Run bwm theme apply with 0
+    Run bwm damage topbar
+    Set nrf to result of bwm render frame with (ctx, 0)
+    Set npix to fb plus 20 multiplied by 5120 plus 960 multiplied by 4
+    Set nbase to result of mem read u32 with (npix)
+    Set nwidth to result of bui measure str with (0, "Update available")
+    If nwidth is at most 214
+        Run wm chk with 1, "OTA caption fits pill"
+    Otherwise
+        Run wm chk with 0, "OTA caption fits pill"
+    End if
+    Run wm eq with (result of bwm update notice tick with (3, (nv plus 3), cv, 10000000)), 1, "OTA render fixture announces"
+    Run bwm damage topbar
+    Set nrf2 to result of bwm render frame with (ctx, 0)
+    Set nshown to result of mem read u32 with (npix)
+    If nshown is not nbase
+        Run wm chk with 1, "OTA pill changes framebuffer with overlays open"
+    Otherwise
+        Run wm chk with 0, "OTA pill changes framebuffer with overlays open"
+    End if
+    Run wm eq with (result of bwm update notice tick with (3, (nv plus 3), cv, 18000000)), 1, "OTA render fixture expires"
+    Run bwm damage topbar
+    Set nrf3 to result of bwm render frame with (ctx, 0)
+    Run wm eq with (result of mem read u32 with (npix)), nbase, "OTA expiry restores topbar pixels"
+
     Run uart putln with "BOREALIS_WM_DONE"
     While 1 is 1
         Run arm wfi
