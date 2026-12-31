@@ -40,7 +40,7 @@ def replace_fn(s, name, new):
     old = get_fn(s, name)
     return s.replace(old, new, 1)
 
-def build(work: Path, test: str, uart_queue=False, usb_model=False) -> Path:
+def build(work: Path, test: str, uart_queue=False, usb_model=False, ota_fixture_pubkey=None, ota_mbox_model=False) -> Path:
     work = work.resolve()
     work.mkdir(parents=True, exist_ok=True)
     flow = Path(os.environ.get("FLOW_DIR", "/workspace/astral-review/flow-90cf4f2"))
@@ -93,6 +93,52 @@ Define {name} with {params} returning whole number
     Return result of {renamed} with ({args})
 End definition
 """
+    if ota_fixture_pubkey is not None:
+        if len(ota_fixture_pubkey) != 65 or ota_fixture_pubkey[0] != 4:
+            raise ValueError("OTA fixture needs an uncompressed P-256 public key")
+        lines = ["Define ota pubkey fill with dst as whole number"]
+        lines += [f"    Run mem write u8 with (dst plus {i}), {v}" for i, v in enumerate(ota_fixture_pubkey)]
+        lines.append("End definition")
+        s = replace_fn(s, "ota pubkey fill", "\n".join(lines))
+    if ota_mbox_model:
+        # Test-only protocol model: enforce SET -> GET -> NOTIFY, inject refusal.
+        ctl = CTL + 320
+        fail = CTL + 48
+        s = replace_fn(s, "mbox call", f"""Define mbox call with buf addr as whole number and chan as whole number returning whole number
+    Set n to result of mem read u64 with ({ctl})
+    Set tag to result of mem read u32 with (buf addr plus 8)
+    Set mode to result of mem read u64 with ({fail})
+    If chan is not 8
+        Return 0
+    End if
+    If n is 0 and tag is 229476 and result of mem read u32 with (buf addr plus 20) is 1
+        Run mem write u64 with {ctl}, 1
+        If mode is 1
+            Return 0
+        End if
+        Run mem write u32 with (buf addr plus 16), 2147483652
+        Return 1
+    End if
+    If n is 1 and tag is 196708
+        Run mem write u64 with {ctl}, 2
+        If mode is 2
+            Return 0
+        End if
+        Run mem write u32 with (buf addr plus 16), 2147483652
+        If mode is not 3
+            Run mem write u32 with (buf addr plus 20), 1
+        End if
+        Return 1
+    End if
+    If n is 2 and tag is 196680
+        Run mem write u64 with {ctl}, 3
+        If mode is 4
+            Return 0
+        End if
+        Return 1
+    End if
+    Return 0
+End definition""")
     s += "\n" + test + "\n"
     inp = work / "test.in"
     inp.write_text(f"arm64-pi4\n1\n{len(s.splitlines())}\n{s}")
@@ -128,8 +174,12 @@ def run(kernel: Path, work: Path, mode=0, disk: bytes | None = None, fault=0,
             if data:
                 (tmp / name).write_bytes(data)
                 cmd += ["-device", f"loader,file={tmp/name},addr=0x{addr:x},force-raw=on"]
-        qs = tmp / "q"
-        cmd += ["-qmp", f"unix:{qs},server,nowait"]
+        # Local TCP QMP works in sandboxes where Unix-domain socket creation
+        # is prohibited. Bind only loopback, never expose control externally.
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as reservation:
+            reservation.bind(("127.0.0.1", 0))
+            qport = reservation.getsockname()[1]
+        cmd += ["-qmp", f"tcp:127.0.0.1:{qport},server=on,wait=off"]
         p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         log = b""
         try:
@@ -145,9 +195,8 @@ def run(kernel: Path, work: Path, mode=0, disk: bytes | None = None, fault=0,
             if b"DOC_TEST_DONE" not in log:
                 raise RuntimeError(f"Test mode {mode}, fault {fault} timed out:\n{log.decode(errors='replace')}")
             out = b""
-            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+            with socket.create_connection(("127.0.0.1", qport), timeout=20) as sock:
                 sock.settimeout(20)
-                sock.connect(str(qs))
                 f = sock.makefile("rwb", buffering=0)
                 f.readline()
                 def q(name, args=None):

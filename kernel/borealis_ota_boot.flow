@@ -712,6 +712,76 @@ End definition
 
 # Full crash-safe A/B install of verified kernel already downloaded at ota_kbuf_base.
 # Returns 1 on success (tryboot armed, ready to restart), 0 on error (error_code set at st+8).
+# Read the configured boot slot without guessing from a missing/corrupt state file.
+Define ota configured slot returning whole number
+    Set st to result of ota base
+    Set buf to st plus 2624
+    Set n to result of ota fat read file with ("CONFIG.TXT", buf, 1024)
+    If n is below 1
+        Return -1
+    End if
+    Set found to -1
+    Set linestart to 0
+    While linestart is below n
+        Set lineend to linestart
+        While lineend is below n
+            If result of mem read u8 with (buf plus lineend) is 10
+                Break
+            End if
+            Increase lineend by 1
+        End while
+        Set ln to lineend minus linestart
+        If ln is greater than 0
+            If result of mem read u8 with (buf plus lineend minus 1) is 13
+                Decrease ln by 1
+            End if
+        End if
+        Set pref to "kernel="
+        Set prefixmatch to 1
+        If ln is below 7
+            Set prefixmatch to 0
+        Otherwise
+            Set i to 0
+            While i is below 7
+                If result of mem read u8 with (buf plus linestart plus i) is not byte (i plus 1) of pref
+                    Set prefixmatch to 0
+                End if
+                Increase i by 1
+            End while
+        End if
+        If prefixmatch is 1
+            If found is not -1
+                Return -1
+            End if
+            Set idx to 0
+            While idx is below 2
+                Set cfgline to result of ota slot kline with (idx)
+                Set sameval to 1
+                If ln is not length of cfgline
+                    Set sameval to 0
+                Otherwise
+                    Set i to 0
+                    While i is below ln
+                        If result of mem read u8 with (buf plus linestart plus i) is not byte (i plus 1) of cfgline
+                            Set sameval to 0
+                        End if
+                        Increase i by 1
+                    End while
+                End if
+                If sameval is 1
+                    Set found to idx
+                End if
+                Increase idx by 1
+            End while
+            If found is -1
+                Return -1
+            End if
+        End if
+        Set linestart to lineend plus 1
+    End while
+    Return found
+End definition
+
 Define ota install downloaded returning whole number
     Set st to result of ota base
     Set ksize to result of mem read u64 with (st plus 104)
@@ -734,9 +804,18 @@ Define ota install downloaded returning whole number
         Return 0
     End if
 
-    # 3. Check free space on P1 Boot (require kernel_size + 2 MiB headroom)
+    # Never overwrite a configured active slot or stack another pending trial.
+    Set actslot to result of mem read u64 with (st plus 56)
+    Set cfgslot to result of ota configured slot
+    If (actslot is not 0 and actslot is not 1) or cfgslot is not actslot or (result of mem read u64 with (st plus 72)) is 1
+        Run mem write u64 with (st plus 0), 8
+        Run mem write u64 with (st plus 8), 12
+        Return 0
+    End if
+
+    # Stage and inactive slot have separate cluster chains; allow both plus headroom.
     Set freeb to result of ota fat free bytes
-    If freeb is below (ksize plus 2097152)
+    If freeb is below (ksize multiplied by 2 plus 2097152)
         Run mem write u64 with (st plus 0), 8
         Run mem write u64 with (st plus 8), 8
         Return 0
@@ -764,14 +843,25 @@ Define ota install downloaded returning whole number
         Return 0
     End if
 
-    # 6. Atomically move OTA.TMP into the INACTIVE slot (A -> B or B -> A)
-    Set actslot to result of mem read u64 with (st plus 56)
+    # 6. Publish a separately allocated, verified inactive slot. A power cut
+    # must not leave two directory entries referencing one shared FAT chain.
     Set tgtslot to 1
     If actslot is 1
         Set tgtslot to 0
     End if
     Set tgtname to result of ota slot kname with (tgtslot)
-    If result of ota fat replace file with ("OTA.TMP", tgtname) is 0
+    If result of ota fat write file with (tgtname, kbuf, ksize) is 0
+        Run mem write u64 with (st plus 0), 8
+        Run mem write u64 with (st plus 8), 9
+        Return 0
+    End if
+    Set rgot to result of ota fat read file with (tgtname, kbuf, ksize)
+    If rgot is not ksize or result of ota verify kernel sha256 with (kbuf, ksize) is 0
+        Run mem write u64 with (st plus 0), 8
+        Run mem write u64 with (st plus 8), 10
+        Return 0
+    End if
+    If result of ota fat delete file with ("OTA.TMP") is 0
         Run mem write u64 with (st plus 0), 8
         Run mem write u64 with (st plus 8), 9
         Return 0
@@ -820,7 +910,10 @@ Define ota boot health check ex with curver as whole number returning whole numb
                 Run mem write u64 with (st plus 72), 0
                 Run mem write u64 with (st plus 192), curver
                 Run mem write u64 with (st plus 200), 0
-                Set ig to result of ota stat store
+                If result of ota stat store is 0
+                    Run mem write u64 with (st plus 80), 0
+                    Return 0
+                End if
                 Return 2
             End if
             Return 0
@@ -829,7 +922,10 @@ Define ota boot health check ex with curver as whole number returning whole numb
             Run mem write u64 with (st plus 64), 255
             Run mem write u64 with (st plus 72), 2
             Run mem write u64 with (st plus 200), 0
-            Set ig to result of ota stat store
+            If result of ota stat store is 0
+                Run mem write u64 with (st plus 80), 0
+                Return 0
+            End if
             Run mem write u64 with (st plus 0), 9
             Return 3
         End if
@@ -841,43 +937,55 @@ Define ota boot health check returning whole number
     Return result of ota boot health check ex with ((result of ota current ver))
 End definition
 
-# Arm Pi 4 VideoCore firmware one-shot tryboot flag via Property Mailbox tag 0x00030064
-# (RPI_FIRMWARE_SET_REBOOT_FLAGS = 196708) + 0x00030062 (NOTIFY_REBOOT = 196706),
-# then trigger BCM2711 PM watchdog full reset (PM_WDOG 0xFE100024, PM_RSTC 0xFE10001C).
+# Raspberry Pi firmware property IDs per upstream raspberrypi-firmware.h:
+# SET_REBOOT_FLAGS 0x00038064, GET_REBOOT_FLAGS 0x00030064, NOTIFY_REBOOT 0x00030048.
 Define ota arm tryboot mbox returning whole number
     Set fb to result of ota fat base
     Set b to fb plus 2560
-    # Tag 0x00030064 (196708): SET_REBOOT_FLAGS = 0x1 (tryboot)
-    Run mem write u32 with (b plus 0), 32
-    Run mem write u32 with (b plus 4), 0
+    Set st to result of ota base
+    Run mem write u64 with (st plus 208), 0
+    Run ota mem clr with b, 256
+    Run mem write u32 with b, 32
+    Run mem write u32 with (b plus 8), 229476
+    Run mem write u32 with (b plus 12), 4
+    Run mem write u32 with (b plus 20), 1
+    If result of mbox call with (b, 8) is 0
+        Return 0
+    End if
+    If result of band with ((result of mem read u32 with (b plus 16)), 2147483648) is 0
+        Return 0
+    End if
+    Run ota mem clr with b, 256
+    Run mem write u32 with b, 32
     Run mem write u32 with (b plus 8), 196708
     Run mem write u32 with (b plus 12), 4
-    Run mem write u32 with (b plus 16), 4
-    Run mem write u32 with (b plus 20), 1
-    Run mem write u32 with (b plus 24), 0
-    Run mem write u32 with (b plus 28), 0
-    Set ok to result of mbox call with (b, 8)
-    # Tag 0x00030062 (196706): NOTIFY_REBOOT
-    Run mem write u32 with (b plus 0), 28
-    Run mem write u32 with (b plus 4), 0
-    Run mem write u32 with (b plus 8), 196706
-    Run mem write u32 with (b plus 12), 0
-    Run mem write u32 with (b plus 16), 0
-    Run mem write u32 with (b plus 20), 0
-    Run mem write u32 with (b plus 24), 0
-    Set ig to result of mbox call with (b, 8)
-    Set st to result of ota base
+    If result of mbox call with (b, 8) is 0
+        Return 0
+    End if
+    If result of mem read u32 with (b plus 16) is not 2147483652 or (result of band with ((result of mem read u32 with (b plus 20)), 1)) is 0
+        Return 0
+    End if
+    Run ota mem clr with b, 256
+    Run mem write u32 with b, 32
+    Run mem write u32 with (b plus 8), 196680
+    If result of mbox call with (b, 8) is 0
+        Return 0
+    End if
     Run mem write u64 with (st plus 208), 1
-    Return ok
+    Return 1
 End definition
 
 Define ota reboot tryboot
-    Set ig to result of ota arm tryboot mbox
-    # BCM2711 PM watchdog full reset: PM_PASSWORD = 0x5A000000 (1509949440)
-    # PM_WDOG = 0xFE100024 (4262461476), PM_RSTC = 0xFE10001C (4262461468), full reset = 0x20 (32)
-    Run mem write u32 with 4262461476, 1509949450
-    Run mem write u32 with 4262461468, 1509949472
-    While 1 is 1
-        Set ig2 to result of pi timer us
-    End while
+    Set st to result of ota base
+    If result of ota arm tryboot mbox is 1
+        # BCM2711 PM watchdog full reset only after firmware confirms tryboot.
+        Run mem write u32 with 4262461476, 1509949450
+        Run mem write u32 with 4262461468, 1509949472
+        While 1 is 1
+            Set ig2 to result of pi timer us
+        End while
+    End if
+    # Stay in the running system; allow an explicit retry but do not reboot normally.
+    Run mem write u64 with (st plus 0), 7
+    Run mem write u64 with (st plus 8), 11
 End definition

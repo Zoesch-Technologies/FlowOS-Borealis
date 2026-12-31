@@ -23,7 +23,7 @@ End definition
 
 Define ota err msg with code as whole number returning text
     If code is 1
-        Return "No network connection. Connect Ethernet or Wi-Fi and try again."
+        Return "No network connection. Connect Wi-Fi and try again."
     Otherwise if code is 2
         Return "The update information could not be read. Try again later."
     Otherwise if code is 3
@@ -42,6 +42,10 @@ Define ota err msg with code as whole number returning text
         Return "Could not write the update to the boot partition."
     Otherwise if code is 10
         Return "The saved update failed readback verification and was removed."
+    Otherwise if code is 11
+        Return "Firmware did not confirm trial boot. Restart was cancelled."
+    Otherwise if code is 12
+        Return "Boot slot state is unclear or a trial is pending. Update refused."
     End if
     Return "Could not complete the update. Please try again."
 End definition
@@ -100,7 +104,10 @@ Define bapp settings updates draw with ctx as whole number and px as whole numbe
         Set scol to result of bwm col with (9)
     Otherwise if ost is 7
         Set headline to "Update ready — restart to finish"
-        Set detail to "If the new version does not start, Borealis returns to this one."
+        Set detail to "A failed trial requires a reset to return to the current slot."
+        If errc is 11
+            Set detail to result of ota err msg with (errc)
+        End if
         Set scol to result of bwm col with (14)
     Otherwise if ost is 8
         Set headline to "Update could not be completed"
@@ -181,6 +188,7 @@ Define bapp settings updates click with px as whole number and pw as whole numbe
             Return 1
         Otherwise if ost is 7
             Run ota reboot tryboot
+            Run bwm damage full
             Return 1
         Otherwise if ost is not 1 and ost is not 4 and ost is not 5 and ost is not 6
             Set ig to result of ota check now with (wifi st, wifi work)

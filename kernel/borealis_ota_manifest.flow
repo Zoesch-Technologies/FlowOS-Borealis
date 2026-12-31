@@ -10,7 +10,8 @@ Define ota kbuf base returning whole number
 End definition
 
 Define ota kbuf max returning whole number
-    Return 33554432
+    # Boot image loads at 0x80000; keep end below reserved marker 0xF00000.
+    Return 15204352
 End definition
 
 Define ota current ver returning whole number

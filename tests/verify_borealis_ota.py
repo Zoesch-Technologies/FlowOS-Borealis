@@ -36,8 +36,7 @@ from borealis_doc_harness import ROOT, CTL, DISK, IN1, IN2, build, run
 from publish_borealis_ota import build_signed_manifest
 
 WORK = ROOT / "build/pi4/ota-test"
-KEY_PATH = Path("/workspace/astral-review/borealis-ota-keys/ota_p256_private.pem")
-PUB_PATH = Path("/workspace/astral-review/borealis-ota-keys/ota_p256_public.bin")
+KEY_PATH: Path | None = None
 OTA_BASE = 670040064
 OTA_KBUF = 671088640
 
@@ -56,7 +55,7 @@ def check(cond: bool, label: str, detail: str = "") -> None:
         raise AssertionError(f"{label}: {detail}")
 
 
-def make_test_mbr_with_p1_boot(p1_mib: int = 8) -> tuple[bytes, int, int]:
+def make_test_mbr_with_p1_boot(p1_mib: int = 8, config_kernel: str = "kernel8.img") -> tuple[bytes, int, int]:
     """Create a real 4-partition Borealis MBR disk image with mkfs.vfat -F 32 P1 Boot."""
     tmp = Path(tempfile.mkdtemp(prefix="ota-disk-", dir=WORK))
     try:
@@ -95,7 +94,7 @@ def make_test_mbr_with_p1_boot(p1_mib: int = 8) -> tuple[bytes, int, int]:
         # Seed initial Slot A kernel8.img (65536 B) and config.txt
         orig_k = b"ORIG_KERNEL_A_" + bytes((i * 17 + 3) & 0xFF for i in range(65536 - 14))
         (tmp / "kernel8.img").write_bytes(orig_k)
-        (tmp / "config.txt").write_text("arm_64bit=1\nkernel=kernel8.img\n")
+        (tmp / "config.txt").write_text(f"arm_64bit=1\nkernel_address=0x80000\nkernel={config_kernel}\n")
         subprocess.run(["mcopy", "-i", str(p1_img), str(tmp / "kernel8.img"), "::/KERNEL8.IMG"], check=True)
         subprocess.run(["mcopy", "-i", str(p1_img), str(tmp / "config.txt"), "::/CONFIG.TXT"], check=True)
 
@@ -209,6 +208,11 @@ Define kernel main
         Run ota t report with v1, v2
     End if
 
+    If mode is 7
+        Set rv to result of ota arm tryboot mbox
+        Run ota t report with rv, (result of mem read u64 with ({CTL + 320}))
+    End if
+
     While 1 is 1
         Set igw to result of pi timer us
     End while
@@ -225,11 +229,13 @@ def parse_result(log: bytes) -> tuple[int, int]:
     raise RuntimeError(f"Missing OTA_RESULT in log:\n{text[-1500:]}")
 
 
-def main() -> int:
+def main_with_fixture(key_path: Path, pubkey: bytes) -> int:
+    global KEY_PATH
+    KEY_PATH = key_path
     WORK.mkdir(parents=True, exist_ok=True)
-    check(KEY_PATH.is_file() and PUB_PATH.is_file(), "OTA signing keypair exists outside repo")
+    check(KEY_PATH.is_file() and len(pubkey) == 65, "Ephemeral OTA test keypair; production trust key unchanged")
 
-    kernel_test_img = build(WORK, test_program(), usb_model=True)
+    kernel_test_img = build(WORK, test_program(), usb_model=True, ota_fixture_pubkey=pubkey, ota_mbox_model=True)
     check(kernel_test_img.is_file(), "Compiled AArch64 OTA test kernel")
 
     # Prepare synthetic 65536-byte test kernels
@@ -299,6 +305,10 @@ def main() -> int:
     ok, _ = parse_result(run(kernel_test_img, WORK, mode=3, first=http404).log)
     check(ok == 0, "Plain HTTP/1.0 404 rejected", f"got {ok}")
 
+    for scenario, expected in [(0, (1, 3)), (1, (0, 1)), (2, (0, 2)), (3, (0, 2)), (4, (0, 3))]:
+        code, calls = parse_result(run(kernel_test_img, WORK, mode=7, option=scenario).log)
+        check((code, calls) == expected, f"Tryboot firmware protocol model scenario {scenario}", f"got {code}, {calls}")
+
     # 13-15. Full A/B install (Slot A -> Slot B) on real FAT32 P1 Boot
     disk0, p1_start, p1_secs = make_test_mbr_with_p1_boot(p1_mib=36)
     orig_p1 = WORK / "p1_orig.fat32"
@@ -320,6 +330,16 @@ def main() -> int:
     tb1 = (mread_p1(p1_1, "TRYBOOT.TXT") or b"").decode()
     check("kernel=kernel8.img" in cfg1, "CONFIG.TXT still points to safe Slot A before trial boot")
     check("kernel=kern8b.img" in tb1, "TRYBOOT.TXT points to new Slot B for one-shot tryboot")
+
+    # A second update cannot overwrite either slot while the trial is pending.
+    r_pending = run(kernel_test_img, WORK, mode=4, disk=disk1, first=m_v2_bytes, second=k_v2)
+    ok, errc = parse_result(r_pending.log)
+    check(ok == 0 and errc == 12 and r_pending.disk == disk1, "Pending trial refuses another install without disk writes")
+    # Missing state + CONFIG pointing at B is ambiguous; refuse rather than overwrite B.
+    d_mismatch, _, _ = make_test_mbr_with_p1_boot(p1_mib=36, config_kernel="kern8b.img")
+    r_mismatch = run(kernel_test_img, WORK, mode=4, disk=d_mismatch, first=m_v2_bytes, second=k_v2)
+    ok, errc = parse_result(r_mismatch.log)
+    check(ok == 0 and errc == 12 and r_mismatch.disk == d_mismatch, "Config/state mismatch refuses install without disk writes")
 
     # 16. Simulated FAILED trial boot (boots old version 2026123101 instead of 2026123102)
     r_rb = run(kernel_test_img, WORK, mode=5, disk=disk1, option=2026123101)
@@ -417,6 +437,16 @@ def main() -> int:
     print(f"BOREALIS_OTA_DONE: {passed} passed, {failed} failed", flush=True)
     return 0
 
+
+def main() -> int:
+    # The private production release key is never needed by tests.
+    with tempfile.TemporaryDirectory(prefix="flowos-ota-fixture-") as tmp:
+        priv = ec.generate_private_key(ec.SECP256R1())
+        key_path = Path(tmp) / "test-only.pem"
+        key_path.write_bytes(priv.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
+        key_path.chmod(0o600)
+        pubkey = priv.public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+        return main_with_fixture(key_path, pubkey)
 
 if __name__ == "__main__":
     raise SystemExit(main())

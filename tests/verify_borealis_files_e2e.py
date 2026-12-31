@@ -167,13 +167,18 @@ def seed_p4_realistic_files(mbr_path: Path, p4_lba: int, p4_secs: int) -> dict[s
 
 class BootedSession:
     def __init__(self, disk_path: Path | None):
-        self.qmp_sock = WORK / f"qmp_{os.getpid()}_{int(time.time()*1000)}.sock"
-        self.ser_sock = WORK / f"ser_{os.getpid()}_{int(time.time()*1000)}.sock"
+        with socket.socket() as first, socket.socket() as second:
+            first.bind(("127.0.0.1", 0))
+            second.bind(("127.0.0.1", 0))
+            self.ser_port = first.getsockname()[1]
+            self.qmp_port = second.getsockname()[1]
+        self.qmp_sock = WORK / "unused-qmp.sock"
+        self.ser_sock = WORK / "unused-ser.sock"
         cmd = [
             QEMU, "-M", "raspi4b", "-kernel", str(KERNEL),
             "-display", "none",
-            "-serial", f"unix:{self.ser_sock},server,nowait",
-            "-qmp", f"unix:{self.qmp_sock},server,nowait",
+            "-serial", f"tcp:127.0.0.1:{self.ser_port},server=on,wait=on",
+            "-qmp", f"tcp:127.0.0.1:{self.qmp_port},server=on,wait=off",
         ]
         if disk_path is not None:
             dsecs = disk_path.stat().st_size // 512
@@ -184,26 +189,23 @@ class BootedSession:
                 "-device", f"loader,file={disk_path},addr=0x{DISK_ADDR:x},force-raw=on",
             ]
         self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        self._wait_sock(self.ser_sock)
-        self._wait_sock(self.qmp_sock)
-        self.ser = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self.ser.connect(str(self.ser_sock))
+        self.ser = self._connect_loopback(self.ser_port)
         self.ser.settimeout(0.2)
-        self.qmp = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self.qmp.connect(str(self.qmp_sock))
+        self.qmp = self._connect_loopback(self.qmp_port)
         self.qmp_f = self.qmp.makefile("rwb", buffering=0)
         self.qmp_f.readline()
         self.qmp_f.write(b'{"execute":"qmp_capabilities"}\n')
         self.qmp_f.readline()
         self.log = bytearray()
 
-    def _wait_sock(self, p: Path) -> None:
+    def _connect_loopback(self, port: int):
         dl = time.monotonic() + 15.0
         while time.monotonic() < dl:
-            if p.exists():
-                return
-            time.sleep(0.02)
-        raise RuntimeError(f"Socket {p} did not appear")
+            try:
+                return socket.create_connection(("127.0.0.1", port), timeout=2)
+            except OSError:
+                time.sleep(0.03)
+        raise RuntimeError(f"QEMU loopback socket {port} unavailable")
 
     def wait_serial(self, marker: bytes, timeout: float = 90.0) -> None:
         dl = time.monotonic() + timeout

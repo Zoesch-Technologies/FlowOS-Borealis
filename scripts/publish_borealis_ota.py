@@ -18,6 +18,8 @@ import argparse
 import hashlib
 import json
 import os
+import re
+import subprocess
 import sys
 import urllib.error
 import urllib.request
@@ -69,11 +71,13 @@ def build_signed_manifest(
         raise ValueError("kernel_path must start with /")
 
     ksize = len(kernel_bytes)
+    if not 65536 <= ksize <= 15204352:
+        raise ValueError("kernel size exceeds native Pi 4 boot image bounds")
     ksha = hashlib.sha256(kernel_bytes).hexdigest()
     payload = canonical_manifest_payload(version, label, notes, kpath, ksize, ksha)
 
     priv = serialization.load_pem_private_key(key_path.read_bytes(), password=None)
-    if not isinstance(priv, ec.EllipticCurvePrivateKey):
+    if not isinstance(priv, ec.EllipticCurvePrivateKey) or not isinstance(priv.curve, ec.SECP256R1):
         raise ValueError("Signing key must be an ECDSA P-256 private key")
     sig_der = priv.sign(payload, ec.ECDSA(hashes.SHA256()))
     # Self-verify before publishing
@@ -126,6 +130,43 @@ def verify_plain_http(url: str, expected_bytes: bytes | None = None, expected_le
                 raise RuntimeError(f"Plain HTTP Content-Length mismatch for {url}: got {cl}, expected {expected_len}")
 
 
+def require_bootstrap_identity(key_path: Path, version: int, label: str) -> None:
+    """Refuse a manifest that cannot be accepted/committed by the compiled OTA client."""
+    root = Path(__file__).resolve().parent.parent
+    code = (root / "kernel/borealis_ota_manifest.flow").read_text()
+    ver = re.search(r"Define ota current ver returning whole number\s+Return (\d+)", code)
+    lab = re.search(r'Define ota current label returning text\s+Return "([^"]+)"', code)
+    block = code.split("Define ota pubkey fill with dst as whole number", 1)[1].split("End definition", 1)[0]
+    vals = re.findall(r"mem write u8 with \(dst plus (\d+)\), (\d+)", block)
+    if len(vals) != 65 or [int(i) for i, _ in vals] != list(range(65)):
+        raise ValueError("OTA trust anchor layout is invalid")
+    embedded = bytes(int(v) for _, v in vals)
+    priv = serialization.load_pem_private_key(key_path.read_bytes(), password=None)
+    if not isinstance(priv, ec.EllipticCurvePrivateKey) or not isinstance(priv.curve, ec.SECP256R1):
+        raise ValueError("Signing key must be P-256")
+    supplied = priv.public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+    if supplied != embedded:
+        raise ValueError("Signing key does not match the public key embedded in this source")
+    if not ver or int(ver.group(1)) != version or not lab or lab.group(1) != label:
+        raise ValueError("Version/label must match ota current ver/label in the kernel source; bump and rebuild before signing")
+
+
+def require_verified_release(kernel_bytes: bytes) -> None:
+    """Live publishing requires the repository's exact clean release verification."""
+    root = Path(__file__).resolve().parent.parent
+    p = root / "build/release-check/manifest.json"
+    if not p.is_file():
+        raise ValueError("Missing full release verification manifest; run verify_borealis_release.py")
+    m = json.loads(p.read_text())
+    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+    tree = subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], cwd=root, text=True).strip()
+    dirty = subprocess.check_output(["git", "status", "--porcelain=v1", "--untracked-files=all"], cwd=root, text=True)
+    if dirty or m.get("status") != "passed" or m.get("clean") is not True or m.get("commit") != commit or m.get("tree") != tree:
+        raise ValueError("Release verification does not match a clean current commit")
+    if m.get("artifacts", {}).get("kernel8.img") != hashlib.sha256(kernel_bytes).hexdigest():
+        raise ValueError("Kernel bytes differ from verified release")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Sign and publish a FlowOS Borealis OTA release.")
     ap.add_argument("--kernel", required=True, type=Path, help="Path to kernel8.img")
@@ -148,6 +189,13 @@ def main() -> int:
         return 1
 
     kernel_bytes = args.kernel.read_bytes()
+    try:
+        require_bootstrap_identity(args.key, args.version, args.label)
+        if not args.dry_run:
+            require_verified_release(kernel_bytes)
+    except (ValueError, OSError, subprocess.CalledProcessError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
     manifest = build_signed_manifest(kernel_bytes, args.version, args.label, args.notes, args.key)
     manifest_bytes = (json.dumps(manifest, indent=2) + "\n").encode("utf-8")
 
@@ -167,6 +215,10 @@ def main() -> int:
     kkey = manifest["kernel_path"].lstrip("/")
     print(f"Uploading {args.kernel} ({len(kernel_bytes)} bytes) -> r2://{args.bucket}/{kkey} ...")
     cf_r2_put(args.account, args.bucket, kkey, kernel_bytes, "application/octet-stream", token)
+    # Manifest is the release pointer; publish it only after the immutable
+    # versioned object has been independently read back byte for byte.
+    base = args.base_url.rstrip("/")
+    verify_plain_http(f"{base}{manifest['kernel_path']}", expected_bytes=kernel_bytes)
     print(f"Uploading manifest.json ({len(manifest_bytes)} bytes) -> r2://{args.bucket}/manifest.json ...")
     cf_r2_put(args.account, args.bucket, "manifest.json", manifest_bytes, "application/json", token)
 

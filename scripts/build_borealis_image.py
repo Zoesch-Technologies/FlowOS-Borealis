@@ -387,7 +387,7 @@ def populate_fat32_partition(
 
 
 def run_tool(name: str, args: list[str]) -> str:
-    exe = shutil.which(name, path="/usr/local/sbin:/usr/sbin:/sbin:/usr/local/bin:/usr/bin:/bin")
+    exe = shutil.which(name)
     if not exe:
         raise RuntimeError(f"Required verification tool missing: {name}")
     r = subprocess.run([exe, *args], capture_output=True, text=True)
