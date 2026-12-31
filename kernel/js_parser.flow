@@ -370,6 +370,123 @@ Define js ps parse params with ps as whole number returning whole number
     Return result of js ps rev lst with (lst)
 End definition
 
+Define js ps parse fn block with ps as whole number returning whole number
+    Set ok to result of js ps expect with (ps, 72)
+    Set lst to 0
+    Set dirchk to 1
+    Set vm to result of mem read u64 with (ps)
+    While result of js ps tok with (ps) is not 73 and result of js ps tok with (ps) is not 0 and result of mem read u64 with (ps plus 48) is 0
+        Set st to result of js ps parse stmt with (ps)
+        If dirchk is 1
+            If st is not 0 and result of mem read u64 with (st) is 32
+                Set dex to result of mem read u64 with (st plus 8)
+                If dex is not 0 and result of mem read u64 with (dex) is 1 and result of js val tag with (result of mem read u64 with (dex plus 8)) is 65534
+                    Set dsh to result of js val payload with (result of mem read u64 with (dex plus 8))
+                    If result of js lx eq lit with (result of js obj data with (vm, dsh), result of js obj len with (vm, dsh), "use strict") is 1
+                        Run mem write u64 with (ps plus 56), (result of bor with (result of mem read u64 with (ps plus 56), 1))
+                    End if
+                Otherwise
+                    Set dirchk to 0
+                End if
+            Otherwise
+                Set dirchk to 0
+            End if
+        End if
+        If st is not 0
+            Set lst to result of js ps cons with (ps, st, lst)
+        End if
+    End while
+    Set ok to result of js ps expect with (ps, 73)
+    Return result of js ps node with (ps, 30, result of js ps rev lst with (lst), 0, 0, 0)
+End definition
+
+Define js ps arr has str with vm as whole number and ah as whole number and sv as whole number returning whole number
+    Set llen to result of js obj len with (vm, ah)
+    Set li to 0
+    While li is below llen
+        If result of js str eq with (vm, result of js arr get with (vm, ah, li), sv) is 1
+            Return 1
+        End if
+        Set li to li plus 1
+    End while
+    Return 0
+End definition
+
+Define js ps chk switch dups with ps as whole number and clst as whole number
+    Set vm to result of mem read u64 with (ps)
+    Set lexa to result of js arr new with (vm, 8)
+    Set vara to result of js arr new with (vm, 8)
+    Set ccur to clst
+    While ccur is not 0 and result of mem read u64 with (ps plus 48) is 0
+        Set cn to result of mem read u64 with (ccur)
+        If cn is not 0
+            Set scur to result of mem read u64 with (cn plus 16)
+            While scur is not 0 and result of mem read u64 with (ps plus 48) is 0
+                Set st to result of mem read u64 with (scur)
+                If st is not 0
+                    Set sk to result of mem read u64 with (st)
+                    If sk is 31
+                        Set vk to result of mem read u64 with (st plus 16)
+                        Set dcur to result of mem read u64 with (st plus 8)
+                        While dcur is not 0
+                            Set dn to result of mem read u64 with (dcur)
+                            If dn is not 0
+                                Set dpat to result of mem read u64 with (dn plus 8)
+                                If dpat is not 0 and result of mem read u64 with (dpat) is 2
+                                    Set nmv to result of mem read u64 with (dpat plus 8)
+                                    If vk is 1 or vk is 2
+                                        If result of js ps arr has str with (vm, lexa, nmv) is 1 or result of js ps arr has str with (vm, vara, nmv) is 1
+                                            Run js ps fail with ps, "SyntaxError: Identifier has already been declared in switch"
+                                            Return
+                                        End if
+                                        Set t to result of js arr push with (vm, lexa, nmv)
+                                    Otherwise
+                                        If result of js ps arr has str with (vm, lexa, nmv) is 1
+                                            Run js ps fail with ps, "SyntaxError: Identifier has already been declared in switch"
+                                            Return
+                                        End if
+                                        Set t to result of js arr push with (vm, vara, nmv)
+                                    End if
+                                End if
+                            End if
+                            Set dcur to result of mem read u64 with (dcur plus 8)
+                        End while
+                    Otherwise if sk is 15
+                        Set nmv to result of mem read u64 with (st plus 8)
+                        If nmv is not 0 and result of js val tag with (nmv) is 65534
+                            If result of js ps arr has str with (vm, lexa, nmv) is 1 or result of js ps arr has str with (vm, vara, nmv) is 1
+                                Run js ps fail with ps, "SyntaxError: Identifier has already been declared in switch"
+                                Return
+                            End if
+                            Set t to result of js arr push with (vm, lexa, nmv)
+                        End if
+                    Otherwise if sk is 14
+                        Set nmv to result of mem read u64 with (st plus 8)
+                        Set cflg to result of mem read u64 with (st plus 32)
+                        If nmv is not 0 and result of js val tag with (nmv) is 65534
+                            If result of band with (cflg, 6) is not 0 or result of band with (result of mem read u64 with (ps plus 56), 1) is 1
+                                If result of js ps arr has str with (vm, lexa, nmv) is 1 or result of js ps arr has str with (vm, vara, nmv) is 1
+                                    Run js ps fail with ps, "SyntaxError: Identifier has already been declared in switch"
+                                    Return
+                                End if
+                                Set t to result of js arr push with (vm, lexa, nmv)
+                            Otherwise
+                                If result of js ps arr has str with (vm, lexa, nmv) is 1
+                                    Run js ps fail with ps, "SyntaxError: Identifier has already been declared in switch"
+                                    Return
+                                End if
+                                Set t to result of js arr push with (vm, vara, nmv)
+                            End if
+                        End if
+                    End if
+                End if
+                Set scur to result of mem read u64 with (scur plus 8)
+            End while
+        End if
+        Set ccur to result of mem read u64 with (ccur plus 8)
+    End while
+End definition
+
 Define js ps parse block with ps as whole number returning whole number
     Set ok to result of js ps expect with (ps, 72)
     Set lst to 0
@@ -447,7 +564,7 @@ Define js ps parse func body with ps as whole number and nm as whole number and 
     End if
     Run mem write u64 with (ps plus 56), nctx
     Set params to result of js ps parse params with (ps)
-    Set body to result of js ps parse block with (ps)
+    Set body to result of js ps parse fn block with (ps)
     Run mem write u64 with (ps plus 56), oldctx
     If result of js ps chk non simple params with (params) is 1 and result of js ps chk has use strict with (result of mem read u64 with (ps), body) is 1
         Run js ps fail with ps, "SyntaxError: Illegal 'use strict' directive in function with non-simple parameter list"
@@ -944,6 +1061,16 @@ Define js ps parse unary with ps as whole number returning whole number
         If tk is 42 and sub is not 0 and result of mem read u64 with (sub) is 12 and result of band with (result of mem read u64 with (sub plus 24), 4) is 4
             Run js ps fail with ps, "SyntaxError: Private fields cannot be deleted"
         End if
+        If (tk is 90 or tk is 91) and result of band with (result of mem read u64 with (ps plus 56), 1) is 1 and sub is not 0 and result of mem read u64 with (sub) is 2
+            Set unv to result of mem read u64 with (sub plus 8)
+            If result of js val tag with (unv) is 65534
+                Set uvm to result of mem read u64 with (ps)
+                Set unh to result of js val payload with (unv)
+                If result of js lx eq lit with (result of js obj data with (uvm, unh), result of js obj len with (uvm, unh), "eval") is 1 or result of js lx eq lit with (result of js obj data with (uvm, unh), result of js obj len with (uvm, unh), "arguments") is 1
+                    Run js ps fail with ps, "SyntaxError: Assignment to eval or arguments in strict mode"
+                End if
+            End if
+        End if
         Return result of js ps node with (ps, 8, tk, sub, 0, 0)
     End if
     If tk is 55
@@ -1059,7 +1186,7 @@ Define js ps try arrow with ps as whole number returning whole number
             Run mem write u64 with (ps plus 56), anctx
             Set body to 0
             If result of js ps tok with (ps) is 72
-                Set body to result of js ps parse block with (ps)
+                Set body to result of js ps parse fn block with (ps)
             Otherwise
                 Set flg to result of bor with (flg, 8)
                 Set body to result of js ps parse asgn with (ps)
@@ -1115,7 +1242,7 @@ Define js ps try arrow with ps as whole number returning whole number
             Run mem write u64 with (ps plus 56), anctx
             Set body to 0
             If result of js ps tok with (ps) is 72
-                Set body to result of js ps parse block with (ps)
+                Set body to result of js ps parse fn block with (ps)
             Otherwise
                 Set flg to result of bor with (flg, 8)
                 Set body to result of js ps parse asgn with (ps)
@@ -1497,7 +1624,9 @@ Define js ps parse stmt with ps as whole number returning whole number
             Set clst to result of js ps cons with (ps, cn, clst)
         End while
         Set ok to result of js ps expect with (ps, 73)
-        Set res to result of js ps node with (ps, 42, disc, result of js ps rev lst with (clst), 0, 0)
+        Set clst to result of js ps rev lst with (clst)
+        Run js ps chk switch dups with ps, clst
+        Set res to result of js ps node with (ps, 42, disc, clst, 0, 0)
     Otherwise if tk is 57
         Set t to result of js ps adv with (ps)
         Run js ps semi with ps
