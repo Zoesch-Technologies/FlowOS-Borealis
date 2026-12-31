@@ -604,6 +604,12 @@ End definition
 Define js bi func with vm as whole number and nid as whole number and thv as whole number and argv as whole number and argc as whole number returning whole number
     Set a0 to result of js arg get with (argv, argc, 0)
     Set a1 to result of js arg get with (argv, argc, 1)
+    If nid is 130 or nid is 131 or nid is 132
+        If result of js val tag with (thv) is not 65533 or (result of js obj kind with (vm, result of js val payload with (thv)) is not 4 and result of js obj kind with (vm, result of js val payload with (thv)) is not 19)
+            Run js vm throw msg with vm, 568, "TypeError: Function.prototype method called on non-callable"
+            Return result of js val undef
+        End if
+    End if
     If nid is 130
         # Function.prototype.call(thisArg, ...args)
         Set nargc to argc minus 1
@@ -771,11 +777,34 @@ Define js bi arr with vm as whole number and nid as whole number and thv as whol
         Return result of js val obj with (out)
     End if
     # Prototype methods require thv to be array (or array-like)
-    If result of js val tag with (thv) is not 65533
+    If result of js val tag with (thv) is 65529 or result of js val tag with (thv) is 65530
+        Run js vm throw msg with vm, 568, "TypeError: Cannot convert undefined or null to object"
         Return result of js val undef
     End if
-    Set ah to result of js val payload with (thv)
-    Set alen to result of js obj len with (vm, ah)
+    Set ah to 0
+    Set alen to 0
+    If result of js val tag with (thv) is 65533
+        Set ah to result of js val payload with (thv)
+        If result of js obj kind with (vm, ah) is 3
+            Set alen to result of js obj len with (vm, ah)
+        Otherwise
+            Set lv to result of js vm get prop with (vm, thv, result of js str new lit with (vm, "length"), 0)
+            If result of mem read u64 with (vm plus 56) is not 0
+                Return result of js val undef
+            End if
+            Set lf to result of js cvt num with (vm, lv)
+            If result of mem read u64 with (vm plus 56) is not 0
+                Return result of js val undef
+            End if
+            Set alen to result of js f64 out i64 with (lf)
+            If alen is below 0
+                Set alen to 0
+            End if
+            If alen is greater than 65536
+                Set alen to 65536
+            End if
+        End if
+    End if
     If nid is 144
         # push
         Set ai to 0

@@ -712,6 +712,7 @@ Define js cp cmp expr with cp as whole number and nd as whole number
                     Set mflg to result of mem read u64 with (mn plus 24)
                     If result of band with (mflg, 168) is 0 and result of band with (mflg, 1) is 1
                         Run js cp cmp expr with cp, mkn
+                        Set t to result of js cp emit with (cp, 64, 1, 0)
                         Set t to result of js cp emit with (cp, 27, 0, 0)
                     End if
                     Set cur to result of mem read u64 with (cur plus 8)

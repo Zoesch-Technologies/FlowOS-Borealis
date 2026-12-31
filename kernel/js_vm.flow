@@ -105,7 +105,7 @@ Define js cvt prim with vm as whole number and val as whole number and hintstr a
         Set f1flg to result of mem read u64 with (f1dp plus 32)
         Set f1nid to result of mem read u64 with (f1dp plus 40)
         # Skip default Object.prototype.valueOf(131) / toString(130) fast-path only if native default
-        If result of band with (f1flg, 32) is 0 or (f1nid is not 130 and f1nid is not 131)
+        If result of band with (f1flg, 32) is 0 or (f1nid is not 118 and f1nid is not 119)
             Set r1 to result of js vm call with (vm, f1, val, 0, 0)
             If result of mem read u64 with (vm plus 56) is not 0
                 Return result of js val undef
@@ -124,7 +124,7 @@ Define js cvt prim with vm as whole number and val as whole number and hintstr a
         Set f2dp to result of js obj data with (vm, result of js val payload with (f2))
         Set f2flg to result of mem read u64 with (f2dp plus 32)
         Set f2nid to result of mem read u64 with (f2dp plus 40)
-        If result of band with (f2flg, 32) is 0 or (f2nid is not 130 and f2nid is not 131)
+        If result of band with (f2flg, 32) is 0 or (f2nid is not 118 and f2nid is not 119)
             Set r2 to result of js vm call with (vm, f2, val, 0, 0)
             If result of mem read u64 with (vm plus 56) is not 0
                 Return result of js val undef
@@ -1986,6 +1986,17 @@ Define js vm exec frame with vm as whole number returning whole number
             # OP_TO_STR
             Set tv to result of js vm pop with (vm)
             Run js vm push with vm, (result of js cvt str with (vm, tv))
+        Otherwise if op is 64
+            # OP_TO_STR (flg=1: ToPropertyKey, preserves Symbol)
+            Set tv to result of js vm pop with (vm)
+            If flg is 1 and result of js val tag with (tv) is 65535
+                Run js vm push with vm, tv
+            Otherwise
+                Set sv to result of js cvt str with (vm, tv)
+                If result of mem read u64 with (vm plus 56) is 0
+                    Run js vm push with vm, sv
+                End if
+            End if
         Otherwise if op is 65
             # OP_GET_ITER: pop iterable, push iterator record [iter, nextFn, doneBool]
             Set isrc to result of js vm pop with (vm)
