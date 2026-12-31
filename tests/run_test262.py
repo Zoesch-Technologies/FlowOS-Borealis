@@ -115,14 +115,18 @@ def encode_payload(full: str) -> bytes:
 def run_one(path: Path) -> tuple[bool | None, str, str]:
     src = path.read_text(encoding="utf-8", errors="replace")
     meta = parse_frontmatter(src)
-    if "module" in meta["flags"] or "async" in meta["flags"]:
-        return (None, "skip_module_or_async", str(path.relative_to(TEST262)))
+    if "module" in meta["flags"]:
+        return (None, "skip_module", str(path.relative_to(TEST262)))
+    is_async = "async" in meta["flags"]
     parts = []
     if "onlyStrict" in meta["flags"]:
         parts.append('"use strict";')
     if "raw" not in meta["flags"]:
         parts.append(load_harness("assert.js"))
         parts.append(load_harness("sta.js"))
+        if is_async:
+            parts.append("function print(m) { console.log(m); }")
+            parts.append(load_harness("doneprintHandle.js"))
         for inc in meta["includes"]:
             parts.append(load_harness(inc))
     parts.append(src)
@@ -145,9 +149,20 @@ def run_one(path: Path) -> tuple[bool | None, str, str]:
         return (False, "no_ec", str(path.relative_to(TEST262)))
     ec = int(m.group(1))
     err_txt = decode_bytes_section(out, "JS_ERR_BEGIN", "JS_ERR_END")
+    con_txt = decode_bytes_section(out, "JS_CON_BEGIN", "JS_CON_END")
     neg = meta["negative"]
     rel = str(path.relative_to(TEST262))
     if neg is None:
+        if is_async:
+            if ec != 0:
+                reason = err_txt.splitlines()[0][:80] if err_txt else f"ec={ec}"
+                return (False, f"async_ec{ec}:{reason}", rel)
+            for ln in con_txt.splitlines():
+                if "Test262:AsyncTestFailure:" in ln:
+                    return (False, f"async_fail:{ln.split('Test262:AsyncTestFailure:',1)[1][:75]}", rel)
+            if "Test262:AsyncTestComplete" in con_txt:
+                return (True, "async_ok", rel)
+            return (False, "async_no_done", rel)
         if ec == 0:
             return (True, "ok", rel)
         reason = err_txt.splitlines()[0][:80] if err_txt else f"ec={ec}"
@@ -231,7 +246,7 @@ def main() -> int:
     elapsed = time.time() - t0
     overall_pct = (100.0 * tot_pass / tot_run) if tot_run else 0.0
     mode = "FULL (100% of files, zero sampling)" if max_per == 0 else f"SAMPLED (max {max_per}/area)"
-    print(f"\nOVERALL [{mode}]: {tot_pass}/{tot_run} ({overall_pct:.2f}%)  skipped(module/async)={tot_skip}  elapsed={elapsed:.1f}s")
+    print(f"\nOVERALL [{mode}]: {tot_pass}/{tot_run} ({overall_pct:.2f}%)  skipped(module_only)={tot_skip}  elapsed={elapsed:.1f}s")
     print("\nTop 20 failure clusters:")
     for reason, cnt in fail_reasons.most_common(20):
         ex = fail_examples[reason][0] if fail_examples[reason] else ""
