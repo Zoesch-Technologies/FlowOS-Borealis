@@ -846,7 +846,7 @@ Define bwm app key with slot as whole number and appid as whole number and ch as
                 Return result of docio store with (8, slot)
             End if
             If ch is 249
-                Run docio store as with 8, slot
+                Run docio storeas with 8, slot
                 Return 1
             End if
             If ch is 15

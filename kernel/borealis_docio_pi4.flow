@@ -11,7 +11,7 @@
 #
 # Commands (return 1 if the window should be redrawn):
 #   docio store with appid, slot          save to the current name, or Save As
-#   docio store as with appid, slot
+#   docio storeas with appid, slot
 #   docio open with appid, slot
 #   docio close store with appid, slot    Save from the unsaved-changes dialog;
 #                                        closes the window only after the write succeeds
@@ -170,11 +170,11 @@ Define docio exists with vid as whole number and dclus as whole number and ptr a
     Return result of exfat find dir with (vid, dclus, 0, ptr, nlen, rec)
 End definition
 
-Define docio delete if present with vid as whole number and dclus as whole number and ptr as whole number and nlen as whole number returning whole number
+Define docio delete present with vid as whole number and dclus as whole number and ptr as whole number and nlen as whole number returning whole number
     If result of docio exists with (vid, dclus, ptr, nlen) is 0
         Return 1
     End if
-    Return result of fops delete permanent with (vid, dclus, 0, ptr, n, 1)
+    Return result of fops delete permanent with (vid, dclus, 0, ptr, nlen, 1)
 End definition
 
 # Restore a consistent directory after an interrupted save.
@@ -189,11 +189,11 @@ Define docio recover with vid as whole number and dclus as whole number and name
             Return 0
         End if
     Otherwise if dest there is 1 and bak there is 1
-        If result of docio delete if present with (vid, dclus, bak, 10) is 0
+        If result of docio delete present with (vid, dclus, bak, 10) is 0
             Return 0
         End if
     End if
-    If result of docio delete if present with (vid, dclus, tmp, 10) is 0
+    If result of docio delete present with (vid, dclus, tmp, 10) is 0
         Return 0
     End if
     Return 1
@@ -267,7 +267,7 @@ Define docio write file with appid as whole number and folder as whole number an
         Run docio map err
         Return 0
     End if
-    Set ign2 to result of docio delete if present with (vid, dclus, bak, 10)
+    Set ign2 to result of docio delete present with (vid, dclus, bak, 10)
     Return 1
 End definition
 
@@ -314,7 +314,7 @@ Define docio read file with appid as whole number and folder as whole number and
     Return 1
 End definition
 
-Define docio ends with ext with appid as whole number and name as whole number and nlen as whole number returning whole number
+Define docio ends ext with appid as whole number and name as whole number and nlen as whole number returning whole number
     Set s to result of docio slot with (appid)
     Set el to result of mem read u64 with (s plus 32)
     If nlen is at most el
@@ -339,7 +339,7 @@ Define docio ends with ext with appid as whole number and name as whole number a
 End definition
 
 Define docio append ext with appid as whole number and name as whole number and nlen as whole number returning whole number
-    If result of docio ends with ext with (appid, name, nlen) is 1
+    If result of docio ends ext with (appid, name, nlen) is 1
         Return nlen
     End if
     Set s to result of docio slot with (appid)
@@ -351,7 +351,7 @@ Define docio append ext with appid as whole number and name as whole number and 
     Return nlen plus el
 End definition
 
-Define docio show with appid as whole number and slot as whole number and mode as whole number
+Define docio reveal with appid as whole number and slot as whole number and mode as whole number
     Set g to result of docio base
     Run mem write u64 with (g plus 8), mode
     Run mem write u64 with (g plus 16), appid
@@ -366,7 +366,7 @@ Define docio hide with slot as whole number
 End definition
 
 Define docio fail dialog with appid as whole number and slot as whole number
-    Run docio show with appid, slot, 5
+    Run docio reveal with appid, slot, 5
 End definition
 
 Define docio remember with appid as whole number and folder as whole number and name as whole number and nlen as whole number
@@ -397,7 +397,7 @@ Define docio commit with appid as whole number and slot as whole number and fold
         Return 1
     End if
     If result of docio last err is 9
-        Run docio show with appid, slot, 4
+        Run docio reveal with appid, slot, 4
         Return 0
     End if
     Run docio fail dialog with appid, slot
@@ -411,11 +411,11 @@ Define docio store with appid as whole number and slot as whole number returning
         Set ign to result of docio commit with (appid, slot, (result of mem read u64 with (s plus 72)), (s plus 80), (result of mem read u64 with (s plus 64)), 1)
         Return 1
     End if
-    Run docio store as with appid, slot
+    Run docio storeas with appid, slot
     Return 1
 End definition
 
-Define docio store as with appid as whole number and slot as whole number
+Define docio storeas with appid as whole number and slot as whole number
     Set g to result of docio base
     Set s to result of docio slot with (appid)
     Run mem write u64 with (g plus 32), (result of mem read u64 with (s plus 72))
@@ -428,7 +428,7 @@ Define docio store as with appid as whole number and slot as whole number
         Run mem write u64 with (g plus 24), n
         Run mem write u64 with (g plus 32), 0
     End if
-    Run docio show with appid, slot, 1
+    Run docio reveal with appid, slot, 1
 End definition
 
 Define docio load list with appid as whole number
@@ -456,7 +456,7 @@ Define docio open with appid as whole number and slot as whole number
     Run mem write u64 with (g plus 32), 0
     Run mem write u64 with (g plus 24), 0
     Run docio load list with appid
-    Run docio show with appid, slot, 3
+    Run docio reveal with appid, slot, 3
 End definition
 
 Define docio close store with appid as whole number and slot as whole number returning whole number
@@ -472,7 +472,7 @@ Define docio close store with appid as whole number and slot as whole number ret
         End if
         Return 1
     End if
-    Run docio store as with appid, slot
+    Run docio storeas with appid, slot
     Return 1
 End definition
 
@@ -483,7 +483,7 @@ Define docio field append ext with appid as whole number
     Run mem write u64 with (g plus 24), n2
 End definition
 
-Define docio confirm store as with appid as whole number and slot as whole number
+Define docio confirm storeas with appid as whole number and slot as whole number
     Run docio field append ext with appid
     Set g to result of docio base
     Set n to result of mem read u64 with (g plus 24)
@@ -544,7 +544,7 @@ Define docio key with appid as whole number and slot as whole number and ch as w
     End if
     # Save / Save As filename field
     If ch is 13 or ch is 10
-        Run docio confirm store as with appid, slot
+        Run docio confirm storeas with appid, slot
         Return 1
     End if
     Set n to result of mem read u64 with (g plus 24)
@@ -637,7 +637,7 @@ Define docio click with appid as whole number and slot as whole number and rx as
             If mode is 3
                 Run docio confirm open with appid, slot
             Otherwise
-                Run docio confirm store as with appid, slot
+                Run docio confirm storeas with appid, slot
             End if
             Return 1
         End if
@@ -650,7 +650,7 @@ Define docio click with appid as whole number and slot as whole number and rx as
     Return 1
 End definition
 
-Define docio err text with code as whole number returning text
+Define docio error message with code as whole number returning text
     If code is 2
         Return "The disk is full. Your text was not saved."
     End if
@@ -707,7 +707,7 @@ Define docio draw with ctx as whole number and appid as whole number and x as wh
     End if
     Set d0 to result of bui draw str clip with (ctx, (dx plus 22), (dy plus 18), 3, title, (result of bwm col with (0)), cx0, cy0, (dx plus dw minus 22), cy1)
     If mode is 5
-        Set d1 to result of bui draw str clip with (ctx, (dx plus 22), (dy plus 70), 1, (result of docio err text with (result of docio last err)), (result of bwm col with (1)), cx0, cy0, (dx plus dw minus 22), cy1)
+        Set d1 to result of bui draw str clip with (ctx, (dx plus 22), (dy plus 70), 1, (result of docio error message with (result of docio last err)), (result of bwm col with (1)), cx0, cy0, (dx plus dw minus 22), cy1)
         Run bui comp button with ctx, (dx plus dw minus 130), (dy plus dh minus 56), 110, 36, "OK", 1, cx0, cy0, cx1, cy1
         Return
     End if

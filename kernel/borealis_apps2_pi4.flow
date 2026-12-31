@@ -180,7 +180,7 @@ Define bapp2 flowcode click with slot as whole number and rx as whole number and
             Return result of docio store with (8, slot)
         Otherwise if rx is at least 426 and rx is below 522
             Run docio bind with 8, (result of ed buf with (edst, 0)), 4095, (edst plus 32), ".flow", "Documents"
-            Run docio store as with 8, slot
+            Run docio storeas with 8, slot
             Return 1
         Otherwise if rx is at least 530 and rx is below 608
             Run docio bind with 8, (result of ed buf with (edst, 0)), 4095, (edst plus 32), ".flow", "Documents"
