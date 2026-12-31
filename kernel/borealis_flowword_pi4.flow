@@ -543,6 +543,7 @@ Define fw new doc
     Run mem write u64 with (b plus 208), 1
     Run mem write u64 with (b plus 216), 0
     Run mem write u64 with (b plus 224), 1
+    Run mem write u64 with (b plus 616), 0
     Run mem write u64 with (b plus 232), 0
     Run mem write u64 with (b plus 240), 0
     Run mem write u64 with (b plus 352), 1
@@ -788,6 +789,12 @@ Define fw raw splice with pos as whole number and del len as whole number and in
         End if
         Set new len to dlen minus del len plus ins len
     End if
+    Run fw mark layout para with (pos)
+    Set wfrom to pos
+    If wfrom is greater than 0
+        Set wfrom to wfrom minus 1
+    End if
+    Set wold to result of fw word starts with (wfrom, (pos plus del len plus 1))
     Set tail len to dlen minus (pos plus del len)
     If tail len is greater than 0 and del len is not ins len
         Run fw copy bytes with (tb plus pos plus ins len), (tb plus pos plus del len), tail len
@@ -805,7 +812,12 @@ Define fw raw splice with pos as whole number and del len as whole number and in
     Run mem write u64 with (b plus 32), 1
     Run mem write u64 with (b plus 224), 1
     Run fw rebuild paras
-    Run fw update word count
+    Set wnew to result of fw word starts with (wfrom, (pos plus ins len plus 1))
+    Set wc to (result of mem read u64 with (b plus 216)) plus wnew minus wold
+    If wc is below 0
+        Set wc to 0
+    End if
+    Run mem write u64 with (b plus 216), wc
 End definition
 
 Define fw undo returning whole number
@@ -1417,6 +1429,90 @@ Define fw table put cell with tid as whole number and r as whole number and c as
     Run mem write u64 with cp, n
 End definition
 
+
+# ==================== INCREMENTAL LAYOUT AND WORD COUNT ====================
+# +584 earliest paragraph that must be laid out again (-1 = full layout required)
+# +592 document length at the last completed layout
+# +600 paragraph count at the last completed layout
+# +608 layout signature (zoom, paper, orientation, margins) at the last completed layout
+# +616 1 when the saved layout state is usable
+# Scratch for rebuilt lines: fw io base + 262144 (256 KiB, 8192 lines)
+
+Define fw layout scratch returning whole number
+    Return (result of fw io base) plus 262144
+End definition
+
+Define fw layout sig returning whole number
+    Set b to result of fw base
+    Set v to result of mem read u64 with (b plus 96)
+    Set v to v multiplied by 4 plus result of mem read u64 with (b plus 104)
+    Set v to v multiplied by 4 plus result of mem read u64 with (b plus 112)
+    Set v to v multiplied by 8 plus result of mem read u64 with (b plus 120)
+    Return v
+End definition
+
+Define fw mark layout para with pos as whole number
+    Set b to result of fw base
+    If result of mem read u64 with (b plus 616) is not 1
+        Return
+    End if
+    If result of mem read u64 with (b plus 584) is below 0
+        Return
+    End if
+    Set pp to result of fw char para with (pos)
+    If pp is greater than 0
+        Set pp to pp minus 1
+    End if
+    Set cur to result of mem read u64 with (b plus 584)
+    If cur is 2147483647 or pp is below cur
+        Run mem write u64 with (b plus 584), pp
+    End if
+End definition
+
+Define fw mark layout full
+    Run mem write u64 with ((result of fw base) plus 584), (0 minus 1)
+End definition
+
+Define fw word starts with wa as whole number and wz as whole number returning whole number
+    Set tb to result of fw txt base
+    If wz is greater than result of mem read u64 with ((result of fw base) plus 8)
+        Set wz to result of mem read u64 with ((result of fw base) plus 8)
+    End if
+    Set n to 0
+    Set i to wa
+    While i is below wz
+        If result of fw word charp with (result of mem read u8 with (tb plus i)) is 1
+            If i is 0
+                Increase n by 1
+            Otherwise if result of fw word charp with (result of mem read u8 with (tb plus i minus 1)) is 0
+                Increase n by 1
+            End if
+        End if
+        Increase i by 1
+    End while
+    Return n
+End definition
+
+Define fw para first line with pidx as whole number and lcnt as whole number returning whole number
+    Set lb to result of fw line base
+    Set lo to 0
+    Set hi to lcnt minus 1
+    Set found to 0 minus 1
+    While lo is at most hi
+        Set mid to result of idiv with (lo plus hi, 2)
+        Set mp to result of band with (result of mem read u64 with (lb plus mid multiplied by 32 plus 16), 65535)
+        If mp is at least pidx
+            If mp is pidx
+                Set found to mid
+            End if
+            Set hi to mid minus 1
+        Otherwise
+            Set lo to mid plus 1
+        End if
+    End while
+    Return found
+End definition
+
 # ==================== LAYOUT & PAGINATION ENGINE ====================
 
 Define fw page width returning whole number
@@ -1481,7 +1577,7 @@ Define fw spacing num with spidx as whole number and baseh as whole number retur
     Return baseh multiplied by 2
 End definition
 
-Define fw layout
+Define fw layout full
     Set b to result of fw base
     Set tb to result of fw txt base
     Set sb to result of fw style base
@@ -1504,7 +1600,17 @@ Define fw layout
     Set curpage to 0
     Set cury to marg
     Set p to 0
-    While p is below pc
+    Set lbw to lb
+    Set pstop to pc
+    If result of mem read u64 with (b plus 624) is 1
+        Set lbw to result of fw layout scratch
+        Set p to result of mem read u64 with (b plus 632)
+        Set lcnt to result of mem read u64 with (b plus 640)
+        Set curpage to result of mem read u64 with (b plus 648)
+        Set cury to result of mem read u64 with (b plus 656)
+        Set pstop to result of mem read u64 with (b plus 664)
+    End if
+    While p is below pstop
         Set pp to pb plus p multiplied by 32
         Set ps to result of mem read u64 with (pp)
         Set pe to result of mem read u64 with (pp plus 8)
@@ -1529,7 +1635,7 @@ Define fw layout
             Increase curpage by 1
             Set cury to marg
             If lcnt is below result of fw max lines
-                Set lp to lb plus lcnt multiplied by 32
+                Set lp to lbw plus lcnt multiplied by 32
                 Run mem write u64 with lp, ps
                 Run mem write u64 with (lp plus 8), pe
                 Set meta to result of bor with (result of band with (p, 65535), result of bshl with (result of band with (curpage, 65535), 16))
@@ -1554,7 +1660,7 @@ Define fw layout
                 Set cury to marg
             End if
             If lcnt is below result of fw max lines
-                Set lp to lb plus lcnt multiplied by 32
+                Set lp to lbw plus lcnt multiplied by 32
                 Run mem write u64 with lp, ps
                 Run mem write u64 with (lp plus 8), pe
                 Set meta to result of bor with (result of band with (p, 65535), result of bshl with (result of band with (curpage, 65535), 16))
@@ -1576,7 +1682,7 @@ Define fw layout
                     Set cury to marg
                 End if
                 If lcnt is below result of fw max lines
-                    Set lp to lb plus lcnt multiplied by 32
+                    Set lp to lbw plus lcnt multiplied by 32
                     Run mem write u64 with lp, ps
                     Run mem write u64 with (lp plus 8), pe
                     Set meta to result of bor with (result of band with (p, 65535), result of bshl with (result of band with (curpage, 65535), 16))
@@ -1635,7 +1741,7 @@ Define fw layout
                         Set islast to 1
                     End if
                     If lcnt is below result of fw max lines
-                        Set lp to lb plus lcnt multiplied by 32
+                        Set lp to lbw plus lcnt multiplied by 32
                         Run mem write u64 with lp, ls
                         Run mem write u64 with (lp plus 8), ci
                         Set meta to result of bor with (result of band with (p, 65535), result of bshl with (result of band with (curpage, 65535), 16))
@@ -1660,9 +1766,20 @@ Define fw layout
             Increase p by 1
         End if
     End while
+    If result of mem read u64 with (b plus 624) is 1
+        Run mem write u64 with (b plus 640), lcnt
+        Run mem write u64 with (b plus 648), curpage
+        Run mem write u64 with (b plus 656), cury
+        Return
+    End if
     Run mem write u64 with (b plus 200), lcnt
     Run mem write u64 with (b plus 208), (curpage plus 1)
     Run mem write u64 with (b plus 224), 0
+    Run mem write u64 with (b plus 584), 2147483647
+    Run mem write u64 with (b plus 592), (result of mem read u64 with (b plus 8))
+    Run mem write u64 with (b plus 600), pc
+    Run mem write u64 with (b plus 608), (result of fw layout sig)
+    Run mem write u64 with (b plus 616), 1
     # Update caret_page
     Set car to result of mem read u64 with (b plus 16)
     Set cpage to 1
@@ -1680,6 +1797,150 @@ Define fw layout
     End while
     Run mem write u64 with (b plus 352), cpage
 End definition
+
+Define fw layout
+    Set b to result of fw base
+    Run mem write u64 with (b plus 624), 0
+    Set done to 0
+    If result of mem read u64 with (b plus 616) is 1 and result of mem read u64 with (b plus 584) is at least 0 and result of mem read u64 with (b plus 584) is not 2147483647
+        If result of mem read u64 with (b plus 608) is result of fw layout sig and result of mem read u64 with (b plus 200) is greater than 0
+            Set pc to result of mem read u64 with (b plus 192)
+            Set startp to result of mem read u64 with (b plus 584)
+            If startp is greater than 0 and startp is below pc
+                Set oldlc to result of mem read u64 with (b plus 200)
+                Set firstl to result of fw para first line with (startp, oldlc)
+                If firstl is greater than 0
+                    Set lb to result of fw line base
+                    Set flp to lb plus firstl multiplied by 32
+                    Set fmeta to result of mem read u64 with (flp plus 16)
+                    Run mem write u64 with (b plus 624), 1
+                    Run mem write u64 with (b plus 632), startp
+                    Run mem write u64 with (b plus 640), 0
+                    Run mem write u64 with (b plus 648), (result of band with (result of bshr with (fmeta, 16), 65535))
+                    Run mem write u64 with (b plus 656), (result of band with (result of mem read u64 with (flp plus 24), 4294967295))
+                    Run mem write u64 with (b plus 664), pc
+                    Run fw layout full
+                    Run mem write u64 with (b plus 624), 0
+                    # Scratch holds rebuilt lines for paragraphs startp..pc-1.
+                    Set newn to result of mem read u64 with (b plus 640)
+                    Set scr to result of fw layout scratch
+                    Set delta to (result of mem read u64 with (b plus 8)) minus (result of mem read u64 with (b plus 592))
+                    Set pdelta to pc minus (result of mem read u64 with (b plus 600))
+                    # Find convergence: a rebuilt paragraph start that matches the old layout shifted by delta.
+                    Set conv new to newn
+                    Set conv old to oldlc
+                    Set k to 1
+                    While startp plus k is below pc and conv new is newn
+                        Set nfirst to 0 minus 1
+                        Set q to 0
+                        While q is below newn and nfirst is below 0
+                            If result of band with (result of mem read u64 with (scr plus q multiplied by 32 plus 16), 65535) is startp plus k
+                                Set nfirst to q
+                            End if
+                            Increase q by 1
+                        End while
+                        Set ofirst to result of fw para first line with (startp plus k minus pdelta, oldlc)
+                        If nfirst is at least 0 and ofirst is at least 0
+                            Set nlp to scr plus nfirst multiplied by 32
+                            Set olp to lb plus ofirst multiplied by 32
+                            Set eqv to 1
+                            If result of mem read u64 with (nlp) is not (result of mem read u64 with (olp)) plus delta
+                                Set eqv to 0
+                            End if
+                            If result of band with (result of bshr with (result of mem read u64 with (nlp plus 16), 16), 65535) is not result of band with (result of bshr with (result of mem read u64 with (olp plus 16), 16), 65535)
+                                Set eqv to 0
+                            End if
+                            If result of band with (result of mem read u64 with (nlp plus 24), 4294967295) is not result of band with (result of mem read u64 with (olp plus 24), 4294967295)
+                                Set eqv to 0
+                            End if
+                            If eqv is 1
+                                Set conv new to nfirst
+                                Set conv old to ofirst
+                            End if
+                        End if
+                        Increase k by 1
+                    End while
+                    Set tailn to oldlc minus conv old
+                    If firstl plus conv new plus tailn is at most result of fw max lines and newn is at most 8192
+                        # Move reused tail first when it shifts right, to avoid overlap.
+                        If conv new plus firstl is greater than conv old and tailn is greater than 0
+                            Run fw copy line recs with (lb plus (firstl plus conv new) multiplied by 32), (lb plus conv old multiplied by 32), tailn
+                        End if
+                        Run fw copy line recs with (lb plus firstl multiplied by 32), scr, conv new
+                        If conv new plus firstl is at most conv old and tailn is greater than 0
+                            Run fw copy line recs with (lb plus (firstl plus conv new) multiplied by 32), (lb plus conv old multiplied by 32), tailn
+                        End if
+                        # Shift reused tail offsets and paragraph indices.
+                        Set t to 0
+                        While t is below tailn
+                            Set tlp to lb plus (firstl plus conv new plus t) multiplied by 32
+                            Run mem write u64 with (tlp), ((result of mem read u64 with (tlp)) plus delta)
+                            Run mem write u64 with (tlp plus 8), ((result of mem read u64 with (tlp plus 8)) plus delta)
+                            If pdelta is not 0
+                                Set tm to result of mem read u64 with (tlp plus 16)
+                                Set tp2 to (result of band with (tm, 65535)) plus pdelta
+                                Run mem write u64 with (tlp plus 16), (result of bor with (result of band with (tm, 4294901760), result of band with (tp2, 65535)))
+                            End if
+                            Increase t by 1
+                        End while
+                        Set totl to firstl plus conv new plus tailn
+                        Run mem write u64 with (b plus 200), totl
+                        Set lastm to result of mem read u64 with (lb plus (totl minus 1) multiplied by 32 plus 16)
+                        Run mem write u64 with (b plus 208), ((result of band with (result of bshr with (lastm, 16), 65535)) plus 1)
+                        Run mem write u64 with (b plus 224), 0
+                        Run mem write u64 with (b plus 584), 2147483647
+                        Run mem write u64 with (b plus 592), (result of mem read u64 with (b plus 8))
+                        Run mem write u64 with (b plus 600), pc
+                        Run mem write u64 with (b plus 608), (result of fw layout sig)
+                        # caret page
+                        Set car to result of mem read u64 with (b plus 16)
+                        Set cpage to 1
+                        Set li to 0
+                        While li is below totl
+                            Set lp to lb plus li multiplied by 32
+                            If car is at least result of mem read u64 with (lp) and car is at most result of mem read u64 with (lp plus 8)
+                                Set cpage to (result of band with (result of bshr with (result of mem read u64 with (lp plus 16), 16), 65535)) plus 1
+                                Break
+                            End if
+                            Increase li by 1
+                        End while
+                        Run mem write u64 with (b plus 352), cpage
+                        Set done to 1
+                    End if
+                End if
+            End if
+        End if
+    End if
+    If done is 0
+        Run fw layout full
+    End if
+End definition
+
+Define fw copy line recs with dst as whole number and src as whole number and cnt as whole number
+    If dst is below src
+        Set i to 0
+        While i is below cnt
+            Set so to i multiplied by 32
+            Run mem write u64 with (dst plus so), (result of mem read u64 with (src plus so))
+            Run mem write u64 with (dst plus so plus 8), (result of mem read u64 with (src plus so plus 8))
+            Run mem write u64 with (dst plus so plus 16), (result of mem read u64 with (src plus so plus 16))
+            Run mem write u64 with (dst plus so plus 24), (result of mem read u64 with (src plus so plus 24))
+            Increase i by 1
+        End while
+    Otherwise if dst is greater than src
+        Set i to cnt minus 1
+        While i is at least 0
+            Set so to i multiplied by 32
+            Run mem write u64 with (dst plus so), (result of mem read u64 with (src plus so))
+            Run mem write u64 with (dst plus so plus 8), (result of mem read u64 with (src plus so plus 8))
+            Run mem write u64 with (dst plus so plus 16), (result of mem read u64 with (src plus so plus 16))
+            Run mem write u64 with (dst plus so plus 24), (result of mem read u64 with (src plus so plus 24))
+            Set i to i minus 1
+        End while
+    End if
+End definition
+
+
 
 # ==================== .FWD & .TXT SERIALIZATION ====================
 # Native .fwd format (version 1, little-endian, byte-safe):
@@ -1974,6 +2235,7 @@ Define fw deserialize fwd with src ptr as whole number and src len as whole numb
     End while
     Run fw rebuild paras
     Run fw update word count
+    Run fw mark layout full
     Run mem write u64 with (b plus 32), 0
     Run mem write u64 with (b plus 224), 1
     Run fw sync style caret
@@ -2010,6 +2272,7 @@ Define fw deserialize txt with src ptr as whole number and src len as whole numb
     Run mem write u64 with (b plus 8), dsti
     Run fw rebuild paras
     Run fw update word count
+    Run fw mark layout full
     Run mem write u64 with (b plus 32), 0
     Run mem write u64 with (b plus 224), 1
     Return 1
