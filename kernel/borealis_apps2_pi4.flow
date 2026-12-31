@@ -500,6 +500,9 @@ Define bapp2 draw close modal clip with ctx as whole number and slot as whole nu
     End if
     If appid is 8
         Run docio draw close message with ctx, appid, (dx plus 22), (dy plus 54), (result of bwm font face with (1)), cx0, cy0, (result of bui comp min2 with ((dx plus dw minus 22), cx1)), cy1
+    Otherwise if appid is 11
+        Set d1 to result of bui draw str clip with (ctx, (dx plus 22), (dy plus 56), (result of bwm font face with (1)), "Save your document to My Files", (result of bwm col with (1)), cx0, cy0, (result of bui comp min2 with ((dx plus dw minus 22), cx1)), cy1)
+        Set d2 to result of bui draw str clip with (ctx, (dx plus 22), (dy plus 80), (result of bwm font face with (1)), "before closing?", (result of bwm col with (1)), cx0, cy0, (result of bui comp min2 with ((dx plus dw minus 22), cx1)), cy1)
     Otherwise
         Set d1 to result of bui draw str clip with (ctx, (dx plus 22), (dy plus 62), (result of bwm font face with (1)), msg, (result of bwm col with (1)), cx0, cy0, (result of bui comp min2 with ((dx plus dw minus 22), cx1)), cy1)
     End if

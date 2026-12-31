@@ -637,6 +637,86 @@ Define fw bfnt draw cstr with ctx as whole number and x as whole number and y as
     Return 1
 End definition
 
+
+# +688 pending action after the unsaved-changes prompt: 1 = start a new document
+Define fw request new with slot as whole number
+    Set b to result of fw base
+    If result of mem read u64 with (b plus 32) is 1
+        Run mem write u64 with (b plus 688), 1
+        Run mem write u64 with (b plus 48), 0
+        Run mem write u64 with (b plus 80), 0
+        Return
+    End if
+    Run fw new doc
+    Run fw sync wm dirty with slot
+End definition
+
+Define fw finish pending new with slot as whole number
+    Set b to result of fw base
+    If result of mem read u64 with (b plus 688) is 1 and result of mem read u64 with (b plus 32) is 0
+        Run mem write u64 with (b plus 688), 0
+        Run fw new doc
+        Run fw sync wm dirty with slot
+    End if
+End definition
+
+Define fw draw new confirm with ctx as whole number and x as whole number and y as whole number and w as whole number and h as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
+    Set b to result of fw base
+    If result of mem read u64 with (b plus 688) is not 1
+        Return
+    End if
+    Run bui fill alpha rect clip with ctx, x, y, w, h, 0, 120, cx0, cy0, cx1, cy1
+    Set dw to 470
+    Set dh to 176
+    Set dx to x plus result of idiv with (w minus dw, 2)
+    Set dy to y plus result of idiv with (h minus dh, 2)
+    Run bwm fill rrect clip with ctx, dx, dy, dw, dh, 16, (result of bwm col with (6)), 255, cx0, cy0, cx1, cy1
+    Run bwm border rrect clip with ctx, dx, dy, dw, dh, 16, (result of bwm col with (9)), 180, cx0, cy0, cx1, cy1
+    Set d0 to result of bui draw str clip with (ctx, (dx plus 22), (dy plus 20), 3, "Unsaved changes", (result of bwm col with (0)), cx0, cy0, cx1, cy1)
+    Set d1 to result of bui draw str clip with (ctx, (dx plus 22), (dy plus 62), 1, "Save your document before starting a new one?", (result of bwm col with (1)), cx0, cy0, cx1, cy1)
+    Set btny to dy plus dh minus 54
+    Run bui comp button with ctx, (dx plus 20), btny, 108, 36, "Save", 1, cx0, cy0, cx1, cy1
+    Run bui comp button with ctx, (dx plus 150), btny, 140, 36, "Don't save", 0, cx0, cy0, cx1, cy1
+    Run bui comp button with ctx, (dx plus dw minus 126), btny, 106, 36, "Cancel", 0, cx0, cy0, cx1, cy1
+End definition
+
+# Returns 1 when the prompt consumed the click.
+Define fw new confirm click with slot as whole number and rx as whole number and ry as whole number and w as whole number and h as whole number returning whole number
+    Set b to result of fw base
+    If result of mem read u64 with (b plus 688) is not 1
+        Return 0
+    End if
+    Set dw to 470
+    Set dh to 176
+    Set dx to result of idiv with (w minus dw, 2)
+    Set dy to result of idiv with (h minus dh, 2)
+    Set btny to dy plus dh minus 54
+    If ry is at least btny and ry is below btny plus 36
+        If rx is at least dx plus 20 and rx is below dx plus 128
+            If result of mem read u64 with (b plus 424) is 1
+                Set ok to result of fw io write cur
+                Run fw finish pending new with (slot)
+            Otherwise
+                Run mem write u64 with (b plus 48), 1
+                Run mem write u64 with (b plus 56), 2
+            End if
+            Run fw sync wm dirty with slot
+            Return 1
+        End if
+        If rx is at least dx plus 150 and rx is below dx plus 290
+            Run mem write u64 with (b plus 688), 0
+            Run fw new doc
+            Run fw sync wm dirty with slot
+            Return 1
+        End if
+        If rx is at least dx plus dw minus 126 and rx is below dx plus dw minus 20
+            Run mem write u64 with (b plus 688), 0
+            Return 1
+        End if
+    End if
+    Return 1
+End definition
+
 # ==================== DOCUMENT STATE & INIT ====================
 
 Define fw cur style returning whole number
@@ -719,6 +799,7 @@ Define fw init
     If result of mem read u64 with (b) is 1179930449
         Return
     End if
+    Run mem write u64 with (b plus 688), 0
     Run fw clear bytes with b, 4096
     Run mem write u64 with b, 1179930449
     Run mem write u64 with (b plus 96), 100
@@ -2636,6 +2717,7 @@ Define fw io write named with nptr as whole number and ninput as whole number an
     Run fw io remember with tmp, nlen
     Run mem write u64 with (b plus 32), 0
     Run fw put status with 1, "Saved"
+    Run fw finish pending new with (0)
     Return 1
 End definition
 
@@ -2882,8 +2964,8 @@ Define fw snap before
     Run mem write u64 with (b plus 488), (result of mem read u64 with (b plus 16))
     Run mem write u64 with (b plus 496), (result of mem read u64 with (b plus 24))
     Run mem write u64 with (b plus 504), (result of mem read u64 with (b plus 88))
-    Run mem write u64 with (b plus 512), (result of mem read u64 with (b plus 32))
-    Run mem write u64 with (b plus 520), (result of mem read u64 with (b plus 8))
+    Run mem write u64 with (b plus 672), (result of mem read u64 with (b plus 32))
+    Run mem write u64 with (b plus 680), (result of mem read u64 with (b plus 8))
     Run mem write u64 with (b plus 528), (result of mem read u64 with (b plus 208))
     Run mem write u64 with (b plus 536), (result of mem read u64 with (b plus 200))
     Set sig to result of mem read u64 with (b plus 152)
@@ -2920,6 +3002,9 @@ Define fw plan damage with handled as whole number returning whole number
     If result of mem read u64 with (b plus 368) is at least 0
         Return handled
     End if
+    If result of mem read u64 with (b plus 688) is 1
+        Return handled
+    End if
     If result of fw has sel is 1
         Return handled
     End if
@@ -2950,7 +3035,7 @@ Define fw plan damage with handled as whole number returning whole number
         Return handled
     End if
     Set extra to 1
-    If result of mem read u64 with (b plus 32) is not result of mem read u64 with (b plus 512)
+    If result of mem read u64 with (b plus 32) is not result of mem read u64 with (b plus 672)
         Set extra to extra plus 6
     End if
     Set sig to result of mem read u64 with (b plus 152)
@@ -3206,6 +3291,12 @@ End definition
 Define fw key inner with slot as whole number and ch as whole number returning whole number
     Run fw init
     Set b to result of fw base
+    If result of mem read u64 with (b plus 688) is 1
+        If ch is 27
+            Run mem write u64 with (b plus 688), 0
+        End if
+        Return 1
+    End if
     # Esc closes popups, Find bar, or Backstage first
     If ch is 27
         If result of mem read u64 with (b plus 80) is not 0
@@ -3410,8 +3501,7 @@ Define fw key inner with slot as whole number and ch as whole number returning w
         Run mem write u64 with (b plus 72), 0
         Return 1
     Otherwise if ch is 14 or ch is 142
-        Run fw new doc
-        Run fw sync wm dirty with slot
+        Run fw request new with (slot)
         Return 1
     Otherwise if ch is 15 or ch is 143
         Set ig to result of fw io dir files
@@ -3689,14 +3779,14 @@ Define fw draw ribbon home with ctx as whole number and x as whole number and ry
         Set al3 to 1
     End if
     Run fw draw btn with ctx, gx, (ry plus 35), 52, 25, "Left", al0, 0, cx0, cy0, cx1, cy1
-    Run fw draw btn with ctx, (gx plus 56), (ry plus 35), 54, 25, "Cntr", al1, 0, cx0, cy0, cx1, cy1
-    Run fw draw btn with ctx, (gx plus 114), (ry plus 35), 52, 25, "Rght", al2, 0, cx0, cy0, cx1, cy1
-    Run fw draw btn with ctx, (gx plus 170), (ry plus 35), 52, 25, "Just", al3, 0, cx0, cy0, cx1, cy1
+    Run fw draw btn with ctx, (gx plus 56), (ry plus 35), 70, 25, "Center", al1, 0, cx0, cy0, cx1, cy1
+    Run fw draw btn with ctx, (gx plus 130), (ry plus 35), 58, 25, "Right", al2, 0, cx0, cy0, cx1, cy1
+    Run fw draw btn with ctx, (gx plus 192), (ry plus 35), 68, 25, "Justify", al3, 0, cx0, cy0, cx1, cy1
     Set d6 to result of bui draw str clip with (ctx, (gx plus 72), (ry plus 65), 0, "Paragraph", t3, cx0, cy0, cx1, cy1)
-    Run bui fill alpha rect clip with ctx, (gx plus 230), (ry plus 8), 1, 68, linec, 90, cx0, cy0, cx1, cy1
+    Run bui fill alpha rect clip with ctx, (gx plus 264), (ry plus 8), 1, 68, linec, 90, cx0, cy0, cx1, cy1
 
-    # Group 4: Styles (gx+238 .. +368)
-    Set gx to gx plus 238
+    # Group 4: Styles (gx+270 .. +400)
+    Set gx to gx plus 270
     If gx plus 60 is below x plus w
         Set s0 to 0
         If psid is 0
@@ -3722,18 +3812,18 @@ Define fw draw ribbon home with ctx as whole number and x as whole number and ry
         If psid is 5
             Set s5 to 1
         End if
-        Run fw draw btn with ctx, gx, (ry plus 6), 58, 54, "Norm", s0, 0, cx0, cy0, cx1, cy1
-        Run fw draw btn with ctx, (gx plus 62), (ry plus 6), 56, 54, "Title", s1, 0, cx0, cy0, cx1, cy1
-        Run fw draw btn with ctx, (gx plus 122), (ry plus 6), 54, 54, "H1", s2, 0, cx0, cy0, cx1, cy1
-        Run fw draw btn with ctx, (gx plus 180), (ry plus 6), 54, 54, "H2", s3, 0, cx0, cy0, cx1, cy1
-        Run fw draw btn with ctx, (gx plus 238), (ry plus 6), 54, 54, "H3", s4, 0, cx0, cy0, cx1, cy1
-        Run fw draw btn with ctx, (gx plus 296), (ry plus 6), 58, 54, "Quote", s5, 0, cx0, cy0, cx1, cy1
+        Run fw draw btn with ctx, gx, (ry plus 6), 74, 54, "Normal", s0, 0, cx0, cy0, cx1, cy1
+        Run fw draw btn with ctx, (gx plus 77), (ry plus 6), 52, 54, "Title", s1, 0, cx0, cy0, cx1, cy1
+        Run fw draw btn with ctx, (gx plus 132), (ry plus 6), 42, 54, "H1", s2, 0, cx0, cy0, cx1, cy1
+        Run fw draw btn with ctx, (gx plus 177), (ry plus 6), 42, 54, "H2", s3, 0, cx0, cy0, cx1, cy1
+        Run fw draw btn with ctx, (gx plus 222), (ry plus 6), 42, 54, "H3", s4, 0, cx0, cy0, cx1, cy1
+        Run fw draw btn with ctx, (gx plus 267), (ry plus 6), 58, 54, "Quote", s5, 0, cx0, cy0, cx1, cy1
         Set d7 to result of bui draw str clip with (ctx, (gx plus 150), (ry plus 65), 0, "Styles", t3, cx0, cy0, cx1, cy1)
-        Run bui fill alpha rect clip with ctx, (gx plus 362), (ry plus 8), 1, 68, linec, 90, cx0, cy0, cx1, cy1
+        Run bui fill alpha rect clip with ctx, (gx plus 331), (ry plus 8), 1, 68, linec, 90, cx0, cy0, cx1, cy1
     End if
 
     # Group 5: Editing (Find / Replace)
-    Set gx to gx plus 370
+    Set gx to gx plus 339
     If gx plus 72 is below x plus w
         Run fw draw btn with ctx, gx, (ry plus 6), 74, 25, "Find", 0, 0, cx0, cy0, cx1, cy1
         Run fw draw btn with ctx, gx, (ry plus 35), 74, 25, "Repl", 0, 0, cx0, cy0, cx1, cy1
@@ -4407,6 +4497,7 @@ Define fw draw with ctx as whole number and slot as whole number and x as whole 
 
     # 6. Popups, Find Bar, Backstage
     Run fw draw popups with ctx, x, y, w, h, cx0, cy0, cx1, cy1
+    Run fw draw new confirm with ctx, x, y, w, h, cx0, cy0, cx1, cy1
 End definition
 
 # ==================== MOUSE CLICK / DRAG HANDLERS ====================
@@ -4504,6 +4595,9 @@ End definition
 Define fw click with slot as whole number and rx as whole number and ry as whole number and w as whole number and h as whole number returning whole number
     Run fw init
     Set b to result of fw base
+    If result of fw new confirm click with (slot, rx, ry, w, h) is 1
+        Return 1
+    End if
 
     # 1. File Backstage clicks
     If result of mem read u64 with (b plus 48) is 1
@@ -4512,8 +4606,7 @@ Define fw click with slot as whole number and rx as whole number and ry as whole
                 Run mem write u64 with (b plus 48), 0
                 Return 1
             Otherwise if ry is at least 66 and ry is below 102
-                Run fw new doc
-                Run fw sync wm dirty with slot
+                Run fw request new with (slot)
                 Run mem write u64 with (b plus 48), 0
                 Return 1
             Otherwise if ry is at least 110 and ry is below 146
@@ -4788,37 +4881,37 @@ Define fw click with slot as whole number and rx as whole number and ry as whole
                 Otherwise
                     If rx is below 482
                         Run fw put para mod with 1, 0
-                    Otherwise if rx is at least 486 and rx is below 540
+                    Otherwise if rx is at least 486 and rx is below 556
                         Run fw put para mod with 1, 1
-                    Otherwise if rx is at least 544 and rx is below 596
+                    Otherwise if rx is at least 560 and rx is below 618
                         Run fw put para mod with 1, 2
-                    Otherwise if rx is at least 600
+                    Otherwise if rx is at least 622 and rx is below 690
                         Run fw put para mod with 1, 3
                     End if
                 End if
                 Run fw sync wm dirty with slot
                 Return 1
             End if
-            # Styles group (668..1022)
-            If rx is at least 668 and rx is below 1024
-                If rx is below 726
+            # Styles group (700..1025)
+            If rx is at least 700 and rx is below 1025
+                If rx is below 774
                     Run fw apply para style with 0
-                Otherwise if rx is at least 730 and rx is below 786
+                Otherwise if rx is at least 777 and rx is below 829
                     Run fw apply para style with 1
-                Otherwise if rx is at least 790 and rx is below 844
+                Otherwise if rx is at least 832 and rx is below 874
                     Run fw apply para style with 2
-                Otherwise if rx is at least 848 and rx is below 902
+                Otherwise if rx is at least 877 and rx is below 919
                     Run fw apply para style with 3
-                Otherwise if rx is at least 906 and rx is below 960
+                Otherwise if rx is at least 922 and rx is below 964
                     Run fw apply para style with 4
-                Otherwise if rx is at least 964
+                Otherwise if rx is at least 967
                     Run fw apply para style with 5
                 End if
                 Run fw sync wm dirty with slot
                 Return 1
             End if
-            # Editing group (1038..1114)
-            If rx is at least 1038 and rx is below 1120
+            # Editing group (1039..1113)
+            If rx is at least 1039 and rx is below 1115
                 If rry is below 33
                     Run mem write u64 with (b plus 64), 1
                 Otherwise
