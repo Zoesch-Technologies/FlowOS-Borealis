@@ -1653,6 +1653,32 @@ Define bwm handle mouse with ctx as whole number and mx as whole number and my a
         End if
     End if
 
+    # FlowWord text selection: motion while the left button is held, and release.
+    Set fwslot to result of mem read u64 with (st plus 32)
+    If fwslot is not 0 and result of mem read u64 with ((result of bwm slot ptr with (fwslot)) plus 16) is 11
+        If (down is 1 and pdown is 1) or (down is 0 and pdown is 1)
+            Set fwp to result of bwm slot ptr with (fwslot)
+            Set fwx to result of mem read u64 with (fwp plus 32)
+            Set fwy to result of mem read u64 with (fwp plus 40)
+            Set fww to result of mem read u64 with (fwp plus 48)
+            Set fwh to result of mem read u64 with (fwp plus 56)
+            If down is 1
+                Set fwc to result of fw mouse drag with ((mx minus fwx minus 1), (my minus fwy minus (result of bwm titlebar h)), (fww minus 2), (fwh minus (result of bwm titlebar h) minus 1))
+            Otherwise
+                Run fw mouse release
+                Set fwc to 1
+            End if
+            If fwc is 1
+                Run bwm damage window with fwslot
+                Set fwd to result of bwm render frame with (ctx, 0)
+            End if
+            If down is 0
+                Return 0
+            End if
+            Return 0
+        End if
+    End if
+
     # Hover feedback on caption buttons
     Set hslot to result of bwm hit test window with (mx, my)
     Set hbtn to 0

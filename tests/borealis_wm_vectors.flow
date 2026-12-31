@@ -1,3 +1,11 @@
+Define fw mouse drag with rx as whole number and ry as whole number and w as whole number and h as whole number returning whole number
+    Return 0
+End definition
+
+Define fw mouse release
+    Return
+End definition
+
 Define fw damage partial returning whole number
     Return 0
 End definition
