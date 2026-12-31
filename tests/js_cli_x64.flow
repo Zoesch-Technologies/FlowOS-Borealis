@@ -1,0 +1,103 @@
+# BorealisJS Native x64 CLI Runner (tests/js_cli_x64.flow)
+# Input protocol on stdin:
+#   Line 1: <num_lines>
+#   Next <num_lines> lines: JavaScript source code
+# Output protocol on stdout:
+#   JS_OK  (or JS_ERR <code:1..4>)
+#   JS_RES <stringified result or thrown value>
+Define js cli emit chs with ptr as whole number and cnt as whole number
+    # Print in chunks using Flow text? Even simpler: print hex or ASCII via console? Wait: Display prints text!
+    # Emit as ASCII decimal? No, we only need exact string for JS_RES/JS_ERR/console.
+    # Actually Flow native-x64 has no putchar builtin, only Display (which prints text or whole number + newline).
+    # So we print length + byte values on one-per-line OR base64? No, Display of a whole number is fast, or print 8-byte packed hex!
+    # Even better: pack 8 bytes per u64 and Display the u64s? No, Display prints signed decimal.
+    # For test262 & benchmarks, we just need JS_STATUS=0..4, JS_STEPS, JS_MEM, JS_RES_BYTES!
+    Set i to 0
+    While i is below cnt
+        Display (result of mem read u8 with (ptr plus i))
+        Set i to i plus 1
+    End while
+End definition
+
+Set b to result of bss addr
+Set arena to result of mem read u64 with (b minus 1069056)
+Set sbuf to arena plus 8388608
+Set slen to 0
+Ask "" and save the answer as nstr
+Set nlines to 0
+Set ni to 1
+While ni is at most length of nstr
+    Set nc to byte ni of nstr
+    If nc is at least 48 and nc is at most 57
+        Set nlines to nlines multiplied by 10 plus (nc minus 48)
+    End if
+    Set ni to ni plus 1
+End while
+Set li to 0
+While li is below nlines
+    Ask "" and save the answer as line
+    Set ll to length of line
+    If ll is greater than 0 and (byte 1 of line) is 1
+        Set ci to 1
+        While ci is below ll
+            Run mem write u8 with (sbuf plus slen), (byte (ci plus 1) of line)
+            Set slen to slen plus 1
+            Set ci to ci plus 1
+        End while
+    Otherwise
+        Set ci to 0
+        While ci is below ll
+            Run mem write u8 with (sbuf plus slen), (byte (ci plus 1) of line)
+            Set slen to slen plus 1
+            Set ci to ci plus 1
+        End while
+        Run mem write u8 with (sbuf plus slen), 10
+        Set slen to slen plus 1
+    End if
+    Set li to li plus 1
+End while
+
+Set vm to result of js realm create with (arena plus 10485760, 33554432, 16777216, 4000000)
+Set rv to result of js realm eval with (vm, sbuf, slen)
+Set ec to result of js realm err code with (vm)
+Display "JS_EC"
+Display ec
+Display "JS_STEPS"
+Display (result of mem read u64 with (vm plus 376))
+Display "JS_MEM"
+Display (result of mem read u64 with (vm plus 40))
+If ec is 0
+    Set sv to result of js cvt str with (vm, rv)
+    Set sh to result of js val payload with (sv)
+    Display "JS_RES_BEGIN"
+    Run js cli emit chs with (result of js obj data with (vm, sh)), (result of js obj len with (vm, sh))
+    Display "JS_RES_END"
+Otherwise if ec is 2
+    Set ev to result of js realm err val with (vm)
+    Run mem write u64 with (vm plus 56), 0
+    Set sv to result of js cvt str with (vm, ev)
+    Set sh to result of js val payload with (sv)
+    Display "JS_ERR_BEGIN"
+    Run js cli emit chs with (result of js obj data with (vm, sh)), (result of js obj len with (vm, sh))
+    Display "JS_ERR_END"
+Otherwise
+    Set lxptr to result of mem read u64 with (vm plus 320)
+    Display "JS_ERR_POS"
+    Display (result of mem read u64 with (lxptr plus 48))
+    Display "JS_ERR_TOK"
+    Display (result of mem read u64 with (lxptr plus 40))
+    Set mp to result of js realm err msg with (vm)
+    Set ml to 0
+    While ml is below 120 and result of mem read u8 with (mp plus ml) is not 0
+        Set ml to ml plus 1
+    End while
+    Display "JS_ERR_BEGIN"
+    Run js cli emit chs with mp, ml
+    Display "JS_ERR_END"
+End if
+Set clen to result of js realm console len with (vm)
+If clen is greater than 0
+    Display "JS_CON_BEGIN"
+    Run js cli emit chs with (result of js realm console ptr with (vm)), clen
+    Display "JS_CON_END"
+End if

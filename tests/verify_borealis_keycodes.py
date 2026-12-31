@@ -19,8 +19,10 @@ def static_check():
                 fn = code
             m = pat.search(code)
             if m:
-                # Ctrl+S is the only intentional control-byte match in this range.
+                # Actual Ctrl shortcuts are intentional; legacy arrow mappings are not.
                 if f == "kernel/borealis_apps_pi4.flow" and fn.startswith("Define bwm app key ") and code.strip() == "If ch is 19":
+                    continue
+                if f == "kernel/borealis_flowword_pi4.flow" and fn.startswith("Define fw key inner ") and code.strip() in ("Otherwise if ch is 18 or ch is 146", "Otherwise if ch is 19 or ch is 147"):
                     continue
                 bad.append(f"{f}:{n}: {line.strip()}")
             if re.search(r'(arrows?\s*(?:=|:)?\s*17\s*[.\-]|17\s*=\s*left|19\s*=\s*up|20\s*=\s*down)', line, re.I):
@@ -45,7 +47,7 @@ def main():
     arrows = [("up",82,"A",243),("down",81,"B",244),("left",80,"D",245),("right",79,"C",246)]
     for name, usage, seq, code in arrows:
         eq(f"xhci hid usage ascii with ({usage}, 0)", code, f"USB {name}")
-        eq(f"xhci hid modified ascii with ({usage}, 1, 1)", code, f"USB modified {name}")
+        eq(f"xhci hid modified ascii with ({usage}, 1, 1)", {80:168,79:169}.get(usage,code), f"USB modified {name}")
         body.append(f"    Run dt uart load with {ord(seq)}")
         eq("bwm uart decode esc with (0, 0)", code, f"serial {name}")
     for letter in "qrstonwas":
@@ -99,7 +101,7 @@ def main():
     eq(f"ui wifi key with ({us}, {ss}, 244, 1, 0)", 1, "Wi-Fi down handled")
     eq(f"mem read u64 with ({us+56})", 1, "Wi-Fi down moves selection")
 
-    for app, doc in [(8,0),(11,3)]:
+    for app, doc in [(8,0)]:
         st=APPBASE+32768
         mem(st,0)
         mem(st+32+doc*8,0)
@@ -117,6 +119,29 @@ def main():
             eq(f"bwm app key with (slot, {app}, {code})",0,f"app {app} control {code} is not navigation")
         call(f"Set ignored to result of bwm app key with (slot, {app}, 67)")
         eq("mem read u64 with (wp plus 120)",1,f"app {app} typing marks document unsaved")
+
+    # Rich FlowWord now owns a distinct document buffer, not the old editor slot.
+    call("Run bfnt init")
+    call("Run fw init")
+    call("Run fw new doc")
+    call("Set wb to result of fw base")
+    for c in [65,66,67]:
+        eq(f"bwm app key with (slot, 11, {c})", 1, f"FlowWord types {chr(c)}")
+    eq("mem read u64 with (wb plus 8)", 3, "FlowWord length after typing")
+    eq("mem read u64 with (wb plus 16)", 3, "FlowWord cursor after typing")
+    eq("bwm app key with (slot, 11, 245)", 1, "FlowWord left handled")
+    eq("mem read u64 with (wb plus 16)", 2, "FlowWord left moves caret")
+    eq("bwm app key with (slot, 11, 246)", 1, "FlowWord right handled")
+    eq("mem read u64 with (wb plus 16)", 3, "FlowWord right moves caret")
+    eq("bwm app key with (slot, 11, 18)", 1, "FlowWord Ctrl+R alignment handled")
+    eq("mem read u64 with (wb plus 16)", 3, "FlowWord Ctrl+R is not arrow")
+    eq("bwm app key with (slot, 11, 19)", 1, "FlowWord Ctrl+S save handled")
+    eq("mem read u64 with (wb plus 8)", 3, "FlowWord Ctrl+S preserves text")
+    eq("mem read u64 with (wb plus 16)", 3, "FlowWord Ctrl+S is not arrow")
+    for usage,code in [(11,136),(12,137),(13,138),(40,155),(79,169),(80,168)]:
+        eq(f"xhci hid modified ascii with ({usage}, 0, 1)",code,f"USB rich editor Ctrl usage {usage}")
+    for usage,code in [(79,165),(80,164),(81,167),(82,166)]:
+        eq(f"xhci hid modified ascii with ({usage}, 1, 0)",code,f"USB rich editor Shift usage {usage}")
 
     for code in [17,18,19,20,243,244,245,246]:
         for app in [3]:

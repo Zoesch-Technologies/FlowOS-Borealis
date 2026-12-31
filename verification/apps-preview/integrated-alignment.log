@@ -1,0 +1,2 @@
+wide accesses checked: 13619; accesses with a variable offset (reviewed separately): 232
+PASS alignment regression: constant offsets, strides, guarded word loops, exFAT +240, emmc2 stores

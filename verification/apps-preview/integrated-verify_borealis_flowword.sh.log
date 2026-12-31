@@ -1,0 +1,23 @@
+Borealis UI bundle (BOREUI01, Borealis Sans) staged at 0xD00000; bundle=1110340 bytes (end 0xE0F144, margin=855740 bytes)
+FLOWWORD_VEC_BEGIN
+PASS init_empty_doc
+PASS insert_str_and_wordcount
+PASS backspace
+PASS delete_fwd
+PASS undo_restores_text
+PASS redo_reapplies_edit
+PASS rich_run_formatting
+PASS rich_copy_paste
+PASS styles_lists_align_indent
+PASS find_and_replace_all
+PASS table_insert_and_cells
+PASS explicit_page_break_layout
+PASS fwd_byte_exact_roundtrip
+PASS txt_roundtrip
+PASS keyboard_navigation
+PASS long_doc_20plus_pages_roundtrip
+PASS clock_unknown_by_default
+PASS clock_formats_2026_12_31
+PASS clock_formats_leap_day_2000_02_29
+FLOWWORD_VEC_DONE
+qemu-system-aarch64: terminating on signal 15 from pid 20 (timeout)

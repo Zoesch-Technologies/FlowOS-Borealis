@@ -1,0 +1,33 @@
+BOREALIS_JS_START
+PASS realm1 created
+PASS arith exponent
+PASS closure arrow
+PASS class extends getter
+PASS array map filter reduce
+PASS destr spread defaults
+PASS template opt nullish
+PASS json roundtrip
+PASS regexp named group
+PASS map set
+PASS typedarray dataview
+PASS generator for of
+PASS proxy trap
+PASS promise schedule
+PASS promise settled
+PASS console log
+PASS console captured
+PASS dom events
+PASS url params
+PASS text encoder decoder
+PASS base64 atob btoa
+PASS localStorage
+PASS timer schedule
+PASS timer fired
+PASS timer ran
+PASS fetch enqueue
+PASS net pending
+PASS fetch resolved
+PASS step budget timeout
+PASS realm isolation
+BOREALIS_JS_DONE
+qemu-system-aarch64: terminating on signal 15 from pid 64 (timeout)

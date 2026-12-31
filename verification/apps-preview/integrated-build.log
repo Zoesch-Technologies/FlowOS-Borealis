@@ -1,0 +1,70 @@
+firmware/brcm/brcmfmac43455-sdio.clm_blob: OK
+=== [1/4] Building native Flow AArch64 compiler (flowc_pi4) ===
+=== [2/4] Compiling FlowOS 2 Borealis AArch64 kernel8.img ===
+Wi-Fi boot bundle: 8506508 bytes; firmware at 0x800000
+Astral approved audio staged at 0x8b0000; 168000 frames, 1344000 data bytes; autoplay=False
+/workspace/scratch/01c41423ec6b/flowbrowser-ota/integrated/scripts/pack_astral_art.py:26: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+  for r, g, b in image.getdata():
+Celestial fullscreen art and 8 motion-vector phases: 2351756 bytes
+Astral boot logo + row-indexed wallpaper staged at 0xA00000; bytes: 12974516
+Borealis UI bundle (BOREUI01, Borealis Sans) staged at 0xD00000; bundle=1110340 bytes (end 0xE0F144, margin=855740 bytes)
+Wi-Fi boot bundle: 8506508 bytes; firmware at 0x800000
+Astral approved audio staged at 0x8b0000; 168000 frames, 1344000 data bytes; autoplay=False
+/workspace/scratch/01c41423ec6b/flowbrowser-ota/integrated/scripts/pack_astral_art.py:26: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+  for r, g, b in image.getdata():
+Celestial fullscreen art and 8 motion-vector phases: 2351756 bytes
+Astral boot logo + row-indexed wallpaper staged at 0xA00000; bytes: 12974516
+Borealis UI bundle (BOREUI01, Borealis Sans) staged at 0xD00000; bundle=1110340 bytes (end 0xE0F144, margin=855740 bytes)
+-rw-r--r-- 1 agent agent 14M Dec 31 02:02 build/kernel8-uncached.img
+-rw-r--r-- 1 agent agent 14M Dec 31 01:59 build/kernel8.img
+=== [3/4] Writing Raspberry Pi 4 config.txt ===
+=== [4/4] Packaging flashable Borealis 4-partition MBR image (353 MiB: Boot + System + Recovery + My Files) ===
+=== Self-verifying Borealis 4-partition image ===
+/workspace/scratch/01c41423ec6b/flowbrowser-ota/integrated/build/flowos-pi4.img:
+No errors detected.
+  fsck.vfat (p1_boot.fat32): OK — /tmp/tmphklnswaa/p1_boot.fat32: 167 files, 55686/130040 clusters
+  fsck.vfat (p3_rec.fat32): OK — /tmp/tmphklnswaa/p3_rec.fat32: 20 files, 33381/130040 clusters
+  fsck.exfat (p4_files.exfat): OK — /tmp/tmphklnswaa/p4_files.exfat: clean. directories 7, files 0
+=== Self-verification PASSED (sfdisk, parted, fsck.vfat x2, fsck.exfat, VaultFS, Borealis ID) ===
+Borealis Image ID : 8f10d092483ba19f7d08f9d19bb5b2c1  DiskSig=0xbc079e5a  P4Serial=0xb37d4200
+=== FAT32 Boot Partition Contents ===
+ Volume in drive : is FLOWOS_BOOT
+ Volume Serial Number is 1AD4-7FC0
+Directory for ::/
+
+firmware     <DIR>     2026-12-31   2:02 
+start4   elf   2235008 2026-12-31   2:02 
+fixup4   dat      5366 2026-12-31   2:02 
+BCM271~1 DTB     56431 2026-12-31   2:02  bcm2711-rpi-4-b.dtb
+LICENC~1 BRO      1594 2026-12-31   2:02  LICENCE.broadcom
+config   txt       340 2026-12-31   2:02 
+flowwifi bin       112 2026-12-31   2:02 
+kernel8  img  15135232 2026-12-31   2:02 
+KERNEL~1 IMG  15135232 2026-12-31   2:02  kernel8-uncached.img
+BOREALIS ID        512 2026-12-31   2:02 
+RECOVERY TXT      1635 2026-12-31   2:02 
+autoboot txt       560 2026-12-31   2:02 
+fonts        <DIR>     2026-12-31   2:02 
+       13 files          32 572 022 bytes
+                         76 138 496 bytes free
+
+ Volume in drive : is FLOWOS_BOOT
+ Volume Serial Number is 1AD4-7FC0
+Directory for ::/firmware/brcm
+
+.            <DIR>     2026-12-31   2:02 
+..           <DIR>     2026-12-31   2:02 
+BRCMFM~1 BIN    637406 2026-12-31   2:02  brcmfmac43455-sdio.bin
+BRCMFM~1 TXT      2074 2026-12-31   2:02  brcmfmac43455-sdio.txt
+BRCMFM~1 CLM      2676 2026-12-31   2:02  brcmfmac43455-sdio.clm_blob
+LICENC~1 BRO    313331 2026-12-31   2:02  LICENCE.broadcom_bcm43xx
+CY43455  BIN    637406 2026-12-31   2:02 
+CY43455  TXT      2074 2026-12-31   2:02 
+CY43455  CLM      2676 2026-12-31   2:02 
+        9 files           1 597 643 bytes
+                         76 138 496 bytes free
+
+f62ac2ebee4427ec4b71e2fec0219ece780ee696c8278f945dfeb11d0cf21240  build/kernel8.img
+7babd7cc8111959a8a169702cb126669ab15a7349d51740804b4c952434bfd7e  build/kernel8-uncached.img
+26812d208ef8983dc10c89a889c0a3bc7c0e75e414dbbd88ad9ac26dc8269645  build/flowos-pi4.img
+BUILD COMPLETE: build/flowos-pi4.img

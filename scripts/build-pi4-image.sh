@@ -138,8 +138,33 @@ cat \
     kernel/borealis_ota_http.flow \
     kernel/borealis_ota_ui.flow \
     kernel/borealis_files_app_pi4.flow \
+    kernel/borealis_fonts_pi4.flow \
     "${BOREALIS_TEST_DISK_MOD:-kernel/borealis_test_disk_off.flow}" \
     kernel/borealis_usb_csw_hook_off.flow \
+    kernel/crypto_aes_gcm.flow \
+    kernel/tls13_ca_store.flow \
+    kernel/tls13_ntp.flow \
+    kernel/tls13_x509_browser.flow \
+    kernel/tls13_browser.flow \
+    kernel/borealis_browser_native.flow \
+    kernel/borealis_browser_net.flow \
+    kernel/js_platform_arm64.flow \
+    kernel/js_mem.flow \
+    kernel/js_gc.flow \
+    kernel/js_lexer.flow \
+    kernel/js_parser.flow \
+    kernel/js_compiler.flow \
+    kernel/js_vm.flow \
+    kernel/js_builtins.flow \
+    kernel/js_builtins2.flow \
+    kernel/js_regexp.flow \
+    kernel/js_embed.flow \
+    kernel/borealis_browser_js.flow \
+    kernel/borealis_browser_html.flow \
+    kernel/borealis_browser_render.flow \
+    kernel/borealis_browser_ui.flow \
+    kernel/borealis_clock_pi4.flow \
+    kernel/borealis_flowword_pi4.flow \
     kernel/borealis_apps_pi4.flow kernel/borealis_apps2_pi4.flow \
     kernel/mmu_mode_cached.flow \
     kernel/flow_kernel_pi4.flow \

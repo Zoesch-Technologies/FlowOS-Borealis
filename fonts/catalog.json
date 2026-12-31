@@ -1,0 +1,1410 @@
+{
+  "sizes": [
+    12,
+    16,
+    22,
+    32,
+    52
+  ],
+  "codepoints": 206,
+  "families": [
+    {
+      "family_id": 0,
+      "prefix": "F00",
+      "borealis_name": "Aurora Sans",
+      "slug": "aurora-sans",
+      "category_id": 0,
+      "category": "Sans",
+      "flags": 0,
+      "face_mask": 15,
+      "faces": [
+        "R",
+        "B",
+        "I",
+        "BI"
+      ],
+      "face_bytes": {
+        "R": 212956,
+        "B": 224300,
+        "I": 220276,
+        "BI": 233352
+      },
+      "total_bytes": 890884,
+      "glyph_count": 205,
+      "glyph_counts": {
+        "R": 205,
+        "B": 205,
+        "I": 205,
+        "BI": 205
+      },
+      "kern_counts": {
+        "R": 86,
+        "B": 92,
+        "I": 90,
+        "BI": 96
+      },
+      "upstream_name": "Inter",
+      "authors": "Rasmus Andersson",
+      "upstream_version": "Version 4.001;git-66647c0bb",
+      "license": "SIL OFL 1.1",
+      "license_file": "fonts/LICENSES/aurora-sans-LICENSE.txt",
+      "source_url": "https://github.com/google/fonts/tree/main/ofl/inter",
+      "reserved_names": []
+    },
+    {
+      "family_id": 1,
+      "prefix": "F01",
+      "borealis_name": "Solstice Sans",
+      "slug": "solstice-sans",
+      "category_id": 8,
+      "category": "Humanist",
+      "flags": 0,
+      "face_mask": 15,
+      "faces": [
+        "R",
+        "B",
+        "I",
+        "BI"
+      ],
+      "face_bytes": {
+        "R": 219988,
+        "B": 233672,
+        "I": 225912,
+        "BI": 240536
+      },
+      "total_bytes": 920108,
+      "glyph_count": 205,
+      "glyph_counts": {
+        "R": 205,
+        "B": 205,
+        "I": 205,
+        "BI": 205
+      },
+      "kern_counts": {
+        "R": 83,
+        "B": 75,
+        "I": 83,
+        "BI": 80
+      },
+      "upstream_name": "Plus Jakarta Sans",
+      "authors": "Tokotype",
+      "upstream_version": "Version 2.071;gftools[0.9.30]",
+      "license": "SIL OFL 1.1",
+      "license_file": "fonts/LICENSES/solstice-sans-LICENSE.txt",
+      "source_url": "https://github.com/google/fonts/tree/main/ofl/plusjakartasans",
+      "reserved_names": []
+    },
+    {
+      "family_id": 2,
+      "prefix": "F02",
+      "borealis_name": "Helios Sans",
+      "slug": "helios-sans",
+      "category_id": 8,
+      "category": "Humanist",
+      "flags": 0,
+      "face_mask": 15,
+      "faces": [
+        "R",
+        "B",
+        "I",
+        "BI"
+      ],
+      "face_bytes": {
+        "R": 176372,
+        "B": 189776,
+        "I": 178320,
+        "BI": 191992
+      },
+      "total_bytes": 736460,
+      "glyph_count": 206,
+      "glyph_counts": {
+        "R": 206,
+        "B": 206,
+        "I": 206,
+        "BI": 206
+      },
+      "kern_counts": {
+        "R": 63,
+        "B": 74,
+        "I": 57,
+        "BI": 73
+      },
+      "upstream_name": "Source Sans 3",
+      "authors": "Paul D. Hunt",
+      "upstream_version": "Version 3.052;hotconv 1.1.0;makeotfexe 2.6.0",
+      "license": "SIL OFL 1.1",
+      "license_file": "fonts/LICENSES/helios-sans-LICENSE.txt",
+      "source_url": "https://github.com/google/fonts/tree/main/ofl/sourcesans3",
+      "reserved_names": [
+        "Source"
+      ]
+    },
+    {
+      "family_id": 3,
+      "prefix": "F03",
+      "borealis_name": "Zenith Sans",
+      "slug": "zenith-sans",
+      "category_id": 8,
+      "category": "Humanist",
+      "flags": 0,
+      "face_mask": 15,
+      "faces": [
+        "R",
+        "B",
+        "I",
+        "BI"
+      ],
+      "face_bytes": {
+        "R": 201876,
+        "B": 214708,
+        "I": 204588,
+        "BI": 217984
+      },
+      "total_bytes": 839156,
+      "glyph_count": 206,
+      "glyph_counts": {
+        "R": 206,
+        "B": 206,
+        "I": 206,
+        "BI": 206
+      },
+      "kern_counts": {
+        "R": 0,
+        "B": 0,
+        "I": 0,
+        "BI": 1
+      },
+      "upstream_name": "Open Sans",
+      "authors": "Steve Matteson",
+      "upstream_version": "Version 3.003",
+      "license": "SIL OFL 1.1",
+      "license_file": "fonts/LICENSES/zenith-sans-LICENSE.txt",
+      "source_url": "https://github.com/google/fonts/tree/main/ofl/opensans",
+      "reserved_names": []
+    },
+    {
+      "family_id": 4,
+      "prefix": "F04",
+      "borealis_name": "Vega Sans",
+      "slug": "vega-sans",
+      "category_id": 0,
+      "category": "Sans",
+      "flags": 0,
+      "face_mask": 15,
+      "faces": [
+        "R",
+        "B",
+        "I",
+        "BI"
+      ],
+      "face_bytes": {
+        "R": 198236,
+        "B": 209456,
+        "I": 202548,
+        "BI": 215764
+      },
+      "total_bytes": 826004,
+      "glyph_count": 206,
+      "glyph_counts": {
+        "R": 206,
+        "B": 206,
+        "I": 206,
+        "BI": 206
+      },
+      "kern_counts": {
+        "R": 82,
+        "B": 71,
+        "I": 83,
+        "BI": 81
+      },
+      "upstream_name": "IBM Plex Sans",
+      "authors": "Mike Abbink, Bold Monday",
+      "upstream_version": "Version 3.201",
+      "license": "SIL OFL 1.1",
+      "license_file": "fonts/LICENSES/vega-sans-LICENSE.txt",
+      "source_url": "https://github.com/google/fonts/tree/main/ofl/ibmplexsans",
+      "reserved_names": [
+        "Plex"
+      ]
+    },
+    {
+      "family_id": 5,
+      "prefix": "F05",
+      "borealis_name": "Lumen Sans",
+      "slug": "lumen-sans",
+      "category_id": 0,
+      "category": "Sans",
+      "flags": 0,
+      "face_mask": 15,
+      "faces": [
+        "R",
+        "B",
+        "I",
+        "BI"
+      ],
+      "face_bytes": {
+        "R": 202372,
+        "B": 211176,
+        "I": 210180,
+        "BI": 223600
+      },
+      "total_bytes": 847328,
+      "glyph_count": 206,
+      "glyph_counts": {
+        "R": 206,
+        "B": 206,
+        "I": 206,
+        "BI": 206
+      },
+      "kern_counts": {
+        "R": 81,
+        "B": 76,
+        "I": 94,
+        "BI": 79
+      },
+      "upstream_name": "Work Sans",
+      "authors": "Wei Huang",
+      "upstream_version": "Version 2.012",
+      "license": "SIL OFL 1.1",
+      "license_file": "fonts/LICENSES/lumen-sans-LICENSE.txt",
+      "source_url": "https://github.com/google/fonts/tree/main/ofl/worksans",
+      "reserved_names": []
+    },
+    {
+      "family_id": 6,
+      "prefix": "F06",
+      "borealis_name": "Cosmos Grotesk",
+      "slug": "cosmos-grotesk",
+      "category_id": 0,
+      "category": "Sans",
+      "flags": 0,
+      "face_mask": 3,
+      "faces": [
+        "R",
+        "B"
+      ],
+      "face_bytes": {
+        "R": 199780,
+        "B": 205200,
+        "I": 0,
+        "BI": 0
+      },
+      "total_bytes": 404980,
+      "glyph_count": 206,
+      "glyph_counts": {
+        "R": 206,
+        "B": 206
+      },
+      "kern_counts": {
+        "R": 72,
+        "B": 63
+      },
+      "upstream_name": "Space Grotesk",
+      "authors": "Florian Karsten",
+      "upstream_version": "Version 2.000",
+      "license": "SIL OFL 1.1",
+      "license_file": "fonts/LICENSES/cosmos-grotesk-LICENSE.txt",
+      "source_url": "https://github.com/google/fonts/tree/main/ofl/spacegrotesk",
+      "reserved_names": []
+    },
+    {
+      "family_id": 7,
+      "prefix": "F07",
+      "borealis_name": "Orbit Geometric",
+      "slug": "orbit-geometric",
+      "category_id": 7,
+      "category": "Geometric",
+      "flags": 0,
+      "face_mask": 3,
+      "faces": [
+        "R",
+        "B"
+      ],
+      "face_bytes": {
+        "R": 193044,
+        "B": 204568,
+        "I": 0,
+        "BI": 0
+      },
+      "total_bytes": 397612,
+      "glyph_count": 204,
+      "glyph_counts": {
+        "R": 204,
+        "B": 204
+      },
+      "kern_counts": {
+        "R": 113,
+        "B": 103
+      },
+      "upstream_name": "Outfit",
+      "authors": "Smartsheet Inc, Rodrigo Fuenzalida",
+      "upstream_version": "Version 1.100;gftools[0.9.27]",
+      "license": "SIL OFL 1.1",
+      "license_file": "fonts/LICENSES/orbit-geometric-LICENSE.txt",
+      "source_url": "https://github.com/google/fonts/tree/main/ofl/outfit",
+      "reserved_names": []
+    },
+    {
+      "family_id": 8,
+      "prefix": "F08",
+      "borealis_name": "Polaris Geometric",
+      "slug": "polaris-geometric",
+      "category_id": 7,
+      "category": "Geometric",
+      "flags": 0,
+      "face_mask": 15,
+      "faces": [
+        "R",
+        "B",
+        "I",
+        "BI"
+      ],
+      "face_bytes": {
+        "R": 218344,
+        "B": 233672,
+        "I": 227848,
+        "BI": 245832
+      },
+      "total_bytes": 925696,
+      "glyph_count": 205,
+      "glyph_counts": {
+        "R": 205,
+        "B": 205,
+        "I": 205,
+        "BI": 205
+      },
+      "kern_counts": {
+        "R": 86,
+        "B": 74,
+        "I": 81,
+        "BI": 70
+      },
+      "upstream_name": "Montserrat",
+      "authors": "Julieta Ulanovsky, Sol Matas, Juan Pablo del Peral, Jacques Le Bailly",
+      "upstream_version": "Version 9.000",
+      "license": "SIL OFL 1.1",
+      "license_file": "fonts/LICENSES/polaris-geometric-LICENSE.txt",
+      "source_url": "https://github.com/google/fonts/tree/main/ofl/montserrat",
+      "reserved_names": []
+    },
+    {
+      "family_id": 9,
+      "prefix": "F09",
+      "borealis_name": "Lyra Geometric",
+      "slug": "lyra-geometric",
+      "category_id": 7,
+      "category": "Geometric",
+      "flags": 0,
+      "face_mask": 15,
+      "faces": [
+        "R",
+        "B",
+        "I",
+        "BI"
+      ],
+      "face_bytes": {
+        "R": 192784,
+        "B": 205248,
+        "I": 197948,
+        "BI": 211416
+      },
+      "total_bytes": 807396,
+      "glyph_count": 206,
+      "glyph_counts": {
+        "R": 206,
+        "B": 206,
+        "I": 206,
+        "BI": 206
+      },
+      "kern_counts": {
+        "R": 64,
+        "B": 69,
+        "I": 63,
+        "BI": 67
+      },
+      "upstream_name": "Josefin Sans",
+      "authors": "Santiago Orozco",
+      "upstream_version": "Version 2.001",
+      "license": "SIL OFL 1.1",
+      "license_file": "fonts/LICENSES/lyra-geometric-LICENSE.txt",
+      "source_url": "https://github.com/google/fonts/tree/main/ofl/josefinsans",
+      "reserved_names": [
+        "Josefin Sans"
+      ]
+    },
+    {
+      "family_id": 10,
+      "prefix": "F10",
+      "borealis_name": "Halo Rounded",
+      "slug": "halo-rounded",
+      "category_id": 4,
+      "category": "Rounded",
+      "flags": 0,
+      "face_mask": 15,
+      "faces": [
+        "R",
+        "B",
+        "I",
+        "BI"
+      ],
+      "face_bytes": {
+        "R": 204960,
+        "B": 212188,
+        "I": 209464,
+        "BI": 217516
+      },
+      "total_bytes": 844128,
+      "glyph_count": 206,
+      "glyph_counts": {
+        "R": 206,
+        "B": 206,
+        "I": 206,
+        "BI": 206
+      },
+      "kern_counts": {
+        "R": 82,
+        "B": 83,
+        "I": 82,
+        "BI": 83
+      },
+      "upstream_name": "Nunito",
+      "authors": "Vernon Adams, Cyreal, Jacques Le Bailly",
+      "upstream_version": "Version 3.602",
+      "license": "SIL OFL 1.1",
+      "license_file": "fonts/LICENSES/halo-rounded-LICENSE.txt",
+      "source_url": "https://github.com/google/fonts/tree/main/ofl/nunito",
+      "reserved_names": []
+    },
+    {
+      "family_id": 11,
+      "prefix": "F11",
+      "borealis_name": "Corona Rounded",
+      "slug": "corona-rounded",
+      "category_id": 4,
+      "category": "Rounded",
+      "flags": 0,
+      "face_mask": 3,
+      "faces": [
+        "R",
+        "B"
+      ],
+      "face_bytes": {
+        "R": 195268,
+        "B": 206332,
+        "I": 0,
+        "BI": 0
+      },
+      "total_bytes": 401600,
+      "glyph_count": 206,
+      "glyph_counts": {
+        "R": 206,
+        "B": 206
+      },
+      "kern_counts": {
+        "R": 43,
+        "B": 42
+      },
+      "upstream_name": "Quicksand",
+      "authors": "Andrew Paglinawan",
+      "upstream_version": "Version 3.006",
+      "license": "SIL OFL 1.1",
+      "license_file": "fonts/LICENSES/corona-rounded-LICENSE.txt",
+      "source_url": "https://github.com/google/fonts/tree/main/ofl/quicksand",
+      "reserved_names": []
+    },
+    {
+      "family_id": 12,
+      "prefix": "F12",
+      "borealis_name": "Stratos Condensed",
+      "slug": "stratos-condensed",
+      "category_id": 5,
+      "category": "Condensed",
+      "flags": 0,
+      "face_mask": 15,
+      "faces": [
+        "R",
+        "B",
+        "I",
+        "BI"
+      ],
+      "face_bytes": {
+        "R": 141728,
+        "B": 154348,
+        "I": 145616,
+        "BI": 161308
+      },
+      "total_bytes": 603000,
+      "glyph_count": 206,
+      "glyph_counts": {
+        "R": 206,
+        "B": 206,
+        "I": 206,
+        "BI": 206
+      },
+      "kern_counts": {
+        "R": 40,
+        "B": 54,
+        "I": 44,
+        "BI": 58
+      },
+      "upstream_name": "Barlow Condensed",
+      "authors": "Jeremy Tribby",
+      "upstream_version": "Version 1.408",
+      "license": "SIL OFL 1.1",
+      "license_file": "fonts/LICENSES/stratos-condensed-LICENSE.txt",
+      "source_url": "https://github.com/google/fonts/tree/main/ofl/barlowcondensed",
+      "reserved_names": []
+    },
+    {
+      "family_id": 13,
+      "prefix": "F13",
+      "borealis_name": "Comet Condensed",
+      "slug": "comet-condensed",
+      "category_id": 5,
+      "category": "Condensed",
+      "flags": 0,
+      "face_mask": 3,
+      "faces": [
+        "R",
+        "B"
+      ],
+      "face_bytes": {
+        "R": 183356,
+        "B": 202644,
+        "I": 0,
+        "BI": 0
+      },
+      "total_bytes": 386000,
+      "glyph_count": 205,
+      "glyph_counts": {
+        "R": 205,
+        "B": 205
+      },
+      "kern_counts": {
+        "R": 66,
+        "B": 69
+      },
+      "upstream_name": "Oswald",
+      "authors": "Vernon Adams, Kalapi Gajjar, Cyreal",
+      "upstream_version": "Version 4.103;gftools[0.9.33.dev8+g029e19f]",
+      "license": "SIL OFL 1.1",
+      "license_file": "fonts/LICENSES/comet-condensed-LICENSE.txt",
+      "source_url": "https://github.com/google/fonts/tree/main/ofl/oswald",
+      "reserved_names": []
+    },
+    {
+      "family_id": 14,
+      "prefix": "F14",
+      "borealis_name": "Nova Serif",
+      "slug": "nova-serif",
+      "category_id": 1,
+      "category": "Serif (Book)",
+      "flags": 0,
+      "face_mask": 15,
+      "faces": [
+        "R",
+        "B",
+        "I",
+        "BI"
+      ],
+      "face_bytes": {
+        "R": 241364,
+        "B": 248008,
+        "I": 237272,
+        "BI": 246016
+      },
+      "total_bytes": 972660,
+      "glyph_count": 205,
+      "glyph_counts": {
+        "R": 205,
+        "B": 205,
+        "I": 205,
+        "BI": 205
+      },
+      "kern_counts": {
+        "R": 91,
+        "B": 75,
+        "I": 79,
+        "BI": 79
+      },
+      "upstream_name": "Merriweather",
+      "authors": "Sorkin Type",
+      "upstream_version": "Version 2.100",
+      "license": "SIL OFL 1.1",
+      "license_file": "fonts/LICENSES/nova-serif-LICENSE.txt",
+      "source_url": "https://github.com/google/fonts/tree/main/ofl/merriweather",
+      "reserved_names": [
+        "Merriweather"
+      ]
+    },
+    {
+      "family_id": 15,
+      "prefix": "F15",
+      "borealis_name": "Celestia Serif",
+      "slug": "celestia-serif",
+      "category_id": 1,
+      "category": "Serif (Book)",
+      "flags": 0,
+      "face_mask": 15,
+      "faces": [
+        "R",
+        "B",
+        "I",
+        "BI"
+      ],
+      "face_bytes": {
+        "R": 211560,
+        "B": 219280,
+        "I": 210608,
+        "BI": 219180
+      },
+      "total_bytes": 860628,
+      "glyph_count": 205,
+      "glyph_counts": {
+        "R": 205,
+        "B": 205,
+        "I": 205,
+        "BI": 205
+      },
+      "kern_counts": {
+        "R": 69,
+        "B": 83,
+        "I": 53,
+        "BI": 47
+      },
+      "upstream_name": "Lora",
+      "authors": "Cyreal",
+      "upstream_version": "Version 3.008",
+      "license": "SIL OFL 1.1",
+      "license_file": "fonts/LICENSES/celestia-serif-LICENSE.txt",
+      "source_url": "https://github.com/google/fonts/tree/main/ofl/lora",
+      "reserved_names": [
+        "Lora"
+      ]
+    },
+    {
+      "family_id": 16,
+      "prefix": "F16",
+      "borealis_name": "Aether Serif",
+      "slug": "aether-serif",
+      "category_id": 1,
+      "category": "Serif (Book)",
+      "flags": 0,
+      "face_mask": 15,
+      "faces": [
+        "R",
+        "B",
+        "I",
+        "BI"
+      ],
+      "face_bytes": {
+        "R": 177060,
+        "B": 188584,
+        "I": 195760,
+        "BI": 215076
+      },
+      "total_bytes": 776480,
+      "glyph_count": 206,
+      "glyph_counts": {
+        "R": 206,
+        "B": 206,
+        "I": 203,
+        "BI": 203
+      },
+      "kern_counts": {
+        "R": 78,
+        "B": 89,
+        "I": 56,
+        "BI": 73
+      },
+      "upstream_name": "EB Garamond",
+      "authors": "Georg Duffner, Octavio Pardo",
+      "upstream_version": "Version 1.003",
+      "license": "SIL OFL 1.1",
+      "license_file": "fonts/LICENSES/aether-serif-LICENSE.txt",
+      "source_url": "https://github.com/google/fonts/tree/main/ofl/ebgaramond",
+      "reserved_names": []
+    },
+    {
+      "family_id": 17,
+      "prefix": "F17",
+      "borealis_name": "Astral Serif",
+      "slug": "astral-serif",
+      "category_id": 1,
+      "category": "Serif (Book)",
+      "flags": 0,
+      "face_mask": 15,
+      "faces": [
+        "R",
+        "B",
+        "I",
+        "BI"
+      ],
+      "face_bytes": {
+        "R": 164748,
+        "B": 176444,
+        "I": 170956,
+        "BI": 184972
+      },
+      "total_bytes": 697120,
+      "glyph_count": 206,
+      "glyph_counts": {
+        "R": 206,
+        "B": 206,
+        "I": 206,
+        "BI": 206
+      },
+      "kern_counts": {
+        "R": 70,
+        "B": 79,
+        "I": 68,
+        "BI": 78
+      },
+      "upstream_name": "Crimson Pro",
+      "authors": "Jacques Le Bailly",
+      "upstream_version": "Version 1.003",
+      "license": "SIL OFL 1.1",
+      "license_file": "fonts/LICENSES/astral-serif-LICENSE.txt",
+      "source_url": "https://github.com/google/fonts/tree/main/ofl/crimsonpro",
+      "reserved_names": []
+    },
+    {
+      "family_id": 18,
+      "prefix": "F18",
+      "borealis_name": "Eclipse Display",
+      "slug": "eclipse-display",
+      "category_id": 2,
+      "category": "Serif (Display)",
+      "flags": 0,
+      "face_mask": 15,
+      "faces": [
+        "R",
+        "B",
+        "I",
+        "BI"
+      ],
+      "face_bytes": {
+        "R": 202364,
+        "B": 213716,
+        "I": 226200,
+        "BI": 242076
+      },
+      "total_bytes": 884356,
+      "glyph_count": 205,
+      "glyph_counts": {
+        "R": 205,
+        "B": 205,
+        "I": 205,
+        "BI": 205
+      },
+      "kern_counts": {
+        "R": 66,
+        "B": 68,
+        "I": 55,
+        "BI": 56
+      },
+      "upstream_name": "Playfair Display",
+      "authors": "Claus Eggers S\u00f8rensen",
+      "upstream_version": "Version 1.203",
+      "license": "SIL OFL 1.1",
+      "license_file": "fonts/LICENSES/eclipse-display-LICENSE.txt",
+      "source_url": "https://github.com/google/fonts/tree/main/ofl/playfairdisplay",
+      "reserved_names": [
+        "Playfair Display"
+      ]
+    },
+    {
+      "family_id": 19,
+      "prefix": "F19",
+      "borealis_name": "Solaria Display",
+      "slug": "solaria-display",
+      "category_id": 2,
+      "category": "Serif (Display)",
+      "flags": 0,
+      "face_mask": 3,
+      "faces": [
+        "R",
+        "B"
+      ],
+      "face_bytes": {
+        "R": 214688,
+        "B": 231244,
+        "I": 0,
+        "BI": 0
+      },
+      "total_bytes": 445932,
+      "glyph_count": 206,
+      "glyph_counts": {
+        "R": 206,
+        "B": 206
+      },
+      "kern_counts": {
+        "R": 98,
+        "B": 98
+      },
+      "upstream_name": "Cinzel",
+      "authors": "Natanael Gama",
+      "upstream_version": "Version 2.000",
+      "license": "SIL OFL 1.1",
+      "license_file": "fonts/LICENSES/solaria-display-LICENSE.txt",
+      "source_url": "https://github.com/google/fonts/tree/main/ofl/cinzel",
+      "reserved_names": []
+    },
+    {
+      "family_id": 20,
+      "prefix": "F20",
+      "borealis_name": "Meteor Slab",
+      "slug": "meteor-slab",
+      "category_id": 6,
+      "category": "Slab Serif",
+      "flags": 0,
+      "face_mask": 3,
+      "faces": [
+        "R",
+        "B"
+      ],
+      "face_bytes": {
+        "R": 203736,
+        "B": 207564,
+        "I": 0,
+        "BI": 0
+      },
+      "total_bytes": 411300,
+      "glyph_count": 205,
+      "glyph_counts": {
+        "R": 205,
+        "B": 205
+      },
+      "kern_counts": {
+        "R": 70,
+        "B": 68
+      },
+      "upstream_name": "Roboto Slab",
+      "authors": "Christian Robertson",
+      "upstream_version": "Version 2.002",
+      "license": "Apache 2.0",
+      "license_file": "fonts/LICENSES/meteor-slab-LICENSE.txt",
+      "source_url": "https://github.com/google/fonts/tree/main/apache/robotoslab",
+      "reserved_names": []
+    },
+    {
+      "family_id": 21,
+      "prefix": "F21",
+      "borealis_name": "Quasar Slab",
+      "slug": "quasar-slab",
+      "category_id": 6,
+      "category": "Slab Serif",
+      "flags": 0,
+      "face_mask": 15,
+      "faces": [
+        "R",
+        "B",
+        "I",
+        "BI"
+      ],
+      "face_bytes": {
+        "R": 212676,
+        "B": 227708,
+        "I": 230072,
+        "BI": 247760
+      },
+      "total_bytes": 918216,
+      "glyph_count": 201,
+      "glyph_counts": {
+        "R": 201,
+        "B": 200,
+        "I": 201,
+        "BI": 200
+      },
+      "kern_counts": {
+        "R": 40,
+        "B": 31,
+        "I": 30,
+        "BI": 25
+      },
+      "upstream_name": "Arvo",
+      "authors": "Anton Koovit",
+      "upstream_version": "Version 1.006 2010 beta release; ttfautohint (v1.8.2)",
+      "license": "SIL OFL 1.1",
+      "license_file": "fonts/LICENSES/quasar-slab-LICENSE.txt",
+      "source_url": "https://github.com/google/fonts/tree/main/ofl/arvo",
+      "reserved_names": [
+        "Arvo"
+      ]
+    },
+    {
+      "family_id": 22,
+      "prefix": "F22",
+      "borealis_name": "Pulsar Mono",
+      "slug": "pulsar-mono",
+      "category_id": 3,
+      "category": "Monospace",
+      "flags": 1,
+      "face_mask": 15,
+      "faces": [
+        "R",
+        "B",
+        "I",
+        "BI"
+      ],
+      "face_bytes": {
+        "R": 225500,
+        "B": 226220,
+        "I": 229016,
+        "BI": 231764
+      },
+      "total_bytes": 912500,
+      "glyph_count": 206,
+      "glyph_counts": {
+        "R": 206,
+        "B": 206,
+        "I": 206,
+        "BI": 206
+      },
+      "kern_counts": {
+        "R": 0,
+        "B": 0,
+        "I": 0,
+        "BI": 0
+      },
+      "upstream_name": "JetBrains Mono",
+      "authors": "JetBrains, Philipp Nurullin, Konstantin Bulenkov",
+      "upstream_version": "Version 2.211",
+      "license": "SIL OFL 1.1",
+      "license_file": "fonts/LICENSES/pulsar-mono-LICENSE.txt",
+      "source_url": "https://github.com/google/fonts/tree/main/ofl/jetbrainsmono",
+      "reserved_names": []
+    },
+    {
+      "family_id": 23,
+      "prefix": "F23",
+      "borealis_name": "Photon Mono",
+      "slug": "photon-mono",
+      "category_id": 3,
+      "category": "Monospace",
+      "flags": 1,
+      "face_mask": 3,
+      "faces": [
+        "R",
+        "B"
+      ],
+      "face_bytes": {
+        "R": 221200,
+        "B": 228876,
+        "I": 0,
+        "BI": 0
+      },
+      "total_bytes": 450076,
+      "glyph_count": 206,
+      "glyph_counts": {
+        "R": 206,
+        "B": 206
+      },
+      "kern_counts": {
+        "R": 0,
+        "B": 0
+      },
+      "upstream_name": "Fira Code",
+      "authors": "The Mozilla Foundation, Telefonica S.A., Nikita Prokopov",
+      "upstream_version": "Version 5.002",
+      "license": "SIL OFL 1.1",
+      "license_file": "fonts/LICENSES/photon-mono-LICENSE.txt",
+      "source_url": "https://github.com/google/fonts/tree/main/ofl/firacode",
+      "reserved_names": []
+    },
+    {
+      "family_id": 24,
+      "prefix": "F24",
+      "borealis_name": "Neutron Mono",
+      "slug": "neutron-mono",
+      "category_id": 3,
+      "category": "Monospace",
+      "flags": 1,
+      "face_mask": 15,
+      "faces": [
+        "R",
+        "B",
+        "I",
+        "BI"
+      ],
+      "face_bytes": {
+        "R": 211856,
+        "B": 215036,
+        "I": 215284,
+        "BI": 221260
+      },
+      "total_bytes": 863436,
+      "glyph_count": 206,
+      "glyph_counts": {
+        "R": 206,
+        "B": 206,
+        "I": 206,
+        "BI": 206
+      },
+      "kern_counts": {
+        "R": 0,
+        "B": 0,
+        "I": 0,
+        "BI": 0
+      },
+      "upstream_name": "IBM Plex Mono",
+      "authors": "Mike Abbink, Bold Monday",
+      "upstream_version": "Version 2.3",
+      "license": "SIL OFL 1.1",
+      "license_file": "fonts/LICENSES/neutron-mono-LICENSE.txt",
+      "source_url": "https://github.com/google/fonts/tree/main/ofl/ibmplexmono",
+      "reserved_names": [
+        "Plex"
+      ]
+    },
+    {
+      "family_id": 25,
+      "prefix": "F25",
+      "borealis_name": "Vector Mono",
+      "slug": "vector-mono",
+      "category_id": 3,
+      "category": "Monospace",
+      "flags": 1,
+      "face_mask": 15,
+      "faces": [
+        "R",
+        "B",
+        "I",
+        "BI"
+      ],
+      "face_bytes": {
+        "R": 213476,
+        "B": 216628,
+        "I": 216460,
+        "BI": 220728
+      },
+      "total_bytes": 867292,
+      "glyph_count": 205,
+      "glyph_counts": {
+        "R": 205,
+        "B": 205,
+        "I": 205,
+        "BI": 205
+      },
+      "kern_counts": {
+        "R": 0,
+        "B": 0,
+        "I": 0,
+        "BI": 0
+      },
+      "upstream_name": "Space Mono",
+      "authors": "Colophon Foundry",
+      "upstream_version": "Version 1.003; ttfautohint (v1.8.4.7-5d5b)",
+      "license": "SIL OFL 1.1",
+      "license_file": "fonts/LICENSES/vector-mono-LICENSE.txt",
+      "source_url": "https://github.com/google/fonts/tree/main/ofl/spacemono",
+      "reserved_names": []
+    },
+    {
+      "family_id": 26,
+      "prefix": "F26",
+      "borealis_name": "Nebula Script",
+      "slug": "nebula-script",
+      "category_id": 9,
+      "category": "Handwriting & Script",
+      "flags": 0,
+      "face_mask": 3,
+      "faces": [
+        "R",
+        "B"
+      ],
+      "face_bytes": {
+        "R": 187916,
+        "B": 199520,
+        "I": 0,
+        "BI": 0
+      },
+      "total_bytes": 387436,
+      "glyph_count": 206,
+      "glyph_counts": {
+        "R": 206,
+        "B": 206
+      },
+      "kern_counts": {
+        "R": 77,
+        "B": 70
+      },
+      "upstream_name": "Dancing Script",
+      "authors": "Impallari Type",
+      "upstream_version": "Version 2.001",
+      "license": "SIL OFL 1.1",
+      "license_file": "fonts/LICENSES/nebula-script-LICENSE.txt",
+      "source_url": "https://github.com/google/fonts/tree/main/ofl/dancingscript",
+      "reserved_names": [
+        "Dancing Script"
+      ]
+    },
+    {
+      "family_id": 27,
+      "prefix": "F27",
+      "borealis_name": "Starlight Hand",
+      "slug": "starlight-hand",
+      "category_id": 9,
+      "category": "Handwriting & Script",
+      "flags": 0,
+      "face_mask": 3,
+      "faces": [
+        "R",
+        "B"
+      ],
+      "face_bytes": {
+        "R": 183528,
+        "B": 195816,
+        "I": 0,
+        "BI": 0
+      },
+      "total_bytes": 379344,
+      "glyph_count": 206,
+      "glyph_counts": {
+        "R": 206,
+        "B": 206
+      },
+      "kern_counts": {
+        "R": 46,
+        "B": 47
+      },
+      "upstream_name": "Caveat",
+      "authors": "Impallari Type",
+      "upstream_version": "Version 2.000",
+      "license": "SIL OFL 1.1",
+      "license_file": "fonts/LICENSES/starlight-hand-LICENSE.txt",
+      "source_url": "https://github.com/google/fonts/tree/main/ofl/caveat",
+      "reserved_names": []
+    },
+    {
+      "family_id": 28,
+      "prefix": "F28",
+      "borealis_name": "Zephyr Script",
+      "slug": "zephyr-script",
+      "category_id": 9,
+      "category": "Handwriting & Script",
+      "flags": 0,
+      "face_mask": 1,
+      "faces": [
+        "R"
+      ],
+      "face_bytes": {
+        "R": 263920,
+        "B": 0,
+        "I": 0,
+        "BI": 0
+      },
+      "total_bytes": 263920,
+      "glyph_count": 206,
+      "glyph_counts": {
+        "R": 206
+      },
+      "kern_counts": {
+        "R": 78
+      },
+      "upstream_name": "Pacifico",
+      "authors": "Vernon Adams, Jacques Le Bailly, Botjo Nikoltchev, Ani Petrova",
+      "upstream_version": "Version 3.001",
+      "license": "SIL OFL 1.1",
+      "license_file": "fonts/LICENSES/zephyr-script-LICENSE.txt",
+      "source_url": "https://github.com/google/fonts/tree/main/ofl/pacifico",
+      "reserved_names": []
+    },
+    {
+      "family_id": 29,
+      "prefix": "F29",
+      "borealis_name": "Hyperion Display",
+      "slug": "hyperion-display",
+      "category_id": 10,
+      "category": "Display & Futuristic",
+      "flags": 0,
+      "face_mask": 3,
+      "faces": [
+        "R",
+        "B"
+      ],
+      "face_bytes": {
+        "R": 201356,
+        "B": 206228,
+        "I": 0,
+        "BI": 0
+      },
+      "total_bytes": 407584,
+      "glyph_count": 172,
+      "glyph_counts": {
+        "R": 172,
+        "B": 172
+      },
+      "kern_counts": {
+        "R": 37,
+        "B": 41
+      },
+      "upstream_name": "Orbitron",
+      "authors": "Matt McInerney",
+      "upstream_version": "Version 2.001",
+      "license": "SIL OFL 1.1",
+      "license_file": "fonts/LICENSES/hyperion-display-LICENSE.txt",
+      "source_url": "https://github.com/google/fonts/tree/main/ofl/orbitron",
+      "reserved_names": []
+    },
+    {
+      "family_id": 30,
+      "prefix": "F30",
+      "borealis_name": "Ion Display",
+      "slug": "ion-display",
+      "category_id": 10,
+      "category": "Display & Futuristic",
+      "flags": 0,
+      "face_mask": 1,
+      "faces": [
+        "R"
+      ],
+      "face_bytes": {
+        "R": 236356,
+        "B": 0,
+        "I": 0,
+        "BI": 0
+      },
+      "total_bytes": 236356,
+      "glyph_count": 206,
+      "glyph_counts": {
+        "R": 206
+      },
+      "kern_counts": {
+        "R": 45
+      },
+      "upstream_name": "Audiowide",
+      "authors": "Astigmatic",
+      "upstream_version": "Version 1.003",
+      "license": "SIL OFL 1.1",
+      "license_file": "fonts/LICENSES/ion-display-LICENSE.txt",
+      "source_url": "https://github.com/google/fonts/tree/main/ofl/audiowide",
+      "reserved_names": [
+        "Audiowide"
+      ]
+    },
+    {
+      "family_id": 31,
+      "prefix": "F31",
+      "borealis_name": "Prism Display",
+      "slug": "prism-display",
+      "category_id": 10,
+      "category": "Display & Futuristic",
+      "flags": 0,
+      "face_mask": 15,
+      "faces": [
+        "R",
+        "B",
+        "I",
+        "BI"
+      ],
+      "face_bytes": {
+        "R": 192560,
+        "B": 201676,
+        "I": 196684,
+        "BI": 207724
+      },
+      "total_bytes": 798644,
+      "glyph_count": 205,
+      "glyph_counts": {
+        "R": 205,
+        "B": 205,
+        "I": 205,
+        "BI": 205
+      },
+      "kern_counts": {
+        "R": 66,
+        "B": 65,
+        "I": 58,
+        "BI": 54
+      },
+      "upstream_name": "Exo 2",
+      "authors": "Natanael Gama",
+      "upstream_version": "Version 2.010",
+      "license": "SIL OFL 1.1",
+      "license_file": "fonts/LICENSES/prism-display-LICENSE.txt",
+      "source_url": "https://github.com/google/fonts/tree/main/ofl/exo2",
+      "reserved_names": []
+    },
+    {
+      "family_id": 32,
+      "prefix": "F32",
+      "borealis_name": "Beacon Clarity",
+      "slug": "beacon-clarity",
+      "category_id": 11,
+      "category": "High-Legibility",
+      "flags": 2,
+      "face_mask": 15,
+      "faces": [
+        "R",
+        "B",
+        "I",
+        "BI"
+      ],
+      "face_bytes": {
+        "R": 180136,
+        "B": 194592,
+        "I": 190304,
+        "BI": 209412
+      },
+      "total_bytes": 774444,
+      "glyph_count": 206,
+      "glyph_counts": {
+        "R": 206,
+        "B": 206,
+        "I": 206,
+        "BI": 206
+      },
+      "kern_counts": {
+        "R": 44,
+        "B": 47,
+        "I": 44,
+        "BI": 43
+      },
+      "upstream_name": "Atkinson Hyperlegible",
+      "authors": "Braille Institute, Applied Design Works, Elliott Scott, Megan Eiswerth, Linus Boman, Theodore Petrosky",
+      "upstream_version": "Version 1.006; ttfautohint (v1.8.3)",
+      "license": "SIL OFL 1.1",
+      "license_file": "fonts/LICENSES/beacon-clarity-LICENSE.txt",
+      "source_url": "https://github.com/google/fonts/tree/main/ofl/atkinsonhyperlegible",
+      "reserved_names": []
+    },
+    {
+      "family_id": 33,
+      "prefix": "F33",
+      "borealis_name": "Horizon Read",
+      "slug": "horizon-read",
+      "category_id": 11,
+      "category": "High-Legibility",
+      "flags": 2,
+      "face_mask": 3,
+      "faces": [
+        "R",
+        "B"
+      ],
+      "face_bytes": {
+        "R": 212856,
+        "B": 228408,
+        "I": 0,
+        "BI": 0
+      },
+      "total_bytes": 441264,
+      "glyph_count": 206,
+      "glyph_counts": {
+        "R": 206,
+        "B": 206
+      },
+      "kern_counts": {
+        "R": 84,
+        "B": 84
+      },
+      "upstream_name": "Lexend",
+      "authors": "Bonnie Shaver-Troup, Thomas Jockin, Santiago Orozco, H\u00e9ctor G\u00f3mez, Superunion",
+      "upstream_version": "Version 1.007",
+      "license": "SIL OFL 1.1",
+      "license_file": "fonts/LICENSES/horizon-read-LICENSE.txt",
+      "source_url": "https://github.com/google/fonts/tree/main/ofl/lexend",
+      "reserved_names": []
+    }
+  ]
+}

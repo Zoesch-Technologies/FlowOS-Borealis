@@ -1,0 +1,30 @@
+# BorealisJS Platform Helpers — AArch64 Bare-Metal (Raspberry Pi 4)
+# Provides integer division compatible with host x64 test builds.
+
+Define js idiv with num as whole number and den as whole number returning whole number
+    If den is 0
+        Return 0
+    End if
+    Return result of idiv with (num, den)
+End definition
+
+Define js udiv with num as whole number and den as whole number returning whole number
+    If den is 0
+        Return 0
+    End if
+    If num is at least 0 and den is greater than 0
+        Return result of idiv with (num, den)
+    End if
+    Set q to 0
+    Set rem to 0
+    Set sh to 63
+    While sh is at least 0
+        Set rem to result of bor with (result of bshl with (rem, 1), result of band with (result of bshr with (num, sh), 1))
+        If rem is at least den or rem is below 0
+            Set rem to rem minus den
+            Set q to result of bor with (q, result of bshl with (1, sh))
+        End if
+        Set sh to sh minus 1
+    End while
+    Return q
+End definition

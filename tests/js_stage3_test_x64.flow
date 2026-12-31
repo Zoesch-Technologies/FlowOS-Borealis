@@ -1,0 +1,80 @@
+# Stage 3 end-to-end JS execution test (x64 host)
+Define js host builtin dispatch with vm as whole number and nid as whole number and thv as whole number and argv as whole number and argc as whole number returning whole number
+    Return result of js val undef
+End definition
+
+Define exec test with vm as whole number and name as text and code as text and expect as text returning whole number
+    Set slen to length of code
+    Set sbuf to (result of mem read u64 with (vm plus 448)) plus 1024
+    Set i to 0
+    While i is below slen
+        Run mem write u8 with (sbuf plus i), (byte (i plus 1) of code)
+        Set i to i plus 1
+    End while
+    Set rv to result of js vm eval buf with (vm, sbuf, slen)
+    Set dm to result of js vm drain microtasks with (vm)
+    Set st to result of mem read u64 with (vm plus 56)
+    If st is not 0
+        Display "FAIL (exc) "
+        Display name
+        Display "\n"
+        Run mem write u64 with (vm plus 56), 0
+        Return 0
+    End if
+    Set sv to result of js cvt str with (vm, rv)
+    Set sh to result of js val payload with (sv)
+    Set ptr to result of js obj data with (vm, sh)
+    Set rlen to result of js obj len with (vm, sh)
+    Set elen to length of expect
+    Set ok to 1
+    If rlen is not elen
+        Set ok to 0
+    Otherwise
+        Set j to 0
+        While j is below elen
+            If result of mem read u8 with (ptr plus j) is not (byte (j plus 1) of expect)
+                Set ok to 0
+                Break
+            End if
+            Set j to j plus 1
+        End while
+    End if
+    If ok is 1
+        Display "PASS "
+        Display name
+        Display "\n"
+        Return 1
+    End if
+    Display "FAIL "
+    Display name
+    Set k to 0
+    While k is below rlen
+        Display (result of mem read u8 with (ptr plus k))
+        Set k to k plus 1
+    End while
+    Display "\n"
+    Return 0
+End definition
+
+Set b to result of bss addr
+Set arena to result of mem read u64 with (b minus 1069056)
+Set vm to result of js realm init mem with (arena plus 65536, 33554432, 16777216, 2000000)
+Run js builtins init with vm
+Set passed to 0
+Set passed to passed plus (result of exec test with (vm, "arith", "1 + 2 * 3 + (4 ** 2)", "23"))
+Set passed to passed plus (result of exec test with (vm, "let_closure", "function mk(x){ return (y) => x + y; } let f = mk(10); f(32);", "42"))
+Set passed to passed plus (result of exec test with (vm, "class", "class A { constructor(v){ this.v = v; } get dbl(){ return this.v * 2; } } class B extends A { inc(){ return this.dbl + 1; } } new B(20).inc();", "41"))
+Set passed to passed plus (result of exec test with (vm, "array_map", "[1,2,3,4].map(x => x*x).filter(x => x > 4).reduce((a,b) => a+b, 0)", "25"))
+Set passed to passed plus (result of exec test with (vm, "destr_spread", "const [a, ...r] = [10, 20, 30]; const {x, y=5} = {x: 7}; a + r[1] + x + y;", "52"))
+Set passed to passed plus (result of exec test with (vm, "template_opt", "const o = {a: {b: 9}}; const n = null; `${o?.a?.b ?? 0}-${n?.x ?? 7}`;", "9-7"))
+Set passed to passed plus (result of exec test with (vm, "json", "JSON.stringify(JSON.parse('{\"k\":[1,true,null,\"hi\"]}'))", "{\"k\":[1,true,null,\"hi\"]}"))
+Set passed to passed plus (result of exec test with (vm, "regexp", "/(?<w>[a-z]+)-(\\d+)/i.exec('FOO-123').groups.w", "FOO"))
+Set passed to passed plus (result of exec test with (vm, "map_set", "let m = new Map([['a',1],['b',2]]); let s = new Set([1,2,2,3]); m.get('b') + s.size;", "5"))
+Set passed to passed plus (result of exec test with (vm, "typedarray", "let ab = new ArrayBuffer(8); let dv = new DataView(ab); dv.setInt32(0, 0x12345678, true); let u8 = new Uint8Array(ab); u8[0] + u8[3];", "138"))
+Set passed to passed plus (result of exec test with (vm, "generator", "function* g(){ yield 10; yield 20; return 30; } let s = 0; for (let v of g()) s += v; s;", "30"))
+Set passed to passed plus (result of exec test with (vm, "proxy", "let p = new Proxy({a: 5}, { get(t, k){ return (t[k] || 0) * 10; } }); p.a;", "50"))
+Set passed to passed plus (result of exec test with (vm, "promise", "let out = 0; Promise.resolve(21).then(x => x * 2).then(x => { out = x; }); out;", "0"))
+Set passed to passed plus (result of exec test with (vm, "promise_after", "out", "42"))
+Display "STAGE3_PASSED="
+Display passed
+Display "/14\n"

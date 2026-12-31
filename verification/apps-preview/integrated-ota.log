@@ -1,0 +1,47 @@
+PASS Ephemeral OTA test keypair; production trust key unchanged
+PASS Compiled AArch64 OTA test kernel
+PASS Valid ECDSA P-256 signed manifest accepted
+PASS Current version manifest reports up to date
+PASS Signed downgrade manifest refused
+PASS Tampered manifest notes rejected by ECDSA
+PASS Tampered manifest version rejected by ECDSA
+PASS Tampered manifest kernel_sha256 rejected by ECDSA
+PASS Manifest signed with wrong ECDSA key rejected
+PASS Malformed manifest schema rejected
+PASS Valid kernel SHA-256 verified
+PASS Tampered kernel rejected by SHA-256
+PASS Plain HTTP/1.0 200 parsed cleanly
+PASS Plain HTTP/1.0 404 rejected
+PASS Tryboot firmware protocol model scenario 0
+PASS Tryboot firmware protocol model scenario 1
+PASS Tryboot firmware protocol model scenario 2
+PASS Tryboot firmware protocol model scenario 3
+PASS Tryboot firmware protocol model scenario 4
+PASS A/B install Slot A -> Slot B succeeded
+PASS P1 Boot fsck.vfat -n clean after A->B install
+PASS Temporary OTA.TMP removed after atomic replace
+PASS Slot B KERN8B.IMG matches downloaded kernel bit-for-bit
+PASS Active Slot A KERNEL8.IMG completely untouched
+PASS CONFIG.TXT still points to safe Slot A before trial boot
+PASS TRYBOOT.TXT points to new Slot B for one-shot tryboot
+PASS Pending trial refuses another install without disk writes
+PASS Config/state mismatch refuses install without disk writes
+PASS Failed trial boot detected as automatic rollback (state=2, active=A)
+PASS CONFIG.TXT remains on Slot A after rollback
+PASS Successful trial boot committed Slot B permanently (active=B, state=0)
+PASS P1 Boot fsck.vfat -n clean after Slot B commit
+PASS CONFIG.TXT permanently updated to kernel=kern8b.img
+PASS Second OTA update Slot B -> Slot A succeeded
+PASS Slot A KERNEL8.IMG updated with v3
+PASS Active Slot B KERN8B.IMG untouched during B->A install
+PASS CONFIG.TXT stays on Slot B until v3 trial succeeds
+PASS TRYBOOT.TXT points to Slot A for v3 trial
+PASS Second trial boot committed Slot A permanently (active=A, state=0)
+PASS Insufficient boot partition space refused cleanly (err=8)
+PASS Mid-write power cut caught cleanly (err=9)
+PASS Active KERNEL8.IMG 100% intact after mid-write power cut
+PASS CONFIG.TXT 100% intact after mid-write power cut
+PASS Auto-check toggle persisted in OTASTAT.BIN across reload
+PASS Local plain HTTP server delivered signed manifest & kernel
+PASS Final P1 Boot fsck.vfat -n clean after full A->B->A lifecycle
+BOREALIS_OTA_DONE: 46 passed, 0 failed

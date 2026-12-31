@@ -1,0 +1,321 @@
+# FlowOS 2 Borealis Font Library — Native ARM64 QEMU Vector & Specimen Test
+# Tests: fallback before mount, real FAT32 Boot mount + CATALOG.BFN parsing,
+# 34 families metadata, measurement, kerning, bilinear scaling, monospace,
+# UTF-8 Latin-1 + punctuation, clip rect enforcement, LRU eviction under cap,
+# missing-font fallback, and full 34-family QEMU specimen sheet rendering.
+
+# Minimal stubs for standalone test (without full WM/Files app)
+Define bwm col with tok as whole number returning whole number
+    If tok is 0
+        Return 15923199
+    End if
+    If tok is 7
+        Return 5871103
+    End if
+    Return 11913181
+End definition
+
+Define bui comp min2 with a1 as whole number and b1 as whole number returning whole number
+    If a1 is below b1
+        Return a1
+    End if
+    Return b1
+End definition
+
+Define bui comp card with ctx as whole number and x as whole number and y as whole number and w as whole number and h as whole number and title as text and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
+    Return
+End definition
+
+Define bui comp button with ctx as whole number and x as whole number and y as whole number and w as whole number and h as whole number and lbl as text and prim as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
+    Return
+End definition
+
+Define bfiles draw cstr clip with ctx as whole number and x as whole number and y as whole number and face as whole number and ptr as whole number and slen as whole number and hex24 as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number returning whole number
+    Return result of bui draw str clip with (ctx, x, y, face, "fallback", hex24, cx0, cy0, cx1, cy1)
+End definition
+
+Define bblk hw read with kind as whole number and handle as whole number and lba as whole number and dst as whole number returning whole number
+    Return 0
+End definition
+
+Define bblk hw write with kind as whole number and handle as whole number and lba as whole number and src as whole number returning whole number
+    Return 0
+End definition
+
+Define bblk hw flush with kind as whole number and handle as whole number returning whole number
+    Return 1
+End definition
+
+Define bblk hw present with kind as whole number and handle as whole number returning whole number
+    Return 1
+End definition
+
+Define bft chk with cond as whole number and label as text
+    If cond is 1
+        Run uart puts with "PASS "
+        Run uart putln with label
+    Otherwise
+        Run uart puts with "FAIL "
+        Run uart putln with label
+    End if
+End definition
+
+Define bft count nonbg with fb as whole number and pitch as whole number and x0 as whole number and y0 as whole number and x1 as whole number and y1 as whole number and bgcol as whole number returning whole number
+    Set cnt to 0
+    Set py to y0
+    While py is below y1
+        Set px to x0
+        While px is below x1
+            If result of mem read u32 with (fb plus py multiplied by pitch plus px multiplied by 4) is not bgcol
+                Increase cnt by 1
+            End if
+            Increase px by 1
+        End while
+        Increase py by 1
+    End while
+    Return cnt
+End definition
+
+Define bft render specimen page with ctx as whole number and start fam as whole number and lim fam as whole number and page title as text
+    # Clear 1920x1080 dark Borealis canvas (#071022)
+    Run gfx fill rect with ctx, 0, 0, 1920, 1080, (result of gfx rgb with (ctx, 462882))
+    # Header bar
+    Run gfx fill rect with ctx, 0, 0, 1920, 56, (result of gfx rgb with (ctx, 793654))
+    Set d0 to result of bui draw str clip with (ctx, 28, 12, 3, page title, 15923199, 0, 0, 1920, 56)
+    Set d1 to result of bui draw str clip with (ctx, 1340, 18, 0, "Rendered live by Borealis BFNT v2 in AArch64 QEMU", 9414340, 0, 0, 1920, 56)
+
+    Set st to result of bfnt state base
+    Set nbuf to st plus 192
+    Set fam to start fam
+    Set row to 0
+    While fam is below lim fam
+        Set ry to 66 plus row multiplied by 59
+        # Subtle alternating row band
+        If result of band with (row, 1) is 0
+            Run gfx fill rect with ctx, 16, ry, 1888, 55, (result of gfx rgb with (ctx, 661036))
+        Otherwise
+            Run gfx fill rect with ctx, 16, ry, 1888, 55, (result of gfx rgb with (ctx, 529704))
+        End if
+        # Left column: Family name rendered in its OWN face at 24px
+        Set nlen to result of bfnt family name copy with (fam, nbuf, 31)
+        Set dw0 to result of bfnt draw cstr clip with (ctx, 28, (ry plus 10), fam, 0, 24, nbuf, nlen, 15923199, 20, ry, 340, (ry plus 55))
+        # Category badge in Comfortaa caption
+        Set cat to result of bfnt family category with (fam)
+        Set dcat to result of bui draw str clip with (ctx, 346, (ry plus 18), 0, (result of bfnt cat label with (cat)), 5871103, 340, ry, 535, (ry plus 55))
+        # Regular sample at 20px (with Latin-1 & punctuation)
+        Set dw1 to result of bfnt draw str clip with (ctx, 544, (ry plus 14), fam, 0, 20, "The quick brown fox jumps — 0123456789 AV To", 15266040, 540, ry, 1140, (ry plus 55))
+        # Bold sample (if available) or Regular 16px Latin-1 sample
+        Set mask to result of bfnt family face mask with (fam)
+        If result of band with (mask, 2) is not 0
+            Set dw2 to result of bfnt draw str clip with (ctx, 1152, (ry plus 14), fam, 1, 20, "Bold: Aurora Borealis", 16317439, 1148, ry, 1495, (ry plus 55))
+        Otherwise
+            Set dw2 to result of bfnt draw str clip with (ctx, 1152, (ry plus 16), fam, 0, 18, "Single weight (Regular)", 9414340, 1148, ry, 1495, (ry plus 55))
+        End if
+        # Italic sample (if available) or punctuation sample
+        If result of band with (mask, 4) is not 0
+            Set dw3 to result of bfnt draw str clip with (ctx, 1508, (ry plus 14), fam, 2, 20, "Italic: Cafe naive 2026!", 11913181, 1504, ry, 1894, (ry plus 55))
+        Otherwise
+            Set dw3 to result of bfnt draw str clip with (ctx, 1508, (ry plus 15), fam, 0, 18, "Sample: 0123456789 !?@#", 11913181, 1504, ry, 1894, (ry plus 55))
+        End if
+        Increase fam by 1
+        Increase row by 1
+    End while
+End definition
+
+Define bapp eq with a1 as whole number and b1 as whole number returning whole number
+    If a1 is b1
+        Return 1
+    End if
+    Return 0
+End definition
+
+Define bft gt with a1 as whole number and b1 as whole number returning whole number
+    If a1 is greater than b1
+        Return 1
+    End if
+    Return 0
+End definition
+
+Define bft ge with a1 as whole number and b1 as whole number returning whole number
+    If a1 is at least b1
+        Return 1
+    End if
+    Return 0
+End definition
+
+Define bft lt with a1 as whole number and b1 as whole number returning whole number
+    If a1 is below b1
+        Return 1
+    End if
+    Return 0
+End definition
+
+Define bft le with a1 as whole number and b1 as whole number returning whole number
+    If a1 is at most b1
+        Return 1
+    End if
+    Return 0
+End definition
+
+# Entry point
+Run pi uart0 init
+Run uart putln with "BOREALIS_FONTS_START"
+
+# Set up 1920x1080 BGRA RAM framebuffer context at 0x05000000 (8 MiB), ctx struct at 0x04800000
+Set ctx to 75497472
+Set fb to 83886080
+Run bblk clear with ctx, 128
+Run mem write u64 with ctx, fb
+Run mem write u64 with (ctx plus 16), 1920
+Run mem write u64 with (ctx plus 24), 1080
+Run mem write u64 with (ctx plus 32), 7680
+Run mem write u64 with (ctx plus 40), 32
+Run mem write u64 with (ctx plus 56), 0
+
+Run bblk init
+Run fat32l init
+Run bfnt init
+
+# --- 1. Fallback before any disk is attached ---
+Run bft chk with (result of bapp eq with ((result of bfnt family count), 0)), "fallback_unmounted_count_0"
+Set fbw to result of bfnt measure str with (0, 0, 18, "Hello Borealis")
+Run bft chk with (result of bft gt with (fbw, 40)), "fallback_unmounted_measure_positive"
+Run gfx fill rect with ctx, 0, 0, 300, 80, (result of gfx rgb with (ctx, 0))
+Set fbd to result of bfnt draw str clip with (ctx, 10, 10, 0, 0, 18, "Hello", 16777215, 0, 0, 300, 80)
+Set fbpx to result of bft count nonbg with (fb, 7680, 0, 0, 200, 60, (result of gfx rgb with (ctx, 0)))
+Run bft chk with (result of bft gt with (fbpx, 20)), "fallback_unmounted_draw_comfortaa"
+Run bft chk with (result of bft ge with ((result of bfnt fallback count), 2)), "fallback_counter_incremented"
+
+# --- 2. Attach real MBR disk with P1 Boot FAT32 ::/fonts/ at 0x10000000 (65536 sectors = 32 MiB) ---
+Set tdev to result of bblk register drive with (3, 268435456, 81920, 0, 0, "FontDisk")
+Set nparts to result of bblk scan drive with (tdev)
+Run bft chk with (result of bft ge with (nparts, 1)), "disk_mbr_scanned"
+
+Set ready to result of bfnt ensure ready
+Run bft chk with (result of bapp eq with (ready, 1)), "boot_fonts_mounted"
+Set fcnt to result of bfnt family count
+Run bft chk with (result of bapp eq with (fcnt, 34)), "catalog_34_families"
+
+# Verify catalog metadata (Aurora Sans=0, Nova Serif=14, Pulsar Mono=22, Beacon Clarity=32)
+Set st to result of bfnt state base
+Set nbuf to st plus 192
+Set nl0 to result of bfnt family name copy with (0, nbuf, 31)
+Run bft chk with (result of bfnt name eq str with (nbuf, nl0, "Aurora Sans")), "catalog_fam0_aurora_sans"
+Set nl22 to result of bfnt family name copy with (22, nbuf, 31)
+Run bft chk with (result of bfnt name eq str with (nbuf, nl22, "Pulsar Mono")), "catalog_fam22_pulsar_mono"
+Run bft chk with (result of bapp eq with ((result of bfnt family category with (22)), 3)), "catalog_fam22_category_mono"
+Run bft chk with (result of bapp eq with ((result of bfnt family flags with (22)), 1)), "catalog_fam22_flag_mono"
+Run bft chk with (result of bapp eq with ((result of bfnt family flags with (32)), 2)), "catalog_fam32_flag_legibility"
+Run bft chk with (result of bapp eq with ((result of bfnt family face mask with (0)), 15)), "catalog_fam0_4_faces"
+Run bft chk with (result of bft ge with ((result of bfnt family glyph count with (0)), 200)), "catalog_fam0_glyph_coverage"
+Run bft chk with (result of bapp eq with ((result of bfnt resolve style with (28, 3)), 0)), "resolve_style_single_weight_to_regular"
+
+# --- 3. Measurement, scaling, kerning, monospace, UTF-8 Latin-1 + punctuation, clip rect ---
+Set w12 to result of bfnt measure str with (0, 0, 12, "Borealis Typography")
+Set w16 to result of bfnt measure str with (0, 0, 16, "Borealis Typography")
+Set w22 to result of bfnt measure str with (0, 0, 22, "Borealis Typography")
+Set w28 to result of bfnt measure str with (0, 0, 28, "Borealis Typography")
+Set w52 to result of bfnt measure str with (0, 0, 52, "Borealis Typography")
+Set w64 to result of bfnt measure str with (0, 0, 64, "Borealis Typography")
+Run bft chk with (result of bft gt with (w16, w12)), "measure_scale_16_gt_12"
+Run bft chk with (result of bft gt with (w22, w16)), "measure_scale_22_gt_16"
+Run bft chk with (result of bft gt with (w28, w22)), "measure_scale_28_gt_22_bilinear"
+Run bft chk with (result of bft gt with (w52, w28)), "measure_scale_52_gt_28"
+Run bft chk with (result of bft gt with (w64, w52)), "measure_scale_64_gt_52_upscale"
+
+# Line height check
+Set lh22 to result of bfnt line height with (0, 0, 22)
+Run bft chk with (result of bft ge with (lh22, 22)), "line_height_22_ge_22"
+
+# Monospace check in Pulsar Mono (fam 22)
+Set mi to result of bfnt measure str with (22, 0, 22, "iiii")
+Set mm to result of bfnt measure str with (22, 0, 22, "MMMM")
+Run bft chk with (result of bapp eq with (mi, mm)), "mono_pulsar_equal_advance"
+
+# Kerning check in Nova Serif (fam 14) at 52px: AV should be narrower than A + V
+Set wA to result of bfnt measure str with (14, 0, 52, "A")
+Set wV to result of bfnt measure str with (14, 0, 52, "V")
+Set wAV to result of bfnt measure str with (14, 0, 52, "AV")
+Run bft chk with (result of bft lt with (wAV, (wA plus wV))), "kerning_nova_serif_AV_tighter"
+
+# UTF-8 Latin-1 + punctuation buffer test: "Café — €99…"
+# C(67) a(97) f(102) é(195,169) sp(32) —(226,128,148) sp(32) €(226,130,172) 9(57) 9(57) …(226,128,166)
+Set ubuf to st plus 256
+Run mem write u8 with (ubuf plus 0), 67
+Run mem write u8 with (ubuf plus 1), 97
+Run mem write u8 with (ubuf plus 2), 102
+Run mem write u8 with (ubuf plus 3), 195
+Run mem write u8 with (ubuf plus 4), 169
+Run mem write u8 with (ubuf plus 5), 32
+Run mem write u8 with (ubuf plus 6), 226
+Run mem write u8 with (ubuf plus 7), 128
+Run mem write u8 with (ubuf plus 8), 148
+Run mem write u8 with (ubuf plus 9), 32
+Run mem write u8 with (ubuf plus 10), 226
+Run mem write u8 with (ubuf plus 11), 130
+Run mem write u8 with (ubuf plus 12), 172
+Run mem write u8 with (ubuf plus 13), 57
+Run mem write u8 with (ubuf plus 14), 57
+Run mem write u8 with (ubuf plus 15), 226
+Run mem write u8 with (ubuf plus 16), 128
+Run mem write u8 with (ubuf plus 17), 166
+Set uw to result of bfnt measure cstr with (0, 0, 22, ubuf, 18)
+Run bft chk with (result of bft gt with (uw, 80)), "utf8_latin1_punct_measure"
+Run gfx fill rect with ctx, 0, 0, 400, 100, (result of gfx rgb with (ctx, 0))
+Set ud to result of bfnt draw cstr clip with (ctx, 10, 10, 0, 0, 22, ubuf, 18, 16777215, 10, 10, 120, 60)
+Set in px to result of bft count nonbg with (fb, 7680, 10, 10, 120, 60, (result of gfx rgb with (ctx, 0)))
+Set out px to result of bft count nonbg with (fb, 7680, 121, 10, 380, 60, (result of gfx rgb with (ctx, 0)))
+Run bft chk with (result of bft gt with (in px, 50)), "draw_utf8_pixels_inside_clip"
+Run bft chk with (result of bapp eq with (out px, 0)), "draw_clip_strict_zero_outside"
+
+# Bilinear scaled draw (28px, between 22 and 32)
+Run gfx fill rect with ctx, 0, 0, 400, 100, (result of gfx rgb with (ctx, 0))
+Set bd to result of bfnt draw str clip with (ctx, 10, 10, 14, 1, 28, "Nova Bold", 16777215, 0, 0, 400, 100)
+Set bpx to result of bft count nonbg with (fb, 7680, 0, 0, 300, 80, (result of gfx rgb with (ctx, 0)))
+Run bft chk with (result of bft gt with (bpx, 100)), "draw_bilinear_scaled_pixels"
+
+# --- 4. LRU Cache Eviction under tight memory cap ---
+Run bfnt cache clear
+Run bfnt config cache cap with 524288
+Set ev0 to result of bfnt cache evictions
+Set p0 to result of bfnt load face with (0, 0)
+Set p1 to result of bfnt load face with (1, 0)
+Set p2 to result of bfnt load face with (2, 0)
+Set p3 to result of bfnt load face with (14, 0)
+Set p4 to result of bfnt load face with (22, 0)
+Set p5 to result of bfnt load face with (32, 0)
+Set used1 to result of bfnt cache used
+Set ev1 to result of bfnt cache evictions
+Run bft chk with (result of bft gt with (p5, 0)), "lru_load_6_faces_ok"
+Run bft chk with (result of bft le with (used1, 524288)), "lru_cache_under_cap"
+Run bft chk with (result of bft ge with ((ev1 minus ev0), 3)), "lru_evictions_triggered"
+Set h0 to result of bfnt cache hits
+Set p5b to result of bfnt load face with (32, 0)
+Set h1 to result of bfnt cache hits
+Run bft chk with (result of bapp eq with (p5, p5b)), "lru_hot_hit_same_ptr"
+Run bft chk with (result of bapp eq with ((h1 minus h0), 1)), "lru_hit_counter_incremented"
+Run bfnt config cache cap with 6291456
+
+# --- 5. Missing-font fallback when mounted ---
+Set fbc0 to result of bfnt fallback count
+Set mp to result of bfnt load face with (99, 0)
+Set mw to result of bfnt measure str with (99, 0, 18, "Fallback Text")
+Set fbc1 to result of bfnt fallback count
+Run bft chk with (result of bapp eq with (mp, 0)), "missing_fam99_returns_0"
+Run bft chk with (result of bft gt with (mw, 40)), "missing_fam99_fallback_measure_ok"
+Run bft chk with (result of bft ge with ((fbc1 minus fbc0), 2)), "missing_fam99_fallback_counted"
+
+# --- 6. Render REAL QEMU Specimen Sheet Pages (Page 1: fam 0..16, Page 2: fam 17..33) ---
+# Page 1 rendered to 0x05000000 (fb), Page 2 rendered to 0x05800000 (fb2)
+Run bft render specimen page with ctx, 0, 17, "FlowOS Borealis Font Library - Specimen Sheet (1/2: Families 00-16)"
+Set fb2 to 92274688
+Run mem write u64 with ctx, fb2
+Run bft render specimen page with ctx, 17, 34, "FlowOS Borealis Font Library - Specimen Sheet (2/2: Families 17-33)"
+Run bft chk with (result of bft gt with ((result of bft count nonbg with (fb, 7680, 20, 66, 1880, 1060, (result of gfx rgb with (ctx, 462882)))), 10000)), "specimen_page1_rendered"
+Run bft chk with (result of bft gt with ((result of bft count nonbg with (fb2, 7680, 20, 66, 1880, 1060, (result of gfx rgb with (ctx, 462882)))), 10000)), "specimen_page2_rendered"
+
+Run uart putln with "BOREALIS_FONTS_DONE"
+While 1 is 1
+    Set idle to 0
+End while
+

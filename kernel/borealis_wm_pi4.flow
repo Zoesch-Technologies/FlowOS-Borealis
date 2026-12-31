@@ -1373,6 +1373,8 @@ Define bwm draw window chrome clip with ctx as whole number and slot as whole nu
     End if
     If appid is 8
         Set d1 to result of docio draw title clip with (ctx, appid, (wx plus 46), (wy plus 11), ttlcol, icx0, icy0, ttlx1, icy1, (result of mem read u64 with (wp plus 120)))
+    Otherwise if appid is 11
+        Set d1 to result of fw draw title clip with (ctx, (wx plus 46), (wy plus 11), ttlcol, icx0, icy0, ttlx1, icy1)
     Otherwise
         Set d1 to result of bui draw str clip with (ctx, (wx plus 46), (wy plus 11), 2, title, ttlcol, icx0, icy0, ttlx1, icy1)
     End if
@@ -1798,6 +1800,32 @@ Define bwm handle mouse with ctx as whole number and mx as whole number and my a
         End if
     End if
 
+    # FlowWord text selection: motion while the left button is held, and release.
+    Set fwslot to result of mem read u64 with (st plus 32)
+    If fwslot is not 0 and result of mem read u64 with ((result of bwm slot ptr with (fwslot)) plus 16) is 11
+        If (down is 1 and pdown is 1) or (down is 0 and pdown is 1)
+            Set fwp to result of bwm slot ptr with (fwslot)
+            Set fwx to result of mem read u64 with (fwp plus 32)
+            Set fwy to result of mem read u64 with (fwp plus 40)
+            Set fww to result of mem read u64 with (fwp plus 48)
+            Set fwh to result of mem read u64 with (fwp plus 56)
+            If down is 1
+                Set fwc to result of fw mouse drag with ((mx minus fwx minus 1), (my minus fwy minus (result of bwm titlebar h)), (fww minus 2), (fwh minus (result of bwm titlebar h) minus 1))
+            Otherwise
+                Run fw mouse release
+                Set fwc to 1
+            End if
+            If fwc is 1
+                Run bwm damage window with fwslot
+                Set fwd to result of bwm render frame with (ctx, 0)
+            End if
+            If down is 0
+                Return 0
+            End if
+            Return 0
+        End if
+    End if
+
     # Hover feedback on caption buttons
     Set hslot to result of bwm hit test window with (mx, my)
     Set hbtn to 0
@@ -2024,7 +2052,11 @@ Define bwm handle key with ctx as whole number and ch as whole number returning 
         Set appid to result of mem read u64 with (wp plus 16)
         Set changed to result of bwm app key with (foc, appid, ch)
         If changed is 1
-            Run bwm damage window with foc
+            If appid is 11 and result of fw damage partial is 1
+                Run fw damage apply with foc
+            Otherwise
+                Run bwm damage window with foc
+            End if
             Set d4 to result of bwm render frame with (ctx, 0)
         End if
         Return 0
@@ -2106,6 +2138,16 @@ Define bwm uart decode esc with ctx as whole number and mstate as whole number r
         Return 246
     Otherwise if c2 is 68
         Return 245
+    Otherwise if c2 is 72
+        Return 160
+    Otherwise if c2 is 70
+        Return 161
+    Otherwise if c2 is 53
+        Set c3 to result of bwm uart wait ch with (20000)
+        Return 162
+    Otherwise if c2 is 54
+        Set c3 to result of bwm uart wait ch with (20000)
+        Return 163
     Otherwise if c2 is 51
         Set c3 to result of bwm uart wait ch with (20000)
         Return 247
@@ -2114,6 +2156,52 @@ Define bwm uart decode esc with ctx as whole number and mstate as whole number r
         Set c4 to result of bwm uart wait ch with (20000)
         If c3 is 57 and c4 is 126
             Return 252
+        End if
+        Return 0
+    Otherwise if c2 is 49
+        # ESC [ 1 ; mod X : modified arrows and Home/End. mod 2 shift, 5 ctrl, 6 ctrl+shift.
+        Set c3 to result of bwm uart wait ch with (20000)
+        Set c4 to result of bwm uart wait ch with (20000)
+        Set c5 to result of bwm uart wait ch with (20000)
+        If c3 is not 59
+            Return 0
+        End if
+        If c5 is 68
+            If c4 is 50 or c4 is 54
+                Return 164
+            End if
+            If c4 is 53
+                Return 168
+            End if
+            Return 245
+        Otherwise if c5 is 67
+            If c4 is 50 or c4 is 54
+                Return 165
+            End if
+            If c4 is 53
+                Return 169
+            End if
+            Return 246
+        Otherwise if c5 is 65
+            If c4 is 50 or c4 is 54
+                Return 166
+            End if
+            Return 243
+        Otherwise if c5 is 66
+            If c4 is 50 or c4 is 54
+                Return 167
+            End if
+            Return 244
+        Otherwise if c5 is 72
+            If c4 is 50 or c4 is 54
+                Return 172
+            End if
+            Return 160
+        Otherwise if c5 is 70
+            If c4 is 50 or c4 is 54
+                Return 173
+            End if
+            Return 161
         End if
         Return 0
     End if

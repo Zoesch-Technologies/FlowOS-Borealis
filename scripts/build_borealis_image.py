@@ -385,6 +385,20 @@ def populate_fat32_partition(
     for src, dst in copies:
         subprocess.run(["mcopy", "-i", target, str(src), dst], check=True)
 
+    if autoboot_txt is not None:
+        fonts_dir = Path(__file__).resolve().parents[1] / "assets" / "fonts"
+        bfn_files = sorted(fonts_dir.glob("*.BFN"))
+        if bfn_files:
+            subprocess.run(["mmd", "-i", target, "::/fonts"], check=True)
+            subprocess.run(["mcopy", "-i", target, *[str(f) for f in bfn_files], "::/fonts/"], check=True)
+            # The font licenses require their copyright notices and license texts
+            # to accompany every distributed copy.
+            lic_root = fonts_dir.parents[1] / "fonts"
+            licenses = sorted((lic_root / "LICENSES").glob("*-LICENSE.txt"))
+            subprocess.run(["mmd", "-i", target, "::/fonts/LICENSES"], check=True)
+            subprocess.run(["mcopy", "-i", target, *[str(f) for f in licenses],
+                            str(lic_root / "MANIFEST.md"), "::/fonts/LICENSES/"], check=True)
+
 
 def run_tool(name: str, args: list[str]) -> str:
     exe = shutil.which(name)

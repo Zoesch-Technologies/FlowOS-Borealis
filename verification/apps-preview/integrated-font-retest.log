@@ -1,0 +1,42 @@
+PASS host_catalog_binary_valid (34 families, 108 faces)
+PASS host_all_108_faces_licenses_manifest_valid
+BOREALIS_FONTS_START
+PASS fallback_unmounted_count_0
+PASS fallback_unmounted_measure_positive
+PASS fallback_unmounted_draw_comfortaa
+PASS fallback_counter_incremented
+PASS disk_mbr_scanned
+PASS boot_fonts_mounted
+PASS catalog_34_families
+PASS catalog_fam0_aurora_sans
+PASS catalog_fam22_pulsar_mono
+PASS catalog_fam22_category_mono
+PASS catalog_fam22_flag_mono
+PASS catalog_fam32_flag_legibility
+PASS catalog_fam0_4_faces
+PASS catalog_fam0_glyph_coverage
+PASS resolve_style_single_weight_to_regular
+PASS measure_scale_16_gt_12
+PASS measure_scale_22_gt_16
+PASS measure_scale_28_gt_22_bilinear
+PASS measure_scale_52_gt_28
+PASS measure_scale_64_gt_52_upscale
+PASS line_height_22_ge_22
+PASS mono_pulsar_equal_advance
+PASS kerning_nova_serif_AV_tighter
+PASS utf8_latin1_punct_measure
+PASS draw_utf8_pixels_inside_clip
+PASS draw_clip_strict_zero_outside
+PASS draw_bilinear_scaled_pixels
+PASS lru_load_6_faces_ok
+PASS lru_cache_under_cap
+PASS lru_evictions_triggered
+PASS lru_hot_hit_same_ptr
+PASS lru_hit_counter_incremented
+PASS missing_fam99_returns_0
+PASS missing_fam99_fallback_measure_ok
+PASS missing_fam99_fallback_counted
+PASS specimen_page1_rendered
+PASS specimen_page2_rendered
+BOREALIS_FONTS_DONE
+

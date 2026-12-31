@@ -192,6 +192,7 @@ class BootedSession:
         self.ser = self._connect_loopback(self.ser_port)
         self.ser.settimeout(0.2)
         self.qmp = self._connect_loopback(self.qmp_port)
+        self.qmp.settimeout(30)  # loader-backed test disks can delay QMP greeting
         self.qmp_f = self.qmp.makefile("rwb", buffering=0)
         self.qmp_f.readline()
         self.qmp_f.write(b'{"execute":"qmp_capabilities"}\n')

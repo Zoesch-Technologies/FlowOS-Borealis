@@ -1,0 +1,125 @@
+# ==============================================================================
+# FlowOS 2 Borealis Browser — JavaScript Engine Bridge (BorealisJS Embed API)
+#
+# Clean browser-facing wrapper around BorealisJS (kernel/js_embed.flow from
+# origin/borealis-js, 80% test262). Uses the dedicated 1 MiB JS realm arena
+# at bbro js base (0x0A760000..0x0A860000) with per-page isolation, cooperative
+# execution step budgets, and a non-blocking fetch/XHR pump backed by bnet.
+#
+# State header at bbro state base + 4096 (128 bytes, 8-byte aligned):
+#   +0  : vm_handle (0 if no active realm)
+#   +8  : script_count (inline scripts executed on current page)
+#   +16 : last_err_code (0=ok, 1=syntax, 2=thrown, 3=timeout, 4=oom)
+#   +24 : clock_ms (monotonic ms tick fed to js realm put clock)
+#   +32 : console_len (cached byte length of console output ring)
+#   +40 : enabled (1=JS enabled, 0=disabled)
+# ==============================================================================
+
+Define bbro js hdr returning whole number
+    Return (result of bbro state base) plus 4096
+End definition
+
+Define bbro js init
+    Set hdr to result of bbro js hdr
+    Run bnet clr bytes with hdr, 128
+    Run mem write u64 with (hdr plus 40), (result of btls test bridge allowed)
+End definition
+
+Define bbro js vm returning whole number
+    Return result of mem read u64 with (result of bbro js hdr)
+End definition
+
+Define bbro js reset page returning whole number
+    Set hdr to result of bbro js hdr
+    Set oldvm to result of mem read u64 with (hdr plus 0)
+    If oldvm is not 0
+        Run js realm destroy with oldvm
+        Run mem write u64 with (hdr plus 0), 0
+    End if
+    Run mem write u64 with (hdr plus 8), 0
+    Run mem write u64 with (hdr plus 16), 0
+    Run mem write u64 with (hdr plus 32), 0
+    If (result of mem read u64 with (hdr plus 40)) is 0
+        Return 0
+    End if
+    # Create fresh isolated BorealisJS realm in bbro js base (1 MiB arena, 768 KiB heap cap, 80000 step budget)
+    Set arena to result of bbro js base
+    Set vm to result of js realm create with (arena, 1048576, 786432, 80000)
+    If vm is 0
+        Return 0
+    End if
+    # Set default timezone (America/Chicago UTC-6 = -360 min) and initial wall clock
+    Run js realm put tz with vm, (0 minus 360)
+    Set clk to result of mem read u64 with (hdr plus 24)
+    If clk is 0
+        Set clk to (result of bntp now unix with (((result of bbro tls base) plus 1152), 0)) times 1000
+        Run mem write u64 with (hdr plus 24), clk
+    End if
+    Run js realm put clock with vm, clk
+    Run mem write u64 with (hdr plus 0), vm
+    Return vm
+End definition
+
+Define bbro js eval script with sptr as whole number and slen as whole number returning whole number
+    Set hdr to result of bbro js hdr
+    If (result of mem read u64 with (hdr plus 40)) is 0 or slen is at most 0
+        Return 0
+    End if
+    Set vm to result of mem read u64 with (hdr plus 0)
+    If vm is 0
+        Set vm to result of bbro js reset page
+        If vm is 0
+            Return 0 minus 1
+        End if
+    End if
+    # Cap single inline script at 24 KiB to keep UI responsive
+    If slen is greater than 24576
+        Return 0
+    End if
+    Run js realm put budget with vm, 80000
+    Set rval to result of js realm eval with (vm, sptr, slen)
+    Set ec to result of js realm err code with (vm)
+    Run mem write u64 with (hdr plus 16), ec
+    Set scnt to result of mem read u64 with (hdr plus 8)
+    Run mem write u64 with (hdr plus 8), (scnt plus 1)
+    Run mem write u64 with (hdr plus 32), (result of js realm console len with (vm))
+    Return ec
+End definition
+
+Define bbro js tick with delta ms as whole number
+    Set hdr to result of bbro js hdr
+    Set vm to result of mem read u64 with (hdr plus 0)
+    If vm is 0
+        Return
+    End if
+    Set clk to (result of mem read u64 with (hdr plus 24)) plus delta ms
+    Run mem write u64 with (hdr plus 24), clk
+    Run js realm put clock with vm, clk
+    Run js realm put budget with vm, 25000
+    Set tcnt to result of js realm tick timers with (vm, clk)
+    Run mem write u64 with (hdr plus 32), (result of js realm console len with (vm))
+End definition
+
+Define bbro js console ptr returning whole number
+    Set vm to result of bbro js vm
+    If vm is 0
+        Return 0
+    End if
+    Return result of js realm console ptr with (vm)
+End definition
+
+Define bbro js console len returning whole number
+    Set vm to result of bbro js vm
+    If vm is 0
+        Return 0
+    End if
+    Return result of js realm console len with (vm)
+End definition
+
+Define bbro js err code returning whole number
+    Return result of mem read u64 with ((result of bbro js hdr) plus 16)
+End definition
+
+Define bbro js script count returning whole number
+    Return result of mem read u64 with ((result of bbro js hdr) plus 8)
+End definition

@@ -541,13 +541,21 @@ Define docio read file with appid as whole number and folder as whole number and
     End if
     Set fsize to result of mem read u64 with (rec plus 16)
     Set cap to result of mem read u64 with (s plus 16)
-    If fsize is greater than cap or fsize is greater than 65536 or fsize is below 0
+    If fsize is greater than cap or (fsize is greater than 65536 and appid is not 11) or fsize is below 0
         Run docio record err with 5
         Return 0
     End if
     Set scratch to (result of docio base) plus 61440
     Set got to 0
-    If fsize is greater than 0
+    If fsize is greater than 65536 and appid is 11
+        # FlowWord binds a separate serialization buffer, so large files can be read
+        # directly into it without changing the open document.
+        Set got to result of exfat read range with (vid, (result of mem read u64 with (rec plus 8)), (result of mem read u64 with (rec plus 32)), fsize, 0, fsize, (result of mem read u64 with (s plus 8)))
+        If got is not fsize
+            Run docio map err
+            Return 0
+        End if
+    Otherwise if fsize is greater than 0
         Set got to result of exfat read range with (vid, (result of mem read u64 with (rec plus 8)), (result of mem read u64 with (rec plus 32)), fsize, 0, fsize, scratch)
         If got is not fsize
             Run docio map err
@@ -1054,6 +1062,31 @@ Define docio click with appid as whole number and slot as whole number and rx as
     Return 1
 End definition
 
+Define docio error detail with code as whole number returning text
+    If code is 2
+        Return "The disk is full."
+    End if
+    If code is 3
+        Return "There is no My Files space on this drive."
+    End if
+    If code is 4
+        Return "The drive is busy."
+    End if
+    If code is 5
+        Return "This file is too large."
+    End if
+    If code is 6
+        Return "That file name is not valid."
+    End if
+    If code is 7
+        Return "My Files is read-only."
+    End if
+    If code is 8
+        Return "The drive was removed."
+    End if
+    Return "The file could not be saved."
+End definition
+
 Define docio error message with code as whole number returning text
     If code is 2
         Return "The disk is full. Your text was not saved."
@@ -1134,7 +1167,8 @@ Define docio draw with ctx as whole number and appid as whole number and x as wh
     End if
     Set d0 to result of bui draw str clip with (ctx, (dx plus 22), (dy plus 18), 3, title, (result of bwm col with (0)), cx0, cy0, (dx plus dw minus 22), cy1)
     If mode is 5
-        Set d1 to result of bui draw str clip with (ctx, (dx plus 22), (dy plus 70), 1, (result of docio error message with (result of docio last err)), (result of bwm col with (1)), cx0, cy0, (dx plus dw minus 22), cy1)
+        Set d1 to result of bui draw str clip with (ctx, (dx plus 22), (dy plus 70), 1, (result of docio error detail with (result of docio last err)), (result of bwm col with (1)), cx0, cy0, (dx plus dw minus 22), cy1)
+        Set d1b to result of bui draw str clip with (ctx, (dx plus 22), (dy plus 100), 1, "Your text was not saved.", (result of bwm col with (1)), cx0, cy0, (dx plus dw minus 22), cy1)
         Run bui comp button with ctx, (dx plus dw minus 130), (dy plus dh minus 56), 110, 36, "OK", 1, cx0, cy0, cx1, cy1
         Return
     End if

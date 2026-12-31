@@ -1461,7 +1461,44 @@ Define xhci hid modified ascii with usage as whole number and shift as whole num
         If shift is 1 and usage is 22
             Return 249
         End if
+        # Distinct codes so Ctrl+H, Ctrl+I and Ctrl+J are not Backspace, Tab or Enter.
+        If usage is 11
+            Return 136
+        End if
+        If usage is 12
+            Return 137
+        End if
+        If usage is 13
+            Return 138
+        End if
         Return usage minus 3
+    End if
+    If usage is 40 and ctrlon is 1
+        Return 155
+    End if
+    If usage is 76
+        Return 247
+    End if
+    If usage is at least 79 and usage is at most 82
+        If ctrlon is 1
+            If usage is 80
+                Return 168
+            End if
+            If usage is 79
+                Return 169
+            End if
+        Otherwise if shift is 1
+            If usage is 80
+                Return 164
+            End if
+            If usage is 79
+                Return 165
+            End if
+            If usage is 82
+                Return 166
+            End if
+            Return 167
+        End if
     End if
     Return result of xhci hid usage ascii with (usage, shift)
 End definition

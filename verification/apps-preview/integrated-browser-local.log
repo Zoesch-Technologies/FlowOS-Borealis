@@ -1,0 +1,11 @@
+release-gate LOCAL_TITLE=Borealis & JS NODES=11 MEDIA=1 FORMS=2 JS_ERR=0 JS_CON=
+PREVIEW_GATE=0
+PREVIEW_HTTPS=-15
+PREVIEW_POST=-15
+BROWSER_LOCAL_DONE
+
+PASS production bridge disabled, script and credential POST refused; secure GET fails closed
+test-only-js LOCAL_TITLE=Borealis & JS NODES=11 MEDIA=1 FORMS=2 JS_ERR=0 JS_CON=BJS=42
+BROWSER_LOCAL_DONE
+PASS local DOM HTML/CSS/media/form parsing and embedded JS in test-only configuration
+BROWSER_LOCAL_PREVIEW_DONE

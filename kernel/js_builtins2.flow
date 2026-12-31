@@ -1,0 +1,2180 @@
+# ==============================================================================
+# BorealisJS — Standard Library Builtins Part 2
+# Number, Boolean, Symbol, BigInt, RegExp, Promise, Map, Set, WeakMap, WeakSet,
+# Proxy, Reflect, ArrayBuffer, TypedArrays, DataView, Generator, Errors, Globals,
+# Builtin Dispatcher & Realm Prototype/Global Initializer.
+# ==============================================================================
+
+# --- Number / Boolean / Symbol / BigInt (250..269) ---
+Define js bi prim with vm as whole number and nid as whole number and thv as whole number and argv as whole number and argc as whole number returning whole number
+    Set a0 to result of js arg get with (argv, argc, 0)
+    If nid is 250
+        If argc is 0
+            Return result of js val i32 with (0)
+        End if
+        Return result of js val box f64 with (result of js cvt num with (vm, a0))
+    End if
+    If nid is 251
+        # Number.isNaN
+        If result of js chk num with (a0) is 1 and result of js f64 chk nan with (result of js val cvt f64 with (a0)) is 1
+            Return result of js val bool with (1)
+        End if
+        Return result of js val bool with (0)
+    End if
+    If nid is 252
+        # Number.isFinite
+        If result of js chk num with (a0) is 0
+            Return result of js val bool with (0)
+        End if
+        Set fv to result of js val cvt f64 with (a0)
+        If result of js f64 chk nan with (fv) is 1 or result of js f64 chk inf with (fv) is 1
+            Return result of js val bool with (0)
+        End if
+        Return result of js val bool with (1)
+    End if
+    If nid is 253 or nid is 254
+        # Number.isInteger(253) / Number.isSafeInteger(254)
+        If result of js chk num with (a0) is 0
+            Return result of js val bool with (0)
+        End if
+        Set fv to result of js val cvt f64 with (a0)
+        If result of js f64 chk nan with (fv) is 1 or result of js f64 chk inf with (fv) is 1
+            Return result of js val bool with (0)
+        End if
+        If result of js f64 cmp with (fv, result of js f64 trunc with (fv)) is not 0
+            Return result of js val bool with (0)
+        End if
+        If nid is 254
+            Set iv to result of js f64 out i64 with (fv)
+            If iv is below 0 minus 9007199254740991 or iv is greater than 9007199254740991
+                Return result of js val bool with (0)
+            End if
+        End if
+        Return result of js val bool with (1)
+    End if
+    If nid is 255
+        # Number.prototype.toFixed(digits)
+        Set fv to result of js cvt num with (vm, thv)
+        Set dig to 0
+        If argc is at least 1
+            Set dig to result of js f64 out i64 with (result of js cvt num with (vm, a0))
+        End if
+        If dig is below 0 or dig is greater than 20
+            Run js vm throw msg with vm, 592, "RangeError: toFixed digits out of range"
+            Return result of js val undef
+        End if
+        Set tenv to result of js f64 cvt i64 with (10)
+        Set sc to result of js f64 pow fn with (tenv, result of js f64 cvt i64 with (dig))
+        Set rv to result of js f64 round with (result of js f64 mul with (result of js f64 abs with (fv), sc))
+        Set iv to result of js f64 out i64 with (rv)
+        Set buf to result of mem read u64 with (vm plus 448)
+        Set nlen to result of js i64 fmt dec with (iv, buf plus 64)
+        Set pos to 0
+        If result of js f64 sign with (fv) is 1 and iv is greater than 0
+            Run mem write u8 with buf, 45
+            Set pos to 1
+        End if
+        If dig is 0
+            Run js copy mem with (buf plus pos), (buf plus 64), nlen
+            Return result of js str new bytes with (vm, buf, pos plus nlen)
+        End if
+        If nlen is at most dig
+            Run mem write u8 with (buf plus pos), 48
+            Run mem write u8 with (buf plus pos plus 1), 46
+            Set pos to pos plus 2
+            Set z to dig minus nlen
+            While z is greater than 0
+                Run mem write u8 with (buf plus pos), 48
+                Set pos to pos plus 1
+                Set z to z minus 1
+            End while
+            Run js copy mem with (buf plus pos), (buf plus 64), nlen
+            Return result of js str new bytes with (vm, buf, pos plus nlen)
+        End if
+        Set ip to nlen minus dig
+        Run js copy mem with (buf plus pos), (buf plus 64), ip
+        Set pos to pos plus ip
+        Run mem write u8 with (buf plus pos), 46
+        Set pos to pos plus 1
+        Run js copy mem with (buf plus pos), (buf plus 64 plus ip), dig
+        Return result of js str new bytes with (vm, buf, pos plus dig)
+    End if
+    If nid is 256
+        # Number.prototype.toString(radix)
+        Set rad to 10
+        If argc is at least 1 and result of js val tag with (a0) is not 65529
+            Set rad to result of js f64 out i64 with (result of js cvt num with (vm, a0))
+        End if
+        If rad is 10
+            Return result of js cvt str with (vm, thv)
+        End if
+        If rad is below 2 or rad is greater than 36
+            Run js vm throw msg with vm, 592, "RangeError: Radix must be between 2 and 36"
+            Return result of js val undef
+        End if
+        Set iv to result of js f64 out i64 with (result of js cvt num with (vm, thv))
+        Set buf to result of mem read u64 with (vm plus 448)
+        Set pos to 0
+        Set u to iv
+        If u is below 0
+            Run mem write u8 with buf, 45
+            Set pos to 1
+            Set u to 0 minus u
+        End if
+        If u is 0
+            Run mem write u8 with (buf plus pos), 48
+            Return result of js str new bytes with (vm, buf, pos plus 1)
+        End if
+        Set digs to "0123456789abcdefghijklmnopqrstuvwxyz"
+        Set st to pos
+        While u is greater than 0
+            Set q to result of js idiv with (u, rad)
+            Set d to u minus q multiplied by rad
+            Run mem write u8 with (buf plus pos), (byte (d plus 1) of digs)
+            Set pos to pos plus 1
+            Set u to q
+        End while
+        Set lo to st
+        Set hi to pos minus 1
+        While lo is below hi
+            Set tmp to result of mem read u8 with (buf plus lo)
+            Run mem write u8 with (buf plus lo), (result of mem read u8 with (buf plus hi))
+            Run mem write u8 with (buf plus hi), tmp
+            Set lo to lo plus 1
+            Set hi to hi minus 1
+        End while
+        Return result of js str new bytes with (vm, buf, pos)
+    End if
+    If nid is 257
+        # Boolean(x)
+        Return result of js val bool with (result of js cvt bool with (vm, a0))
+    End if
+    If nid is 258
+        # Symbol(desc)
+        Set sh to result of js handle alloc with (vm, 7)
+        Set sid to result of mem read u64 with (vm plus 400)
+        Run mem write u64 with (vm plus 400), (sid plus 1)
+        Set dval to result of js val undef
+        If argc is at least 1 and result of js val tag with (a0) is not 65529
+            Set dval to result of js cvt str with (vm, a0)
+        End if
+        Run js obj put data with vm, sh, dval
+        Run js obj put len with vm, sh, sid
+        Return result of js val sym with (sh)
+    End if
+    If nid is 259
+        # BigInt(x)
+        Set bh to result of js handle alloc with (vm, 20)
+        Set bdp to result of js data alloc with (vm, 16)
+        Set iv to result of js f64 out i64 with (result of js cvt num with (vm, a0))
+        Run mem write u64 with bdp, iv
+        Run js obj put data with vm, bh, bdp
+        Run js obj put len with vm, bh, 1
+        Return result of js val obj with (bh)
+    End if
+    Return result of js val undef
+End definition
+
+# --- RegExp Builtins (350..359) ---
+Define js bi regexp with vm as whole number and nid as whole number and thv as whole number and argv as whole number and argc as whole number returning whole number
+    Set a0 to result of js arg get with (argv, argc, 0)
+    Set a1 to result of js arg get with (argv, argc, 1)
+    If nid is 350
+        # RegExp(pattern, flags)
+        Set patv to result of js str new lit with (vm, "")
+        If argc is at least 1 and result of js val tag with (a0) is not 65529
+            Set patv to result of js cvt str with (vm, a0)
+        End if
+        Set rflg to 0
+        If argc is at least 2 and result of js val tag with (a1) is not 65529
+            Set fv to result of js cvt str with (vm, a1)
+            Set fh to result of js val payload with (fv)
+            Set rflg to result of js re parse flags with (result of js obj data with (vm, fh), result of js obj len with (vm, fh))
+        End if
+        Set rh to result of js handle alloc with (vm, 16)
+        Set rdp to result of js data alloc with (vm, 24)
+        Run mem write u64 with rdp, patv
+        Run mem write u64 with (rdp plus 8), rflg
+        Run mem write u64 with (rdp plus 16), 0
+        Run js obj put data with vm, rh, rdp
+        Run js obj put len with vm, rh, 24
+        Return result of js val obj with (rh)
+    End if
+    If result of js val tag with (thv) is not 65533 or result of js obj kind with (vm, result of js val payload with (thv)) is not 16
+        Run js vm throw msg with vm, 568, "TypeError: Method RegExp.prototype.exec called on incompatible receiver"
+        Return result of js val undef
+    End if
+    Set rh to result of js val payload with (thv)
+    Set rdp to result of js obj data with (vm, rh)
+    Set patv to result of mem read u64 with (rdp)
+    Set ph to result of js val payload with (patv)
+    Set rflg to result of mem read u64 with (rdp plus 8)
+    Set lasti to result of mem read u64 with (rdp plus 16)
+    If result of band with (rflg, 33) is 0
+        Set lasti to 0
+    End if
+    Set sv to result of js cvt str with (vm, a0)
+    Set sh to result of js val payload with (sv)
+    Set rs to (result of mem read u64 with (vm plus 320)) plus 1024
+    Set ms to result of js re exec raw with (vm, result of js obj data with (vm, ph), result of js obj len with (vm, ph), rflg, result of js obj data with (vm, sh), result of js obj len with (vm, sh), lasti)
+    If ms is below 0
+        If result of band with (rflg, 33) is not 0
+            Run mem write u64 with (rdp plus 16), 0
+        End if
+        If nid is 352
+            Return result of js val bool with (0)
+        End if
+        Return result of js val null
+    End if
+    If result of band with (rflg, 33) is not 0
+        Run mem write u64 with (rdp plus 16), (result of mem read u64 with (rs plus 192))
+    End if
+    If nid is 352
+        Return result of js val bool with (1)
+    End if
+    Return result of js re build match arr with (vm, rs, sv)
+End definition
+
+# --- Promise Builtins (360..379) ---
+Define js bi promise with vm as whole number and nid as whole number and thv as whole number and argv as whole number and argc as whole number returning whole number
+    Set a0 to result of js arg get with (argv, argc, 0)
+    Set a1 to result of js arg get with (argv, argc, 1)
+    If nid is 360
+        # new Promise(executor)
+        Set ph to result of js promise new with (vm)
+        Set pv to result of js val obj with (ph)
+        # Create resolve/reject bound native functions carrying ph in bound_this slot
+        Set resfn to result of js func new native with (vm, "resolve", 369, 1)
+        Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (resfn))) plus 48), pv
+        Set rejfn to result of js func new native with (vm, "reject", 370, 1)
+        Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (rejfn))) plus 48), pv
+        If result of js val tag with (a0) is 65533
+            Set abuf to (result of mem read u64 with (vm plus 448)) plus 128
+            Run mem write u64 with abuf, resfn
+            Run mem write u64 with (abuf plus 8), rejfn
+            Set r to result of js vm call with (vm, a0, result of js val undef, abuf, 2)
+            If result of mem read u64 with (vm plus 56) is 2
+                Set ex to result of mem read u64 with (vm plus 64)
+                Run mem write u64 with (vm plus 56), 0
+                Run js promise settle with vm, ph, 2, ex
+            End if
+        End if
+        Return pv
+    End if
+    If nid is 369 or nid is 370
+        # Internal resolve(369) / reject(370): target promise stored in current callee's bound_this (+48)
+        # Look up promise via a1 or active call? Wait: use bound_this! Even simpler: store in vm+456?
+        # Wait: js vm call doesn't pass callee handle to native, so let's pass promise via Function.bind!
+        If result of js val tag with (thv) is 65533 and result of js obj kind with (vm, result of js val payload with (thv)) is 15
+            Set pst to 1
+            If nid is 370
+                Set pst to 2
+            End if
+            Run js promise settle with vm, (result of js val payload with (thv)), pst, a0
+        End if
+        Return result of js val undef
+    End if
+    If nid is 361
+        # Promise.resolve(val)
+        If result of js val tag with (thv) is not 65533 or result of js obj kind with (vm, result of js val payload with (thv)) is not 4
+            Run js vm throw msg with vm, 568, "TypeError: Promise.resolve called on non-constructor"
+            Return result of js val undef
+        End if
+        If result of js val tag with (a0) is 65533 and result of js obj kind with (vm, result of js val payload with (a0)) is 15
+            Return a0
+        End if
+        Set ph to result of js promise new with (vm)
+        Run js promise settle with vm, ph, 1, a0
+        Return result of js val obj with (ph)
+    End if
+    If nid is 362
+        # Promise.reject(reason)
+        If result of js val tag with (thv) is not 65533 or result of js obj kind with (vm, result of js val payload with (thv)) is not 4
+            Run js vm throw msg with vm, 568, "TypeError: Promise.reject called on non-constructor"
+            Return result of js val undef
+        End if
+        Set ph to result of js promise new with (vm)
+        Run js promise settle with vm, ph, 2, a0
+        Return result of js val obj with (ph)
+    End if
+    If nid is 363
+        # Promise.all(iterable)
+        Set items to result of js arr new with (vm, 4)
+        Run js vm spread into arr with vm, items, a0
+        Set out to result of js arr new with (vm, result of js obj len with (vm, items))
+        Set ph to result of js promise new with (vm)
+        Set d to result of js vm drain microtasks with (vm)
+        Set n to result of js obj len with (vm, items)
+        Set i to 0
+        While i is below n
+            Set it to result of js arr get with (vm, items, i)
+            If result of js val tag with (it) is 65533 and result of js obj kind with (vm, result of js val payload with (it)) is 15
+                Set idp to result of js obj data with (vm, result of js val payload with (it))
+                If result of mem read u64 with (idp) is 2
+                    Run js promise settle with vm, ph, 2, (result of mem read u64 with (idp plus 8))
+                    Return result of js val obj with (ph)
+                End if
+                Set t to result of js arr push with (vm, out, result of mem read u64 with (idp plus 8))
+            Otherwise
+                Set t to result of js arr push with (vm, out, it)
+            End if
+            Set i to i plus 1
+        End while
+        Run js promise settle with vm, ph, 1, (result of js val obj with (out))
+        Return result of js val obj with (ph)
+    End if
+    If nid is 364 or nid is 365 or nid is 366
+        # Promise.prototype.then(364) / catch(365) / finally(366)
+        If result of js val tag with (thv) is not 65533 or result of js obj kind with (vm, result of js val payload with (thv)) is not 15
+            Return result of js val undef
+        End if
+        Set ph to result of js val payload with (thv)
+        Set dp to result of js obj data with (vm, ph)
+        Set child to result of js promise new with (vm)
+        Set childv to result of js val obj with (child)
+        Set onful to a0
+        Set onrej to a1
+        If nid is 365
+            Set onful to result of js val undef
+            Set onrej to a0
+        Otherwise if nid is 366
+            Set onful to a0
+            Set onrej to a0
+        End if
+        Set pst to result of mem read u64 with (dp)
+        If pst is 0
+            Set rarr to result of mem read u64 with (dp plus 16)
+            Set t to result of js arr push with (vm, rarr, onful)
+            Set t to result of js arr push with (vm, rarr, onrej)
+            Set t to result of js arr push with (vm, rarr, childv)
+        Otherwise
+            Set cb to onful
+            If pst is 2
+                Set cb to onrej
+            End if
+            Set rval to result of mem read u64 with (dp plus 8)
+            If result of js val tag with (cb) is 65533 and result of js obj kind with (vm, result of js val payload with (cb)) is 4
+                Set ok to result of js micro enqueue with (vm, cb, rval, childv)
+            Otherwise
+                Set ok to result of js micro enqueue with (vm, result of js val i32 with (pst), rval, childv)
+            End if
+        End if
+        Return childv
+    End if
+    If nid is 367
+        # queueMicrotask(fn)
+        Set ok to result of js micro enqueue with (vm, a0, result of js val undef, result of js val undef)
+        Return result of js val undef
+    End if
+    Return result of js val undef
+End definition
+
+# --- Map / Set / WeakMap / WeakSet Builtins (380..419) ---
+Define js bi coll with vm as whole number and nid as whole number and thv as whole number and argv as whole number and argc as whole number returning whole number
+    Set a0 to result of js arg get with (argv, argc, 0)
+    Set a1 to result of js arg get with (argv, argc, 1)
+    If nid is 380 or nid is 388
+        # new Map(380) / new WeakMap(388)
+        Set knd to 11
+        If nid is 388
+            Set knd to 13
+        End if
+        Set mh to result of js handle alloc with (vm, knd)
+        If argc is at least 1 and result of js val tag with (a0) is 65533
+            Set tmp to result of js arr new with (vm, 8)
+            Run js vm spread into arr with vm, tmp, a0
+            Set n to result of js obj len with (vm, tmp)
+            Set i to 0
+            While i is below n
+                Set pr to result of js arr get with (vm, tmp, i)
+                Set pk to result of js vm get prop with (vm, pr, result of js val i32 with (0), 0)
+                Set pv to result of js vm get prop with (vm, pr, result of js val i32 with (1), 0)
+                Set abuf to (result of mem read u64 with (vm plus 448)) plus 128
+                Run mem write u64 with abuf, pk
+                Run mem write u64 with (abuf plus 8), pv
+                Set r to result of js bi coll with (vm, 382, result of js val obj with (mh), abuf, 2)
+                Set i to i plus 1
+            End while
+        End if
+        Return result of js val obj with (mh)
+    End if
+    If nid is 390 or nid is 398
+        # new Set(390) / new WeakSet(398)
+        Set knd to 12
+        If nid is 398
+            Set knd to 14
+        End if
+        Set sh to result of js handle alloc with (vm, knd)
+        If argc is at least 1 and result of js val tag with (a0) is not 65529 and result of js val tag with (a0) is not 65530
+            Set tmp to result of js arr new with (vm, 8)
+            Run js vm spread into arr with vm, tmp, a0
+            Set n to result of js obj len with (vm, tmp)
+            Set i to 0
+            While i is below n
+                Set abuf to (result of mem read u64 with (vm plus 448)) plus 128
+                Run mem write u64 with abuf, (result of js arr get with (vm, tmp, i))
+                Set r to result of js bi coll with (vm, 391, result of js val obj with (sh), abuf, 1)
+                Set i to i plus 1
+            End while
+        End if
+        Return result of js val obj with (sh)
+    End if
+    If result of js val tag with (thv) is not 65533
+        Return result of js val undef
+    End if
+    If result of js val tag with (thv) is not 65533
+        Run js vm throw msg with vm, 568, "TypeError: Method Map/Set.prototype called on incompatible receiver"
+        Return result of js val undef
+    End if
+    Set h to result of js val payload with (thv)
+    Set knd to result of js obj kind with (vm, h)
+    If nid is at least 381 and nid is at most 387 and knd is not 11 and knd is not 13
+        Run js vm throw msg with vm, 568, "TypeError: Method Map.prototype called on incompatible receiver"
+        Return result of js val undef
+    End if
+    If nid is at least 391 and nid is at most 397 and knd is not 12 and knd is not 14
+        Run js vm throw msg with vm, 568, "TypeError: Method Set.prototype called on incompatible receiver"
+        Return result of js val undef
+    End if
+    Set dp to result of js obj data with (vm, h)
+    Set cnt to result of js obj len with (vm, h)
+    # Map / WeakMap methods (381..387)
+    If nid is 381 or nid is 383
+        # get(381) / has(383)
+        Set i to 0
+        While i is below cnt
+            If result of js eq svz with (vm, result of mem read u64 with (dp plus i multiplied by 16), a0) is 1
+                If nid is 383
+                    Return result of js val bool with (1)
+                End if
+                Return result of mem read u64 with (dp plus i multiplied by 16 plus 8)
+            End if
+            Set i to i plus 1
+        End while
+        If nid is 383
+            Return result of js val bool with (0)
+        End if
+        Return result of js val undef
+    End if
+    If nid is 382
+        # Map.set(k, v)
+        Set i to 0
+        While i is below cnt
+            If result of js eq svz with (vm, result of mem read u64 with (dp plus i multiplied by 16), a0) is 1
+                Run mem write u64 with (dp plus i multiplied by 16 plus 8), a1
+                Return thv
+            End if
+            Set i to i plus 1
+        End while
+        Set cap to result of js obj cap with (vm, h)
+        If cnt is at least cap
+            Set ncap to cap multiplied by 2
+            If ncap is below 8
+                Set ncap to 8
+            End if
+            Set ndp to result of js data alloc with (vm, ncap multiplied by 16)
+            If dp is not 0 and cnt is greater than 0
+                Run js copy mem with ndp, dp, (cnt multiplied by 16)
+                Run js data free with vm, dp
+            End if
+            Run js obj put data with vm, h, ndp
+            Run js obj put hdr with vm, h, knd, ncap, 0
+            Set dp to ndp
+        End if
+        Run mem write u64 with (dp plus cnt multiplied by 16), a0
+        Run mem write u64 with (dp plus cnt multiplied by 16 plus 8), a1
+        Run js obj put len with vm, h, (cnt plus 1)
+        Return thv
+    End if
+    If nid is 384
+        # Map.delete(k)
+        Set i to 0
+        While i is below cnt
+            If result of js eq svz with (vm, result of mem read u64 with (dp plus i multiplied by 16), a0) is 1
+                Set last to cnt minus 1
+                If i is below last
+                    Run js copy mem with (dp plus i multiplied by 16), (dp plus (i plus 1) multiplied by 16), ((last minus i) multiplied by 16)
+                End if
+                Run js obj put len with vm, h, last
+                Return result of js val bool with (1)
+            End if
+            Set i to i plus 1
+        End while
+        Return result of js val bool with (0)
+    End if
+    If nid is 385
+        # Map.clear / Set.clear
+        Run js obj put len with vm, h, 0
+        Return result of js val undef
+    End if
+    If nid is 386
+        # Map.forEach(fn)
+        Set abuf to (result of mem read u64 with (vm plus 448)) plus 128
+        Set i to 0
+        While i is below cnt
+            Run mem write u64 with abuf, (result of mem read u64 with (dp plus i multiplied by 16 plus 8))
+            Run mem write u64 with (abuf plus 8), (result of mem read u64 with (dp plus i multiplied by 16))
+            Run mem write u64 with (abuf plus 16), thv
+            Set r to result of js vm call with (vm, a0, result of js val undef, abuf, 3)
+            Set i to i plus 1
+        End while
+        Return result of js val undef
+    End if
+    If nid is 387
+        # Map.keys/values/entries -> return array
+        Set out to result of js arr new with (vm, cnt)
+        Set i to 0
+        While i is below cnt
+            Set pr to result of js arr new with (vm, 2)
+            Set t to result of js arr push with (vm, pr, result of mem read u64 with (dp plus i multiplied by 16))
+            Set t to result of js arr push with (vm, pr, result of mem read u64 with (dp plus i multiplied by 16 plus 8))
+            Set t to result of js arr push with (vm, out, result of js val obj with (pr))
+            Set i to i plus 1
+        End while
+        Return result of js val obj with (out)
+    End if
+    # Set / WeakSet methods (391..396)
+    If nid is 391
+        # Set.add(v)
+        Set i to 0
+        While i is below cnt
+            If result of js eq svz with (vm, result of mem read u64 with (dp plus i multiplied by 8), a0) is 1
+                Return thv
+            End if
+            Set i to i plus 1
+        End while
+        Set cap to result of js obj cap with (vm, h)
+        If cnt is at least cap
+            Set ncap to cap multiplied by 2
+            If ncap is below 8
+                Set ncap to 8
+            End if
+            Set ndp to result of js data alloc with (vm, ncap multiplied by 8)
+            If dp is not 0 and cnt is greater than 0
+                Run js copy mem with ndp, dp, (cnt multiplied by 8)
+                Run js data free with vm, dp
+            End if
+            Run js obj put data with vm, h, ndp
+            Run js obj put hdr with vm, h, knd, ncap, 0
+            Set dp to ndp
+        End if
+        Run mem write u64 with (dp plus cnt multiplied by 8), a0
+        Run js obj put len with vm, h, (cnt plus 1)
+        Return thv
+    End if
+    If nid is 392
+        # Set.has(v)
+        Set i to 0
+        While i is below cnt
+            If result of js eq svz with (vm, result of mem read u64 with (dp plus i multiplied by 8), a0) is 1
+                Return result of js val bool with (1)
+            End if
+            Set i to i plus 1
+        End while
+        Return result of js val bool with (0)
+    End if
+    If nid is 393
+        # Set.delete(v)
+        Set i to 0
+        While i is below cnt
+            If result of js eq svz with (vm, result of mem read u64 with (dp plus i multiplied by 8), a0) is 1
+                Set last to cnt minus 1
+                If i is below last
+                    Run js copy mem with (dp plus i multiplied by 8), (dp plus (i plus 1) multiplied by 8), ((last minus i) multiplied by 8)
+                End if
+                Run js obj put len with vm, h, last
+                Return result of js val bool with (1)
+            End if
+            Set i to i plus 1
+        End while
+        Return result of js val bool with (0)
+    End if
+    If nid is 394
+        # Set.forEach(fn)
+        Set abuf to (result of mem read u64 with (vm plus 448)) plus 128
+        Set i to 0
+        While i is below cnt
+            Set ev to result of mem read u64 with (dp plus i multiplied by 8)
+            Run mem write u64 with abuf, ev
+            Run mem write u64 with (abuf plus 8), ev
+            Run mem write u64 with (abuf plus 16), thv
+            Set r to result of js vm call with (vm, a0, result of js val undef, abuf, 3)
+            Set i to i plus 1
+        End while
+        Return result of js val undef
+    End if
+    If nid is 395
+        # Set.values()
+        Set out to result of js arr new with (vm, cnt)
+        Set i to 0
+        While i is below cnt
+            Set t to result of js arr push with (vm, out, result of mem read u64 with (dp plus i multiplied by 8))
+            Set i to i plus 1
+        End while
+        Return result of js val obj with (out)
+    End if
+    Return result of js val undef
+End definition
+
+# --- Proxy & Reflect Builtins (420..439) ---
+Define js bi proxy with vm as whole number and nid as whole number and argv as whole number and argc as whole number returning whole number
+    Set a0 to result of js arg get with (argv, argc, 0)
+    Set a1 to result of js arg get with (argv, argc, 1)
+    Set a2 to result of js arg get with (argv, argc, 2)
+    If nid is 420
+        # new Proxy(target, handler)
+        If result of js val tag with (a0) is not 65533 or result of js val tag with (a1) is not 65533
+            Run js vm throw msg with vm, 568, "TypeError: Cannot create proxy with non-object target or handler"
+            Return result of js val undef
+        End if
+        Set ph to result of js handle alloc with (vm, 19)
+        Set pdp to result of js data alloc with (vm, 24)
+        Run mem write u64 with pdp, a0
+        Run mem write u64 with (pdp plus 8), a1
+        Run js obj put data with vm, ph, pdp
+        Run js obj put len with vm, ph, 24
+        Return result of js val obj with (ph)
+    End if
+    If nid is 429
+        # Proxy.revocable(target, handler)
+        If result of js val tag with (a0) is not 65533 or result of js val tag with (a1) is not 65533
+            Run js vm throw msg with vm, 568, "TypeError: Cannot create proxy with non-object target or handler"
+            Return result of js val undef
+        End if
+        Set ph to result of js handle alloc with (vm, 19)
+        Set pdp to result of js data alloc with (vm, 24)
+        Run mem write u64 with pdp, a0
+        Run mem write u64 with (pdp plus 8), a1
+        Run js obj put data with vm, ph, pdp
+        Run js obj put len with vm, ph, 24
+        Set prxv to result of js val obj with (ph)
+        Set rfn to result of js func new native with (vm, "", 531, 0)
+        Set abuf to (result of mem read u64 with (vm plus 448)) plus 128
+        Run mem write u64 with abuf, prxv
+        Set bfn to result of js bi func with (vm, 132, rfn, abuf, 1)
+        Set rob to result of js obj new with (vm, result of mem read u64 with (vm plus 512))
+        Set ok to result of js obj put lit with (vm, rob, "proxy", prxv)
+        Set ok to result of js obj put lit with (vm, rob, "revoke", bfn)
+        Return result of js val obj with (rob)
+    End if
+    If nid is 421
+        Return result of js vm get prop with (vm, a0, a1, 0)
+    End if
+    If nid is 422
+        Run js vm put prop with vm, a0, a1, a2
+        Return result of js val bool with (1)
+    End if
+    If nid is 423
+        Return result of js vm binop with (vm, 30, a1, a0)
+    End if
+    If nid is 424
+        If result of js val tag with (a0) is 65533
+            Set tgt to result of js ensure aux obj with (vm, result of js val payload with (a0))
+            Return result of js val bool with (result of js obj del own with (vm, tgt, result of js cvt str with (vm, a1)))
+        End if
+        Return result of js val bool with (0)
+    End if
+    If nid is 425
+        # Reflect.apply(fn, thisArg, argsArr)
+        Return result of js bi func with (vm, 131, a0, argv plus 8, argc minus 1)
+    End if
+    If nid is 426
+        # Reflect.construct(ctor, argsArr)
+        If result of js val tag with (a1) is 65533 and result of js obj kind with (vm, result of js val payload with (a1)) is 3
+            Set ah to result of js val payload with (a1)
+            Return result of js vm construct with (vm, a0, result of js obj data with (vm, ah), result of js obj len with (vm, ah))
+        End if
+        Return result of js vm construct with (vm, a0, 0, 0)
+    End if
+    If nid is 427
+        Return result of js bi obj with (vm, 108, result of js val undef, argv, 1)
+    End if
+    If nid is 428
+        Return result of js bi obj with (vm, 109, result of js val undef, argv, 1)
+    End if
+    If nid is 422
+        # Proxy.revocable(target, handler)
+        Set pv to result of js bi proxy with (vm, 420, argv, argc)
+        If result of mem read u64 with (vm plus 56) is not 0
+            Return result of js val undef
+        End if
+        Set ro to result of js obj new with (vm, result of mem read u64 with (vm plus 512))
+        Set ok to result of js obj put lit with (vm, ro, "proxy", pv)
+        Set ok to result of js obj put lit with (vm, ro, "revoke", result of js func new native with (vm, "revoke", 423, 0))
+        Return result of js val obj with (ro)
+    End if
+    If nid is 423
+        Return result of js val undef
+    End if
+    Return result of js val undef
+End definition
+
+# --- ArrayBuffer, TypedArrays & DataView (440..479) ---
+# All accesses bounds-checked and byte-safe (Pi 4 MMU-off safe!)
+Define js ta new with vm as whole number and ek as whole number and esz as whole number and argv as whole number and argc as whole number returning whole number
+    Set a0 to result of js arg get with (argv, argc, 0)
+    Set a1 to result of js arg get with (argv, argc, 1)
+    Set a2 to result of js arg get with (argv, argc, 2)
+    Set abh to 0
+    Set boff to 0
+    Set elen to 0
+    If result of js val tag with (a0) is 65533 and result of js obj kind with (vm, result of js val payload with (a0)) is 8
+        Set abh to result of js val payload with (a0)
+        Set ablen to result of js obj len with (vm, abh)
+        If argc is at least 2 and result of js val tag with (a1) is not 65529
+            Set boff to result of js f64 out i64 with (result of js cvt num with (vm, a1))
+        End if
+        If argc is at least 3 and result of js val tag with (a2) is not 65529
+            Set elen to result of js f64 out i64 with (result of js cvt num with (vm, a2))
+        Otherwise
+            Set elen to result of js idiv with (ablen minus boff, esz)
+        End if
+        If boff is below 0 or elen is below 0 or boff plus elen multiplied by esz is greater than ablen
+            Run js vm throw msg with vm, 592, "RangeError: TypedArray out of bounds"
+            Return result of js val undef
+        End if
+    Otherwise if result of js val tag with (a0) is 65533
+        # From array / iterable / TypedArray
+        Set tmp to result of js arr new with (vm, 8)
+        Run js vm spread into arr with vm, tmp, a0
+        Set elen to result of js obj len with (vm, tmp)
+        Set abh to result of js handle alloc with (vm, 8)
+        Set bsz to elen multiplied by esz
+        Set bptr to result of js data alloc with (vm, bsz plus 8)
+        Run js obj put data with vm, abh, bptr
+        Run js obj put len with vm, abh, bsz
+        Set tah to result of js handle alloc with (vm, 9)
+        Set tdp to result of js data alloc with (vm, 40)
+        Run mem write u64 with tdp, abh
+        Run mem write u64 with (tdp plus 8), ek
+        Run mem write u64 with (tdp plus 16), 0
+        Run mem write u64 with (tdp plus 24), elen
+        Run mem write u64 with (tdp plus 32), esz
+        Run js obj put data with vm, tah, tdp
+        Run js obj put len with vm, tah, elen
+        Set i to 0
+        While i is below elen
+            Run js ta put elem with vm, tah, i, (result of js arr get with (vm, tmp, i))
+            Set i to i plus 1
+        End while
+        Return result of js val obj with (tah)
+    Otherwise
+        Set elen to 0
+        If argc is at least 1
+            Set elen to result of js f64 out i64 with (result of js cvt num with (vm, a0))
+        End if
+        If elen is below 0 or elen is greater than 4194304
+            Run js vm throw msg with vm, 592, "RangeError: Invalid TypedArray length"
+            Return result of js val undef
+        End if
+        Set abh to result of js handle alloc with (vm, 8)
+        Set bsz to elen multiplied by esz
+        Set bptr to result of js data alloc with (vm, bsz plus 8)
+        If bptr is 0
+            Return result of js val undef
+        End if
+        Run js obj put data with vm, abh, bptr
+        Run js obj put len with vm, abh, bsz
+    End if
+    Set tah to result of js handle alloc with (vm, 9)
+    Set tdp to result of js data alloc with (vm, 40)
+    Run mem write u64 with tdp, abh
+    Run mem write u64 with (tdp plus 8), ek
+    Run mem write u64 with (tdp plus 16), boff
+    Run mem write u64 with (tdp plus 24), elen
+    Run mem write u64 with (tdp plus 32), esz
+    Run js obj put data with vm, tah, tdp
+    Run js obj put len with vm, tah, elen
+    Return result of js val obj with (tah)
+End definition
+
+Define js bi buf with vm as whole number and nid as whole number and thv as whole number and argv as whole number and argc as whole number returning whole number
+    Set a0 to result of js arg get with (argv, argc, 0)
+    Set a1 to result of js arg get with (argv, argc, 1)
+    Set a2 to result of js arg get with (argv, argc, 2)
+    If nid is 440
+        # new ArrayBuffer(byteLength, options)
+        Set blen to 0
+        If argc is at least 1 and result of js val tag with (a0) is not 65529
+            Set lf to result of js cvt num with (vm, a0)
+            If result of mem read u64 with (vm plus 56) is not 0
+                Return result of js val undef
+            End if
+            If result of js f64 chk nan with (lf) is 1
+                Set blen to 0
+            Otherwise
+                If result of js f64 cmp with (lf, 0) is (0 minus 1)
+                    Run js vm throw msg with vm, 592, "RangeError: Invalid ArrayBuffer length"
+                    Return result of js val undef
+                End if
+                Set blen to result of js f64 out i64 with (lf)
+            End if
+        End if
+        If blen is below 0 or blen is greater than 8388608
+            Run js vm throw msg with vm, 592, "RangeError: Invalid ArrayBuffer length"
+            Return result of js val undef
+        End if
+        Set isres to 0
+        Set mblen to blen
+        If argc is at least 2 and result of js val tag with (a1) is 65533
+            Set mbv to result of js vm get prop with (vm, a1, result of js str new lit with (vm, "maxByteLength"), 0)
+            If result of mem read u64 with (vm plus 56) is not 0
+                Return result of js val undef
+            End if
+            If result of js val tag with (mbv) is not 65529
+                Set mlf to result of js cvt num with (vm, mbv)
+                If result of mem read u64 with (vm plus 56) is not 0
+                    Return result of js val undef
+                End if
+                If result of js f64 chk nan with (mlf) is 1
+                    Set mblen to 0
+                Otherwise
+                    If result of js f64 cmp with (mlf, 0) is (0 minus 1)
+                        Run js vm throw msg with vm, 592, "RangeError: Invalid ArrayBuffer maxByteLength"
+                        Return result of js val undef
+                    End if
+                    Set mblen to result of js f64 out i64 with (mlf)
+                End if
+                If mblen is below blen or mblen is greater than 8388608
+                    Run js vm throw msg with vm, 592, "RangeError: Invalid ArrayBuffer maxByteLength"
+                    Return result of js val undef
+                End if
+                Set isres to 1
+            End if
+        End if
+        Set bptr to result of js data alloc with (vm, mblen plus 8)
+        If bptr is 0
+            Return result of js val undef
+        End if
+        Set abh to result of js handle alloc with (vm, 8)
+        If abh is 0
+            Run js data free with vm, bptr
+            Return result of js val undef
+        End if
+        Run js obj put data with vm, abh, bptr
+        Run js obj put len with vm, abh, blen
+        If isres is 1
+            Set abax to result of js ensure aux obj with (vm, abh)
+            Set ok to result of js obj put lit with (vm, abax, "__res", result of js val i32 with (1))
+            Set ok to result of js obj put lit with (vm, abax, "__mbl", result of js val i32 with (mblen))
+        End if
+        Return result of js val obj with (abh)
+    End if
+    If nid is 476
+        # ArrayBuffer.prototype.resize(newByteLength)
+        If result of js val tag with (thv) is not 65533 or result of js obj kind with (vm, result of js val payload with (thv)) is not 8
+            Run js vm throw msg with vm, 568, "TypeError: Method ArrayBuffer.prototype.resize called on incompatible receiver"
+            Return result of js val undef
+        End if
+        Set abh to result of js val payload with (thv)
+        Set abax to result of js obj aux with (vm, abh)
+        If abax is 0
+            Run js vm throw msg with vm, 568, "TypeError: ArrayBuffer is not resizable"
+            Return result of js val undef
+        End if
+        Set rsv to result of js obj get own with (vm, abax, result of js str new lit with (vm, "__res"))
+        If result of js val tag with (rsv) is not 65531
+            Run js vm throw msg with vm, 568, "TypeError: ArrayBuffer is not resizable"
+            Return result of js val undef
+        End if
+        Set mblv to result of js obj get own with (vm, abax, result of js str new lit with (vm, "__mbl"))
+        Set mblen to result of js val i32 get with (mblv)
+        Set nlen to 0
+        If argc is at least 1 and result of js val tag with (a0) is not 65529
+            Set nlf to result of js cvt num with (vm, a0)
+            If result of mem read u64 with (vm plus 56) is not 0
+                Return result of js val undef
+            End if
+            If result of js f64 chk nan with (nlf) is 1
+                Set nlen to 0
+            Otherwise
+                If result of js f64 cmp with (nlf, 0) is (0 minus 1)
+                    Run js vm throw msg with vm, 592, "RangeError: Invalid ArrayBuffer resize length"
+                    Return result of js val undef
+                End if
+                Set nlen to result of js f64 out i64 with (nlf)
+            End if
+        End if
+        If nlen is below 0 or nlen is greater than mblen
+            Run js vm throw msg with vm, 592, "RangeError: ArrayBuffer resize length exceeds maxByteLength"
+            Return result of js val undef
+        End if
+        Set olen to result of js obj len with (vm, abh)
+        Set bptr to result of js obj data with (vm, abh)
+        If nlen is greater than olen
+            Set zi to olen
+            While zi is below nlen
+                Run mem write u8 with (bptr plus zi), 0
+                Set zi to zi plus 1
+            End while
+        End if
+        Run js obj put len with vm, abh, nlen
+        Return result of js val undef
+    End if
+    If nid is 477
+        # get ArrayBuffer.prototype.resizable
+        If result of js val tag with (thv) is not 65533 or result of js obj kind with (vm, result of js val payload with (thv)) is not 8
+            Run js vm throw msg with vm, 568, "TypeError: Method get ArrayBuffer.prototype.resizable called on incompatible receiver"
+            Return result of js val undef
+        End if
+        Set abh to result of js val payload with (thv)
+        Set abax to result of js obj aux with (vm, abh)
+        If abax is not 0
+            Set rsv to result of js obj get own with (vm, abax, result of js str new lit with (vm, "__res"))
+            If result of js val tag with (rsv) is 65531
+                Return result of js val bool with (1)
+            End if
+        End if
+        Return result of js val bool with (0)
+    End if
+    If nid is 478
+        # get ArrayBuffer.prototype.maxByteLength
+        If result of js val tag with (thv) is not 65533 or result of js obj kind with (vm, result of js val payload with (thv)) is not 8
+            Run js vm throw msg with vm, 568, "TypeError: Method get ArrayBuffer.prototype.maxByteLength called on incompatible receiver"
+            Return result of js val undef
+        End if
+        Set abh to result of js val payload with (thv)
+        Set abax to result of js obj aux with (vm, abh)
+        If abax is not 0
+            Set mblv to result of js obj get own with (vm, abax, result of js str new lit with (vm, "__mbl"))
+            If result of js val tag with (mblv) is 65531
+                Return mblv
+            End if
+        End if
+        Return result of js val i32 with (result of js obj len with (vm, abh))
+    End if
+
+    If nid is 441
+        # ArrayBuffer.isView(x)
+        If result of js val tag with (a0) is 65533
+            Set k to result of js obj kind with (vm, result of js val payload with (a0))
+            If k is 9 or k is 10
+                Return result of js val bool with (1)
+            End if
+        End if
+        Return result of js val bool with (0)
+    End if
+    If nid is 442
+        # ArrayBuffer.prototype.slice(begin, end)
+        Set abh to result of js val payload with (thv)
+        Set blen to result of js obj len with (vm, abh)
+        Set st to result of js f64 out i64 with (result of js cvt num with (vm, a0))
+        Set en to blen
+        If argc is at least 2 and result of js val tag with (a1) is not 65529
+            Set en to result of js f64 out i64 with (result of js cvt num with (vm, a1))
+        End if
+        If st is below 0
+            Set st to blen plus st
+        End if
+        If en is below 0
+            Set en to blen plus en
+        End if
+        If st is below 0
+            Set st to 0
+        End if
+        If en is greater than blen
+            Set en to blen
+        End if
+        Set nlen to en minus st
+        If nlen is below 0
+            Set nlen to 0
+        End if
+        Set nh to result of js handle alloc with (vm, 8)
+        Set nptr to result of js data alloc with (vm, nlen plus 8)
+        If nlen is greater than 0
+            Run js copy mem with nptr, ((result of js obj data with (vm, abh)) plus st), nlen
+        End if
+        Run js obj put data with vm, nh, nptr
+        Run js obj put len with vm, nh, nlen
+        Return result of js val obj with (nh)
+    End if
+    # TypedArray constructors 443..451
+    If nid is 443
+        Return result of js ta new with (vm, 1, 1, argv, argc)
+    End if
+    If nid is 444
+        Return result of js ta new with (vm, 2, 1, argv, argc)
+    End if
+    If nid is 445
+        Return result of js ta new with (vm, 3, 1, argv, argc)
+    End if
+    If nid is 446
+        Return result of js ta new with (vm, 4, 2, argv, argc)
+    End if
+    If nid is 447
+        Return result of js ta new with (vm, 5, 2, argv, argc)
+    End if
+    If nid is 448
+        Return result of js ta new with (vm, 6, 4, argv, argc)
+    End if
+    If nid is 449
+        Return result of js ta new with (vm, 7, 4, argv, argc)
+    End if
+    If nid is 450
+        Return result of js ta new with (vm, 8, 4, argv, argc)
+    End if
+    If nid is 451
+        Return result of js ta new with (vm, 9, 8, argv, argc)
+    End if
+    If nid is 452 or nid is 453
+        # TypedArray.prototype.subarray(452) / set(453)
+        Set tah to result of js val payload with (thv)
+        Set tdp to result of js obj data with (vm, tah)
+        Set elen to result of mem read u64 with (tdp plus 24)
+        If nid is 453
+            # set(src, offset)
+            Set off to 0
+            If argc is at least 2
+                Set off to result of js f64 out i64 with (result of js cvt num with (vm, a1))
+            End if
+            Set tmp to result of js arr new with (vm, 8)
+            Run js vm spread into arr with vm, tmp, a0
+            Set slen to result of js obj len with (vm, tmp)
+            If off is below 0 or off plus slen is greater than elen
+                Run js vm throw msg with vm, 592, "RangeError: TypedArray.set offset out of bounds"
+                Return result of js val undef
+            End if
+            Set i to 0
+            While i is below slen
+                Run js ta put elem with vm, tah, (off plus i), (result of js arr get with (vm, tmp, i))
+                Set i to i plus 1
+            End while
+            Return result of js val undef
+        End if
+        Set st to result of js f64 out i64 with (result of js cvt num with (vm, a0))
+        Set en to elen
+        If argc is at least 2 and result of js val tag with (a1) is not 65529
+            Set en to result of js f64 out i64 with (result of js cvt num with (vm, a1))
+        End if
+        If st is below 0
+            Set st to elen plus st
+        End if
+        If en is below 0
+            Set en to elen plus en
+        End if
+        If st is below 0
+            Set st to 0
+        End if
+        If en is greater than elen
+            Set en to elen
+        End if
+        Set nlen to en minus st
+        If nlen is below 0
+            Set nlen to 0
+        End if
+        Set ntah to result of js handle alloc with (vm, 9)
+        Set ntdp to result of js data alloc with (vm, 40)
+        Set esz to result of mem read u64 with (tdp plus 32)
+        Run mem write u64 with ntdp, (result of mem read u64 with (tdp))
+        Run mem write u64 with (ntdp plus 8), (result of mem read u64 with (tdp plus 8))
+        Run mem write u64 with (ntdp plus 16), ((result of mem read u64 with (tdp plus 16)) plus st multiplied by esz)
+        Run mem write u64 with (ntdp plus 24), nlen
+        Run mem write u64 with (ntdp plus 32), esz
+        Run js obj put data with vm, ntah, ntdp
+        Run js obj put len with vm, ntah, nlen
+        Return result of js val obj with (ntah)
+    End if
+    If nid is 454
+        # new DataView(ab, byteOffset, byteLength)
+        If result of js val tag with (a0) is not 65533 or result of js obj kind with (vm, result of js val payload with (a0)) is not 8
+            Run js vm throw msg with vm, 568, "TypeError: First argument to DataView must be an ArrayBuffer"
+            Return result of js val undef
+        End if
+        Set abh to result of js val payload with (a0)
+        Set ablen to result of js obj len with (vm, abh)
+        Set boff to 0
+        If argc is at least 2 and result of js val tag with (a1) is not 65529
+            Set boff to result of js f64 out i64 with (result of js cvt num with (vm, a1))
+        End if
+        Set blen to ablen minus boff
+        If argc is at least 3 and result of js val tag with (a2) is not 65529
+            Set blen to result of js f64 out i64 with (result of js cvt num with (vm, a2))
+        End if
+        If boff is below 0 or blen is below 0 or boff plus blen is greater than ablen
+            Run js vm throw msg with vm, 592, "RangeError: DataView out of bounds"
+            Return result of js val undef
+        End if
+        Set dvh to result of js handle alloc with (vm, 10)
+        Set dvp to result of js data alloc with (vm, 24)
+        Run mem write u64 with dvp, abh
+        Run mem write u64 with (dvp plus 8), boff
+        Run mem write u64 with (dvp plus 16), blen
+        Run js obj put data with vm, dvh, dvp
+        Run js obj put len with vm, dvh, blen
+        Return result of js val obj with (dvh)
+    End if
+    # DataView getters (455..462) and setters (463..470) — all byte-safe & bounds-checked!
+    If nid is at least 455 and nid is at most 470
+        If result of js val tag with (thv) is not 65533 or result of js obj kind with (vm, result of js val payload with (thv)) is not 10
+            Run js vm throw msg with vm, 568, "TypeError: Method DataView.prototype called on incompatible receiver"
+            Return result of js val undef
+        End if
+        Set dvh to result of js val payload with (thv)
+        Set dvp to result of js obj data with (vm, dvh)
+        Set abh to result of mem read u64 with (dvp)
+        Set boff to result of mem read u64 with (dvp plus 8)
+        Set blen to result of mem read u64 with (dvp plus 16)
+        Set off to result of js f64 out i64 with (result of js cvt num with (vm, a0))
+        Set sz to 1
+        If nid is 457 or nid is 458 or nid is 465 or nid is 466
+            Set sz to 2
+        Otherwise if nid is 459 or nid is 460 or nid is 461 or nid is 467 or nid is 468 or nid is 469
+            Set sz to 4
+        Otherwise if nid is 462 or nid is 470
+            Set sz to 8
+        End if
+        If off is below 0 or off plus sz is greater than blen
+            Run js vm throw msg with vm, 592, "RangeError: Offset is outside the bounds of the DataView"
+            Return result of js val undef
+        End if
+        Set ptr to (result of js obj data with (vm, abh)) plus boff plus off
+        Set le to 0
+        If nid is at most 462
+            Set le to result of js cvt bool with (vm, a1)
+            If nid is 455
+                Return result of js val i32 with (result of js sext8 with (result of mem read u8 with (ptr)))
+            End if
+            If nid is 456
+                Return result of js val i32 with (result of mem read u8 with (ptr))
+            End if
+            If nid is 457 or nid is 458
+                Set v to result of js r16 bige with (ptr)
+                If le is 1
+                    Set v to result of js r16 le with (ptr)
+                End if
+                If nid is 457
+                    Return result of js val i32 with (result of js sext16 with (v))
+                End if
+                Return result of js val i32 with (v)
+            End if
+            If nid is 459 or nid is 460 or nid is 461
+                Set v to result of js r32 bige with (ptr)
+                If le is 1
+                    Set v to result of js r32 le with (ptr)
+                End if
+                If nid is 459
+                    Return result of js val i32 with (result of js sext32 with (v))
+                End if
+                If nid is 460
+                    Return result of js val box f64 with (result of js f64 cvt i64 with (v))
+                End if
+                Return result of js val box f64 with (result of js f32 cvt f64 with (v))
+            End if
+            Set v64 to result of js r64 bige with (ptr)
+            If le is 1
+                Set v64 to result of js r64 le with (ptr)
+            End if
+            Return result of js val box f64 with (v64)
+        End if
+        Set le to result of js cvt bool with (vm, a2)
+        Set fv to result of js cvt num with (vm, a1)
+        If nid is 463 or nid is 464
+            Run mem write u8 with ptr, (result of band with (result of js f64 out i32 with (fv), 255))
+        Otherwise if nid is 465 or nid is 466
+            If le is 1
+                Run js w16 le with ptr, (result of js f64 out i32 with (fv))
+            Otherwise
+                Run js w16 bige with ptr, (result of js f64 out i32 with (fv))
+            End if
+        Otherwise if nid is 467 or nid is 468
+            If le is 1
+                Run js w32 le with ptr, (result of js f64 out u32 with (fv))
+            Otherwise
+                Run js w32 bige with ptr, (result of js f64 out u32 with (fv))
+            End if
+        Otherwise if nid is 469
+            Set f32b to result of js f64 cvt f32 with (fv)
+            If le is 1
+                Run js w32 le with ptr, f32b
+            Otherwise
+                Run js w32 bige with ptr, f32b
+            End if
+        Otherwise if nid is 470
+            If le is 1
+                Run js w64 le with ptr, fv
+            Otherwise
+                Run js w64 bige with ptr, fv
+            End if
+        End if
+        Return result of js val undef
+    End if
+    If nid is 471
+        # get %TypedArray%.prototype.byteLength
+        If result of js val tag with (thv) is not 65533 or result of js obj kind with (vm, result of js val payload with (thv)) is not 9
+            Run js vm throw msg with vm, 568, "TypeError: Method get TypedArray.prototype.byteLength called on incompatible receiver"
+            Return result of js val undef
+        End if
+        Set tdp to result of js obj data with (vm, result of js val payload with (thv))
+        Return result of js val i32 with (result of mem read u64 with (tdp plus 16))
+    End if
+    If nid is 472
+        # get %TypedArray%.prototype.byteOffset
+        If result of js val tag with (thv) is not 65533 or result of js obj kind with (vm, result of js val payload with (thv)) is not 9
+            Run js vm throw msg with vm, 568, "TypeError: Method get TypedArray.prototype.byteOffset called on incompatible receiver"
+            Return result of js val undef
+        End if
+        Set tdp to result of js obj data with (vm, result of js val payload with (thv))
+        Return result of js val i32 with (result of mem read u64 with (tdp plus 8))
+    End if
+    If nid is 473
+        # get %TypedArray%.prototype.length
+        If result of js val tag with (thv) is not 65533 or result of js obj kind with (vm, result of js val payload with (thv)) is not 9
+            Run js vm throw msg with vm, 568, "TypeError: Method get TypedArray.prototype.length called on incompatible receiver"
+            Return result of js val undef
+        End if
+        Return result of js val i32 with (result of js obj len with (vm, result of js val payload with (thv)))
+    End if
+    If nid is 474
+        # get %TypedArray%.prototype.buffer
+        If result of js val tag with (thv) is not 65533 or result of js obj kind with (vm, result of js val payload with (thv)) is not 9
+            Run js vm throw msg with vm, 568, "TypeError: Method get TypedArray.prototype.buffer called on incompatible receiver"
+            Return result of js val undef
+        End if
+        Set tdp to result of js obj data with (vm, result of js val payload with (thv))
+        Return result of js val obj with (result of mem read u64 with (tdp))
+    End if
+    If nid is 475
+        # get ArrayBuffer.prototype.byteLength
+        If result of js val tag with (thv) is not 65533 or result of js obj kind with (vm, result of js val payload with (thv)) is not 8
+            Run js vm throw msg with vm, 568, "TypeError: Method get ArrayBuffer.prototype.byteLength called on incompatible receiver"
+            Return result of js val undef
+        End if
+        Return result of js val i32 with (result of js obj len with (vm, result of js val payload with (thv)))
+    End if
+    Return result of js val undef
+End definition
+
+# --- Generator, Error & Global Builtins (480..519) ---
+Define js bi misc with vm as whole number and nid as whole number and thv as whole number and argv as whole number and argc as whole number returning whole number
+    Set a0 to result of js arg get with (argv, argc, 0)
+    Set a1 to result of js arg get with (argv, argc, 1)
+    If nid is 480
+        # Generator.prototype.next(val)
+        If result of js val tag with (thv) is 65533 and result of js obj kind with (vm, result of js val payload with (thv)) is 18
+            Return result of js gen resume with (vm, result of js val payload with (thv), a0)
+        End if
+        Return result of js val undef
+    End if
+    If nid is 481
+        # Generator.prototype[Symbol.iterator]() -> returns this
+        Return thv
+    End if
+    If nid is 484
+        # Built-in [Symbol.iterator]() for Array, String, Set, Map, TypedArray
+        Set itoh to result of js obj new with (vm, result of mem read u64 with (vm plus 512))
+        Set ok to result of js obj put lit with (vm, itoh, "__src", thv)
+        Set ok to result of js obj put lit with (vm, itoh, "__idx", result of js val i32 with (0))
+        Set ok to result of js obj put lit with (vm, itoh, "next", result of js func new native with (vm, "next", 479, 0))
+        Set ok to result of js obj def prop with (vm, itoh, result of mem read u64 with (vm plus 712), result of js func new native with (vm, "[Symbol.iterator]", 481, 0), 0, 5)
+        Return result of js val obj with (itoh)
+    End if
+    If nid is 479
+        # Built-in iterator .next()
+        Set srcv to result of js vm get prop with (vm, thv, result of js str new lit with (vm, "__src"), 0)
+        Set idxv to result of js vm get prop with (vm, thv, result of js str new lit with (vm, "__idx"), 0)
+        Set curi to result of js val i32 get with (idxv)
+        Set resobj to result of js obj new with (vm, result of mem read u64 with (vm plus 512))
+        Set stg to result of js val tag with (srcv)
+        If stg is 65534
+            Set sh to result of js val payload with (srcv)
+            Set slen to result of js obj len with (vm, sh)
+            If curi is at least slen
+                Set ok to result of js obj put lit with (vm, resobj, "value", result of js val undef)
+                Set ok to result of js obj put lit with (vm, resobj, "done", result of js val bool with (1))
+            Otherwise
+                Run js vm put prop with vm, thv, (result of js str new lit with (vm, "__idx")), (result of js val i32 with (curi plus 1))
+                Set ok to result of js obj put lit with (vm, resobj, "value", result of js str new bytes with (vm, (result of js obj data with (vm, sh)) plus curi, 1))
+                Set ok to result of js obj put lit with (vm, resobj, "done", result of js val bool with (0))
+            End if
+            Return result of js val obj with (resobj)
+        End if
+        If stg is 65533
+            Set sh to result of js val payload with (srcv)
+            Set sknd to result of js obj kind with (vm, sh)
+            If sknd is 3
+                Set alen to result of js obj len with (vm, sh)
+                If curi is at least alen
+                    Set ok to result of js obj put lit with (vm, resobj, "value", result of js val undef)
+                    Set ok to result of js obj put lit with (vm, resobj, "done", result of js val bool with (1))
+                Otherwise
+                    Run js vm put prop with vm, thv, (result of js str new lit with (vm, "__idx")), (result of js val i32 with (curi plus 1))
+                    Set ok to result of js obj put lit with (vm, resobj, "value", result of js arr get with (vm, sh, curi))
+                    Set ok to result of js obj put lit with (vm, resobj, "done", result of js val bool with (0))
+                End if
+                Return result of js val obj with (resobj)
+            End if
+            If sknd is 9
+                Set tdp to result of js obj data with (vm, sh)
+                Set elen to result of mem read u64 with (tdp plus 24)
+                If curi is at least elen
+                    Set ok to result of js obj put lit with (vm, resobj, "value", result of js val undef)
+                    Set ok to result of js obj put lit with (vm, resobj, "done", result of js val bool with (1))
+                Otherwise
+                    Run js vm put prop with vm, thv, (result of js str new lit with (vm, "__idx")), (result of js val i32 with (curi plus 1))
+                    Set ok to result of js obj put lit with (vm, resobj, "value", result of js ta get elem with (vm, sh, curi))
+                    Set ok to result of js obj put lit with (vm, resobj, "done", result of js val bool with (0))
+                End if
+                Return result of js val obj with (resobj)
+            End if
+            If sknd is 12
+                Set slen to result of js obj len with (vm, sh)
+                If curi is at least slen
+                    Set ok to result of js obj put lit with (vm, resobj, "value", result of js val undef)
+                    Set ok to result of js obj put lit with (vm, resobj, "done", result of js val bool with (1))
+                Otherwise
+                    Run js vm put prop with vm, thv, (result of js str new lit with (vm, "__idx")), (result of js val i32 with (curi plus 1))
+                    Set ok to result of js obj put lit with (vm, resobj, "value", result of mem read u64 with ((result of js obj data with (vm, sh)) plus curi multiplied by 8))
+                    Set ok to result of js obj put lit with (vm, resobj, "done", result of js val bool with (0))
+                End if
+                Return result of js val obj with (resobj)
+            End if
+            If sknd is 11
+                Set mlen to result of js obj len with (vm, sh)
+                If curi is at least mlen
+                    Set ok to result of js obj put lit with (vm, resobj, "value", result of js val undef)
+                    Set ok to result of js obj put lit with (vm, resobj, "done", result of js val bool with (1))
+                Otherwise
+                    Run js vm put prop with vm, thv, (result of js str new lit with (vm, "__idx")), (result of js val i32 with (curi plus 1))
+                    Set mdp to result of js obj data with (vm, sh)
+                    Set pair to result of js arr new with (vm, 2)
+                    Set t to result of js arr push with (vm, pair, result of mem read u64 with (mdp plus curi multiplied by 16))
+                    Set t to result of js arr push with (vm, pair, result of mem read u64 with (mdp plus curi multiplied by 16 plus 8))
+                    Set ok to result of js obj put lit with (vm, resobj, "value", result of js val obj with (pair))
+                    Set ok to result of js obj put lit with (vm, resobj, "done", result of js val bool with (0))
+                End if
+                Return result of js val obj with (resobj)
+            End if
+        End if
+        Set ok to result of js obj put lit with (vm, resobj, "value", result of js val undef)
+        Set ok to result of js obj put lit with (vm, resobj, "done", result of js val bool with (1))
+        Return result of js val obj with (resobj)
+    End if
+    If nid is 482
+        # Generator.prototype.return(val)
+        If result of js val tag with (thv) is not 65533 or result of js obj kind with (vm, result of js val payload with (thv)) is not 18
+            Run js vm throw msg with vm, 568, "TypeError: Method Generator.prototype.return called on incompatible receiver"
+            Return result of js val undef
+        End if
+        Set gh to result of js val payload with (thv)
+        Set gdp to result of js obj data with (vm, gh)
+        Run mem write u64 with (gdp plus 24), 2
+        Set resobj to result of js obj new with (vm, result of mem read u64 with (vm plus 512))
+        Set ok to result of js obj put lit with (vm, resobj, "value", a0)
+        Set ok to result of js obj put lit with (vm, resobj, "done", result of js val bool with (1))
+        If result of mem read u64 with (gdp plus 48) is 2
+            Set ph to result of js promise new with (vm)
+            Run js promise settle with vm, ph, 1, (result of js val obj with (resobj))
+            Return result of js val obj with (ph)
+        End if
+        Return result of js val obj with (resobj)
+    End if
+    If nid is 483
+        # Generator.prototype.throw(err)
+        If result of js val tag with (thv) is not 65533 or result of js obj kind with (vm, result of js val payload with (thv)) is not 18
+            Run js vm throw msg with vm, 568, "TypeError: Method Generator.prototype.throw called on incompatible receiver"
+            Return result of js val undef
+        End if
+        Set gh to result of js val payload with (thv)
+        Set gdp to result of js obj data with (vm, gh)
+        Run mem write u64 with (gdp plus 24), 2
+        If result of mem read u64 with (gdp plus 48) is 2
+            Set ph to result of js promise new with (vm)
+            Run js promise settle with vm, ph, 2, a0
+            Return result of js val obj with (ph)
+        End if
+        Run js vm throw val with vm, a0
+        Return result of js val undef
+    End if
+    If nid is at least 485 and nid is at most 490
+        # Error(485), TypeError(486), ReferenceError(487), SyntaxError(488), RangeError(489), URIError(490)
+        Set poff to 560 plus (nid minus 485) multiplied by 8
+        Set eh to result of js obj new with (vm, result of mem read u64 with (vm plus poff))
+        If argc is at least 1 and result of js val tag with (a0) is not 65529
+            Set ok to result of js obj put lit with (vm, eh, "message", result of js cvt str with (vm, a0))
+        End if
+        Return result of js val obj with (eh)
+    End if
+    If nid is 530
+        # get [Symbol.species]
+        Return thv
+    End if
+    If nid is 532
+        # Function.prototype.caller / arguments poison-pill accessor
+        Run js vm throw msg with vm, 568, "TypeError: 'caller', 'callee', and 'arguments' properties may not be accessed on strict mode functions"
+        Return result of js val undef
+    End if
+    If nid is 531
+        # Proxy revoke function
+        If result of js val tag with (thv) is 65533 and result of js obj kind with (vm, result of js val payload with (thv)) is 19
+            Set pdp to result of js obj data with (vm, result of js val payload with (thv))
+            Run mem write u64 with (pdp plus 8), (result of js val null)
+        End if
+        Return result of js val undef
+    End if
+    If nid is 500
+        # eval(code) — JS-only, realm-isolated, no host code eval!
+        If result of js val tag with (a0) is not 65534
+            Return a0
+        End if
+        Set sh to result of js val payload with (a0)
+        Set d to result of mem read u64 with (vm plus 440)
+        If d is at least 16
+            Run js vm throw msg with vm, 592, "RangeError: Maximum eval nesting exceeded"
+            Return result of js val undef
+        End if
+        Run mem write u64 with (vm plus 440), (d plus 1)
+        Set rv to result of js vm eval buf with (vm, result of js obj data with (vm, sh), result of js obj len with (vm, sh))
+        Run mem write u64 with (vm plus 440), d
+        If result of mem read u64 with (vm plus 56) is 1
+            Run mem write u64 with (vm plus 56), 0
+            Run js vm throw msg with vm, 584, "SyntaxError: Invalid syntax in eval"
+            Return result of js val undef
+        End if
+        Return rv
+    End if
+    If nid is 501
+        # parseInt(str, radix)
+        Set sv to result of js cvt str with (vm, a0)
+        Set sh to result of js val payload with (sv)
+        Set ptr to result of js obj data with (vm, sh)
+        Set slen to result of js obj len with (vm, sh)
+        Set p to 0
+        While p is below slen and result of js re chk space with (result of mem read u8 with (ptr plus p)) is 1
+            Set p to p plus 1
+        End while
+        Set sgn to 1
+        If p is below slen and result of mem read u8 with (ptr plus p) is 45
+            Set sgn to 0 minus 1
+            Set p to p plus 1
+        Otherwise if p is below slen and result of mem read u8 with (ptr plus p) is 43
+            Set p to p plus 1
+        End if
+        Set rad to 0
+        If argc is at least 2 and result of js val tag with (a1) is not 65529
+            Set rad to result of js f64 out i32 with (result of js cvt num with (vm, a1))
+        End if
+        If rad is 0
+            Set rad to 10
+            If p plus 1 is below slen and result of mem read u8 with (ptr plus p) is 48
+                Set c2 to result of mem read u8 with (ptr plus p plus 1)
+                If c2 is 120 or c2 is 88
+                    Set rad to 16
+                    Set p to p plus 2
+                End if
+            End if
+        Otherwise if rad is 16 and p plus 1 is below slen and result of mem read u8 with (ptr plus p) is 48
+            Set c2 to result of mem read u8 with (ptr plus p plus 1)
+            If c2 is 120 or c2 is 88
+                Set p to p plus 2
+            End if
+        End if
+        If rad is below 2 or rad is greater than 36
+            Return result of js f64 nan
+        End if
+        Set acc to 0
+        Set hasd to 0
+        Set radf to result of js f64 cvt i64 with (rad)
+        While p is below slen
+            Set c to result of mem read u8 with (ptr plus p)
+            Set dv to 0 minus 1
+            If c is at least 48 and c is at most 57
+                Set dv to c minus 48
+            Otherwise if c is at least 97 and c is at most 122
+                Set dv to c minus 87
+            Otherwise if c is at least 65 and c is at most 90
+                Set dv to c minus 55
+            End if
+            If dv is below 0 or dv is at least rad
+                Break
+            End if
+            Set hasd to 1
+            Set acc to result of js f64 sum with (result of js f64 mul with (acc, radf), result of js f64 cvt i64 with (dv))
+            Set p to p plus 1
+        End while
+        If hasd is 0
+            Return result of js f64 nan
+        End if
+        If sgn is 0 minus 1
+            Set acc to result of js f64 neg with (acc)
+        End if
+        Return result of js val box f64 with (acc)
+    End if
+    If nid is 502
+        # parseFloat(str)
+        Set sv to result of js cvt str with (vm, a0)
+        Set sh to result of js val payload with (sv)
+        Set ptr to result of js obj data with (vm, sh)
+        Set slen to result of js obj len with (vm, sh)
+        Set p to 0
+        While p is below slen and result of js re chk space with (result of mem read u8 with (ptr plus p)) is 1
+            Set p to p plus 1
+        End while
+        Set st to p
+        If p is below slen and (result of mem read u8 with (ptr plus p) is 43 or result of mem read u8 with (ptr plus p) is 45)
+            Set p to p plus 1
+        End if
+        While p is below slen
+            Set c to result of mem read u8 with (ptr plus p)
+            If (c is at least 48 and c is at most 57) or c is 46 or c is 101 or c is 69 or c is 43 or c is 45
+                Set p to p plus 1
+            Otherwise
+                Break
+            End if
+        End while
+        If p is st
+            Return result of js f64 nan
+        End if
+        Return result of js val box f64 with (result of js str parse f64 with (ptr plus st, p minus st))
+    End if
+    If nid is 503
+        # global isNaN(x)
+        Return result of js val bool with (result of js f64 chk nan with (result of js cvt num with (vm, a0)))
+    End if
+    If nid is 504
+        # global isFinite(x)
+        Set fv to result of js cvt num with (vm, a0)
+        If result of js f64 chk nan with (fv) is 1 or result of js f64 chk inf with (fv) is 1
+            Return result of js val bool with (0)
+        End if
+        Return result of js val bool with (1)
+    End if
+    If nid is 505 or nid is 506
+        # encodeURIComponent(505) / decodeURIComponent(506)
+        Set sv to result of js cvt str with (vm, a0)
+        Set sh to result of js val payload with (sv)
+        Set ptr to result of js obj data with (vm, sh)
+        Set slen to result of js obj len with (vm, sh)
+        Set obuf to result of js data alloc with (vm, slen multiplied by 3 plus 8)
+        Set opos to 0
+        Set hexd to "0123456789ABCDEF"
+        Set i to 0
+        If nid is 505
+            While i is below slen
+                Set c to result of mem read u8 with (ptr plus i)
+                If (c is at least 97 and c is at most 122) or (c is at least 65 and c is at most 90) or (c is at least 48 and c is at most 57) or c is 45 or c is 95 or c is 46 or c is 126
+                    Run mem write u8 with (obuf plus opos), c
+                    Set opos to opos plus 1
+                Otherwise
+                    Run mem write u8 with (obuf plus opos), 37
+                    Run mem write u8 with (obuf plus opos plus 1), (byte ((result of bshr with (c, 4)) plus 1) of hexd)
+                    Run mem write u8 with (obuf plus opos plus 2), (byte ((result of band with (c, 15)) plus 1) of hexd)
+                    Set opos to opos plus 3
+                End if
+                Set i to i plus 1
+            End while
+        Otherwise
+            While i is below slen
+                Set c to result of mem read u8 with (ptr plus i)
+                If c is 37 and i plus 2 is below slen
+                    Set h1 to result of js lx hex val with (result of mem read u8 with (ptr plus i plus 1))
+                    Set h2 to result of js lx hex val with (result of mem read u8 with (ptr plus i plus 2))
+                    If h1 is at least 0 and h2 is at least 0
+                        Run mem write u8 with (obuf plus opos), (h1 multiplied by 16 plus h2)
+                        Set opos to opos plus 1
+                        Set i to i plus 3
+                        Continue
+                    End if
+                End if
+                Run mem write u8 with (obuf plus opos), c
+                Set opos to opos plus 1
+                Set i to i plus 1
+            End while
+        End if
+        Set res to result of js str new bytes with (vm, obuf, opos)
+        Run js data free with vm, obuf
+        Return res
+    End if
+    Return result of js val undef
+End definition
+
+# --- Master Builtin Dispatcher ---
+Define js builtin dispatch with vm as whole number and nid as whole number and thv as whole number and argv as whole number and argc as whole number returning whole number
+    If nid is at least 100 and nid is below 130
+        Return result of js bi obj with (vm, nid, thv, argv, argc)
+    End if
+    If nid is at least 130 and nid is below 140
+        Return result of js bi func with (vm, nid, thv, argv, argc)
+    End if
+    If nid is at least 140 and nid is below 200
+        Return result of js bi arr with (vm, nid, thv, argv, argc)
+    End if
+    If nid is at least 200 and nid is below 250
+        Return result of js bi str with (vm, nid, thv, argv, argc)
+    End if
+    If nid is at least 250 and nid is below 270
+        Return result of js bi prim with (vm, nid, thv, argv, argc)
+    End if
+    If nid is at least 270 and nid is below 310
+        Return result of js bi math with (vm, nid, argv, argc)
+    End if
+    If nid is at least 310 and nid is below 340
+        Return result of js bi date with (vm, nid, thv, argv, argc)
+    End if
+    If nid is 340
+        # JSON.parse
+        Set sv to result of js cvt str with (vm, result of js arg get with (argv, argc, 0))
+        Set sh to result of js val payload with (sv)
+        Set ps to (result of mem read u64 with (vm plus 448)) plus 200
+        Run mem write u64 with ps, 0
+        Return result of js json parse val with (vm, result of js obj data with (vm, sh), result of js obj len with (vm, sh), ps)
+    End if
+    If nid is 341
+        # JSON.stringify
+        Return result of js json stringify val with (vm, result of js arg get with (argv, argc, 0), 0)
+    End if
+    If nid is at least 350 and nid is below 360
+        Return result of js bi regexp with (vm, nid, thv, argv, argc)
+    End if
+    If nid is at least 360 and nid is below 380
+        Return result of js bi promise with (vm, nid, thv, argv, argc)
+    End if
+    If nid is at least 380 and nid is below 420
+        Return result of js bi coll with (vm, nid, thv, argv, argc)
+    End if
+    If nid is at least 420 and nid is below 440
+        Return result of js bi proxy with (vm, nid, argv, argc)
+    End if
+    If nid is at least 440 and nid is below 479
+        Return result of js bi buf with (vm, nid, thv, argv, argc)
+    End if
+    If nid is at least 479 and nid is below 540
+        Return result of js bi misc with (vm, nid, thv, argv, argc)
+    End if
+    If nid is at least 600
+        Return result of js host builtin dispatch with (vm, nid, thv, argv, argc)
+    End if
+    Return result of js val undef
+End definition
+
+# --- Realm Standard Library Initializer ---
+Define js builtins init with vm as whole number
+    # 1. Allocate core prototypes
+    Set pobj to result of js obj new with (vm, 0)
+    Run mem write u64 with (vm plus 512), pobj
+    Set pfn to result of js obj new with (vm, pobj)
+    Run mem write u64 with (vm plus 520), pfn
+    Set parr to result of js obj new with (vm, pobj)
+    Run mem write u64 with (vm plus 528), parr
+    Set pstr to result of js obj new with (vm, pobj)
+    Run mem write u64 with (vm plus 536), pstr
+    Set pnum to result of js obj new with (vm, pobj)
+    Run mem write u64 with (vm plus 544), pnum
+    Set pbool to result of js obj new with (vm, pobj)
+    Run mem write u64 with (vm plus 552), pbool
+    Set perr to result of js obj new with (vm, pobj)
+    Run mem write u64 with (vm plus 560), perr
+    Set pte to result of js obj new with (vm, perr)
+    Run mem write u64 with (vm plus 568), pte
+    Set pre to result of js obj new with (vm, perr)
+    Run mem write u64 with (vm plus 576), pre
+    Set pse to result of js obj new with (vm, perr)
+    Run mem write u64 with (vm plus 584), pse
+    Set prge to result of js obj new with (vm, perr)
+    Run mem write u64 with (vm plus 592), prge
+    Set pue to result of js obj new with (vm, perr)
+    Run mem write u64 with (vm plus 600), pue
+    Set prx to result of js obj new with (vm, pobj)
+    Run mem write u64 with (vm plus 608), prx
+    Set ppr to result of js obj new with (vm, pobj)
+    Run mem write u64 with (vm plus 616), ppr
+    Set pmap to result of js obj new with (vm, pobj)
+    Run mem write u64 with (vm plus 624), pmap
+    Set pset to result of js obj new with (vm, pobj)
+    Run mem write u64 with (vm plus 632), pset
+    Set pwm to result of js obj new with (vm, pobj)
+    Run mem write u64 with (vm plus 640), pwm
+    Set pws to result of js obj new with (vm, pobj)
+    Run mem write u64 with (vm plus 648), pws
+    Set pab to result of js obj new with (vm, pobj)
+    Run mem write u64 with (vm plus 656), pab
+    Set pta to result of js obj new with (vm, pobj)
+    Run mem write u64 with (vm plus 664), pta
+    Set pdv to result of js obj new with (vm, pobj)
+    Run mem write u64 with (vm plus 672), pdv
+    Set pdt to result of js obj new with (vm, pobj)
+    Run mem write u64 with (vm plus 680), pdt
+    Set pgen to result of js obj new with (vm, pobj)
+    Run mem write u64 with (vm plus 688), pgen
+    Set psym to result of js obj new with (vm, pobj)
+    Run mem write u64 with (vm plus 696), psym
+    Set pbi to result of js obj new with (vm, pobj)
+    Run mem write u64 with (vm plus 704), pbi
+
+    # 2. Well-known Symbols
+    Set symit to result of js bi prim with (vm, 258, 0, 0, 0)
+    Run mem write u64 with (vm plus 712), symit
+    Set symtag to result of js bi prim with (vm, 258, 0, 0, 0)
+    Run mem write u64 with (vm plus 720), symtag
+    Set symprim to result of js bi prim with (vm, 258, 0, 0, 0)
+    Run mem write u64 with (vm plus 728), symprim
+    Set symait to result of js bi prim with (vm, 258, 0, 0, 0)
+    Run mem write u64 with (vm plus 736), symait
+
+    # 3. Global object & global lexical env
+    Set gobj to result of js obj new with (vm, pobj)
+    Set gval to result of js val obj with (gobj)
+    Run mem write u64 with (vm plus 304), gval
+    Set genv to result of js env new with (vm, 0)
+    Run mem write u64 with (vm plus 312), genv
+    Set ok to result of js obj put lit with (vm, gobj, "globalThis", gval)
+    Set ok to result of js obj put lit with (vm, gobj, "undefined", result of js val undef)
+    Set ok to result of js obj put lit with (vm, gobj, "NaN", result of js f64 nan)
+    Set ok to result of js obj put lit with (vm, gobj, "Infinity", result of js f64 pinf)
+
+    # 4. Object.prototype & Object constructor
+    Run js def method with vm, pobj, "hasOwnProperty", 117, 1
+    Run js def method with vm, pobj, "propertyIsEnumerable", 125, 1
+    Run js def method with vm, pobj, "isPrototypeOf", 127, 1
+    Run js def method with vm, pobj, "toString", 118, 0
+    Run js def method with vm, pobj, "valueOf", 119, 0
+    Set objctor to result of js func new native with (vm, "Object", 100, 1)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (objctor))) plus 64), (result of js val obj with (pobj))
+    Set oaux to result of js ensure aux obj with (vm, result of js val payload with (objctor))
+    Run js def method with vm, oaux, "keys", 101, 1
+    Run js def method with vm, oaux, "values", 102, 1
+    Run js def method with vm, oaux, "entries", 103, 1
+    Run js def method with vm, oaux, "assign", 104, 2
+    Run js def method with vm, oaux, "create", 105, 1
+    Run js def method with vm, oaux, "defineProperty", 106, 3
+    Run js def method with vm, oaux, "defineProperties", 124, 2
+    Run js def method with vm, oaux, "getOwnPropertyDescriptor", 107, 2
+    Run js def method with vm, oaux, "getOwnPropertyNames", 108, 1
+    Run js def method with vm, oaux, "getOwnPropertySymbols", 126, 1
+    Run js def method with vm, oaux, "getPrototypeOf", 109, 1
+    Run js def method with vm, oaux, "setPrototypeOf", 110, 2
+    Run js def method with vm, oaux, "freeze", 111, 1
+    Run js def method with vm, oaux, "seal", 112, 1
+    Run js def method with vm, oaux, "preventExtensions", 113, 1
+    Run js def method with vm, oaux, "is", 114, 2
+    Run js def method with vm, oaux, "fromEntries", 115, 1
+    Run js def method with vm, oaux, "hasOwn", 116, 2
+    Run js def method with vm, oaux, "isFrozen", 120, 1
+    Run js def method with vm, oaux, "isSealed", 121, 1
+    Run js def method with vm, oaux, "isExtensible", 122, 1
+    Set ok to result of js obj put lit with (vm, pobj, "constructor", objctor)
+    Set ok to result of js obj put lit with (vm, gobj, "Object", objctor)
+
+    # 5. Function.prototype
+    Run js def method with vm, pfn, "call", 130, 1
+    Run js def method with vm, pfn, "apply", 131, 2
+    Run js def method with vm, pfn, "bind", 132, 1
+    Set thp to result of js func new native with (vm, "", 532, 0)
+    Set ok to result of js obj def prop with (vm, pfn, result of js str new lit with (vm, "caller"), thp, thp, 12)
+    Set ok to result of js obj def prop with (vm, pfn, result of js str new lit with (vm, "arguments"), thp, thp, 12)
+    Set fnctor to result of js func new native with (vm, "Function", 133, 1)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (fnctor))) plus 64), (result of js val obj with (pfn))
+    Set ok to result of js obj put lit with (vm, pfn, "constructor", fnctor)
+    Set ok to result of js obj put lit with (vm, gobj, "Function", fnctor)
+
+    # 6. Array & Array.prototype
+    Run js def method with vm, parr, "push", 144, 1
+    Run js def method with vm, parr, "pop", 145, 0
+    Run js def method with vm, parr, "shift", 146, 0
+    Run js def method with vm, parr, "unshift", 147, 1
+    Run js def method with vm, parr, "slice", 148, 2
+    Run js def method with vm, parr, "splice", 149, 2
+    Run js def method with vm, parr, "concat", 150, 1
+    Run js def method with vm, parr, "join", 151, 1
+    Run js def method with vm, parr, "indexOf", 152, 1
+    Run js def method with vm, parr, "lastIndexOf", 153, 1
+    Run js def method with vm, parr, "includes", 154, 1
+    Run js def method with vm, parr, "reverse", 155, 0
+    Run js def method with vm, parr, "sort", 156, 1
+    Run js def method with vm, parr, "forEach", 157, 1
+    Run js def method with vm, parr, "map", 158, 1
+    Run js def method with vm, parr, "filter", 159, 1
+    Run js def method with vm, parr, "reduce", 160, 1
+    Run js def method with vm, parr, "reduceRight", 161, 1
+    Run js def method with vm, parr, "some", 162, 1
+    Run js def method with vm, parr, "every", 163, 1
+    Run js def method with vm, parr, "find", 164, 1
+    Run js def method with vm, parr, "findIndex", 165, 1
+    Run js def method with vm, parr, "findLast", 166, 1
+    Run js def method with vm, parr, "findLastIndex", 167, 1
+    Run js def method with vm, parr, "flat", 168, 0
+    Run js def method with vm, parr, "fill", 169, 1
+    Run js def method with vm, parr, "at", 170, 1
+    Run js def method with vm, parr, "toReversed", 171, 0
+    Run js def method with vm, parr, "toSorted", 172, 1
+    Run js def method with vm, parr, "with", 173, 2
+    Set arrctor to result of js func new native with (vm, "Array", 140, 1)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (arrctor))) plus 64), (result of js val obj with (parr))
+    Set aaux to result of js ensure aux obj with (vm, result of js val payload with (arrctor))
+    Run js def method with vm, aaux, "isArray", 141, 1
+    Run js def method with vm, aaux, "from", 142, 1
+    Run js def method with vm, aaux, "of", 143, 0
+    Set ok to result of js obj put lit with (vm, parr, "constructor", arrctor)
+    Set ok to result of js obj put lit with (vm, gobj, "Array", arrctor)
+
+    # 7. String & String.prototype
+    Run js def method with vm, pstr, "charAt", 203, 1
+    Run js def method with vm, pstr, "charCodeAt", 204, 1
+    Run js def method with vm, pstr, "codePointAt", 205, 1
+    Run js def method with vm, pstr, "indexOf", 206, 1
+    Run js def method with vm, pstr, "lastIndexOf", 207, 1
+    Run js def method with vm, pstr, "includes", 208, 1
+    Run js def method with vm, pstr, "startsWith", 209, 1
+    Run js def method with vm, pstr, "endsWith", 210, 1
+    Run js def method with vm, pstr, "slice", 211, 2
+    Run js def method with vm, pstr, "substring", 212, 2
+    Run js def method with vm, pstr, "substr", 213, 2
+    Run js def method with vm, pstr, "toLowerCase", 214, 0
+    Run js def method with vm, pstr, "toUpperCase", 215, 0
+    Run js def method with vm, pstr, "trim", 216, 0
+    Run js def method with vm, pstr, "trimStart", 217, 0
+    Run js def method with vm, pstr, "trimEnd", 218, 0
+    Run js def method with vm, pstr, "padStart", 219, 1
+    Run js def method with vm, pstr, "padEnd", 220, 1
+    Run js def method with vm, pstr, "repeat", 221, 1
+    Run js def method with vm, pstr, "split", 222, 2
+    Run js def method with vm, pstr, "replace", 223, 2
+    Run js def method with vm, pstr, "replaceAll", 224, 2
+    Run js def method with vm, pstr, "match", 225, 1
+    Run js def method with vm, pstr, "search", 226, 1
+    Run js def method with vm, pstr, "concat", 227, 1
+    Run js def method with vm, pstr, "at", 228, 1
+    Set strctor to result of js func new native with (vm, "String", 200, 1)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (strctor))) plus 64), (result of js val obj with (pstr))
+    Set saux to result of js ensure aux obj with (vm, result of js val payload with (strctor))
+    Run js def method with vm, saux, "fromCharCode", 201, 1
+    Run js def method with vm, saux, "fromCodePoint", 202, 1
+    Set ok to result of js obj put lit with (vm, pstr, "constructor", strctor)
+    Set ok to result of js obj put lit with (vm, gobj, "String", strctor)
+
+    # 8. Number, Boolean, Symbol, BigInt
+    Run js def method with vm, pnum, "toFixed", 255, 1
+    Run js def method with vm, pnum, "toString", 256, 1
+    Set numctor to result of js func new native with (vm, "Number", 250, 1)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (numctor))) plus 64), (result of js val obj with (pnum))
+    Set naux to result of js ensure aux obj with (vm, result of js val payload with (numctor))
+    Run js def method with vm, naux, "isNaN", 251, 1
+    Run js def method with vm, naux, "isFinite", 252, 1
+    Run js def method with vm, naux, "isInteger", 253, 1
+    Run js def method with vm, naux, "isSafeInteger", 254, 1
+    Run js def method with vm, naux, "parseInt", 501, 2
+    Run js def method with vm, naux, "parseFloat", 502, 1
+    Set ok to result of js obj put lit with (vm, naux, "MAX_SAFE_INTEGER", result of js f64 cvt i64 with (9007199254740991))
+    Set ok to result of js obj put lit with (vm, naux, "MIN_SAFE_INTEGER", result of js f64 cvt i64 with (0 minus 9007199254740991))
+    Set ok to result of js obj put lit with (vm, naux, "NaN", result of js f64 nan)
+    Set ok to result of js obj put lit with (vm, naux, "POSITIVE_INFINITY", result of js f64 pinf)
+    Set ok to result of js obj put lit with (vm, naux, "NEGATIVE_INFINITY", result of js f64 ninf)
+    Set ok to result of js obj put lit with (vm, pnum, "constructor", numctor)
+    Set ok to result of js obj put lit with (vm, gobj, "Number", numctor)
+    Set boolctor to result of js func new native with (vm, "Boolean", 257, 1)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (boolctor))) plus 64), (result of js val obj with (pbool))
+    Set ok to result of js obj put lit with (vm, pbool, "constructor", boolctor)
+    Set ok to result of js obj put lit with (vm, gobj, "Boolean", boolctor)
+    Set symctor to result of js func new native with (vm, "Symbol", 258, 0)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (symctor))) plus 64), (result of js val obj with (psym))
+    Set ok to result of js obj put lit with (vm, psym, "constructor", symctor)
+    Set syaux to result of js ensure aux obj with (vm, result of js val payload with (symctor))
+    Set ok to result of js obj put lit with (vm, syaux, "iterator", symit)
+    Set ok to result of js obj put lit with (vm, syaux, "toStringTag", symtag)
+    Set ok to result of js obj put lit with (vm, syaux, "toPrimitive", symprim)
+    Set ok to result of js obj put lit with (vm, syaux, "asyncIterator", symait)
+    Set symspec to result of js bi prim with (vm, 258, 0, 0, 0)
+    Set ok to result of js obj put lit with (vm, syaux, "species", symspec)
+    Set ok to result of js obj put lit with (vm, gobj, "Symbol", symctor)
+    Set ok to result of js obj put lit with (vm, gobj, "BigInt", result of js func new native with (vm, "BigInt", 259, 1))
+
+    # 9. Math
+    Set mobj to result of js obj new with (vm, pobj)
+    Set ok to result of js obj def prop with (vm, mobj, result of js str new lit with (vm, "PI"), 4614256656552045848, 0, 0)
+    Set ok to result of js obj def prop with (vm, mobj, result of js str new lit with (vm, "E"), 4613303445314885481, 0, 0)
+    Set ok to result of js obj def prop with (vm, mobj, result of js str new lit with (vm, "LN2"), 4604418534313441775, 0, 0)
+    Set ok to result of js obj def prop with (vm, mobj, result of js str new lit with (vm, "LN10"), 4612366248341624086, 0, 0)
+    Set ok to result of js obj def prop with (vm, mobj, result of js str new lit with (vm, "SQRT2"), 4609047870845172685, 0, 0)
+    Run js def method with vm, mobj, "abs", 270, 1
+    Run js def method with vm, mobj, "floor", 271, 1
+    Run js def method with vm, mobj, "ceil", 272, 1
+    Run js def method with vm, mobj, "round", 273, 1
+    Run js def method with vm, mobj, "trunc", 274, 1
+    Run js def method with vm, mobj, "sign", 275, 1
+    Run js def method with vm, mobj, "sqrt", 276, 1
+    Run js def method with vm, mobj, "pow", 277, 2
+    Run js def method with vm, mobj, "exp", 278, 1
+    Run js def method with vm, mobj, "log", 279, 1
+    Run js def method with vm, mobj, "log2", 280, 1
+    Run js def method with vm, mobj, "log10", 281, 1
+    Run js def method with vm, mobj, "sin", 282, 1
+    Run js def method with vm, mobj, "cos", 283, 1
+    Run js def method with vm, mobj, "tan", 284, 1
+    Run js def method with vm, mobj, "atan", 285, 1
+    Run js def method with vm, mobj, "atan2", 286, 2
+    Run js def method with vm, mobj, "min", 287, 2
+    Run js def method with vm, mobj, "max", 288, 2
+    Run js def method with vm, mobj, "random", 289, 0
+    Run js def method with vm, mobj, "imul", 290, 2
+    Run js def method with vm, mobj, "clz32", 291, 1
+    Run js def method with vm, mobj, "fround", 292, 1
+    Run js def method with vm, mobj, "hypot", 293, 2
+    Set ok to result of js obj put lit with (vm, gobj, "Math", result of js val obj with (mobj))
+
+    # 10. Date, JSON, RegExp
+    Run js def method with vm, pdt, "getTime", 312, 0
+    Run js def method with vm, pdt, "valueOf", 312, 0
+    Run js def method with vm, pdt, "getTimezoneOffset", 313, 0
+    Run js def method with vm, pdt, "getUTCFullYear", 314, 0
+    Run js def method with vm, pdt, "getUTCMonth", 315, 0
+    Run js def method with vm, pdt, "getUTCDate", 316, 0
+    Run js def method with vm, pdt, "getUTCDay", 317, 0
+    Run js def method with vm, pdt, "getUTCHours", 318, 0
+    Run js def method with vm, pdt, "getUTCMinutes", 319, 0
+    Run js def method with vm, pdt, "getUTCSeconds", 320, 0
+    Run js def method with vm, pdt, "getUTCMilliseconds", 321, 0
+    Run js def method with vm, pdt, "getFullYear", 322, 0
+    Run js def method with vm, pdt, "getMonth", 323, 0
+    Run js def method with vm, pdt, "getDate", 324, 0
+    Run js def method with vm, pdt, "getDay", 325, 0
+    Run js def method with vm, pdt, "getHours", 326, 0
+    Run js def method with vm, pdt, "getMinutes", 327, 0
+    Run js def method with vm, pdt, "getSeconds", 328, 0
+    Run js def method with vm, pdt, "getMilliseconds", 329, 0
+    Run js def method with vm, pdt, "toISOString", 330, 0
+    Set dtctor to result of js func new native with (vm, "Date", 310, 1)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (dtctor))) plus 64), (result of js val obj with (pdt))
+    Set dtaux to result of js ensure aux obj with (vm, result of js val payload with (dtctor))
+    Run js def method with vm, dtaux, "now", 311, 0
+    Set ok to result of js obj put lit with (vm, pdt, "constructor", dtctor)
+    Set ok to result of js obj put lit with (vm, gobj, "Date", dtctor)
+
+    Set jobj to result of js obj new with (vm, pobj)
+    Run js def method with vm, jobj, "parse", 340, 1
+    Run js def method with vm, jobj, "stringify", 341, 1
+    Set ok to result of js obj put lit with (vm, gobj, "JSON", result of js val obj with (jobj))
+
+    Run js def method with vm, prx, "exec", 351, 1
+    Run js def method with vm, prx, "test", 352, 1
+    Set rxctor to result of js func new native with (vm, "RegExp", 350, 2)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (rxctor))) plus 64), (result of js val obj with (prx))
+    Set ok to result of js obj put lit with (vm, prx, "constructor", rxctor)
+    Set ok to result of js obj put lit with (vm, gobj, "RegExp", rxctor)
+
+    # 11. Promise, Map, Set, WeakMap, WeakSet, Proxy, Reflect
+    Run js def method with vm, ppr, "then", 364, 2
+    Run js def method with vm, ppr, "catch", 365, 1
+    Run js def method with vm, ppr, "finally", 366, 1
+    Set prctor to result of js func new native with (vm, "Promise", 360, 1)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (prctor))) plus 64), (result of js val obj with (ppr))
+    Set praux to result of js ensure aux obj with (vm, result of js val payload with (prctor))
+    Run js def method with vm, praux, "resolve", 361, 1
+    Run js def method with vm, praux, "reject", 362, 1
+    Run js def method with vm, praux, "all", 363, 1
+    Set ok to result of js obj put lit with (vm, ppr, "constructor", prctor)
+    Set ok to result of js obj put lit with (vm, gobj, "Promise", prctor)
+    Run js def method with vm, gobj, "queueMicrotask", 367, 1
+
+    Run js def method with vm, pmap, "get", 381, 1
+    Run js def method with vm, pmap, "set", 382, 2
+    Run js def method with vm, pmap, "has", 383, 1
+    Run js def method with vm, pmap, "delete", 384, 1
+    Run js def method with vm, pmap, "clear", 385, 0
+    Run js def method with vm, pmap, "forEach", 386, 1
+    Run js def method with vm, pmap, "entries", 387, 0
+    Set mapctor to result of js func new native with (vm, "Map", 380, 0)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (mapctor))) plus 64), (result of js val obj with (pmap))
+    Set ok to result of js obj put lit with (vm, pmap, "constructor", mapctor)
+    Set ok to result of js obj put lit with (vm, gobj, "Map", mapctor)
+    Run js def method with vm, pwm, "get", 381, 1
+    Run js def method with vm, pwm, "set", 382, 2
+    Run js def method with vm, pwm, "has", 383, 1
+    Run js def method with vm, pwm, "delete", 384, 1
+    Set wmctor to result of js func new native with (vm, "WeakMap", 388, 0)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (wmctor))) plus 64), (result of js val obj with (pwm))
+    Set ok to result of js obj put lit with (vm, pwm, "constructor", wmctor)
+    Set ok to result of js obj put lit with (vm, gobj, "WeakMap", wmctor)
+
+    Run js def method with vm, pset, "add", 391, 1
+    Run js def method with vm, pset, "has", 392, 1
+    Run js def method with vm, pset, "delete", 393, 1
+    Run js def method with vm, pset, "clear", 385, 0
+    Run js def method with vm, pset, "forEach", 394, 1
+    Run js def method with vm, pset, "values", 395, 0
+    Set setctor to result of js func new native with (vm, "Set", 390, 0)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (setctor))) plus 64), (result of js val obj with (pset))
+    Set ok to result of js obj put lit with (vm, pset, "constructor", setctor)
+    Set ok to result of js obj put lit with (vm, gobj, "Set", setctor)
+    Run js def method with vm, pws, "add", 391, 1
+    Run js def method with vm, pws, "has", 392, 1
+    Run js def method with vm, pws, "delete", 393, 1
+    Set wsctor to result of js func new native with (vm, "WeakSet", 398, 0)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (wsctor))) plus 64), (result of js val obj with (pws))
+    Set ok to result of js obj put lit with (vm, pws, "constructor", wsctor)
+    Set ok to result of js obj put lit with (vm, gobj, "WeakSet", wsctor)
+
+    Set prxctor to result of js func new native with (vm, "Proxy", 420, 2)
+    Run js def method with vm, (result of js ensure aux obj with (vm, result of js val payload with (prxctor))), "revocable", 429, 2
+    Set ok to result of js obj put lit with (vm, gobj, "Proxy", prxctor)
+    Set robj to result of js obj new with (vm, pobj)
+    Run js def method with vm, robj, "get", 421, 2
+    Run js def method with vm, robj, "set", 422, 3
+    Run js def method with vm, robj, "has", 423, 2
+    Run js def method with vm, robj, "deleteProperty", 424, 2
+    Run js def method with vm, robj, "apply", 425, 3
+    Run js def method with vm, robj, "construct", 426, 2
+    Run js def method with vm, robj, "ownKeys", 427, 1
+    Run js def method with vm, robj, "getPrototypeOf", 428, 1
+    Set ok to result of js obj put lit with (vm, gobj, "Reflect", result of js val obj with (robj))
+
+    # 12. ArrayBuffer, TypedArrays, DataView
+    Run js def method with vm, pab, "slice", 442, 2
+    Run js def method with vm, pab, "resize", 476, 1
+    Set ok to result of js obj def prop with (vm, pab, result of js str new lit with (vm, "resizable"), result of js func new native with (vm, "get resizable", 477, 0), 0, 12)
+    Set ok to result of js obj def prop with (vm, pab, result of js str new lit with (vm, "maxByteLength"), result of js func new native with (vm, "get maxByteLength", 478, 0), 0, 12)
+    Set abctor to result of js func new native with (vm, "ArrayBuffer", 440, 1)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (abctor))) plus 64), (result of js val obj with (pab))
+    Set abaux to result of js ensure aux obj with (vm, result of js val payload with (abctor))
+    Run js def method with vm, abaux, "isView", 441, 1
+    Set spget to result of js func new native with (vm, "get [Symbol.species]", 530, 0)
+    Set ok to result of js obj def prop with (vm, abaux, symspec, spget, 0, 12)
+    Set ok to result of js obj def prop with (vm, result of js ensure aux obj with (vm, result of js val payload with (arrctor)), symspec, spget, 0, 12)
+    Set ok to result of js obj def prop with (vm, praux, symspec, spget, 0, 12)
+    Set ok to result of js obj def prop with (vm, result of js ensure aux obj with (vm, result of js val payload with (mapctor)), symspec, spget, 0, 12)
+    Set ok to result of js obj def prop with (vm, result of js ensure aux obj with (vm, result of js val payload with (setctor)), symspec, spget, 0, 12)
+    Set ok to result of js obj def prop with (vm, result of js ensure aux obj with (vm, result of js val payload with (rxctor)), symspec, spget, 0, 12)
+    Set ok to result of js obj put lit with (vm, pab, "constructor", abctor)
+    Set ok to result of js obj put lit with (vm, gobj, "ArrayBuffer", abctor)
+    Run js def method with vm, pta, "subarray", 452, 2
+    Run js def method with vm, pta, "set", 453, 2
+    Set ok to result of js obj def prop with (vm, pta, result of js str new lit with (vm, "byteLength"), result of js func new native with (vm, "get byteLength", 471, 0), 0, 12)
+    Set ok to result of js obj def prop with (vm, pta, result of js str new lit with (vm, "byteOffset"), result of js func new native with (vm, "get byteOffset", 472, 0), 0, 12)
+    Set ok to result of js obj def prop with (vm, pta, result of js str new lit with (vm, "length"), result of js func new native with (vm, "get length", 473, 0), 0, 12)
+    Set ok to result of js obj def prop with (vm, pta, result of js str new lit with (vm, "buffer"), result of js func new native with (vm, "get buffer", 474, 0), 0, 12)
+    Set ok to result of js obj def prop with (vm, pab, result of js str new lit with (vm, "byteLength"), result of js func new native with (vm, "get byteLength", 475, 0), 0, 12)
+    Set ta443p to result of js obj new with (vm, pta)
+    Set ok to result of js obj def prop with (vm, ta443p, result of js str new lit with (vm, "BYTES_PER_ELEMENT"), result of js val i32 with (1), 0, 0)
+    Set ta443c to result of js func new native with (vm, "Int8Array", 443, 3)
+    Set ok to result of js obj def prop with (vm, result of js ensure aux obj with (vm, result of js val payload with (ta443c)), result of js str new lit with (vm, "BYTES_PER_ELEMENT"), result of js val i32 with (1), 0, 0)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (ta443c))) plus 64), (result of js val obj with (ta443p))
+    Set ok to result of js obj put lit with (vm, ta443p, "constructor", ta443c)
+    Set ok to result of js obj put lit with (vm, gobj, "Int8Array", ta443c)
+    Set ta444p to result of js obj new with (vm, pta)
+    Set ok to result of js obj def prop with (vm, ta444p, result of js str new lit with (vm, "BYTES_PER_ELEMENT"), result of js val i32 with (1), 0, 0)
+    Set ta444c to result of js func new native with (vm, "Uint8Array", 444, 3)
+    Set ok to result of js obj def prop with (vm, result of js ensure aux obj with (vm, result of js val payload with (ta444c)), result of js str new lit with (vm, "BYTES_PER_ELEMENT"), result of js val i32 with (1), 0, 0)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (ta444c))) plus 64), (result of js val obj with (ta444p))
+    Set ok to result of js obj put lit with (vm, ta444p, "constructor", ta444c)
+    Set ok to result of js obj put lit with (vm, gobj, "Uint8Array", ta444c)
+    Set ta445p to result of js obj new with (vm, pta)
+    Set ok to result of js obj def prop with (vm, ta445p, result of js str new lit with (vm, "BYTES_PER_ELEMENT"), result of js val i32 with (1), 0, 0)
+    Set ta445c to result of js func new native with (vm, "Uint8ClampedArray", 445, 3)
+    Set ok to result of js obj def prop with (vm, result of js ensure aux obj with (vm, result of js val payload with (ta445c)), result of js str new lit with (vm, "BYTES_PER_ELEMENT"), result of js val i32 with (1), 0, 0)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (ta445c))) plus 64), (result of js val obj with (ta445p))
+    Set ok to result of js obj put lit with (vm, ta445p, "constructor", ta445c)
+    Set ok to result of js obj put lit with (vm, gobj, "Uint8ClampedArray", ta445c)
+    Set ta446p to result of js obj new with (vm, pta)
+    Set ok to result of js obj def prop with (vm, ta446p, result of js str new lit with (vm, "BYTES_PER_ELEMENT"), result of js val i32 with (2), 0, 0)
+    Set ta446c to result of js func new native with (vm, "Int16Array", 446, 3)
+    Set ok to result of js obj def prop with (vm, result of js ensure aux obj with (vm, result of js val payload with (ta446c)), result of js str new lit with (vm, "BYTES_PER_ELEMENT"), result of js val i32 with (2), 0, 0)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (ta446c))) plus 64), (result of js val obj with (ta446p))
+    Set ok to result of js obj put lit with (vm, ta446p, "constructor", ta446c)
+    Set ok to result of js obj put lit with (vm, gobj, "Int16Array", ta446c)
+    Set ta447p to result of js obj new with (vm, pta)
+    Set ok to result of js obj def prop with (vm, ta447p, result of js str new lit with (vm, "BYTES_PER_ELEMENT"), result of js val i32 with (2), 0, 0)
+    Set ta447c to result of js func new native with (vm, "Uint16Array", 447, 3)
+    Set ok to result of js obj def prop with (vm, result of js ensure aux obj with (vm, result of js val payload with (ta447c)), result of js str new lit with (vm, "BYTES_PER_ELEMENT"), result of js val i32 with (2), 0, 0)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (ta447c))) plus 64), (result of js val obj with (ta447p))
+    Set ok to result of js obj put lit with (vm, ta447p, "constructor", ta447c)
+    Set ok to result of js obj put lit with (vm, gobj, "Uint16Array", ta447c)
+    Set ta448p to result of js obj new with (vm, pta)
+    Set ok to result of js obj def prop with (vm, ta448p, result of js str new lit with (vm, "BYTES_PER_ELEMENT"), result of js val i32 with (4), 0, 0)
+    Set ta448c to result of js func new native with (vm, "Int32Array", 448, 3)
+    Set ok to result of js obj def prop with (vm, result of js ensure aux obj with (vm, result of js val payload with (ta448c)), result of js str new lit with (vm, "BYTES_PER_ELEMENT"), result of js val i32 with (4), 0, 0)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (ta448c))) plus 64), (result of js val obj with (ta448p))
+    Set ok to result of js obj put lit with (vm, ta448p, "constructor", ta448c)
+    Set ok to result of js obj put lit with (vm, gobj, "Int32Array", ta448c)
+    Set ta449p to result of js obj new with (vm, pta)
+    Set ok to result of js obj def prop with (vm, ta449p, result of js str new lit with (vm, "BYTES_PER_ELEMENT"), result of js val i32 with (4), 0, 0)
+    Set ta449c to result of js func new native with (vm, "Uint32Array", 449, 3)
+    Set ok to result of js obj def prop with (vm, result of js ensure aux obj with (vm, result of js val payload with (ta449c)), result of js str new lit with (vm, "BYTES_PER_ELEMENT"), result of js val i32 with (4), 0, 0)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (ta449c))) plus 64), (result of js val obj with (ta449p))
+    Set ok to result of js obj put lit with (vm, ta449p, "constructor", ta449c)
+    Set ok to result of js obj put lit with (vm, gobj, "Uint32Array", ta449c)
+    Set ta450p to result of js obj new with (vm, pta)
+    Set ok to result of js obj def prop with (vm, ta450p, result of js str new lit with (vm, "BYTES_PER_ELEMENT"), result of js val i32 with (4), 0, 0)
+    Set ta450c to result of js func new native with (vm, "Float32Array", 450, 3)
+    Set ok to result of js obj def prop with (vm, result of js ensure aux obj with (vm, result of js val payload with (ta450c)), result of js str new lit with (vm, "BYTES_PER_ELEMENT"), result of js val i32 with (4), 0, 0)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (ta450c))) plus 64), (result of js val obj with (ta450p))
+    Set ok to result of js obj put lit with (vm, ta450p, "constructor", ta450c)
+    Set ok to result of js obj put lit with (vm, gobj, "Float32Array", ta450c)
+    Set ta451p to result of js obj new with (vm, pta)
+    Set ok to result of js obj def prop with (vm, ta451p, result of js str new lit with (vm, "BYTES_PER_ELEMENT"), result of js val i32 with (8), 0, 0)
+    Set ta451c to result of js func new native with (vm, "Float64Array", 451, 3)
+    Set ok to result of js obj def prop with (vm, result of js ensure aux obj with (vm, result of js val payload with (ta451c)), result of js str new lit with (vm, "BYTES_PER_ELEMENT"), result of js val i32 with (8), 0, 0)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (ta451c))) plus 64), (result of js val obj with (ta451p))
+    Set ok to result of js obj put lit with (vm, ta451p, "constructor", ta451c)
+    Set ok to result of js obj put lit with (vm, gobj, "Float64Array", ta451c)
+    Run js def method with vm, pdv, "getInt8", 455, 1
+    Run js def method with vm, pdv, "getUint8", 456, 1
+    Run js def method with vm, pdv, "getInt16", 457, 2
+    Run js def method with vm, pdv, "getUint16", 458, 2
+    Run js def method with vm, pdv, "getInt32", 459, 2
+    Run js def method with vm, pdv, "getUint32", 460, 2
+    Run js def method with vm, pdv, "getFloat32", 461, 2
+    Run js def method with vm, pdv, "getFloat64", 462, 2
+    Run js def method with vm, pdv, "setInt8", 463, 2
+    Run js def method with vm, pdv, "setUint8", 464, 2
+    Run js def method with vm, pdv, "setInt16", 465, 3
+    Run js def method with vm, pdv, "setUint16", 466, 3
+    Run js def method with vm, pdv, "setInt32", 467, 3
+    Run js def method with vm, pdv, "setUint32", 468, 3
+    Run js def method with vm, pdv, "setFloat32", 469, 3
+    Run js def method with vm, pdv, "setFloat64", 470, 3
+    Set dvctor to result of js func new native with (vm, "DataView", 454, 1)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (dvctor))) plus 64), (result of js val obj with (pdv))
+    Set ok to result of js obj put lit with (vm, pdv, "constructor", dvctor)
+    Set ok to result of js obj put lit with (vm, gobj, "DataView", dvctor)
+
+    # 13. Generator, Error hierarchy, Globals
+    Run js def method with vm, pgen, "next", 480, 1
+    Run js def method with vm, pgen, "return", 482, 1
+    Run js def method with vm, pgen, "throw", 483, 1
+    Set ok to result of js obj def prop with (vm, pgen, symit, result of js func new native with (vm, "[Symbol.iterator]", 481, 0), 0, 5)
+    Set biitfn to result of js func new native with (vm, "values", 484, 0)
+    Set ok to result of js obj def prop with (vm, parr, symit, biitfn, 0, 5)
+    Set ok to result of js obj def prop with (vm, pstr, symit, biitfn, 0, 5)
+    Set ok to result of js obj def prop with (vm, pset, symit, biitfn, 0, 5)
+    Set ok to result of js obj def prop with (vm, pmap, symit, biitfn, 0, 5)
+    Set ok to result of js obj def prop with (vm, pta, symit, biitfn, 0, 5)
+    Set ok to result of js obj put lit with (vm, perr, "name", result of js str new lit with (vm, "Error"))
+    Run js def method with vm, perr, "toString", 123, 0
+    Set ok to result of js obj put lit with (vm, pte, "name", result of js str new lit with (vm, "TypeError"))
+    Set ok to result of js obj put lit with (vm, pre, "name", result of js str new lit with (vm, "ReferenceError"))
+    Set ok to result of js obj put lit with (vm, pse, "name", result of js str new lit with (vm, "SyntaxError"))
+    Set ok to result of js obj put lit with (vm, prge, "name", result of js str new lit with (vm, "RangeError"))
+    Set ok to result of js obj put lit with (vm, pue, "name", result of js str new lit with (vm, "URIError"))
+    Set ector to result of js func new native with (vm, "Error", 485, 1)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (ector))) plus 64), (result of js val obj with (perr))
+    Set ok to result of js obj put lit with (vm, perr, "constructor", ector)
+    Set ok to result of js obj put lit with (vm, gobj, "Error", ector)
+    Set tector to result of js func new native with (vm, "TypeError", 486, 1)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (tector))) plus 64), (result of js val obj with (pte))
+    Set ok to result of js obj put lit with (vm, pte, "constructor", tector)
+    Set ok to result of js obj put lit with (vm, gobj, "TypeError", tector)
+    Set rector to result of js func new native with (vm, "ReferenceError", 487, 1)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (rector))) plus 64), (result of js val obj with (pre))
+    Set ok to result of js obj put lit with (vm, pre, "constructor", rector)
+    Set ok to result of js obj put lit with (vm, gobj, "ReferenceError", rector)
+    Set sector to result of js func new native with (vm, "SyntaxError", 488, 1)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (sector))) plus 64), (result of js val obj with (pse))
+    Set ok to result of js obj put lit with (vm, pse, "constructor", sector)
+    Set ok to result of js obj put lit with (vm, gobj, "SyntaxError", sector)
+    Set rgector to result of js func new native with (vm, "RangeError", 489, 1)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (rgector))) plus 64), (result of js val obj with (prge))
+    Set ok to result of js obj put lit with (vm, prge, "constructor", rgector)
+    Set ok to result of js obj put lit with (vm, gobj, "RangeError", rgector)
+    Set uector to result of js func new native with (vm, "URIError", 490, 1)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (uector))) plus 64), (result of js val obj with (pue))
+    Set ok to result of js obj put lit with (vm, pue, "constructor", uector)
+    Set ok to result of js obj put lit with (vm, gobj, "URIError", uector)
+
+    Run js def method with vm, gobj, "eval", 500, 1
+    Run js def method with vm, gobj, "parseInt", 501, 2
+    Run js def method with vm, gobj, "parseFloat", 502, 1
+    Run js def method with vm, gobj, "isNaN", 503, 1
+    Run js def method with vm, gobj, "isFinite", 504, 1
+    Run js def method with vm, gobj, "encodeURIComponent", 505, 1
+    Run js def method with vm, gobj, "decodeURIComponent", 506, 1
+    Run js def method with vm, gobj, "encodeURI", 505, 1
+    Run js def method with vm, gobj, "decodeURI", 506, 1
+End definition

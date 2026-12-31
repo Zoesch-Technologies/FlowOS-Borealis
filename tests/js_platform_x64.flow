@@ -1,0 +1,67 @@
+# BorealisJS Platform Helpers — Linux x86_64 Host Test Runner
+# Provides signed and unsigned 64-bit integer division matching AArch64 idiv.
+
+Define js udiv with num as whole number and den as whole number returning whole number
+    If den is 0
+        Return 0
+    End if
+    If num is at least 0 and den is greater than 0
+        If num is below den
+            Return 0
+        End if
+        Set quot to 0
+        Set rem to num
+        Set bit to 1
+        Set step to den
+        While step is at most rem and step is at most 4611686018427387903
+            If step multiplied by 2 is greater than rem
+                Break
+            End if
+            Set step to step multiplied by 2
+            Set bit to bit multiplied by 2
+        End while
+        While bit is greater than 0
+            If rem is at least step
+                Set rem to rem minus step
+                Set quot to quot plus bit
+            End if
+            Set bit to result of bshr with (bit, 1)
+            Set step to result of bshr with (step, 1)
+        End while
+        Return quot
+    End if
+    Set q to 0
+    Set rem to 0
+    Set sh to 63
+    While sh is at least 0
+        Set rem to result of bor with (result of bshl with (rem, 1), result of band with (result of bshr with (num, sh), 1))
+        If rem is at least den or rem is below 0
+            Set rem to rem minus den
+            Set q to result of bor with (q, result of bshl with (1, sh))
+        End if
+        Set sh to sh minus 1
+    End while
+    Return q
+End definition
+
+Define js idiv with num as whole number and den as whole number returning whole number
+    If den is 0
+        Return 0
+    End if
+    Set neg to 0
+    Set un to num
+    Set ud to den
+    If un is below 0
+        Set neg to result of bxor with (neg, 1)
+        Set un to 0 minus un
+    End if
+    If ud is below 0
+        Set neg to result of bxor with (neg, 1)
+        Set ud to 0 minus ud
+    End if
+    Set q to result of js udiv with (un, ud)
+    If neg is 1
+        Return 0 minus q
+    End if
+    Return q
+End definition

@@ -1,0 +1,85 @@
+# Borealis shared wall clock hook.
+# The Pi 4 has no battery-backed clock. Until a time source (for example a
+# network time client) sets the clock, the time is unknown and apps ask the user.
+# State lives in the FlowWord header area, which is unused from +696 to +712:
+#   +696 1 when a real time has been set
+#   +704 Unix seconds at the moment it was set
+#   +712 monotonic counter value at the moment it was set
+
+Define bclock base returning whole number
+    Return 75497472
+End definition
+
+Define bclock counter seconds returning whole number
+    Set f to result of arm cntfrq
+    If f is below 1
+        Return 0
+    End if
+    Return result of idiv with (result of arm cntpct, f)
+End definition
+
+# Called by a time source once real UTC time is known.
+Define bclock store time with secs as whole number
+    Set b to result of bclock base
+    If secs is below 1
+        Return
+    End if
+    Run mem write u64 with (b plus 704), secs
+    Run mem write u64 with (b plus 712), (result of bclock counter seconds)
+    Run mem write u64 with (b plus 696), 1
+End definition
+
+Define bclock known returning whole number
+    Return result of mem read u64 with ((result of bclock base) plus 696)
+End definition
+
+# Current Unix seconds, or -1 when no real time is known.
+Define bclock now seconds returning whole number
+    Set b to result of bclock base
+    If result of mem read u64 with (b plus 696) is not 1
+        Return 0 minus 1
+    End if
+    Set el to (result of bclock counter seconds) minus (result of mem read u64 with (b plus 712))
+    If el is below 0
+        Set el to 0
+    End if
+    Return (result of mem read u64 with (b plus 704)) plus el
+End definition
+
+Define bclock put2 with dst as whole number and v as whole number
+    Run mem write u8 with dst, (48 plus result of idiv with (v, 10))
+    Run mem write u8 with (dst plus 1), (48 plus v minus (result of idiv with (v, 10)) multiplied by 10)
+End definition
+
+# Writes YYYY-MM-DD for the current date into dst. Returns length, or 0 if unknown.
+Define bclock date string with dst as whole number returning whole number
+    Set t to result of bclock now seconds
+    If t is below 0
+        Return 0
+    End if
+    Set z to result of idiv with (t, 86400) plus 719468
+    Set era to result of idiv with (z, 146097)
+    Set doe to z minus era multiplied by 146097
+    Set yoe to result of idiv with (doe minus (result of idiv with (doe, 1460)) plus (result of idiv with (doe, 36524)) minus (result of idiv with (doe, 146096)), 365)
+    Set yr to yoe plus era multiplied by 400
+    Set doy to doe minus (365 multiplied by yoe plus (result of idiv with (yoe, 4)) minus (result of idiv with (yoe, 100)))
+    Set mp to result of idiv with (5 multiplied by doy plus 2, 153)
+    Set dd to doy minus (result of idiv with (153 multiplied by mp plus 2, 5)) plus 1
+    Set mm to mp plus 3
+    If mp is at least 10
+        Set mm to mp minus 9
+    End if
+    If mm is at most 2
+        Increase yr by 1
+    End if
+    Run mem write u8 with dst, (48 plus result of idiv with (yr, 1000))
+    Set y2 to yr minus (result of idiv with (yr, 1000)) multiplied by 1000
+    Run mem write u8 with (dst plus 1), (48 plus result of idiv with (y2, 100))
+    Run bclock put2 with (dst plus 2), (y2 minus (result of idiv with (y2, 100)) multiplied by 100)
+    Run mem write u8 with (dst plus 4), 45
+    Run bclock put2 with (dst plus 5), mm
+    Run mem write u8 with (dst plus 7), 45
+    Run bclock put2 with (dst plus 8), dd
+    Run mem write u8 with (dst plus 10), 0
+    Return 10
+End definition

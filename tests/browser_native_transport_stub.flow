@@ -1,0 +1,13 @@
+# Test-only stand-ins; the archived browser protocol suites use their UART fixture transport.
+Define btls native connect with host as whole number and hlen as whole number and port as whole number returning whole number
+    Return 0 minus 1
+End definition
+Define btls native send with fd as whole number and ptr as whole number and n as whole number returning whole number
+    Return 0
+End definition
+Define btls native recv with fd as whole number and dst as whole number and cap as whole number returning whole number
+    Return 0 minus 1
+End definition
+Define btls native close with fd as whole number
+    Return
+End definition

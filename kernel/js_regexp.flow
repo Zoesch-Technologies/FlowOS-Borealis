@@ -1,0 +1,649 @@
+# ==============================================================================
+# BorealisJS — Backtracking Regular Expression Engine
+# Supports flags: g(1), i(2), m(4), s(8), u(16), y(32).
+# Supports: literals, ., ^, $, \b, \B, \d\D\w\W\s\S, [...], [^...],
+#   quantifiers *, +, ?, {n}, {n,}, {n,m} (greedy & lazy), alternation |,
+#   capturing groups (...), non-capturing (?:...), named groups (?<name>...),
+#   backreferences \1..\9, lookahead (?=...) / (?!...), ReDoS step guard.
+# ==============================================================================
+
+# RegExp match state (at rstate in scratch or heap, 512 bytes, 8-byte aligned):
+#   +0:  vm
+#   +8:  pat_ptr
+#   +16: pat_len
+#   +24: str_ptr
+#   +32: str_len
+#   +40: flags      (1=g, 2=i, 4=m, 8=s, 16=u, 32=y)
+#   +48: cap_count  (number of capturing groups, max 16)
+#   +56: steps_rem  (ReDoS guard)
+#   +64..+319:  cap_start[0..15] (16*8B) and cap_end[0..15] (16*8B)
+#   +320..+447: group_name_ptr[0..15] (packed: (len<<48) | offset_in_pat)
+
+Define js re parse flags with ptr as whole number and cnt as whole number returning whole number
+    Set flg to 0
+    Set idx to 0
+    While idx is below cnt
+        Set ch to result of mem read u8 with (ptr plus idx)
+        If ch is 103
+            Set flg to result of bor with (flg, 1)
+        Otherwise if ch is 105
+            Set flg to result of bor with (flg, 2)
+        Otherwise if ch is 109
+            Set flg to result of bor with (flg, 4)
+        Otherwise if ch is 115
+            Set flg to result of bor with (flg, 8)
+        Otherwise if ch is 117
+            Set flg to result of bor with (flg, 16)
+        Otherwise if ch is 121
+            Set flg to result of bor with (flg, 32)
+        End if
+        Set idx to idx plus 1
+    End while
+    Return flg
+End definition
+
+Define js re lower with ch as whole number returning whole number
+    If ch is at least 65 and ch is at most 90
+        Return ch plus 32
+    End if
+    Return ch
+End definition
+
+Define js re chk word with ch as whole number returning whole number
+    If (ch is at least 97 and ch is at most 122) or (ch is at least 65 and ch is at most 90) or (ch is at least 48 and ch is at most 57) or ch is 95
+        Return 1
+    End if
+    Return 0
+End definition
+
+Define js re chk space with ch as whole number returning whole number
+    If ch is 32 or ch is 9 or ch is 10 or ch is 13 or ch is 11 or ch is 12
+        Return 1
+    End if
+    Return 0
+End definition
+
+Define js re match esc with esc as whole number and ch as whole number and icase as whole number returning whole number
+    If esc is 100
+        If ch is at least 48 and ch is at most 57
+            Return 1
+        End if
+        Return 0
+    End if
+    If esc is 68
+        If ch is at least 48 and ch is at most 57
+            Return 0
+        End if
+        Return 1
+    End if
+    If esc is 119
+        Return result of js re chk word with (ch)
+    End if
+    If esc is 87
+        Return 1 minus result of js re chk word with (ch)
+    End if
+    If esc is 115
+        Return result of js re chk space with (ch)
+    End if
+    If esc is 83
+        Return 1 minus result of js re chk space with (ch)
+    End if
+    Set want to esc
+    If esc is 110
+        Set want to 10
+    Otherwise if esc is 114
+        Set want to 13
+    Otherwise if esc is 116
+        Set want to 9
+    Otherwise if esc is 102
+        Set want to 12
+    Otherwise if esc is 118
+        Set want to 11
+    Otherwise if esc is 48
+        Set want to 0
+    End if
+    If icase is 1
+        If result of js re lower with (ch) is result of js re lower with (want)
+            Return 1
+        End if
+        Return 0
+    End if
+    If ch is want
+        Return 1
+    End if
+    Return 0
+End definition
+
+# Match character class [...] starting at pat[ppos] == '['; returns 1 if ch matches
+Define js re match class with pptr as whole number and ppos as whole number and pend as whole number and ch as whole number and icase as whole number returning whole number
+    Set p to ppos plus 1
+    Set neg to 0
+    If p is below pend and result of mem read u8 with (pptr plus p) is 94
+        Set neg to 1
+        Set p to p plus 1
+    End if
+    Set hit to 0
+    Set c to ch
+    If icase is 1
+        Set c to result of js re lower with (ch)
+    End if
+    While p is below pend
+        Set b to result of mem read u8 with (pptr plus p)
+        If b is 93
+            Break
+        End if
+        If b is 92 and p plus 1 is below pend
+            Set esc to result of mem read u8 with (pptr plus p plus 1)
+            If result of js re match esc with (esc, ch, icase) is 1
+                Set hit to 1
+            End if
+            Set p to p plus 2
+        Otherwise if p plus 2 is below pend and result of mem read u8 with (pptr plus p plus 1) is 45 and result of mem read u8 with (pptr plus p plus 2) is not 93
+            Set lo to b
+            Set hi to result of mem read u8 with (pptr plus p plus 2)
+            If icase is 1
+                Set lo to result of js re lower with (lo)
+                Set hi to result of js re lower with (hi)
+            End if
+            If c is at least lo and c is at most hi
+                Set hit to 1
+            End if
+            Set p to p plus 3
+        Otherwise
+            Set want to b
+            If icase is 1
+                Set want to result of js re lower with (b)
+            End if
+            If c is want
+                Set hit to 1
+            End if
+            Set p to p plus 1
+        End if
+    End while
+    If neg is 1
+        Return 1 minus hit
+    End if
+    Return hit
+End definition
+
+# Find matching ')' for '(' at pptr[start]
+Define js re find close with pptr as whole number and start as whole number and pend as whole number returning whole number
+    Set p to start plus 1
+    Set nest to 1
+    Set incl to 0
+    While p is below pend and nest is greater than 0
+        Set ch to result of mem read u8 with (pptr plus p)
+        If ch is 92
+            Set p to p plus 2
+            Continue
+        End if
+        If ch is 91
+            Set incl to 1
+        Otherwise if ch is 93
+            Set incl to 0
+        Otherwise if incl is 0
+            If ch is 40
+                Set nest to nest plus 1
+            Otherwise if ch is 41
+                Set nest to nest minus 1
+                If nest is 0
+                    Return p
+                End if
+            End if
+        End if
+        Set p to p plus 1
+    End while
+    Return pend
+End definition
+
+# Find top-level '|' inside [start..end) or return -1
+Define js re find alt with pptr as whole number and start as whole number and pend as whole number returning whole number
+    Set p to start
+    Set nest to 0
+    Set incl to 0
+    While p is below pend
+        Set ch to result of mem read u8 with (pptr plus p)
+        If ch is 92
+            Set p to p plus 2
+            Continue
+        End if
+        If ch is 91
+            Set incl to 1
+        Otherwise if ch is 93
+            Set incl to 0
+        Otherwise if incl is 0
+            If ch is 40
+                Set nest to nest plus 1
+            Otherwise if ch is 41
+                Set nest to nest minus 1
+            Otherwise if ch is 124 and nest is 0
+                Return p
+            End if
+        End if
+        Set p to p plus 1
+    End while
+    Return 0 minus 1
+End definition
+
+# Count capturing groups before ppos (1-based)
+Define js re group idx with pptr as whole number and ppos as whole number returning whole number
+    Set p to 0
+    Set g to 0
+    Set incl to 0
+    While p is below ppos
+        Set ch to result of mem read u8 with (pptr plus p)
+        If ch is 92
+            Set p to p plus 2
+            Continue
+        End if
+        If ch is 91
+            Set incl to 1
+        Otherwise if ch is 93
+            Set incl to 0
+        Otherwise if incl is 0 and ch is 40
+            # Non-capturing (?: (?= (?!
+            Set iscap to 1
+            If p plus 1 is below ppos and result of mem read u8 with (pptr plus p plus 1) is 63
+                If p plus 2 is below ppos and result of mem read u8 with (pptr plus p plus 2) is not 60
+                    Set iscap to 0
+                End if
+            End if
+            If iscap is 1
+                Set g to g plus 1
+            End if
+        End if
+        Set p to p plus 1
+    End while
+    Return g plus 1
+End definition
+
+# Match single atom at pat[ppos..aend) against str[spos]; returns new spos or -1
+Define js re match atom with rs as whole number and ppos as whole number and aend as whole number and spos as whole number returning whole number
+    Set pptr to result of mem read u64 with (rs plus 8)
+    Set sptr to result of mem read u64 with (rs plus 24)
+    Set slen to result of mem read u64 with (rs plus 32)
+    Set flg to result of mem read u64 with (rs plus 40)
+    Set icase to result of band with (flg, 2)
+    If icase is not 0
+        Set icase to 1
+    End if
+    Set ch to result of mem read u8 with (pptr plus ppos)
+    If ch is 94
+        # ^ anchor
+        If spos is 0
+            Return spos
+        End if
+        If result of band with (flg, 4) is not 0 and result of mem read u8 with (sptr plus spos minus 1) is 10
+            Return spos
+        End if
+        Return 0 minus 1
+    End if
+    If ch is 36
+        # $ anchor
+        If spos is slen
+            Return spos
+        End if
+        If result of band with (flg, 4) is not 0 and result of mem read u8 with (sptr plus spos) is 10
+            Return spos
+        End if
+        Return 0 minus 1
+    End if
+    If ch is 46
+        # . wildcard
+        If spos is at least slen
+            Return 0 minus 1
+        End if
+        Set sc to result of mem read u8 with (sptr plus spos)
+        If result of band with (flg, 8) is 0 and (sc is 10 or sc is 13)
+            Return 0 minus 1
+        End if
+        Return spos plus 1
+    End if
+    If ch is 91
+        If spos is at least slen
+            Return 0 minus 1
+        End if
+        If result of js re match class with (pptr, ppos, aend, result of mem read u8 with (sptr plus spos), icase) is 1
+            Return spos plus 1
+        End if
+        Return 0 minus 1
+    End if
+    If ch is 92 and ppos plus 1 is below aend
+        Set esc to result of mem read u8 with (pptr plus ppos plus 1)
+        If esc is 98 or esc is 66
+            # \b or \B word boundary
+            Set prevw to 0
+            Set curw to 0
+            If spos is greater than 0
+                Set prevw to result of js re chk word with (result of mem read u8 with (sptr plus spos minus 1))
+            End if
+            If spos is below slen
+                Set curw to result of js re chk word with (result of mem read u8 with (sptr plus spos))
+            End if
+            Set isb to 0
+            If prevw is not curw
+                Set isb to 1
+            End if
+            If (esc is 98 and isb is 1) or (esc is 66 and isb is 0)
+                Return spos
+            End if
+            Return 0 minus 1
+        End if
+        If esc is at least 49 and esc is at most 57
+            # Backreference \1..\9
+            Set gidx to esc minus 48
+            Set cs to result of mem read u64 with (rs plus 64 plus gidx multiplied by 8)
+            Set ce to result of mem read u64 with (rs plus 192 plus gidx multiplied by 8)
+            If cs is below 0 or ce is below cs
+                Return spos
+            End if
+            Set glen to ce minus cs
+            If spos plus glen is greater than slen
+                Return 0 minus 1
+            End if
+            Set k to 0
+            While k is below glen
+                Set ca to result of mem read u8 with (sptr plus cs plus k)
+                Set cb to result of mem read u8 with (sptr plus spos plus k)
+                If icase is 1
+                    Set ca to result of js re lower with (ca)
+                    Set cb to result of js re lower with (cb)
+                End if
+                If ca is not cb
+                    Return 0 minus 1
+                End if
+                Set k to k plus 1
+            End while
+            Return spos plus glen
+        End if
+        If spos is at least slen
+            Return 0 minus 1
+        End if
+        If result of js re match esc with (esc, result of mem read u8 with (sptr plus spos), icase) is 1
+            Return spos plus 1
+        End if
+        Return 0 minus 1
+    End if
+    If ch is 40
+        # Group (...) or (?:...) or (?<name>...) or (?=...) or (?!...)
+        Set inner to ppos plus 1
+        Set iend to aend minus 1
+        Set gkind to 0
+        Set gidx to 0
+        If inner plus 1 is below iend and result of mem read u8 with (pptr plus inner) is 63
+            Set c2 to result of mem read u8 with (pptr plus inner plus 1)
+            If c2 is 58
+                Set gkind to 1
+                Set inner to inner plus 2
+            Otherwise if c2 is 61
+                Set gkind to 2
+                Set inner to inner plus 2
+            Otherwise if c2 is 33
+                Set gkind to 3
+                Set inner to inner plus 2
+            Otherwise if c2 is 60
+                # Named group (?<name>...)
+                Set nst to inner plus 2
+                Set np to nst
+                While np is below iend and result of mem read u8 with (pptr plus np) is not 62
+                    Set np to np plus 1
+                End while
+                Set gidx to result of js re group idx with (pptr, ppos)
+                If gidx is below 16
+                    Run mem write u64 with (rs plus 320 plus gidx multiplied by 8), (result of bor with (result of bshl with (np minus nst, 48), nst))
+                End if
+                Set inner to np plus 1
+            End if
+        Otherwise
+            Set gidx to result of js re group idx with (pptr, ppos)
+        End if
+        If gkind is 2
+            # Positive lookahead (?=...)
+            Set lr to result of js re match seq with (rs, inner, iend, spos)
+            If lr is at least 0
+                Return spos
+            End if
+            Return 0 minus 1
+        End if
+        If gkind is 3
+            # Negative lookahead (?!...)
+            Set lr to result of js re match seq with (rs, inner, iend, spos)
+            If lr is below 0
+                Return spos
+            End if
+            Return 0 minus 1
+        End if
+        Set res to result of js re match seq with (rs, inner, iend, spos)
+        If res is at least 0 and gidx is greater than 0 and gidx is below 16
+            Run mem write u64 with (rs plus 64 plus gidx multiplied by 8), spos
+            Run mem write u64 with (rs plus 192 plus gidx multiplied by 8), res
+            If gidx is greater than result of mem read u64 with (rs plus 48)
+                Run mem write u64 with (rs plus 48), gidx
+            End if
+        End if
+        Return res
+    End if
+    # Plain literal byte
+    If spos is at least slen
+        Return 0 minus 1
+    End if
+    Set sc to result of mem read u8 with (sptr plus spos)
+    If icase is 1
+        If result of js re lower with (sc) is result of js re lower with (ch)
+            Return spos plus 1
+        End if
+        Return 0 minus 1
+    End if
+    If sc is ch
+        Return spos plus 1
+    End if
+    Return 0 minus 1
+End definition
+
+# Match sequence pat[ppos..pend) starting at str[spos]; returns end spos or -1
+Define js re match seq with rs as whole number and ppos as whole number and pend as whole number and spos as whole number returning whole number
+    Set rem to result of mem read u64 with (rs plus 56)
+    If rem is at most 0
+        Return 0 minus 1
+    End if
+    Run mem write u64 with (rs plus 56), (rem minus 1)
+    Set pptr to result of mem read u64 with (rs plus 8)
+    # Check top-level alternation '|'
+    Set alt to result of js re find alt with (pptr, ppos, pend)
+    If alt is at least 0
+        Set r1 to result of js re match seq with (rs, ppos, alt, spos)
+        If r1 is at least 0
+            Return r1
+        End if
+        Return result of js re match seq with (rs, alt plus 1, pend, spos)
+    End if
+    If ppos is at least pend
+        Return spos
+    End if
+    # Determine atom end
+    Set ch to result of mem read u8 with (pptr plus ppos)
+    Set aend to ppos plus 1
+    If ch is 92 and ppos plus 1 is below pend
+        Set aend to ppos plus 2
+    Otherwise if ch is 91
+        Set q to ppos plus 1
+        While q is below pend
+            Set qc to result of mem read u8 with (pptr plus q)
+            If qc is 92
+                Set q to q plus 2
+            Otherwise if qc is 93
+                Set aend to q plus 1
+                Break
+            Otherwise
+                Set q to q plus 1
+            End if
+        End while
+    Otherwise if ch is 40
+        Set cl to result of js re find close with (pptr, ppos, pend)
+        If cl is below pend
+            Set aend to cl plus 1
+        Otherwise
+            Set aend to pend
+        End if
+    End if
+    # Check quantifier after atom
+    Set qmin to 1
+    Set qmax to 1
+    Set lazy to 0
+    Set nextp to aend
+    If aend is below pend
+        Set qch to result of mem read u8 with (pptr plus aend)
+        If qch is 42
+            Set qmin to 0
+            Set qmax to 100000
+            Set nextp to aend plus 1
+        Otherwise if qch is 43
+            Set qmin to 1
+            Set qmax to 100000
+            Set nextp to aend plus 1
+        Otherwise if qch is 63
+            Set qmin to 0
+            Set qmax to 1
+            Set nextp to aend plus 1
+        Otherwise if qch is 123
+            # {n}, {n,}, {n,m}
+            Set qp to aend plus 1
+            Set n1 to 0
+            Set has1 to 0
+            While qp is below pend and result of mem read u8 with (pptr plus qp) is at least 48 and result of mem read u8 with (pptr plus qp) is at most 57
+                Set n1 to n1 multiplied by 10 plus ((result of mem read u8 with (pptr plus qp)) minus 48)
+                Set has1 to 1
+                Set qp to qp plus 1
+            End while
+            If has1 is 1 and qp is below pend
+                Set sep to result of mem read u8 with (pptr plus qp)
+                If sep is 125
+                    Set qmin to n1
+                    Set qmax to n1
+                    Set nextp to qp plus 1
+                Otherwise if sep is 44
+                    Set qp to qp plus 1
+                    If qp is below pend and result of mem read u8 with (pptr plus qp) is 125
+                        Set qmin to n1
+                        Set qmax to 100000
+                        Set nextp to qp plus 1
+                    Otherwise
+                        Set n2 to 0
+                        While qp is below pend and result of mem read u8 with (pptr plus qp) is at least 48 and result of mem read u8 with (pptr plus qp) is at most 57
+                            Set n2 to n2 multiplied by 10 plus ((result of mem read u8 with (pptr plus qp)) minus 48)
+                            Set qp to qp plus 1
+                        End while
+                        If qp is below pend and result of mem read u8 with (pptr plus qp) is 125
+                            Set qmin to n1
+                            Set qmax to n2
+                            Set nextp to qp plus 1
+                        End if
+                    End if
+                End if
+            End if
+        End if
+        If nextp is greater than aend and nextp is below pend and result of mem read u8 with (pptr plus nextp) is 63
+            Set lazy to 1
+            Set nextp to nextp plus 1
+        End if
+    End if
+    # Simple non-quantified atom
+    If qmin is 1 and qmax is 1
+        Set ns to result of js re match atom with (rs, ppos, aend, spos)
+        If ns is below 0
+            Return 0 minus 1
+        End if
+        Return result of js re match seq with (rs, nextp, pend, ns)
+    End if
+    # Quantified atom: match required qmin first
+    Set cur to spos
+    Set cnt to 0
+    While cnt is below qmin
+        Set ns to result of js re match atom with (rs, ppos, aend, cur)
+        If ns is below 0
+            Return 0 minus 1
+        End if
+        If ns is cur and cnt is greater than 0
+            Break
+        End if
+        Set cur to ns
+        Set cnt to cnt plus 1
+    End while
+    If lazy is 1
+        While cnt is at most qmax
+            Set tail to result of js re match seq with (rs, nextp, pend, cur)
+            If tail is at least 0
+                Return tail
+            End if
+            If cnt is qmax
+                Return 0 minus 1
+            End if
+            Set ns to result of js re match atom with (rs, ppos, aend, cur)
+            If ns is below 0 or ns is cur
+                Return 0 minus 1
+            End if
+            Set cur to ns
+            Set cnt to cnt plus 1
+        End while
+        Return 0 minus 1
+    End if
+    # Greedy: collect positions up to qmax (bounded by 512 backtrack steps in scratch)
+    Set vm to result of mem read u64 with (rs)
+    Set slen to result of mem read u64 with (rs plus 32)
+    Set maxtry to qmax minus cnt
+    If maxtry is greater than slen minus cur plus 1
+        Set maxtry to slen minus cur plus 1
+    End if
+    # Advance greedily then backtrack linearly using recursive try-longer-first
+    Return result of js re match greedy with (rs, ppos, aend, nextp, pend, cur, maxtry)
+End definition
+
+Define js re match greedy with rs as whole number and ppos as whole number and aend as whole number and nextp as whole number and pend as whole number and cur as whole number and remq as whole number returning whole number
+    If remq is greater than 0
+        Set ns to result of js re match atom with (rs, ppos, aend, cur)
+        If ns is at least 0 and ns is not cur
+            Set longer to result of js re match greedy with (rs, ppos, aend, nextp, pend, ns, remq minus 1)
+            If longer is at least 0
+                Return longer
+            End if
+        End if
+    End if
+    Return result of js re match seq with (rs, nextp, pend, cur)
+End definition
+
+# Top-level exec: searches str starting at start_idx; returns match_start (>=0) or -1
+Define js re exec raw with vm as whole number and pptr as whole number and plen as whole number and flg as whole number and sptr as whole number and slen as whole number and startidx as whole number returning whole number
+    Set rs to (result of mem read u64 with (vm plus 320)) plus 1024
+    Run js clr mem with rs, 512
+    Run mem write u64 with rs, vm
+    Run mem write u64 with (rs plus 8), pptr
+    Run mem write u64 with (rs plus 16), plen
+    Run mem write u64 with (rs plus 24), sptr
+    Run mem write u64 with (rs plus 32), slen
+    Run mem write u64 with (rs plus 40), flg
+    Run mem write u64 with (rs plus 56), 100000
+    Set gi to 0
+    While gi is below 16
+        Run mem write u64 with (rs plus 64 plus gi multiplied by 8), (0 minus 1)
+        Run mem write u64 with (rs plus 192 plus gi multiplied by 8), (0 minus 1)
+        Set gi to gi plus 1
+    End while
+    Set pos to startidx
+    If pos is below 0
+        Set pos to 0
+    End if
+    Set sticky to result of band with (flg, 32)
+    While pos is at most slen
+        Set endp to result of js re match seq with (rs, 0, plen, pos)
+        If endp is at least 0
+            Run mem write u64 with (rs plus 64), pos
+            Run mem write u64 with (rs plus 192), endp
+            Return pos
+        End if
+        If sticky is not 0
+            Return 0 minus 1
+        End if
+        Set pos to pos plus 1
+    End while
+    Return 0 minus 1
+End definition

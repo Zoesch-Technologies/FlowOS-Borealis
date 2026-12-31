@@ -1,0 +1,1604 @@
+# ==============================================================================
+# BorealisJS — Alignment-Safe Memory, NaN-Boxed Values & IEEE-754 Float64 Math
+# 100% Flow implementation for FlowOS Borealis (AArch64 Pi 4 & host x64 tests).
+# All wide memory accesses are 8-byte aligned; arbitrary byte buffers use
+# byte-safe helpers so Pi 4 with MMU off never faults on unaligned access.
+# ==============================================================================
+
+# --- Alignment-safe memory helpers ---
+
+Define js clr mem with ptr as whole number and cnt as whole number
+    Set off to 0
+    If result of band with (ptr, 7) is 0
+        While off plus 8 is at most cnt
+            Run mem write u64 with (ptr plus off), 0
+            Set off to off plus 8
+        End while
+    End if
+    While off is below cnt
+        Run mem write u8 with (ptr plus off), 0
+        Set off to off plus 1
+    End while
+End definition
+
+Define js copy mem with dst as whole number and src as whole number and cnt as whole number
+    If dst is src or cnt is at most 0
+        Return
+    End if
+    If dst is greater than src and dst is below src plus cnt
+        Set idx to cnt minus 1
+        While idx is at least 0
+            Run mem write u8 with (dst plus idx), (result of mem read u8 with (src plus idx))
+            Set idx to idx minus 1
+        End while
+        Return
+    End if
+    Set off to 0
+    If result of band with (dst, 7) is 0 and result of band with (src, 7) is 0
+        While off plus 8 is at most cnt
+            Run mem write u64 with (dst plus off), (result of mem read u64 with (src plus off))
+            Set off to off plus 8
+        End while
+    End if
+    While off is below cnt
+        Run mem write u8 with (dst plus off), (result of mem read u8 with (src plus off))
+        Set off to off plus 1
+    End while
+End definition
+
+Define js eq mem with pa as whole number and pb as whole number and cnt as whole number returning whole number
+    Set off to 0
+    While off is below cnt
+        If result of mem read u8 with (pa plus off) is not result of mem read u8 with (pb plus off)
+            Return 0
+        End if
+        Set off to off plus 1
+    End while
+    Return 1
+End definition
+
+# Byte-safe little-endian & big-endian readers/writers (safe on unaligned addresses)
+Define js r16 le with ptr as whole number returning whole number
+    Set b0 to result of mem read u8 with (ptr)
+    Set b1 to result of mem read u8 with (ptr plus 1)
+    Return result of bor with (b0, result of bshl with (b1, 8))
+End definition
+
+Define js w16 le with ptr as whole number and val as whole number
+    Run mem write u8 with ptr, (result of band with (val, 255))
+    Run mem write u8 with (ptr plus 1), (result of band with (result of bshr with (val, 8), 255))
+End definition
+
+Define js r32 le with ptr as whole number returning whole number
+    Set b0 to result of mem read u8 with (ptr)
+    Set b1 to result of mem read u8 with (ptr plus 1)
+    Set b2 to result of mem read u8 with (ptr plus 2)
+    Set b3 to result of mem read u8 with (ptr plus 3)
+    Return result of bor with (result of bor with (b0, result of bshl with (b1, 8)), result of bor with (result of bshl with (b2, 16), result of bshl with (b3, 24)))
+End definition
+
+Define js w32 le with ptr as whole number and val as whole number
+    Run mem write u8 with ptr, (result of band with (val, 255))
+    Run mem write u8 with (ptr plus 1), (result of band with (result of bshr with (val, 8), 255))
+    Run mem write u8 with (ptr plus 2), (result of band with (result of bshr with (val, 16), 255))
+    Run mem write u8 with (ptr plus 3), (result of band with (result of bshr with (val, 24), 255))
+End definition
+
+Define js r64 le with ptr as whole number returning whole number
+    Set lo to result of js r32 le with (ptr)
+    Set hi to result of js r32 le with (ptr plus 4)
+    Return result of bor with (lo, result of bshl with (hi, 32))
+End definition
+
+Define js w64 le with ptr as whole number and val as whole number
+    Run js w32 le with ptr, (result of band with (val, 4294967295))
+    Run js w32 le with (ptr plus 4), (result of band with (result of bshr with (val, 32), 4294967295))
+End definition
+
+Define js r16 bige with ptr as whole number returning whole number
+    Set b0 to result of mem read u8 with (ptr)
+    Set b1 to result of mem read u8 with (ptr plus 1)
+    Return result of bor with (result of bshl with (b0, 8), b1)
+End definition
+
+Define js w16 bige with ptr as whole number and val as whole number
+    Run mem write u8 with ptr, (result of band with (result of bshr with (val, 8), 255))
+    Run mem write u8 with (ptr plus 1), (result of band with (val, 255))
+End definition
+
+Define js r32 bige with ptr as whole number returning whole number
+    Set b0 to result of mem read u8 with (ptr)
+    Set b1 to result of mem read u8 with (ptr plus 1)
+    Set b2 to result of mem read u8 with (ptr plus 2)
+    Set b3 to result of mem read u8 with (ptr plus 3)
+    Return result of bor with (result of bor with (result of bshl with (b0, 24), result of bshl with (b1, 16)), result of bor with (result of bshl with (b2, 8), b3))
+End definition
+
+Define js w32 bige with ptr as whole number and val as whole number
+    Run mem write u8 with ptr, (result of band with (result of bshr with (val, 24), 255))
+    Run mem write u8 with (ptr plus 1), (result of band with (result of bshr with (val, 16), 255))
+    Run mem write u8 with (ptr plus 2), (result of band with (result of bshr with (val, 8), 255))
+    Run mem write u8 with (ptr plus 3), (result of band with (val, 255))
+End definition
+
+Define js r64 bige with ptr as whole number returning whole number
+    Set hi to result of js r32 bige with (ptr)
+    Set lo to result of js r32 bige with (ptr plus 4)
+    Return result of bor with (result of bshl with (hi, 32), lo)
+End definition
+
+Define js w64 bige with ptr as whole number and val as whole number
+    Run js w32 bige with ptr, (result of band with (result of bshr with (val, 32), 4294967295))
+    Run js w32 bige with (ptr plus 4), (result of band with (val, 4294967295))
+End definition
+
+# Signed 32-bit / 16-bit / 8-bit sign extension
+Define js sext8 with val as whole number returning whole number
+    Set v to result of band with (val, 255)
+    If v is at least 128
+        Return v minus 256
+    End if
+    Return v
+End definition
+
+Define js sext16 with val as whole number returning whole number
+    Set v to result of band with (val, 65535)
+    If v is at least 32768
+        Return v minus 65536
+    End if
+    Return v
+End definition
+
+Define js sext32 with val as whole number returning whole number
+    Set v to result of band with (val, 4294967295)
+    If v is at least 2147483648
+        Return v minus 4294967296
+    End if
+    Return v
+End definition
+
+# Arithmetic shift right for 32-bit signed int
+Define js ashr32 with val as whole number and cnt as whole number returning whole number
+    Set s to result of js sext32 with (val)
+    Set sh to result of band with (cnt, 31)
+    If sh is 0
+        Return s
+    End if
+    If s is at least 0
+        Return result of bshr with (s, sh)
+    End if
+    Set u to result of band with (s, 4294967295)
+    Set r to result of bshr with (u, sh)
+    Set mask to result of bshl with (4294967295, 32 minus sh)
+    Return result of js sext32 with (result of bor with (r, mask))
+End definition
+
+# --- NaN-Boxed 64-bit JSVal Tagging ---
+# High 16 bits:
+#   0xFFF8 = TDZ uninitialized / internal empty sentinel
+#   0xFFF9 = undefined
+#   0xFFFA = null
+#   0xFFFB = boolean (payload 0 or 1)
+#   0xFFFC = int32 (fast-path signed 32-bit integer in low 32 bits)
+#   0xFFFD = object handle (GC handle in low 32 bits)
+#   0xFFFE = string handle (GC handle in low 32 bits)
+#   0xFFFF = symbol handle (GC handle in low 32 bits)
+# Any other 64-bit pattern (including 0x7FF8000000000000 canonical NaN) is IEEE-754 f64.
+
+Define js val tdz returning whole number
+    Return result of bshl with (65528, 48)
+End definition
+
+Define js val undef returning whole number
+    Return result of bshl with (65529, 48)
+End definition
+
+Define js val null returning whole number
+    Return result of bshl with (65530, 48)
+End definition
+
+Define js val bool with flg as whole number returning whole number
+    If flg is not 0
+        Return result of bor with (result of bshl with (65531, 48), 1)
+    End if
+    Return result of bshl with (65531, 48)
+End definition
+
+Define js val i32 with num as whole number returning whole number
+    Return result of bor with (result of bshl with (65532, 48), result of band with (num, 4294967295))
+End definition
+
+Define js val obj with hdl as whole number returning whole number
+    Return result of bor with (result of bshl with (65533, 48), result of band with (hdl, 4294967295))
+End definition
+
+Define js val str with hdl as whole number returning whole number
+    Return result of bor with (result of bshl with (65534, 48), result of band with (hdl, 4294967295))
+End definition
+
+Define js val sym with hdl as whole number returning whole number
+    Return result of bor with (result of bshl with (65535, 48), result of band with (hdl, 4294967295))
+End definition
+
+Define js val tag with val as whole number returning whole number
+    Return result of bshr with (val, 48)
+End definition
+
+Define js val payload with val as whole number returning whole number
+    Return result of band with (val, 4294967295)
+End definition
+
+Define js chk f64 with val as whole number returning whole number
+    Set tg to result of bshr with (val, 48)
+    If tg is at least 65528
+        Return 0
+    End if
+    Return 1
+End definition
+
+Define js chk num with val as whole number returning whole number
+    Set tg to result of bshr with (val, 48)
+    If tg is 65532
+        Return 1
+    End if
+    If tg is below 65528
+        Return 1
+    End if
+    Return 0
+End definition
+
+Define js chk gc handle with val as whole number returning whole number
+    Set tg to result of bshr with (val, 48)
+    If tg is 65533 or tg is 65534 or tg is 65535
+        Return 1
+    End if
+    Return 0
+End definition
+
+Define js val i32 get with val as whole number returning whole number
+    Return result of js sext32 with (val)
+End definition
+
+# --- IEEE-754 Binary64 Soft-Float Engine ---
+# Canonical constants:
+#   +0.0  = 0
+#   -0.0  = 0x8000000000000000 = bshl(1, 63)
+#   +Inf  = 0x7FF0000000000000 = bshl(2047, 52)
+#   -Inf  = 0xFFF0000000000000 = bshl(4095, 52)
+#   NaN   = 0x7FF8000000000000 = bshl(4095, 51)
+#   +1.0  = 0x3FF0000000000000 = bshl(1023, 52)
+
+Define js f64 nan returning whole number
+    Return result of bshl with (4095, 51)
+End definition
+
+Define js f64 pinf returning whole number
+    Return result of bshl with (2047, 52)
+End definition
+
+Define js f64 ninf returning whole number
+    Return result of bshl with (4095, 52)
+End definition
+
+Define js f64 nzro returning whole number
+    Return result of bshl with (1, 63)
+End definition
+
+Define js f64 unit returning whole number
+    Return result of bshl with (1023, 52)
+End definition
+
+Define js f64 sign with fval as whole number returning whole number
+    Return result of bshr with (fval, 63)
+End definition
+
+Define js f64 exp with fval as whole number returning whole number
+    Return result of band with (result of bshr with (fval, 52), 2047)
+End definition
+
+Define js f64 frac with fval as whole number returning whole number
+    Return result of band with (fval, 4503599627370495)
+End definition
+
+Define js f64 chk nan with fval as whole number returning whole number
+    If result of js f64 exp with (fval) is 2047 and result of js f64 frac with (fval) is not 0
+        Return 1
+    End if
+    Return 0
+End definition
+
+Define js f64 chk inf with fval as whole number returning whole number
+    If result of js f64 exp with (fval) is 2047 and result of js f64 frac with (fval) is 0
+        Return 1
+    End if
+    Return 0
+End definition
+
+Define js f64 chk zro with fval as whole number returning whole number
+    If result of bshl with (fval, 1) is 0
+        Return 1
+    End if
+    Return 0
+End definition
+
+Define js f64 neg with fval as whole number returning whole number
+    If result of js f64 chk nan with (fval) is 1
+        Return result of js f64 nan
+    End if
+    Return result of bxor with (fval, result of bshl with (1, 63))
+End definition
+
+Define js f64 abs with fval as whole number returning whole number
+    If result of js f64 chk nan with (fval) is 1
+        Return result of js f64 nan
+    End if
+    Return result of band with (fval, 9223372036854775807)
+End definition
+
+Define js f64 pack with sgn as whole number and bexp as whole number and mant as whole number returning whole number
+    # mant has implicit bit at bit 55 (3 guard/round/sticky bits in low 3 bits)
+    Set e to bexp
+    Set m to mant
+    If m is 0
+        Return result of bshl with (sgn, 63)
+    End if
+    Set hi56 to result of bshl with (1, 56)
+    Set lo55 to result of bshl with (1, 55)
+    While m is at least hi56
+        Set sticky to result of band with (m, 1)
+        Set m to result of bor with (result of bshr with (m, 1), sticky)
+        Set e to e plus 1
+    End while
+    While m is below lo55 and e is greater than 1
+        Set m to result of bshl with (m, 1)
+        Set e to e minus 1
+    End while
+    If e is at most 0
+        Set sh to 1 minus e
+        If sh is at least 57
+            Return result of bshl with (sgn, 63)
+        End if
+        Set mask to (result of bshl with (1, sh)) minus 1
+        Set st to 0
+        If result of band with (m, mask) is not 0
+            Set st to 1
+        End if
+        Set m to result of bor with (result of bshr with (m, sh), st)
+        Set e to 0
+    End if
+    # Round to nearest even on low 3 bits (g=bit2, r=bit1, s=bit0)
+    Set grs to result of band with (m, 7)
+    Set m to result of bshr with (m, 3)
+    If grs is greater than 4 or (grs is 4 and result of band with (m, 1) is 1)
+        Set m to m plus 1
+        If m is result of bshl with (1, 53)
+            Set m to result of bshr with (m, 1)
+            Set e to e plus 1
+        End if
+    End if
+    If e is 0 and m is at least 4503599627370496
+        Set e to 1
+    End if
+    If e is at least 2047
+        Return result of bor with (result of bshl with (sgn, 63), result of bshl with (2047, 52))
+    End if
+    Set fr to result of band with (m, 4503599627370495)
+    Return result of bor with (result of bshl with (sgn, 63), result of bor with (result of bshl with (e, 52), fr))
+End definition
+
+Define js f64 cvt i64 with num as whole number returning whole number
+    If num is 0
+        Return 0
+    End if
+    Set sgn to 0
+    Set u to num
+    If u is below 0
+        Set sgn to 1
+        If u is result of bshl with (1, 63)
+            # -2^63 exact
+            Return result of bor with (result of bshl with (1, 63), result of bshl with (1086, 52))
+        End if
+        Set u to 0 minus u
+    End if
+    # Find highest set bit
+    Set hb to 0
+    Set tmp to u
+    While tmp is greater than 1
+        Set tmp to result of bshr with (tmp, 1)
+        Set hb to hb plus 1
+    End while
+    Set e to 1023 plus hb
+    Set m to 0
+    If hb is at most 55
+        Set m to result of bshl with (u, 55 minus hb)
+    Otherwise
+        Set sh to hb minus 55
+        Set mask to (result of bshl with (1, sh)) minus 1
+        Set st to 0
+        If result of band with (u, mask) is not 0
+            Set st to 1
+        End if
+        Set m to result of bor with (result of bshr with (u, sh), st)
+    End if
+    Return result of js f64 pack with (sgn, e, m)
+End definition
+
+Define js f64 out i64 with fval as whole number returning whole number
+    If result of js f64 chk nan with (fval) is 1 or result of js f64 chk inf with (fval) is 1
+        Return 0
+    End if
+    Set sgn to result of js f64 sign with (fval)
+    Set e to (result of js f64 exp with (fval)) minus 1023
+    If e is below 0
+        Return 0
+    End if
+    If e is at least 63
+        If sgn is 1
+            Return result of bshl with (1, 63)
+        End if
+        Return 9223372036854775807
+    End if
+    Set m to result of bor with (4503599627370496, result of js f64 frac with (fval))
+    Set res to 0
+    If e is at least 52
+        Set res to result of bshl with (m, e minus 52)
+    Otherwise
+        Set res to result of bshr with (m, 52 minus e)
+    End if
+    If sgn is 1
+        Return 0 minus res
+    End if
+    Return res
+End definition
+
+# ECMAScript ToInt32
+Define js f64 out i32 with fval as whole number returning whole number
+    If result of js f64 chk nan with (fval) is 1 or result of js f64 chk inf with (fval) is 1 or result of js f64 chk zro with (fval) is 1
+        Return 0
+    End if
+    Set sgn to result of js f64 sign with (fval)
+    Set e to (result of js f64 exp with (fval)) minus 1023
+    If e is below 0 or e is at least 84
+        Return 0
+    End if
+    Set m to result of bor with (4503599627370496, result of js f64 frac with (fval))
+    Set u to 0
+    If e is at least 52
+        Set u to result of band with (result of bshl with (m, e minus 52), 4294967295)
+    Otherwise
+        Set u to result of band with (result of bshr with (m, 52 minus e), 4294967295)
+    End if
+    If sgn is 1
+        Set u to result of band with (0 minus u, 4294967295)
+    End if
+    Return result of js sext32 with (u)
+End definition
+
+Define js f64 out u32 with fval as whole number returning whole number
+    Return result of band with (result of js f64 out i32 with (fval), 4294967295)
+End definition
+
+# Convert any numeric JSVal (int32 or f64) to raw f64 bits
+Define js val cvt f64 with val as whole number returning whole number
+    If result of bshr with (val, 48) is 65532
+        Return result of js f64 cvt i64 with (result of js sext32 with (val))
+    End if
+    Return val
+End definition
+
+# Canonicalize f64 back to JSVal (i32 if exact int32 and not -0, else raw f64)
+Define js val box f64 with fval as whole number returning whole number
+    If result of js f64 chk nan with (fval) is 1
+        Return result of js f64 nan
+    End if
+    If fval is result of js f64 nzro
+        Return fval
+    End if
+    If fval is 0
+        Return result of js val i32 with (0)
+    End if
+    Set e to (result of js f64 exp with (fval)) minus 1023
+    If e is at least 0 and e is at most 30
+        Set iv to result of js f64 out i64 with (fval)
+        If result of js f64 cvt i64 with (iv) is fval
+            Return result of js val i32 with (iv)
+        End if
+    End if
+    Return fval
+End definition
+
+# Exact IEEE-754 f64 addition
+Define js f64 sum with fa as whole number and fb as whole number returning whole number
+    If result of js f64 chk nan with (fa) is 1 or result of js f64 chk nan with (fb) is 1
+        Return result of js f64 nan
+    End if
+    Set sa to result of js f64 sign with (fa)
+    Set sb to result of js f64 sign with (fb)
+    Set ea to result of js f64 exp with (fa)
+    Set eb to result of js f64 exp with (fb)
+    Set ma to result of js f64 frac with (fa)
+    Set mb to result of js f64 frac with (fb)
+    If ea is 2047
+        If eb is 2047 and sa is not sb
+            Return result of js f64 nan
+        End if
+        Return fa
+    End if
+    If eb is 2047
+        Return fb
+    End if
+    If ea is 0 and ma is 0
+        If eb is 0 and mb is 0
+            If sa is 1 and sb is 1
+                Return result of js f64 nzro
+            End if
+            Return 0
+        End if
+        Return fb
+    End if
+    If eb is 0 and mb is 0
+        Return fa
+    End if
+    If ea is 0
+        Set ea to 1
+    Otherwise
+        Set ma to result of bor with (ma, 4503599627370496)
+    End if
+    If eb is 0
+        Set eb to 1
+    Otherwise
+        Set mb to result of bor with (mb, 4503599627370496)
+    End if
+    # Shift both to 55-bit position (3 GRS bits)
+    Set ma to result of bshl with (ma, 3)
+    Set mb to result of bshl with (mb, 3)
+    # Ensure ea >= eb (and if equal, ma >= mb)
+    If ea is below eb or (ea is eb and ma is below mb)
+        Set ts to sa
+        Set sa to sb
+        Set sb to ts
+        Set te to ea
+        Set ea to eb
+        Set eb to te
+        Set tm to ma
+        Set ma to mb
+        Set mb to tm
+    End if
+    Set diff to ea minus eb
+    If diff is at least 57
+        Set mb to 1
+    Otherwise if diff is greater than 0
+        Set mask to (result of bshl with (1, diff)) minus 1
+        Set st to 0
+        If result of band with (mb, mask) is not 0
+            Set st to 1
+        End if
+        Set mb to result of bor with (result of bshr with (mb, diff), st)
+    End if
+    If sa is sb
+        Set mr to ma plus mb
+        Return result of js f64 pack with (sa, ea, mr)
+    End if
+    Set mr to ma minus mb
+    If mr is 0
+        Return 0
+    End if
+    Return result of js f64 pack with (sa, ea, mr)
+End definition
+
+Define js f64 sub with fa as whole number and fb as whole number returning whole number
+    Return result of js f64 sum with (fa, result of js f64 neg with (fb))
+End definition
+
+# Exact IEEE-754 f64 multiplication (53x53 -> 106-bit split into 26-bit halves)
+Define js f64 mul with fa as whole number and fb as whole number returning whole number
+    If result of js f64 chk nan with (fa) is 1 or result of js f64 chk nan with (fb) is 1
+        Return result of js f64 nan
+    End if
+    Set sgn to result of bxor with (result of js f64 sign with (fa), result of js f64 sign with (fb))
+    Set ea to result of js f64 exp with (fa)
+    Set eb to result of js f64 exp with (fb)
+    Set ma to result of js f64 frac with (fa)
+    Set mb to result of js f64 frac with (fb)
+    If ea is 2047 or eb is 2047
+        If (ea is 0 and ma is 0) or (eb is 0 and mb is 0)
+            Return result of js f64 nan
+        End if
+        Return result of bor with (result of bshl with (sgn, 63), result of bshl with (2047, 52))
+    End if
+    If (ea is 0 and ma is 0) or (eb is 0 and mb is 0)
+        Return result of bshl with (sgn, 63)
+    End if
+    If ea is 0
+        Set ea to 1
+        While ma is below 4503599627370496
+            Set ma to result of bshl with (ma, 1)
+            Set ea to ea minus 1
+        End while
+    Otherwise
+        Set ma to result of bor with (ma, 4503599627370496)
+    End if
+    If eb is 0
+        Set eb to 1
+        While mb is below 4503599627370496
+            Set mb to result of bshl with (mb, 1)
+            Set eb to eb minus 1
+        End while
+    Otherwise
+        Set mb to result of bor with (mb, 4503599627370496)
+    End if
+    Set er to ea plus eb minus 1023
+    # Split 53-bit significands into 27-bit hi and 26-bit lo
+    Set ahi to result of bshr with (ma, 26)
+    Set alo to result of band with (ma, 67108863)
+    Set bhi to result of bshr with (mb, 26)
+    Set blo to result of band with (mb, 67108863)
+    Set p0 to alo multiplied by blo
+    Set p1 to ahi multiplied by blo plus alo multiplied by bhi
+    Set p2 to ahi multiplied by bhi
+    # Combine into 106-bit product: need top 56 bits + sticky
+    # p0 at bit 0, p1 at bit 26, p2 at bit 52
+    Set mid to p1 plus result of bshr with (p0, 26)
+    Set lo26 to result of band with (p0, 67108863)
+    Set p2 to p2 plus result of bshr with (mid, 26)
+    Set mid26 to result of band with (mid, 67108863)
+    # Now product = p2 * 2^52 + mid26 * 2^26 + lo26
+    # p2 is in [2^52 .. 2^54 - 1]. Shift left by 3 -> bit 55..56
+    Set st to 0
+    If lo26 is not 0 or result of band with (mid26, 8388607) is not 0
+        Set st to 1
+    End if
+    Set mr to result of bor with (result of bor with (result of bshl with (p2, 3), result of bshr with (mid26, 23)), st)
+    Return result of js f64 pack with (sgn, er, mr)
+End definition
+
+# Exact IEEE-754 f64 division
+Define js f64 div with fa as whole number and fb as whole number returning whole number
+    If result of js f64 chk nan with (fa) is 1 or result of js f64 chk nan with (fb) is 1
+        Return result of js f64 nan
+    End if
+    Set sgn to result of bxor with (result of js f64 sign with (fa), result of js f64 sign with (fb))
+    Set ea to result of js f64 exp with (fa)
+    Set eb to result of js f64 exp with (fb)
+    Set ma to result of js f64 frac with (fa)
+    Set mb to result of js f64 frac with (fb)
+    If ea is 2047
+        If eb is 2047
+            Return result of js f64 nan
+        End if
+        Return result of bor with (result of bshl with (sgn, 63), result of bshl with (2047, 52))
+    End if
+    If eb is 2047
+        Return result of bshl with (sgn, 63)
+    End if
+    If eb is 0 and mb is 0
+        If ea is 0 and ma is 0
+            Return result of js f64 nan
+        End if
+        Return result of bor with (result of bshl with (sgn, 63), result of bshl with (2047, 52))
+    End if
+    If ea is 0 and ma is 0
+        Return result of bshl with (sgn, 63)
+    End if
+    If ea is 0
+        Set ea to 1
+        While ma is below 4503599627370496
+            Set ma to result of bshl with (ma, 1)
+            Set ea to ea minus 1
+        End while
+    Otherwise
+        Set ma to result of bor with (ma, 4503599627370496)
+    End if
+    If eb is 0
+        Set eb to 1
+        While mb is below 4503599627370496
+            Set mb to result of bshl with (mb, 1)
+            Set eb to eb minus 1
+        End while
+    Otherwise
+        Set mb to result of bor with (mb, 4503599627370496)
+    End if
+    Set er to ea minus eb plus 1023
+    If ma is below mb
+        Set ma to result of bshl with (ma, 1)
+        Set er to er minus 1
+    End if
+    Set q to 0
+    Set rem to ma
+    Set step to 0
+    While step is below 55
+        Set q to result of bshl with (q, 1)
+        If rem is at least mb
+            Set rem to rem minus mb
+            Set q to result of bor with (q, 1)
+        End if
+        Set rem to result of bshl with (rem, 1)
+        Set step to step plus 1
+    End while
+    # q has 55 bits (bit 54 is leading 1); shift left 1 for bit 55 and put sticky in bit 0
+    Set st to 0
+    If rem is not 0
+        Set st to 1
+    End if
+    Set mr to result of bor with (result of bshl with (q, 1), st)
+    Return result of js f64 pack with (sgn, er, mr)
+End definition
+
+# Compare two f64s: returns -1 (<), 0 (==), 1 (>), 2 (NaN/unordered)
+Define js f64 cmp with fa as whole number and fb as whole number returning whole number
+    If result of js f64 chk nan with (fa) is 1 or result of js f64 chk nan with (fb) is 1
+        Return 2
+    End if
+    If result of js f64 chk zro with (fa) is 1 and result of js f64 chk zro with (fb) is 1
+        Return 0
+    End if
+    If fa is fb
+        Return 0
+    End if
+    Set sa to result of js f64 sign with (fa)
+    Set sb to result of js f64 sign with (fb)
+    If sa is not sb
+        If sa is 1
+            Return 0 minus 1
+        End if
+        Return 1
+    End if
+    Set aa to result of band with (fa, 9223372036854775807)
+    Set ab to result of band with (fb, 9223372036854775807)
+    If sa is 0
+        If aa is below ab
+            Return 0 minus 1
+        End if
+        Return 1
+    End if
+    If aa is greater than ab
+        Return 0 minus 1
+    End if
+    Return 1
+End definition
+
+Define js f64 trunc with fval as whole number returning whole number
+    If result of js f64 chk nan with (fval) is 1 or result of js f64 chk inf with (fval) is 1 or result of js f64 chk zro with (fval) is 1
+        Return fval
+    End if
+    Set sgn to result of js f64 sign with (fval)
+    Set e to (result of js f64 exp with (fval)) minus 1023
+    If e is below 0
+        Return result of bshl with (sgn, 63)
+    End if
+    If e is at least 52
+        Return fval
+    End if
+    Set fbits to 52 minus e
+    Set mask to result of bnot with ((result of bshl with (1, fbits)) minus 1)
+    Return result of band with (fval, mask)
+End definition
+
+Define js f64 floor with fval as whole number returning whole number
+    Set t to result of js f64 trunc with (fval)
+    If result of js f64 chk nan with (fval) is 1 or result of js f64 chk inf with (fval) is 1
+        Return fval
+    End if
+    If result of js f64 cmp with (fval, t) is 0 minus 1
+        Return result of js f64 sub with (t, result of js f64 unit)
+    End if
+    Return t
+End definition
+
+Define js f64 ceil with fval as whole number returning whole number
+    Set t to result of js f64 trunc with (fval)
+    If result of js f64 chk nan with (fval) is 1 or result of js f64 chk inf with (fval) is 1
+        Return fval
+    End if
+    If result of js f64 cmp with (fval, t) is 1
+        Return result of js f64 sum with (t, result of js f64 unit)
+    End if
+    Return t
+End definition
+
+Define js f64 round with fval as whole number returning whole number
+    If result of js f64 chk nan with (fval) is 1 or result of js f64 chk inf with (fval) is 1 or result of js f64 chk zro with (fval) is 1
+        Return fval
+    End if
+    Set half to result of bshl with (1022, 52)
+    Set nhalf to result of bor with (result of bshl with (1, 63), half)
+    # JS Math.round: floor(x + 0.5), with [-0.5, -0] -> -0
+    If result of js f64 sign with (fval) is 1 and result of js f64 cmp with (fval, nhalf) is at least 0
+        Return result of js f64 nzro
+    End if
+    Return result of js f64 floor with (result of js f64 sum with (fval, half))
+End definition
+
+Define js f64 mod with fa as whole number and fb as whole number returning whole number
+    If result of js f64 chk nan with (fa) is 1 or result of js f64 chk nan with (fb) is 1
+        Return result of js f64 nan
+    End if
+    If result of js f64 chk inf with (fa) is 1 or result of js f64 chk zro with (fb) is 1
+        Return result of js f64 nan
+    End if
+    If result of js f64 chk inf with (fb) is 1 or result of js f64 chk zro with (fa) is 1
+        Return fa
+    End if
+    Set q to result of js f64 trunc with (result of js f64 div with (fa, fb))
+    Set r to result of js f64 sub with (fa, result of js f64 mul with (q, fb))
+    If result of js f64 chk zro with (r) is 1 and result of js f64 sign with (fa) is 1
+        Return result of js f64 nzro
+    End if
+    Return r
+End definition
+
+# Exact IEEE-754 f64 square root via Newton-Raphson (6 iterations -> full 53-bit precision)
+Define js f64 sqrt with fval as whole number returning whole number
+    If result of js f64 chk nan with (fval) is 1
+        Return result of js f64 nan
+    End if
+    If result of js f64 chk zro with (fval) is 1
+        Return fval
+    End if
+    If result of js f64 sign with (fval) is 1
+        Return result of js f64 nan
+    End if
+    If result of js f64 chk inf with (fval) is 1
+        Return fval
+    End if
+    # Initial guess: halve exponent
+    Set e to (result of js f64 exp with (fval)) minus 1023
+    Set ge to (result of js idiv with (e, 2)) plus 1023
+    Set g to result of bshl with (ge, 52)
+    Set half to result of bshl with (1022, 52)
+    Set it to 0
+    While it is below 8
+        Set g to result of js f64 mul with (half, result of js f64 sum with (g, result of js f64 div with (fval, g)))
+        Set it to it plus 1
+    End while
+    Return g
+End definition
+
+# Transcendental Math helpers (ln, exp, pow, sin, cos, tan, atan, atan2)
+# Constants as exact IEEE-754 bit patterns:
+#   PI    = 0x400921FB54442D18 = 4614256656552045848
+#   2*PI  = 0x401921FB54442D18 = 4618760256179416344
+#   PI/2  = 0x3FF921FB54442D18 = 4609753056924675352
+#   LN2   = 0x3FE62E42FEFA39EF = 4604418534313441775
+#   E     = 0x4005BF0A8B145769 = 4613303445314885481
+#   LN10  = 0x40026BB1BBB55516 = 4612366248341624086
+#   SQRT2 = 0x3FF6A09E667F3BCD = 4609047870845172685
+
+Define js f64 pi returning whole number
+    Return 4614256656552045848
+End definition
+
+Define js f64 ln2 returning whole number
+    Return 4604418534313441775
+End definition
+
+Define js f64 exp fn with fval as whole number returning whole number
+    If result of js f64 chk nan with (fval) is 1
+        Return result of js f64 nan
+    End if
+    If result of js f64 chk inf with (fval) is 1
+        If result of js f64 sign with (fval) is 1
+            Return 0
+        End if
+        Return fval
+    End if
+    # Clamp overflow/underflow
+    Set hi to result of js f64 cvt i64 with (710)
+    Set lo to result of js f64 cvt i64 with (0 minus 746)
+    If result of js f64 cmp with (fval, hi) is 1
+        Return result of js f64 pinf
+    End if
+    If result of js f64 cmp with (fval, lo) is 0 minus 1
+        Return 0
+    End if
+    # Range reduction: x = k * ln2 + r, |r| <= ln2/2
+    Set ln2v to result of js f64 ln2
+    Set kf to result of js f64 round with (result of js f64 div with (fval, ln2v))
+    Set k to result of js f64 out i64 with (kf)
+    Set r to result of js f64 sub with (fval, result of js f64 mul with (kf, ln2v))
+    # Taylor series for exp(r), 16 terms
+    Set sum to result of js f64 unit
+    Set term to result of js f64 unit
+    Set it to 1
+    While it is at most 16
+        Set term to result of js f64 div with (result of js f64 mul with (term, r), result of js f64 cvt i64 with (it))
+        Set sum to result of js f64 sum with (sum, term)
+        Set it to it plus 1
+    End while
+    # Scale by 2^k
+    Set se to (result of js f64 exp with (sum)) plus k
+    If se is at least 2047
+        Return result of js f64 pinf
+    End if
+    If se is at most 0
+        Return 0
+    End if
+    Return result of bor with (result of bshl with (se, 52), result of js f64 frac with (sum))
+End definition
+
+Define js f64 log fn with fval as whole number returning whole number
+    If result of js f64 chk nan with (fval) is 1
+        Return result of js f64 nan
+    End if
+    If result of js f64 chk zro with (fval) is 1
+        Return result of js f64 ninf
+    End if
+    If result of js f64 sign with (fval) is 1
+        Return result of js f64 nan
+    End if
+    If result of js f64 chk inf with (fval) is 1
+        Return fval
+    End if
+    # fval = m * 2^e where m in [1, 2)
+    Set e to (result of js f64 exp with (fval)) minus 1023
+    Set mf to result of bor with (result of bshl with (1023, 52), result of js f64 frac with (fval))
+    # ln(m) = 2 * (y + y^3/3 + y^5/5 + ...), y = (m-1)/(m+1), |y| < 1/3
+    Set onev to result of js f64 unit
+    Set y to result of js f64 div with (result of js f64 sub with (mf, onev), result of js f64 sum with (mf, onev))
+    Set y2 to result of js f64 mul with (y, y)
+    Set sum to y
+    Set yp to y
+    Set it to 3
+    While it is at most 27
+        Set yp to result of js f64 mul with (yp, y2)
+        Set sum to result of js f64 sum with (sum, result of js f64 div with (yp, result of js f64 cvt i64 with (it)))
+        Set it to it plus 2
+    End while
+    Set twov to result of js f64 cvt i64 with (2)
+    Set lnm to result of js f64 mul with (twov, sum)
+    Return result of js f64 sum with (lnm, result of js f64 mul with (result of js f64 cvt i64 with (e), result of js f64 ln2))
+End definition
+
+Define js f64 chk odd int with fval as whole number returning whole number
+    If result of js f64 chk nan with (fval) is 1 or result of js f64 chk inf with (fval) is 1
+        Return 0
+    End if
+    Set tf to result of js f64 trunc with (fval)
+    If result of js f64 cmp with (fval, tf) is not 0
+        Return 0
+    End if
+    # If |fval| >= 2^53, all IEEE-754 integers are even
+    If result of js f64 exp with (fval) is at least 1076
+        Return 0
+    End if
+    Set iv to result of js f64 out i64 with (fval)
+    If result of band with (iv, 1) is 1
+        Return 1
+    End if
+    Return 0
+End definition
+
+Define js f64 pow fn with bx as whole number and ey as whole number returning whole number
+    If result of js f64 chk nan with (ey) is 1
+        Return result of js f64 nan
+    End if
+    If result of js f64 chk zro with (ey) is 1
+        Return result of js f64 unit
+    End if
+    If result of js f64 chk nan with (bx) is 1
+        Return result of js f64 nan
+    End if
+    Set eypos to 1
+    If result of js f64 sign with (ey) is 1
+        Set eypos to 0
+    End if
+    Set bxneg to result of js f64 sign with (bx)
+    Set isodd to result of js f64 chk odd int with (ey)
+    # 1. exp is +/-Infinity
+    If result of js f64 chk inf with (ey) is 1
+        Set abx to result of js f64 abs with (bx)
+        Set c1 to result of js f64 cmp with (abx, result of js f64 unit)
+        If c1 is 0
+            Return result of js f64 nan
+        End if
+        If (c1 is 1 and eypos is 1) or (c1 is (0 minus 1) and eypos is 0)
+            Return result of js f64 pinf
+        End if
+        Return 0
+    End if
+    # 2. base is +/-Infinity
+    If result of js f64 chk inf with (bx) is 1
+        If eypos is 1
+            If bxneg is 1 and isodd is 1
+                Return result of js f64 ninf
+            End if
+            Return result of js f64 pinf
+        End if
+        If bxneg is 1 and isodd is 1
+            Return result of js f64 nzro
+        End if
+        Return 0
+    End if
+    # 3. base is +/-0
+    If result of js f64 chk zro with (bx) is 1
+        If eypos is 1
+            If bxneg is 1 and isodd is 1
+                Return result of js f64 nzro
+            End if
+            Return 0
+        End if
+        If bxneg is 1 and isodd is 1
+            Return result of js f64 ninf
+        End if
+        Return result of js f64 pinf
+    End if
+    # 4. negative finite base with non-integer exponent -> NaN
+    Set ty to result of js f64 trunc with (ey)
+    If bxneg is 1 and result of js f64 cmp with (ey, ty) is not 0
+        Return result of js f64 nan
+    End if
+    # 5. Fast integer exponent path
+    If result of js f64 cmp with (ey, ty) is 0
+        Set yi to result of js f64 out i64 with (ey)
+        If yi is at least 0 minus 1024 and yi is at most 1024
+            Set negp to 0
+            Set p to yi
+            If p is below 0
+                Set negp to 1
+                Set p to 0 minus p
+            End if
+            Set res to result of js f64 unit
+            Set cur to bx
+            While p is greater than 0
+                If result of band with (p, 1) is 1
+                    Set res to result of js f64 mul with (res, cur)
+                End if
+                Set cur to result of js f64 mul with (cur, cur)
+                Set p to result of bshr with (p, 1)
+            End while
+            If negp is 1
+                Return result of js f64 div with (result of js f64 unit, res)
+            End if
+            Return res
+        End if
+    End if
+    # 6. General finite path: exp(ey * ln(|bx|)), negate if bx < 0 and ey is odd int
+    Set abx to result of js f64 abs with (bx)
+    Set lnb to result of js f64 log fn with (abx)
+    Set prd to result of js f64 mul with (ey, lnb)
+    Set res to result of js f64 exp fn with (prd)
+    If bxneg is 1 and isodd is 1
+        Return result of js f64 neg with (res)
+    End if
+    Return res
+End definition
+
+Define js f64 sin fn with fval as whole number returning whole number
+    If result of js f64 chk nan with (fval) is 1 or result of js f64 chk inf with (fval) is 1
+        Return result of js f64 nan
+    End if
+    Set twopi to 4618760256179416344
+    Set piv to result of js f64 pi
+    Set r to result of js f64 mod with (fval, twopi)
+    If result of js f64 cmp with (r, piv) is 1
+        Set r to result of js f64 sub with (r, twopi)
+    End if
+    Set npiv to result of js f64 neg with (piv)
+    If result of js f64 cmp with (r, npiv) is 0 minus 1
+        Set r to result of js f64 sum with (r, twopi)
+    End if
+    # Taylor series sin(r) = r - r^3/3! + r^5/5! - ...
+    Set r2 to result of js f64 mul with (r, r)
+    Set sum to r
+    Set term to r
+    Set it to 2
+    While it is at most 20
+        Set den to result of js f64 cvt i64 with (it multiplied by (it plus 1))
+        Set term to result of js f64 neg with (result of js f64 div with (result of js f64 mul with (term, r2), den))
+        Set sum to result of js f64 sum with (sum, term)
+        Set it to it plus 2
+    End while
+    Return sum
+End definition
+
+Define js f64 cos fn with fval as whole number returning whole number
+    If result of js f64 chk nan with (fval) is 1 or result of js f64 chk inf with (fval) is 1
+        Return result of js f64 nan
+    End if
+    Set halfpi to 4609753056924675352
+    Return result of js f64 sin fn with (result of js f64 sum with (fval, halfpi))
+End definition
+
+Define js f64 tan fn with fval as whole number returning whole number
+    Return result of js f64 div with (result of js f64 sin fn with (fval), result of js f64 cos fn with (fval))
+End definition
+
+Define js f64 atan fn with fval as whole number returning whole number
+    If result of js f64 chk nan with (fval) is 1
+        Return result of js f64 nan
+    End if
+    Set halfpi to 4609753056924675352
+    If result of js f64 chk inf with (fval) is 1
+        If result of js f64 sign with (fval) is 1
+            Return result of js f64 neg with (halfpi)
+        End if
+        Return halfpi
+    End if
+    Set sgn to result of js f64 sign with (fval)
+    Set x to result of js f64 abs with (fval)
+    Set onev to result of js f64 unit
+    Set inv to 0
+    If result of js f64 cmp with (x, onev) is 1
+        Set x to result of js f64 div with (onev, x)
+        Set inv to 1
+    End if
+    # Half-angle reduction twice so |x| <= tan(pi/16) ~ 0.199 for fast convergence
+    Set x to result of js f64 div with (x, result of js f64 sum with (onev, result of js f64 sqrt with (result of js f64 sum with (onev, result of js f64 mul with (x, x)))))
+    Set x to result of js f64 div with (x, result of js f64 sum with (onev, result of js f64 sqrt with (result of js f64 sum with (onev, result of js f64 mul with (x, x)))))
+    Set x2 to result of js f64 mul with (x, x)
+    Set sum to x
+    Set xp to x
+    Set it to 3
+    Set sg to 0 minus 1
+    While it is at most 21
+        Set xp to result of js f64 mul with (xp, x2)
+        Set term to result of js f64 div with (xp, result of js f64 cvt i64 with (it))
+        If sg is 0 minus 1
+            Set sum to result of js f64 sub with (sum, term)
+        Otherwise
+            Set sum to result of js f64 sum with (sum, term)
+        End if
+        Set sg to 0 minus sg
+        Set it to it plus 2
+    End while
+    Set sum to result of js f64 mul with (result of js f64 cvt i64 with (4), sum)
+    If inv is 1
+        Set sum to result of js f64 sub with (halfpi, sum)
+    End if
+    If sgn is 1
+        Return result of js f64 neg with (sum)
+    End if
+    Return sum
+End definition
+
+Define js f64 atan2 fn with fy as whole number and fx as whole number returning whole number
+    If result of js f64 chk nan with (fy) is 1 or result of js f64 chk nan with (fx) is 1
+        Return result of js f64 nan
+    End if
+    Set piv to result of js f64 pi
+    Set halfpi to 4609753056924675352
+    Set sy to result of js f64 sign with (fy)
+    Set sx to result of js f64 sign with (fx)
+    If result of js f64 chk zro with (fx) is 1
+        If result of js f64 chk zro with (fy) is 1
+            If sx is 1
+                If sy is 1
+                    Return result of js f64 neg with (piv)
+                End if
+                Return piv
+            End if
+            Return fy
+        End if
+        If sy is 1
+            Return result of js f64 neg with (halfpi)
+        End if
+        Return halfpi
+    End if
+    Set q to result of js f64 atan fn with (result of js f64 div with (fy, fx))
+    If sx is 0
+        Return q
+    End if
+    If sy is 1
+        Return result of js f64 sub with (q, piv)
+    End if
+    Return result of js f64 sum with (q, piv)
+End definition
+
+# --- Float32 <-> Float64 conversion (for Float32Array, DataView, Math.fround) ---
+Define js f32 cvt f64 with u32val as whole number returning whole number
+    Set sgn to result of band with (result of bshr with (u32val, 31), 1)
+    Set e to result of band with (result of bshr with (u32val, 23), 255)
+    Set fr to result of band with (u32val, 8388607)
+    If e is 255
+        If fr is not 0
+            Return result of js f64 nan
+        End if
+        Return result of bor with (result of bshl with (sgn, 63), result of bshl with (2047, 52))
+    End if
+    If e is 0
+        If fr is 0
+            Return result of bshl with (sgn, 63)
+        End if
+        Set de to 1 minus 127 plus 1023
+        While fr is below 8388608
+            Set fr to result of bshl with (fr, 1)
+            Set de to de minus 1
+        End while
+        Set fr to result of band with (fr, 8388607)
+        Return result of bor with (result of bshl with (sgn, 63), result of bor with (result of bshl with (de, 52), result of bshl with (fr, 29)))
+    End if
+    Set de to e minus 127 plus 1023
+    Return result of bor with (result of bshl with (sgn, 63), result of bor with (result of bshl with (de, 52), result of bshl with (fr, 29)))
+End definition
+
+Define js f64 cvt f32 with fval as whole number returning whole number
+    Set sgn to result of js f64 sign with (fval)
+    Set e to result of js f64 exp with (fval)
+    Set fr to result of js f64 frac with (fval)
+    If e is 2047
+        If fr is not 0
+            Return 2143289344
+        End if
+        Return result of bor with (result of bshl with (sgn, 31), result of bshl with (255, 23))
+    End if
+    If e is 0 and fr is 0
+        Return result of bshl with (sgn, 31)
+    End if
+    Set fe to e minus 1023 plus 127
+    If fe is at least 255
+        Return result of bor with (result of bshl with (sgn, 31), result of bshl with (255, 23))
+    End if
+    If fe is at most 0
+        Return result of bshl with (sgn, 31)
+    End if
+    Set ffr to result of bshr with (fr, 29)
+    If result of band with (result of bshr with (fr, 28), 1) is 1
+        Set ffr to ffr plus 1
+        If ffr is 8388608
+            Set ffr to 0
+            Set fe to fe plus 1
+            If fe is at least 255
+                Return result of bor with (result of bshl with (sgn, 31), result of bshl with (255, 23))
+            End if
+        End if
+    End if
+    Return result of bor with (result of bshl with (sgn, 31), result of bor with (result of bshl with (fe, 23), ffr))
+End definition
+
+# --- Number <-> Decimal String Formatting & Parsing ---
+
+Define js i64 fmt dec with num as whole number and buf as whole number returning whole number
+    If num is 0
+        Run mem write u8 with buf, 48
+        Return 1
+    End if
+    Set pos to 0
+    Set u to num
+    If u is below 0
+        Run mem write u8 with buf, 45
+        Set pos to 1
+        If u is result of bshl with (1, 63)
+            # -9223372036854775808
+            Set s to "9223372036854775808"
+            Set idx to 1
+            While idx is at most 19
+                Run mem write u8 with (buf plus pos), (byte idx of s)
+                Set pos to pos plus 1
+                Set idx to idx plus 1
+            End while
+            Return pos
+        End if
+        Set u to 0 minus u
+    End if
+    Set start to pos
+    While u is greater than 0
+        Set q to result of js idiv with (u, 10)
+        Set d to u minus q multiplied by 10
+        Run mem write u8 with (buf plus pos), (48 plus d)
+        Set pos to pos plus 1
+        Set u to q
+    End while
+    # Reverse digits in buf[start..pos-1]
+    Set lo to start
+    Set hi to pos minus 1
+    While lo is below hi
+        Set tmp to result of mem read u8 with (buf plus lo)
+        Run mem write u8 with (buf plus lo), (result of mem read u8 with (buf plus hi))
+        Run mem write u8 with (buf plus hi), tmp
+        Set lo to lo plus 1
+        Set hi to hi minus 1
+    End while
+    Return pos
+End definition
+
+Define js f64 fmt str with fval as whole number and buf as whole number returning whole number
+    If result of js f64 chk nan with (fval) is 1
+        Run mem write u8 with buf, 78
+        Run mem write u8 with (buf plus 1), 97
+        Run mem write u8 with (buf plus 2), 78
+        Return 3
+    End if
+    If result of js f64 chk zro with (fval) is 1
+        Run mem write u8 with buf, 48
+        Return 1
+    End if
+    Set pos to 0
+    Set x to fval
+    If result of js f64 sign with (x) is 1
+        Run mem write u8 with buf, 45
+        Set pos to 1
+        Set x to result of js f64 abs with (x)
+    End if
+    If result of js f64 chk inf with (x) is 1
+        Set s to "Infinity"
+        Set idx to 1
+        While idx is at most 8
+            Run mem write u8 with (buf plus pos), (byte idx of s)
+            Set pos to pos plus 1
+            Set idx to idx plus 1
+        End while
+        Return pos
+    End if
+    # Check exact small integer fast path (up to 10^15)
+    Set tx to result of js f64 trunc with (x)
+    Set maxint to result of js f64 cvt i64 with (1000000000000000)
+    If result of js f64 cmp with (x, tx) is 0 and result of js f64 cmp with (x, maxint) is below 0
+        Set iv to result of js f64 out i64 with (x)
+        Set nlen to result of js i64 fmt dec with (iv, buf plus pos)
+        Return pos plus nlen
+    End if
+    # Normalize to [1, 10) with base-10 exponent dexp
+    Set tenv to result of js f64 cvt i64 with (10)
+    Set onev to result of js f64 unit
+    Set dexp to 0
+    Set cur to x
+    While result of js f64 cmp with (cur, tenv) is at least 0 and dexp is below 320
+        Set cur to result of js f64 div with (cur, tenv)
+        Set dexp to dexp plus 1
+    End while
+    While result of js f64 cmp with (cur, onev) is below 0 and dexp is greater than 0 minus 325
+        Set cur to result of js f64 mul with (cur, tenv)
+        Set dexp to dexp minus 1
+    End while
+    # Extract 15 significant digits into scratch at buf+64
+    Set dbuf to buf plus 64
+    Set sc to result of js f64 cvt i64 with (100000000000000)
+    Set scaled to result of js f64 round with (result of js f64 mul with (cur, sc))
+    Set sv to result of js f64 out i64 with (scaled)
+    If sv is at least 1000000000000000
+        Set sv to result of js idiv with (sv, 10)
+        Set dexp to dexp plus 1
+    End if
+    Set dlen to result of js i64 fmt dec with (sv, dbuf)
+    # Trim trailing zeros
+    While dlen is greater than 1 and result of mem read u8 with (dbuf plus dlen minus 1) is 48
+        Set dlen to dlen minus 1
+    End while
+    # Format fixed vs scientific per ES spec (scientific if dexp >= 21 or dexp < -6)
+    If dexp is at least 0 minus 6 and dexp is below 21
+        If dexp is at least 0
+            Set idx to 0
+            While idx is at most dexp
+                If idx is below dlen
+                    Run mem write u8 with (buf plus pos), (result of mem read u8 with (dbuf plus idx))
+                Otherwise
+                    Run mem write u8 with (buf plus pos), 48
+                End if
+                Set pos to pos plus 1
+                Set idx to idx plus 1
+            End while
+            If dexp plus 1 is below dlen
+                Run mem write u8 with (buf plus pos), 46
+                Set pos to pos plus 1
+                Set idx to dexp plus 1
+                While idx is below dlen
+                    Run mem write u8 with (buf plus pos), (result of mem read u8 with (dbuf plus idx))
+                    Set pos to pos plus 1
+                    Set idx to idx plus 1
+                End while
+            End if
+        Otherwise
+            Run mem write u8 with (buf plus pos), 48
+            Run mem write u8 with (buf plus pos plus 1), 46
+            Set pos to pos plus 2
+            Set zc to (0 minus dexp) minus 1
+            While zc is greater than 0
+                Run mem write u8 with (buf plus pos), 48
+                Set pos to pos plus 1
+                Set zc to zc minus 1
+            End while
+            Set idx to 0
+            While idx is below dlen
+                Run mem write u8 with (buf plus pos), (result of mem read u8 with (dbuf plus idx))
+                Set pos to pos plus 1
+                Set idx to idx plus 1
+            End while
+        End if
+        Return pos
+    End if
+    # Scientific notation
+    Run mem write u8 with (buf plus pos), (result of mem read u8 with (dbuf))
+    Set pos to pos plus 1
+    If dlen is greater than 1
+        Run mem write u8 with (buf plus pos), 46
+        Set pos to pos plus 1
+        Set idx to 1
+        While idx is below dlen
+            Run mem write u8 with (buf plus pos), (result of mem read u8 with (dbuf plus idx))
+            Set pos to pos plus 1
+            Set idx to idx plus 1
+        End while
+    End if
+    Run mem write u8 with (buf plus pos), 101
+    Set pos to pos plus 1
+    If dexp is at least 0
+        Run mem write u8 with (buf plus pos), 43
+        Set pos to pos plus 1
+    End if
+    Set elen to result of js i64 fmt dec with (dexp, buf plus pos)
+    Return pos plus elen
+End definition
+
+# Parse numeric string buffer into raw f64 bits (returns NaN on invalid)
+Define js str parse f64 with ptr as whole number and cnt as whole number returning whole number
+    Set idx to 0
+    # Skip leading whitespace
+    While idx is below cnt
+        Set ch to result of mem read u8 with (ptr plus idx)
+        If ch is 32 or ch is 9 or ch is 10 or ch is 13 or ch is 11 or ch is 12
+            Set idx to idx plus 1
+        Otherwise
+            Break
+        End if
+    End while
+    Set endp to cnt
+    While endp is greater than idx
+        Set ch to result of mem read u8 with (ptr plus endp minus 1)
+        If ch is 32 or ch is 9 or ch is 10 or ch is 13 or ch is 11 or ch is 12
+            Set endp to endp minus 1
+        Otherwise
+            Break
+        End if
+    End while
+    If idx is endp
+        Return 0
+    End if
+    Set sgn to 0
+    Set ch to result of mem read u8 with (ptr plus idx)
+    If ch is 45
+        Set sgn to 1
+        Set idx to idx plus 1
+    Otherwise if ch is 43
+        Set idx to idx plus 1
+    End if
+    If idx is endp
+        Return result of js f64 nan
+    End if
+    # Check Infinity
+    If endp minus idx is 8 and result of mem read u8 with (ptr plus idx) is 73
+        Set infs to "Infinity"
+        Set ok to 1
+        Set k to 0
+        While k is below 8
+            If result of mem read u8 with (ptr plus idx plus k) is not byte (k plus 1) of infs
+                Set ok to 0
+            End if
+            Set k to k plus 1
+        End while
+        If ok is 1
+            If sgn is 1
+                Return result of js f64 ninf
+            End if
+            Return result of js f64 pinf
+        End if
+    End if
+    # Check 0x / 0b / 0o (only when no sign prefix)
+    If sgn is 0 and endp minus idx is at least 3 and result of mem read u8 with (ptr plus idx) is 48
+        Set ch2 to result of mem read u8 with (ptr plus idx plus 1)
+        Set base to 0
+        If ch2 is 120 or ch2 is 88
+            Set base to 16
+        Otherwise if ch2 is 98 or ch2 is 66
+            Set base to 2
+        Otherwise if ch2 is 111 or ch2 is 79
+            Set base to 8
+        End if
+        If base is not 0
+            Set idx to idx plus 2
+            Set acc to 0
+            Set basef to result of js f64 cvt i64 with (base)
+            While idx is below endp
+                Set c to result of mem read u8 with (ptr plus idx)
+                Set dv to 0 minus 1
+                If c is at least 48 and c is at most 57
+                    Set dv to c minus 48
+                Otherwise if c is at least 97 and c is at most 102
+                    Set dv to c minus 87
+                Otherwise if c is at least 65 and c is at most 70
+                    Set dv to c minus 55
+                End if
+                If dv is below 0 or dv is at least base
+                    Return result of js f64 nan
+                End if
+                Set acc to result of js f64 sum with (result of js f64 mul with (acc, basef), result of js f64 cvt i64 with (dv))
+                Set idx to idx plus 1
+            End while
+            Return acc
+        End if
+    End if
+    # Decimal parse: mantissa + fraction + exponent
+    Set hasdig to 0
+    Set acc to 0
+    Set tenv to result of js f64 cvt i64 with (10)
+    Set fexp to 0
+    While idx is below endp
+        Set c to result of mem read u8 with (ptr plus idx)
+        If c is at least 48 and c is at most 57
+            Set hasdig to 1
+            Set acc to result of js f64 sum with (result of js f64 mul with (acc, tenv), result of js f64 cvt i64 with (c minus 48))
+            Set idx to idx plus 1
+        Otherwise
+            Break
+        End if
+    End while
+    If idx is below endp and result of mem read u8 with (ptr plus idx) is 46
+        Set idx to idx plus 1
+        While idx is below endp
+            Set c to result of mem read u8 with (ptr plus idx)
+            If c is at least 48 and c is at most 57
+                Set hasdig to 1
+                Set acc to result of js f64 sum with (result of js f64 mul with (acc, tenv), result of js f64 cvt i64 with (c minus 48))
+                Set fexp to fexp minus 1
+                Set idx to idx plus 1
+            Otherwise
+                Break
+            End if
+        End while
+    End if
+    If hasdig is 0
+        Return result of js f64 nan
+    End if
+    If idx is below endp
+        Set c to result of mem read u8 with (ptr plus idx)
+        If c is 101 or c is 69
+            Set idx to idx plus 1
+            Set esgn to 1
+            If idx is below endp
+                Set ec to result of mem read u8 with (ptr plus idx)
+                If ec is 45
+                    Set esgn to 0 minus 1
+                    Set idx to idx plus 1
+                Otherwise if ec is 43
+                    Set idx to idx plus 1
+                End if
+            End if
+            Set edig to 0
+            Set expv to 0
+            While idx is below endp
+                Set ec to result of mem read u8 with (ptr plus idx)
+                If ec is at least 48 and ec is at most 57
+                    Set edig to 1
+                    If expv is below 10000
+                        Set expv to expv multiplied by 10 plus (ec minus 48)
+                    End if
+                    Set idx to idx plus 1
+                Otherwise
+                    Break
+                End if
+            End while
+            If edig is 0
+                Return result of js f64 nan
+            End if
+            Set fexp to fexp plus esgn multiplied by expv
+        End if
+    End if
+    If idx is not endp
+        Return result of js f64 nan
+    End if
+    If fexp is not 0 and result of js f64 chk zro with (acc) is 0
+        If fexp is greater than 310
+            Set acc to result of js f64 pinf
+        Otherwise if fexp is below 0 minus 330
+            Set acc to 0
+        Otherwise
+            Set p10 to result of js f64 pow fn with (tenv, result of js f64 cvt i64 with (fexp))
+            Set acc to result of js f64 mul with (acc, p10)
+        End if
+    End if
+    If sgn is 1
+        Return result of js f64 neg with (acc)
+    End if
+    Return acc
+End definition
+
+# FNV-1a 64-bit hash over byte buffer
+Define js hash bytes with ptr as whole number and cnt as whole number returning whole number
+    Set h to 1469598103934665603
+    Set idx to 0
+    While idx is below cnt
+        Set h to result of bxor with (h, result of mem read u8 with (ptr plus idx))
+        Set h to h multiplied by 1099511628211
+        Set idx to idx plus 1
+    End while
+    Return h
+End definition

@@ -1,0 +1,37 @@
+# Real Pi browser TCP adapter. Last 16 KiB of reserved browser media arena.
+# Only native Wi-Fi is supported; Ethernet DMA is still link-only.
+# HTTPS remains fail-closed pending qualified entropy and trusted time.
+Define bbro native stream base returning whole number
+    Return 184532992
+End definition
+
+Define btls native connect with host as whole number and hlen as whole number and port as whole number returning whole number
+    Set wm to result of bwm base
+    Set ws to result of mem read u64 with (wm plus 200)
+    Set wk to (result of bss addr) plus 65536
+    If result of nstr connect with ((result of bbro native stream base), ws, wk, host, hlen, port) is 1
+        Return 1
+    End if
+    Run nstr close with (result of bbro native stream base)
+    Return 0 minus 1
+End definition
+
+Define btls native send with fd as whole number and ptr as whole number and n as whole number returning whole number
+    If fd is not 1
+        Return 0
+    End if
+    Return result of nstr send with ((result of bbro native stream base), ptr, n)
+End definition
+
+Define btls native recv with fd as whole number and dst as whole number and cap as whole number returning whole number
+    If fd is not 1
+        Return 0 minus 1
+    End if
+    Return result of nstr recv with ((result of bbro native stream base), dst, cap)
+End definition
+
+Define btls native close with fd as whole number
+    If fd is 1
+        Run nstr close with (result of bbro native stream base)
+    End if
+End definition

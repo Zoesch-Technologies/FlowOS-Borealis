@@ -1,0 +1,3 @@
+f62ac2ebee4427ec4b71e2fec0219ece780ee696c8278f945dfeb11d0cf21240  build/kernel8.img
+7babd7cc8111959a8a169702cb126669ab15a7349d51740804b4c952434bfd7e  build/kernel8-uncached.img
+26812d208ef8983dc10c89a889c0a3bc7c0e75e414dbbd88ad9ac26dc8269645  build/flowos-pi4.img

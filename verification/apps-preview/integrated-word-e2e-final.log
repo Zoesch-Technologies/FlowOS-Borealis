@@ -1,0 +1,19 @@
+PASS FlowWord opens from the Start menu
+PASS typed text reaches the document
+PASS Ctrl+B makes the selection bold
+PASS Ctrl+Z removes the bold formatting
+PASS Ctrl+Y restores the bold formatting
+CAPTURED 1920x1080 -> /workspace/scratch/01c41423ec6b/flowbrowser-ota/integrated/build/pi4/flowword-e2e/shots/e2e_before_drag.png
+PASS Insert Date asks for the date when no clock is set
+CAPTURED 1920x1080 -> /workspace/scratch/01c41423ec6b/flowbrowser-ota/integrated/build/pi4/flowword-e2e/shots/e2e_date_prompt.png
+PASS Esc cancels the date prompt without inserting
+PASS File > Save As opens the save view
+PASS saving clears the unsaved flag and names the document
+PASS saved .fwd file with FWD1 header is on the My Files disk
+PASS saved file contains the document text
+CAPTURED 1920x1080 -> /workspace/scratch/01c41423ec6b/flowbrowser-ota/integrated/build/pi4/flowword-e2e/shots/e2e_after_save.png
+PASS editing after save marks the document unsaved
+PASS Ctrl+N asks before discarding unsaved changes
+PASS Esc keeps the unsaved document
+CAPTURED 1920x1080 -> /workspace/scratch/01c41423ec6b/flowbrowser-ota/integrated/build/pi4/flowword-e2e/shots/e2e_final.png
+FLOWWORD_E2E_DONE 14 passed, 0 failed

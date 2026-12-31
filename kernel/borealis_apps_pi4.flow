@@ -327,8 +327,9 @@ Define bapp settings draw with ctx as whole number and slot as whole number and 
     Run bui comp sidebar row with ctx, (x plus 8), (iy plus 210), (sbw minus 16), 38, 14, "USB devices", (result of bapp eq with (tab, 4)), cx0, cy0, cx1, cy1
     Run bui comp sidebar row with ctx, (x plus 8), (iy plus 252), (sbw minus 16), 38, 7, "Updates", (result of bapp eq with (tab, 8)), cx0, cy0, cx1, cy1
     Run bui comp sidebar row with ctx, (x plus 8), (iy plus 294), (sbw minus 16), 38, 16, "About", (result of bapp eq with (tab, 5)), cx0, cy0, cx1, cy1
-    Run bui fill alpha rect clip with ctx, (x plus 14), (iy plus 342), (sbw minus 28), 1, 7905490, 48, cx0, cy0, cx1, cy1
-    Run bui comp sidebar row with ctx, (x plus 8), (iy plus 352), (sbw minus 16), 38, 7, "Diagnostics", (result of bapp eq with (tab, 6)), cx0, cy0, cx1, cy1
+    Run bui comp sidebar row with ctx, (x plus 8), (iy plus 336), (sbw minus 16), 38, 17, "Fonts", (result of bapp eq with (tab, 9)), cx0, cy0, cx1, cy1
+    Run bui fill alpha rect clip with ctx, (x plus 14), (iy plus 384), (sbw minus 28), 1, 7905490, 48, cx0, cy0, cx1, cy1
+    Run bui comp sidebar row with ctx, (x plus 8), (iy plus 394), (sbw minus 16), 38, 7, "Diagnostics", (result of bapp eq with (tab, 6)), cx0, cy0, cx1, cy1
 
     # Right content area
     Set px to x plus sbw plus 24
@@ -413,6 +414,8 @@ Define bapp settings draw with ctx as whole number and slot as whole number and 
         Run bapp settings storage draw with ctx, px, y, pw, h, cx0, cy0, cx1, cy1
     Otherwise if tab is 8
         Run bapp settings updates draw with ctx, px, y, pw, h, cx0, cy0, cx1, cy1
+    Otherwise if tab is 9
+        Run bfnt settings draw with ctx, px, y, pw, h, cx0, cy0, cx1, cy1
     Otherwise
         Run bws settings diag draw with ctx, px, y, pw, h, cx0, cy0, cx1, cy1
     End if
@@ -434,9 +437,9 @@ Define bapp settings click with slot as whole number and rx as whole number and 
     End if
     # Sidebar tab clicks
     If rx is at least 8 and rx is below (sbw minus 8)
-        If ry is at least 60 and ry is below 392
+        If ry is at least 60 and ry is below 434
             Set idx to result of idiv with (ry minus 60, 42)
-            If idx is at least 0 and idx is at most 7
+            If idx is at least 0 and idx is at most 8
                 If idx is 4
                     Set idx to 7
                 Otherwise if idx is 5
@@ -445,12 +448,14 @@ Define bapp settings click with slot as whole number and rx as whole number and 
                     Set idx to 8
                 Otherwise if idx is 7
                     Set idx to 5
+                Otherwise if idx is 8
+                    Set idx to 9
                 End if
                 Run mem write u64 with (wp plus 112), idx
                 Return 1
             End if
         End if
-        If ry is at least 412 and ry is below 450
+        If ry is at least 454 and ry is below 492
             Run mem write u64 with (wp plus 112), 6
             Return 1
         End if
@@ -458,6 +463,10 @@ Define bapp settings click with slot as whole number and rx as whole number and 
     Set tab to result of mem read u64 with (wp plus 112)
     Set px to sbw plus 24
     Set pw to w minus sbw minus 48
+    # Fonts tab -> select family, paginate
+    If tab is 9
+        Return result of bfnt settings click with (px, pw, h, rx, ry)
+    End if
     # Wi-Fi tab -> scan, list scroll, select, password/open confirm
     If tab is 0
         Return result of bws settings wifi click with (px, pw, h, rx, ry)
@@ -773,7 +782,7 @@ Define bwm draw app content with ctx as whole number and slot as whole number an
     Otherwise if appid is 10
         Run bapp2 media draw with ctx, x, y, w, h, cx0, cy0, cx1, cy1
     Otherwise if appid is 11
-        Run bapp2 flowword draw with ctx, slot, x, y, w, h, cx0, cy0, cx1, cy1
+        Run fw draw with ctx, slot, x, y, w, h, cx0, cy0, cx1, cy1
     Otherwise if appid is 18
         Run bapp2 market draw with ctx, slot, x, y, w, h, cx0, cy0, cx1, cy1
     Otherwise if appid is 21
@@ -807,7 +816,7 @@ Define bwm app click with slot as whole number and appid as whole number and rx 
     Otherwise if appid is 2
         Return result of bapp calc click with (rx, ry, w)
     Otherwise if appid is 5
-        Return result of bapp2 browser click with (rx, ry, w)
+        Return result of bapp2 browser click with (rx, ry, w, h)
     Otherwise if appid is 6
         Return result of bapp files click with (slot, rx, ry, w, h)
     Otherwise if appid is 7
@@ -817,7 +826,7 @@ Define bwm app click with slot as whole number and appid as whole number and rx 
     Otherwise if appid is 10
         Return result of bapp2 media click with (rx, ry)
     Otherwise if appid is 11
-        Return result of bapp2 flowword click with (slot, rx, ry)
+        Return result of fw click with (slot, rx, ry, w, h)
     Otherwise if appid is 18
         Return result of bapp2 market click with (rx, ry)
     End if
@@ -839,7 +848,9 @@ Define bwm app key with slot as whole number and appid as whole number and ch as
         End if
         Return 0
     End if
-    If appid is 6
+    If appid is 5
+        Return result of bbro ui key with (ch)
+    Otherwise if appid is 6
         Return result of bapp files key with (slot, ch)
     Otherwise if appid is 2 or appid is 3 or appid is 4
         Set r to result of ui app key with (appbase, appid, ch)
@@ -847,29 +858,29 @@ Define bwm app key with slot as whole number and appid as whole number and ch as
             Run mem write u64 with ((result of bwm slot ptr with (slot)) plus 120), 1
         End if
         Return r
-    Otherwise if appid is 8 or appid is 11
-        If appid is 8
-            Run docio bind with 8, (result of ed buf with ((appbase plus 32768), 0)), 4095, (appbase plus 32768 plus 32), ".flow", "Documents"
-            If result of docio dialog active with (8) is 1
-                Return result of docio key with (8, slot, ch)
-            End if
-            If ch is 19
-                Return result of docio store with (8, slot)
-            End if
-            If ch is 249
-                Run docio storeas with 8, slot
-                Return 1
-            End if
-            If ch is 15
-                Run docio open with 8, slot
-                Return 1
-            End if
+    Otherwise if appid is 8
+        Run docio bind with 8, (result of ed buf with ((appbase plus 32768), 0)), 4095, (appbase plus 32768 plus 32), ".flow", "Documents"
+        If result of docio dialog active with (8) is 1
+            Return result of docio key with (8, slot, ch)
+        End if
+        If ch is 19
+            Return result of docio store with (8, slot)
+        End if
+        If ch is 249
+            Run docio storeas with 8, slot
+            Return 1
+        End if
+        If ch is 15
+            Run docio open with 8, slot
+            Return 1
         End if
         Set r2 to result of ui editor key with ((appbase plus 32768), appid, ch)
         If r2 is 1 and (ch is below 243 or ch is greater than 246)
             Run mem write u64 with ((result of bwm slot ptr with (slot)) plus 120), 1
         End if
         Return r2
+    Otherwise if appid is 11
+        Return result of fw key with (slot, ch)
     Otherwise if appid is 7
         If ch is 13 or ch is 10 or ch is 32 or ch is 114
             Run ui bench sample with appbase
