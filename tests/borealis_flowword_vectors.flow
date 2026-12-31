@@ -19,6 +19,14 @@ Define pi astral wallpaper with buf as whole number and w as whole number and h 
     Return 0
 End definition
 
+Define docio dialog active with appid as whole number returning whole number
+    Return 0
+End definition
+
+Define docio draw title clip with ctx as whole number and appid as whole number and x as whole number and y as whole number and col as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number and dirty as whole number returning whole number
+    Return result of bui draw str clip with (ctx, x, y, 2, "FlowCode", col, cx0, cy0, cx1, cy1)
+End definition
+
 Define exfat vol ptr with vid as whole number returning whole number
     Return 60000000
 End definition
