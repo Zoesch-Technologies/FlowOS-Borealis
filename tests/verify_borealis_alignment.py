@@ -32,6 +32,7 @@ FILES = [
     "kernel/borealis_wm_pi4.flow",
     "kernel/borealis_overlays_pi4.flow",
     "kernel/borealis_components_pi4.flow",
+    "kernel/borealis_flowword_pi4.flow",
     "kernel/usb_msc_pi4.flow",
     "kernel/vault_notes_pi4.flow",
     "kernel/emmc2_bcm2711.flow",

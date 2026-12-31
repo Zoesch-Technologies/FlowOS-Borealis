@@ -1,0 +1,293 @@
+# FlowOS 2 Borealis FlowWord Vector Test Suite
+# Runs natively on AArch64 QEMU (-M raspi4b) verifying:
+#   document model, rich styles, paragraphs, lists, navigation, selection,
+#   clipboard, undo/redo, find/replace, tables, wrapping/pagination,
+#   .fwd/.txt byte-exact round-trip, and 20+ page long document performance.
+
+Define fwv check with ok as whole number and label as text
+    If ok is 1
+        Run uart puts with "PASS "
+    Otherwise
+        Run uart puts with "FAIL "
+    End if
+    Run uart puts with label
+    Run uart puts with "\n"
+End definition
+
+# Minimal stubs for exFAT/bblk so vector suite runs standalone without disk hardware
+Define pi astral wallpaper with buf as whole number and w as whole number and h as whole number returning whole number
+    Return 0
+End definition
+
+Define exfat vol ptr with vid as whole number returning whole number
+    Return 60000000
+End definition
+
+Define bblk part ptr with idx as whole number returning whole number
+    Return 60001000
+End definition
+
+Define exfat mount with vid as whole number and pidx as whole number returning whole number
+    Return 0
+End definition
+
+Define exfat dir page with vid as whole number and dir clus as whole number and dir nfc as whole number and omit count as whole number and max out as whole number and out buf as whole number and total ptr as whole number returning whole number
+    Return 0
+End definition
+
+Define exfat find dir with vid as whole number and dir clus as whole number and dir nfc as whole number and name ptr as whole number and name len as whole number and out rec as whole number returning whole number
+    Return 0
+End definition
+
+Define exfat read range with vid as whole number and first clus as whole number and nfc flag as whole number and file len as whole number and offset as whole number and req len as whole number and dst as whole number returning whole number
+    Return 0
+End definition
+
+Define exfat create file with vid as whole number and dir clus as whole number and dir nfc as whole number and name ptr as whole number and name len as whole number and data ptr as whole number and data len as whole number returning whole number
+    Return 0
+End definition
+
+Define exfat delete ent with vid as whole number and dir clus as whole number and dir nfc as whole number and name ptr as whole number and name len as whole number returning whole number
+    Return 0
+End definition
+
+Define exfat move ent with vid as whole number and src dir clus as whole number and src dir nfc as whole number and old name ptr as whole number and old name len as whole number and dst dir clus as whole number and dst dir nfc as whole number and new name ptr as whole number and new name len as whole number returning whole number
+    Return 0
+End definition
+
+Define bwm app draw stub with slot as whole number
+    Return
+End definition
+
+Define bwm draw app content with ctx as whole number and slot as whole number and appid as whole number and x as whole number and y as whole number and w as whole number and h as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
+    Return
+End definition
+
+Define bwm app click with slot as whole number and appid as whole number and rx as whole number and ry as whole number and w as whole number and h as whole number returning whole number
+    Return 0
+End definition
+
+Define bwm app key with slot as whole number and appid as whole number and ch as whole number returning whole number
+    Return 0
+End definition
+
+Define kernel main
+    Run pi uart0 init
+    Run uart puts with "FLOWWORD_VEC_BEGIN\n"
+    Set b to result of fw base
+    Run fw init
+
+    # 1. Init & empty doc
+    Set ok1 to 0
+    If result of mem read u64 with (b plus 8) is 0 and result of mem read u64 with (b plus 208) is 1 and result of mem read u64 with (b plus 216) is 0
+        Set ok1 to 1
+    End if
+    Run fwv check with ok1, "init_empty_doc"
+
+    # 2. Insert text & word count
+    Run fw insert str with "Hello Borealis Word"
+    Set ok2 to 0
+    If result of mem read u64 with (b plus 8) is 19 and result of mem read u64 with (b plus 216) is 3
+        Set ok2 to 1
+    End if
+    Run fwv check with ok2, "insert_str_and_wordcount"
+
+    # 3. Backspace & delete forward
+    Run fw backspace
+    Set ok3 to 0
+    If result of mem read u64 with (b plus 8) is 18
+        Set ok3 to 1
+    End if
+    Run fwv check with ok3, "backspace"
+    Run fw move caret with 0, 0
+    Run fw delete fwd
+    Set ok4 to 0
+    If result of mem read u64 with (b plus 8) is 17 and result of mem read u8 with (result of fw txt base) is 101
+        Set ok4 to 1
+    End if
+    Run fwv check with ok4, "delete_fwd"
+
+    # 4. Undo & Redo
+    Set u1 to result of fw undo
+    Set u2 to result of fw undo
+    Set ok5 to 0
+    If u1 is 1 and u2 is 1 and result of mem read u64 with (b plus 8) is 19 and result of mem read u8 with (result of fw txt base) is 72
+        Set ok5 to 1
+    End if
+    Run fwv check with ok5, "undo_restores_text"
+    Set r1 to result of fw redo
+    Set ok6 to 0
+    If r1 is 1 and result of mem read u64 with (b plus 8) is 18
+        Set ok6 to 1
+    End if
+    Run fwv check with ok6, "redo_reapplies_edit"
+    Set u3 to result of fw undo
+
+    # 5. Selection & Rich formatting (Bold, Italic, Underline, Strike, Size, Font, Color, Highlight)
+    Run mem write u64 with (b plus 24), 0
+    Run mem write u64 with (b plus 16), 5
+    Run fw apply span mod with 1, 1
+    Run fw apply span mod with 1, 2
+    Run fw apply span mod with 1, 4
+    Run fw apply span mod with 1, 8
+    Run fw apply span mod with 2, 9
+    Run fw apply span mod with 3, 1
+    Run fw apply span mod with 4, 3
+    Run fw apply span mod with 5, 1
+    Set st0 to result of mem read u32 with (result of fw style base)
+    Set st6 to result of mem read u32 with ((result of fw style base) plus 24)
+    Set ok7 to 0
+    If result of fw style flags with (st0) is 15 and result of fw style size idx with (st0) is 9 and result of fw style font id with (st0) is 1 and result of fw style color idx with (st0) is 3 and result of fw style hi idx with (st0) is 1 and result of fw style flags with (st6) is 0
+        Set ok7 to 1
+    End if
+    Run fwv check with ok7, "rich_run_formatting"
+
+    # 6. Clipboard Cut, Copy, Paste preserving rich styles
+    Set cp1 to result of fw copy
+    Run fw move caret with 19, 0
+    Run fw insert str with " "
+    Set ps1 to result of fw paste
+    Set st20 to result of mem read u32 with ((result of fw style base) plus 80)
+    Set ok8 to 0
+    If cp1 is 5 and ps1 is 5 and result of mem read u64 with (b plus 8) is 25 and result of fw style flags with (st20) is 15
+        Set ok8 to 1
+    End if
+    Run fwv check with ok8, "rich_copy_paste"
+
+    # 7. Paragraph Styles (Title, H1, Quote) & Alignment & Lists
+    Run fw move caret with 25, 0
+    Run fw insert char with 10
+    Run fw insert str with "Section One"
+    Run fw apply para style with 2
+    Run fw insert char with 10
+    Run fw insert str with "Item A"
+    Run fw put para mod with 2, 2
+    Run fw insert char with 10
+    Run fw insert str with "Item B"
+    Run fw put para mod with 1, 1
+    Run fw put para mod with 3, 1
+    Set pb to result of fw para base
+    Set p1f to result of mem read u64 with (pb plus 32 plus 16)
+    Set p2n to result of mem read u64 with (pb plus 64 plus 24)
+    Set p3n to result of mem read u64 with (pb plus 96 plus 24)
+    Set p3f to result of mem read u64 with (pb plus 96 plus 16)
+    Set ok9 to 0
+    If result of fw pf style with (p1f) is 2 and p2n is 1 and p3n is 2 and result of fw pf align with (p3f) is 1 and result of fw pf indent with (p3f) is 1
+        Set ok9 to 1
+    End if
+    Run fwv check with ok9, "styles_lists_align_indent"
+
+    # 8. Find & Replace (count, next, replace single, replace all)
+    Set flen to result of fw put cstr with ((b plus 1024), "hello")
+    Run mem write u64 with (b plus 248), flen
+    Set rlen to result of fw put cstr with ((b plus 1280), "Hi")
+    Run mem write u64 with (b plus 256), rlen
+    Set mcnt to result of fw find count matches
+    Set rcnt to result of fw replace all
+    Set mcnt2 to result of fw find count matches
+    Set ok10 to 0
+    If mcnt is 2 and rcnt is 2 and mcnt2 is 0
+        Set ok10 to 1
+    End if
+    Run fwv check with ok10, "find_and_replace_all"
+
+    # 9. Tables (insert 3x3, set cell, edit)
+    Set tid to result of fw insert table with (3, 3)
+    Run fw table put cell with tid, 0, 0, "Name"
+    Run fw table put cell with tid, 1, 1, "Borealis"
+    Set c11 to result of fw table cell ptr with (tid, 1, 1)
+    Set ok11 to 0
+    If tid is 0 and result of mem read u64 with (c11) is 8 and result of mem read u8 with (c11 plus 8) is 66
+        Set ok11 to 1
+    End if
+    Run fwv check with ok11, "table_insert_and_cells"
+
+    # 10. Explicit Page Break & Layout
+    Run fw insert char with 10
+    Run fw insert char with 12
+    Run fw insert char with 10
+    Run fw insert str with "Page Two Content"
+    Run fw layout
+    Set ok12 to 0
+    If result of mem read u64 with (b plus 208) is at least 2
+        Set ok12 to 1
+    End if
+    Run fwv check with ok12, "explicit_page_break_layout"
+
+    # 11. .fwd Byte-Exact Round-Trip Serialization & Deserialization
+    Set snap1 to result of fw io base
+    Set snap2 to snap1 plus 200000
+    Set len1 to result of fw serialize fwd with (snap1, 180000)
+    Set dlen before to result of mem read u64 with (b plus 8)
+    Set wc before to result of mem read u64 with (b plus 216)
+    Run fw new doc
+    Set decok to result of fw deserialize fwd with (snap1, len1)
+    Set len2 to result of fw serialize fwd with (snap2, 180000)
+    Set byteeq to 1
+    If len1 is not len2 or len1 is at most 64
+        Set byteeq to 0
+    Otherwise
+        Set k to 0
+        While k is below len1
+            If result of mem read u8 with (snap1 plus k) is not result of mem read u8 with (snap2 plus k)
+                Set byteeq to 0
+                Break
+            End if
+            Increase k by 1
+        End while
+    End if
+    Set ok13 to 0
+    If decok is 1 and byteeq is 1 and result of mem read u64 with (b plus 8) is dlen before and result of mem read u64 with (b plus 216) is wc before
+        Set ok13 to 1
+    End if
+    Run fwv check with ok13, "fwd_byte_exact_roundtrip"
+
+    # 12. .txt Round-Trip
+    Set tlen to result of fw serialize txt with (snap1, 180000)
+    Run fw new doc
+    Set tok to result of fw deserialize txt with (snap1, tlen)
+    Set ok14 to 0
+    If tok is 1 and result of mem read u64 with (b plus 8) is tlen and tlen is greater than 40
+        Set ok14 to 1
+    End if
+    Run fwv check with ok14, "txt_roundtrip"
+
+    # 13. Navigation (Ctrl+Home, Ctrl+End, Word Right/Left, Ctrl+A)
+    Set ig to result of fw key with (0, 170)
+    Set pstart to result of mem read u64 with (b plus 16)
+    Set ig2 to result of fw key with (0, 169)
+    Set pword to result of mem read u64 with (b plus 16)
+    Set ig3 to result of fw key with (0, 171)
+    Set pend to result of mem read u64 with (b plus 16)
+    Set ok15 to 0
+    If pstart is 0 and pword is greater than 0 and pend is result of mem read u64 with (b plus 8)
+        Set ok15 to 1
+    End if
+    Run fwv check with ok15, "keyboard_navigation"
+
+    # 14. Long Document Stress Test (20+ pages, word wrap, auto-pagination, .fwd round-trip)
+    Run fw new doc
+    Set pi to 0
+    While pi is below 300
+        Run fw insert str with "FlowWord handles long structured documents smoothly on Raspberry Pi 4 with automatic word wrapping and pagination across many pages."
+        Run fw insert char with 10
+        Increase pi by 1
+    End while
+    Run fw layout
+    Set long pages to result of mem read u64 with (b plus 208)
+    Set long words to result of mem read u64 with (b plus 216)
+    Set llen1 to result of fw serialize fwd with (snap1, 180000)
+    Run fw new doc
+    Set ldec to result of fw deserialize fwd with (snap1, llen1)
+    Run fw layout
+    Set ok16 to 0
+    If long pages is at least 20 and long words is at least 4000 and ldec is 1 and result of mem read u64 with (b plus 208) is long pages
+        Set ok16 to 1
+    End if
+    Run fwv check with ok16, "long_doc_20plus_pages_roundtrip"
+
+    Run uart puts with "FLOWWORD_VEC_DONE\n"
+    While 1 is 1
+        Set spin to 0
+    End while
+End definition

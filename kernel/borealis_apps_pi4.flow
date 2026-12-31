@@ -406,7 +406,7 @@ Define bapp settings draw with ctx as whole number and slot as whole number and 
         Run bui comp card with ctx, px, (y plus 72), pw, 188, "FlowOS 2 Borealis", cx0, cy0, cx1, cy1
         Set abr to result of bui comp min2 with ((px plus pw minus 18), cx1)
         Set d2 to result of bui draw str clip with (ctx, (px plus 18), (y plus 124), 1, "Device: Raspberry Pi 4 Model B", (result of bwm col with (0)), cx0, cy0, abr, cy1)
-        Set d3 to result of bui draw str clip with (ctx, (px plus 18), (y plus 164), 1, "Version: borealis-full-20261230", (result of bwm col with (1)), cx0, cy0, abr, cy1)
+        Set d3 to result of bui draw str clip with (ctx, (px plus 18), (y plus 164), 1, "Version: borealis-full-20261231-word", (result of bwm col with (1)), cx0, cy0, abr, cy1)
         Set d4 to result of bui draw str clip with (ctx, (px plus 18), (y plus 206), 0, "MIT License - Lucas John Zoesch", (result of bwm col with (2)), cx0, cy0, abr, cy1)
     Otherwise if tab is 7
         Run bapp settings storage draw with ctx, px, y, pw, h, cx0, cy0, cx1, cy1
@@ -762,7 +762,7 @@ Define bwm draw app content with ctx as whole number and slot as whole number an
     Otherwise if appid is 10
         Run bapp2 media draw with ctx, x, y, w, h, cx0, cy0, cx1, cy1
     Otherwise if appid is 11
-        Run bapp2 flowword draw with ctx, slot, x, y, w, h, cx0, cy0, cx1, cy1
+        Run fw draw with ctx, slot, x, y, w, h, cx0, cy0, cx1, cy1
     Otherwise if appid is 18
         Run bapp2 market draw with ctx, slot, x, y, w, h, cx0, cy0, cx1, cy1
     Otherwise if appid is 21
@@ -800,7 +800,7 @@ Define bwm app click with slot as whole number and appid as whole number and rx 
     Otherwise if appid is 10
         Return result of bapp2 media click with (rx, ry)
     Otherwise if appid is 11
-        Return result of bapp2 flowword click with (slot, rx, ry)
+        Return result of fw click with (slot, rx, ry, w, h)
     Otherwise if appid is 18
         Return result of bapp2 market click with (rx, ry)
     End if
@@ -830,12 +830,14 @@ Define bwm app key with slot as whole number and appid as whole number and ch as
             Run mem write u64 with ((result of bwm slot ptr with (slot)) plus 120), 1
         End if
         Return r
-    Otherwise if appid is 8 or appid is 11
+    Otherwise if appid is 8
         Set r2 to result of ui editor key with ((appbase plus 32768), appid, ch)
         If r2 is 1
             Run mem write u64 with ((result of bwm slot ptr with (slot)) plus 120), 1
         End if
         Return r2
+    Otherwise if appid is 11
+        Return result of fw key with (slot, ch)
     Otherwise if appid is 7
         If ch is 13 or ch is 10 or ch is 32 or ch is 114
             Run ui bench sample with appbase

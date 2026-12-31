@@ -1945,6 +1945,16 @@ Define bwm uart decode esc with ctx as whole number and mstate as whole number r
         Return 19
     Otherwise if c2 is 68
         Return 18
+    Otherwise if c2 is 72
+        Return 160
+    Otherwise if c2 is 70
+        Return 161
+    Otherwise if c2 is 53
+        Set c3 to result of bwm uart wait ch with (20000)
+        Return 162
+    Otherwise if c2 is 54
+        Set c3 to result of bwm uart wait ch with (20000)
+        Return 163
     Otherwise if c2 is 51
         Set c3 to result of bwm uart wait ch with (20000)
         Return 247

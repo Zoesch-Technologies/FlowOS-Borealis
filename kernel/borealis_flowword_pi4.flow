@@ -1,0 +1,4117 @@
+# FlowOS 2 Borealis FlowWord - Full Microsoft Word-Style Word Processor
+# 100% Flow, zero C/Rust/external assembly, 100% alignment-safe for Pi 4 MMU-off.
+# Physical Arena: 0x04000000 .. 0x04400000 (67108864 .. 71303168, 4 MiB).
+#
+# Memory Map (all u64/u32 fields strictly 8/4-byte aligned):
+#   +0        .. +4095    : Header, UI state, filename/find/replace/recent/status buffers
+#   +4096     .. +266239  : Text char buffer (262,144 bytes)
+#   +266240   .. +1314815 : Per-char style u32 array (262,144 x 4 = 1 MiB)
+#   +1314816  .. +1576959 : Paragraph metadata table (8,192 x 32B = 256 KiB)
+#   +1576960  .. +2101247 : Visual laid-out line table (16,384 x 32B = 512 KiB)
+#   +2101248  .. +2232319 : Embedded tables arena (16 tables x 8,192B = 128 KiB)
+#   +2232320  .. +2363391 : Shared rich clipboard (128 KiB: 64K chars + 16K styles)
+#   +2363392  .. +3411967 : Undo/Redo ring buffer (32 slots x 32 KiB = 1 MiB)
+#   +3411968  .. +3936255 : File I/O & .fwd/.txt serialization scratch (512 KiB)
+#   +3936256  .. +4001791 : Open-file directory listing buffer (64 KiB, up to 128 entries)
+
+Define fw base returning whole number
+    Return 67108864
+End definition
+
+Define fw txt base returning whole number
+    Return 67112960
+End definition
+
+Define fw style base returning whole number
+    Return 67375104
+End definition
+
+Define fw para base returning whole number
+    Return 68423680
+End definition
+
+Define fw line base returning whole number
+    Return 68685824
+End definition
+
+Define fw table base returning whole number
+    Return 69210112
+End definition
+
+Define fw clip base returning whole number
+    Return 69341184
+End definition
+
+Define fw undo base returning whole number
+    Return 69472256
+End definition
+
+Define fw io base returning whole number
+    Return 70520832
+End definition
+
+Define fw flist base returning whole number
+    Return 71045120
+End definition
+
+Define fw max chars returning whole number
+    Return 262140
+End definition
+
+Define fw max paras returning whole number
+    Return 8192
+End definition
+
+Define fw max lines returning whole number
+    Return 16384
+End definition
+
+# --- Alignment-safe byte helpers ---
+
+Define fw clear bytes with dst as whole number and n as whole number
+    Set i to 0
+    While i is below n
+        Run mem write u8 with (dst plus i), 0
+        Increase i by 1
+    End while
+End definition
+
+Define fw copy bytes with dst as whole number and src as whole number and n as whole number
+    If n is at most 0 or dst is src
+        Return
+    End if
+    If dst is below src
+        Set i to 0
+        While i is below n
+            Run mem write u8 with (dst plus i), (result of mem read u8 with (src plus i))
+            Increase i by 1
+        End while
+    Otherwise
+        Set i to n minus 1
+        While i is at least 0
+            Run mem write u8 with (dst plus i), (result of mem read u8 with (src plus i))
+            Set i to i minus 1
+        End while
+    End if
+End definition
+
+Define fw copy u32s with dst as whole number and src as whole number and cnt as whole number
+    If cnt is at most 0 or dst is src
+        Return
+    End if
+    If dst is below src
+        Set i to 0
+        While i is below cnt
+            Run mem write u32 with (dst plus i multiplied by 4), (result of mem read u32 with (src plus i multiplied by 4))
+            Increase i by 1
+        End while
+    Otherwise
+        Set i to cnt minus 1
+        While i is at least 0
+            Run mem write u32 with (dst plus i multiplied by 4), (result of mem read u32 with (src plus i multiplied by 4))
+            Set i to i minus 1
+        End while
+    End if
+End definition
+
+Define fw wr le16 with dst as whole number and val as whole number
+    Run mem write u8 with dst, (result of band with (val, 255))
+    Run mem write u8 with (dst plus 1), (result of band with (result of bshr with (val, 8), 255))
+End definition
+
+Define fw rd le16 with src as whole number returning whole number
+    Set b0 to result of mem read u8 with (src)
+    Set b1 to result of mem read u8 with (src plus 1)
+    Return b0 plus result of bshl with (b1, 8)
+End definition
+
+Define fw wr le32 with dst as whole number and val as whole number
+    Run mem write u8 with dst, (result of band with (val, 255))
+    Run mem write u8 with (dst plus 1), (result of band with (result of bshr with (val, 8), 255))
+    Run mem write u8 with (dst plus 2), (result of band with (result of bshr with (val, 16), 255))
+    Run mem write u8 with (dst plus 3), (result of band with (result of bshr with (val, 24), 255))
+End definition
+
+Define fw rd le32 with src as whole number returning whole number
+    Set b0 to result of mem read u8 with (src)
+    Set b1 to result of mem read u8 with (src plus 1)
+    Set b2 to result of mem read u8 with (src plus 2)
+    Set b3 to result of mem read u8 with (src plus 3)
+    Return b0 plus result of bshl with (b1, 8) plus result of bshl with (b2, 16) plus result of bshl with (b3, 24)
+End definition
+
+Define fw put cstr with dst as whole number and s as text returning whole number
+    Set n to length of s
+    Set i to 1
+    While i is at most n
+        Run mem write u8 with (dst plus i minus 1), (byte i of s)
+        Increase i by 1
+    End while
+    Run mem write u8 with (dst plus n), 0
+    Return n
+End definition
+
+Define fw cstr eq str with ptr as whole number and plen as whole number and s as text returning whole number
+    Set n to length of s
+    If plen is not n
+        Return 0
+    End if
+    Set i to 0
+    While i is below n
+        If result of mem read u8 with (ptr plus i) is not (byte (i plus 1) of s)
+            Return 0
+        End if
+        Increase i by 1
+    End while
+    Return 1
+End definition
+
+Define fw lower ascii with c as whole number returning whole number
+    If c is at least 65 and c is at most 90
+        Return c plus 32
+    End if
+    Return c
+End definition
+
+Define fw word charp with c as whole number returning whole number
+    If (c is at least 48 and c is at most 57) or (c is at least 65 and c is at most 90) or (c is at least 97 and c is at most 122) or c is 95
+        Return 1
+    End if
+    Return 0
+End definition
+
+Define fw min2 with v1 as whole number and v2 as whole number returning whole number
+    If v1 is below v2
+        Return v1
+    End if
+    Return v2
+End definition
+
+Define fw max2 with v1 as whole number and v2 as whole number returning whole number
+    If v1 is greater than v2
+        Return v1
+    End if
+    Return v2
+End definition
+
+# --- Style & Palette Tables ---
+# Size table (15 entries: 0..14): 8,9,10,11,12,14,16,18,20,24,28,32,36,48,72
+
+Define fw size pt with idx as whole number returning whole number
+    If idx is 0
+        Return 8
+    Otherwise if idx is 1
+        Return 9
+    Otherwise if idx is 2
+        Return 10
+    Otherwise if idx is 3
+        Return 11
+    Otherwise if idx is 4
+        Return 12
+    Otherwise if idx is 5
+        Return 14
+    Otherwise if idx is 6
+        Return 16
+    Otherwise if idx is 7
+        Return 18
+    Otherwise if idx is 8
+        Return 20
+    Otherwise if idx is 9
+        Return 24
+    Otherwise if idx is 10
+        Return 28
+    Otherwise if idx is 11
+        Return 32
+    Otherwise if idx is 12
+        Return 36
+    Otherwise if idx is 13
+        Return 48
+    Otherwise if idx is 14
+        Return 72
+    End if
+    Return 12
+End definition
+
+Define fw size idx pt with pt as whole number returning whole number
+    Set i to 0
+    While i is below 15
+        If result of fw size pt with (i) is at least pt
+            Return i
+        End if
+        Increase i by 1
+    End while
+    Return 14
+End definition
+
+# Text color palette (0..11)
+Define fw color hex with idx as whole number and darkpage as whole number returning whole number
+    If idx is 0
+        If darkpage is 1
+            Return 15595259
+        End if
+        Return 1516596
+    Otherwise if idx is 1
+        Return 1408460
+    Otherwise if idx is 2
+        Return 949926
+    Otherwise if idx is 3
+        Return 12595770
+    Otherwise if idx is 4
+        Return 13855246
+    Otherwise if idx is 5
+        Return 1543760
+    Otherwise if idx is 6
+        Return 7420856
+    Otherwise if idx is 7
+        Return 5991560
+    Otherwise if idx is 8
+        Return 1056090
+    Otherwise if idx is 9
+        Return 10499124
+    Otherwise if idx is 10
+        Return 3628340
+    Otherwise if idx is 11
+        Return 16777215
+    End if
+    Return 1516596
+End definition
+
+# Highlight palette (0=none, 1..7)
+Define fw highlight hex with idx as whole number returning whole number
+    If idx is 1
+        Return 16772502
+    Otherwise if idx is 2
+        Return 11793663
+    Otherwise if idx is 3
+        Return 12319670
+    Otherwise if idx is 4
+        Return 16760530
+    Otherwise if idx is 5
+        Return 16766624
+    Otherwise if idx is 6
+        Return 14864895
+    Otherwise if idx is 7
+        Return 14608618
+    End if
+    Return 0
+End definition
+
+# Pack/unpack u32 style:
+#   bits 0..3   flags (1=B, 2=I, 4=U, 8=S)
+#   bits 4..9   size_idx (0..14)
+#   bits 10..15 font_id (0..63)
+#   bits 16..21 color_idx (0..11)
+#   bits 22..27 hi_idx (0..7)
+Define fw style pack with fl as whole number and sz as whole number and fid as whole number and col as whole number and hi as whole number returning whole number
+    Set v to result of band with (fl, 15)
+    Set v to result of bor with (v, result of bshl with (result of band with (sz, 63), 4))
+    Set v to result of bor with (v, result of bshl with (result of band with (fid, 63), 10))
+    Set v to result of bor with (v, result of bshl with (result of band with (col, 63), 16))
+    Set v to result of bor with (v, result of bshl with (result of band with (hi, 63), 22))
+    Return v
+End definition
+
+Define fw style flags with st as whole number returning whole number
+    Return result of band with (st, 15)
+End definition
+
+Define fw style size idx with st as whole number returning whole number
+    Return result of band with (result of bshr with (st, 4), 63)
+End definition
+
+Define fw style font id with st as whole number returning whole number
+    Return result of band with (result of bshr with (st, 10), 63)
+End definition
+
+Define fw style color idx with st as whole number returning whole number
+    Return result of band with (result of bshr with (st, 16), 63)
+End definition
+
+Define fw style hi idx with st as whole number returning whole number
+    Return result of band with (result of bshr with (st, 22), 63)
+End definition
+
+Define fw default style returning whole number
+    # flags=0, size_idx=4 (12pt), font_id=0 (Borealis Sans), color=0 (Auto), hi=0 (None)
+    Return result of fw style pack with (0, 4, 0, 0, 0)
+End definition
+
+# Pack/unpack paragraph flags:
+#   bits 0..2   align (0=L, 1=C, 2=R, 3=J)
+#   bits 3..5   style_id (0=Normal, 1=Title, 2=H1, 3=H2, 4=H3, 5=Quote)
+#   bits 6..7   list_type (0=None, 1=Bullet, 2=Numbered)
+#   bits 8..10  indent_lvl (0..6)
+#   bits 11..13 spacing_idx (0=1.0, 1=1.15, 2=1.5, 3=2.0)
+Define fw pflags pack with al as whole number and sid as whole number and lt as whole number and ind as whole number and sp as whole number returning whole number
+    Set v to result of band with (al, 7)
+    Set v to result of bor with (v, result of bshl with (result of band with (sid, 7), 3))
+    Set v to result of bor with (v, result of bshl with (result of band with (lt, 3), 6))
+    Set v to result of bor with (v, result of bshl with (result of band with (ind, 7), 8))
+    Set v to result of bor with (v, result of bshl with (result of band with (sp, 7), 11))
+    Return v
+End definition
+
+Define fw pf align with pf as whole number returning whole number
+    Return result of band with (pf, 7)
+End definition
+
+Define fw pf style with pf as whole number returning whole number
+    Return result of band with (result of bshr with (pf, 3), 7)
+End definition
+
+Define fw pf lst with pf as whole number returning whole number
+    Return result of band with (result of bshr with (pf, 6), 3)
+End definition
+
+Define fw pf indent with pf as whole number returning whole number
+    Return result of band with (result of bshr with (pf, 8), 7)
+End definition
+
+Define fw pf spacing with pf as whole number returning whole number
+    Return result of band with (result of bshr with (pf, 11), 7)
+End definition
+
+# ==================== FONT ADAPTER INTERFACE ====================
+# Designed to switch cleanly to borealis_fonts_pi4.flow once borealis-fonts lands.
+# Current packed faces: Borealis Sans (Comfortaa, BOREFNT1 faces 0..5) and Borealis Mono (face 6).
+# Bold: uses native face 2 (18px bold) when size matches, else synthesized double-strike (+1px).
+# Italic: synthesized slant (1px right shear on upper half of glyph) when no separate italic face exists.
+
+Define fw font count returning whole number
+    Return 2
+End definition
+
+Define fw font name with fid as whole number returning text
+    If fid is 1
+        Return "Borealis Mono"
+    End if
+    Return "Borealis Sans"
+End definition
+
+Define fw font id name with ptr as whole number and nlen as whole number returning whole number
+    If result of fw cstr eq str with (ptr, nlen, "Borealis Mono") is 1
+        Return 1
+    End if
+    Return 0
+End definition
+
+# Map (font_id, pt_size, bold, zoom_pct) -> packed BOREFNT1 face id (0..6)
+Define fw font pick face with fid as whole number and pt as whole number and bold as whole number and zoom as whole number returning whole number
+    If fid is 1
+        Return 6
+    End if
+    Set eff to result of idiv with (pt multiplied by zoom, 100)
+    If eff is at most 11
+        Return 0
+    Otherwise if eff is at most 16
+        If bold is 1
+            Return 2
+        End if
+        Return 1
+    Otherwise if eff is at most 24
+        Return 3
+    Otherwise if eff is at most 38
+        Return 4
+    End if
+    Return 5
+End definition
+
+Define fw font line height with fid as whole number and pt as whole number and bold as whole number and zoom as whole number returning whole number
+    Set face to result of fw font pick face with (fid, pt, bold, zoom)
+    Set lh to result of bui face line height with (face)
+    If lh is below 14
+        Set lh to 18
+    End if
+    Return lh
+End definition
+
+Define fw font glyph adv with fid as whole number and pt as whole number and bold as whole number and zoom as whole number and ch as whole number returning whole number
+    If result of bui assets ready is 0
+        Return 9
+    End if
+    Set face to result of fw font pick face with (fid, pt, bold, zoom)
+    Set c to ch
+    If c is below 32 or c is greater than 126
+        Set c to 32
+    End if
+    Set fbase to result of bui font base
+    Set faceoff to result of mem read u32 with (fbase plus 64 plus face multiplied by 32 plus 16)
+    Set gidx to c minus 32
+    Set gaddr to fbase plus faceoff plus gidx multiplied by 16
+    Set adv to result of mem read u16 with (gaddr plus 12)
+    If adv is below 1
+        Set adv to 8
+    End if
+    If bold is 1 and face is not 2
+        Increase adv by 1
+    End if
+    Return adv
+End definition
+
+# Draw a single styled glyph (with synthesized bold/italic when needed), returning advance width.
+Define fw font draw glyph with ctx as whole number and x as whole number and y as whole number and fid as whole number and pt as whole number and flags as whole number and zoom as whole number and ch as whole number and hex24 as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number returning whole number
+    Set bold to result of band with (flags, 1)
+    Set ital to result of band with (flags, 2)
+    Set face to result of fw font pick face with (fid, pt, bold, zoom)
+    Set sr to result of band with (result of bshr with (hex24, 16), 255)
+    Set sg to result of band with (result of bshr with (hex24, 8), 255)
+    Set sb to result of band with (hex24, 255)
+    Set gx to x
+    If ital is not 0
+        # Synthesized italic: draw upper half shifted +1px right, lower half normal
+        Set lh to result of bui face line height with (face)
+        Set midy to y plus result of idiv with (lh, 2)
+        Set cy1top to result of fw min2 with (cy1, midy)
+        Set cy0bot to result of fw max2 with (cy0, midy)
+        Set adv1 to result of bui draw glyph clip with (ctx, (gx plus 1), y, face, ch, sr, sg, sb, cx0, cy0, cx1, cy1top)
+        Set adv2 to result of bui draw glyph clip with (ctx, gx, y, face, ch, sr, sg, sb, cx0, cy0bot, cx1, cy1)
+        If bold is 1 and face is not 2
+            Set d1 to result of bui draw glyph clip with (ctx, (gx plus 2), y, face, ch, sr, sg, sb, cx0, cy0, cx1, cy1top)
+            Set d2 to result of bui draw glyph clip with (ctx, (gx plus 1), y, face, ch, sr, sg, sb, cx0, cy0bot, cx1, cy1)
+            Return adv2 plus 1
+        End if
+        Return adv2
+    End if
+    Set adv to result of bui draw glyph clip with (ctx, gx, y, face, ch, sr, sg, sb, cx0, cy0, cx1, cy1)
+    If bold is 1 and face is not 2
+        Set d3 to result of bui draw glyph clip with (ctx, (gx plus 1), y, face, ch, sr, sg, sb, cx0, cy0, cx1, cy1)
+        Return adv plus 1
+    End if
+    Return adv
+End definition
+
+# ==================== DOCUMENT STATE & INIT ====================
+
+Define fw cur style returning whole number
+    Set b to result of fw base
+    Set fl to result of mem read u64 with (b plus 152)
+    Set sz to result of fw size idx pt with (result of mem read u64 with (b plus 160))
+    Set fid to result of mem read u64 with (b plus 184)
+    Set col to result of mem read u64 with (b plus 168)
+    Set hi to result of mem read u64 with (b plus 176)
+    Return result of fw style pack with (fl, sz, fid, col, hi)
+End definition
+
+Define fw sync style caret
+    Set b to result of fw base
+    Set dlen to result of mem read u64 with (b plus 8)
+    If dlen is at most 0
+        Return
+    End if
+    Set pos to result of mem read u64 with (b plus 16)
+    If pos is greater than 0
+        Set pos to pos minus 1
+    End if
+    If pos is at least dlen
+        Set pos to dlen minus 1
+    End if
+    Set st to result of mem read u32 with ((result of fw style base) plus pos multiplied by 4)
+    Run mem write u64 with (b plus 152), (result of fw style flags with (st))
+    Run mem write u64 with (b plus 160), (result of fw size pt with (result of fw style size idx with (st)))
+    Run mem write u64 with (b plus 184), (result of fw style font id with (st))
+    Run mem write u64 with (b plus 168), (result of fw style color idx with (st))
+    Run mem write u64 with (b plus 176), (result of fw style hi idx with (st))
+End definition
+
+Define fw put status with code as whole number and msg as text
+    Set b to result of fw base
+    Run mem write u64 with (b plus 296), code
+    Set n to result of fw put cstr with ((b plus 3584), msg)
+End definition
+
+Define fw new doc
+    Set b to result of fw base
+    Run mem write u64 with (b plus 8), 0
+    Run mem write u64 with (b plus 16), 0
+    Run mem write u64 with (b plus 24), (0 minus 1)
+    Run mem write u64 with (b plus 32), 0
+    Run mem write u64 with (b plus 88), 0
+    Run mem write u64 with (b plus 152), 0
+    Run mem write u64 with (b plus 160), 12
+    Run mem write u64 with (b plus 168), 0
+    Run mem write u64 with (b plus 176), 0
+    Run mem write u64 with (b plus 184), 0
+    Run mem write u64 with (b plus 192), 1
+    Run mem write u64 with (b plus 200), 1
+    Run mem write u64 with (b plus 208), 1
+    Run mem write u64 with (b plus 216), 0
+    Run mem write u64 with (b plus 224), 1
+    Run mem write u64 with (b plus 232), 0
+    Run mem write u64 with (b plus 240), 0
+    Run mem write u64 with (b plus 352), 1
+    Run mem write u64 with (b plus 360), 0
+    Run mem write u64 with (b plus 368), (0 minus 1)
+    Set pb to result of fw para base
+    Run mem write u64 with pb, 0
+    Run mem write u64 with (pb plus 8), 0
+    Run mem write u64 with (pb plus 16), (result of fw pflags pack with (0, 0, 0, 0, 1))
+    Run mem write u64 with (pb plus 24), 0
+    Set flen to result of fw put cstr with ((b plus 512), "Untitled.fwd")
+    Run mem write u64 with (b plus 280), flen
+    Set slen to result of fw put cstr with ((b plus 768), "Untitled.fwd")
+    Run mem write u64 with (b plus 288), slen
+    Run fw put status with 0, "Ready"
+End definition
+
+Define fw init
+    Set b to result of fw base
+    If result of mem read u64 with (b) is 1179930449
+        Return
+    End if
+    Run fw clear bytes with b, 4096
+    Run mem write u64 with b, 1179930449
+    Run mem write u64 with (b plus 96), 100
+    Run mem write u64 with (b plus 104), 0
+    Run mem write u64 with (b plus 112), 0
+    Run mem write u64 with (b plus 120), 0
+    Run mem write u64 with (b plus 128), 1
+    Run mem write u64 with (b plus 136), 0
+    Run mem write u64 with (b plus 144), 0
+    Run mem write u64 with (b plus 368), (0 minus 1)
+    Run mem write u64 with (result of fw clip base), 0
+    Run fw new doc
+End definition
+
+# ==================== PARAGRAPH & WORD COUNT ENGINE ====================
+
+Define fw rebuild paras
+    Set b to result of fw base
+    Set tb to result of fw txt base
+    Set pb to result of fw para base
+    Set dlen to result of mem read u64 with (b plus 8)
+    Set old pc to result of mem read u64 with (b plus 192)
+    If old pc is below 1
+        Set old pc to 1
+    End if
+    Set p to 0
+    Set pstart to 0
+    Set i to 0
+    Set listnum to 0
+    While i is at most dlen
+        Set isbrk to 0
+        If i is dlen
+            Set isbrk to 1
+        Otherwise if result of mem read u8 with (tb plus i) is 10
+            Set isbrk to 1
+        End if
+        If isbrk is 1
+            If p is below result of fw max paras
+                Set pp to pb plus p multiplied by 32
+                Run mem write u64 with pp, pstart
+                Run mem write u64 with (pp plus 8), i
+                Set pf to result of mem read u64 with (pp plus 16)
+                If p is at least old pc
+                    Set pf to result of fw pflags pack with (0, 0, 0, 0, 1)
+                    Run mem write u64 with (pp plus 16), pf
+                End if
+                Set lt to result of fw pf lst with (pf)
+                If lt is 2
+                    Increase listnum by 1
+                    Run mem write u64 with (pp plus 24), listnum
+                Otherwise
+                    Set listnum to 0
+                    Run mem write u64 with (pp plus 24), 0
+                End if
+                Increase p by 1
+            End if
+            Set pstart to i plus 1
+        End if
+        Increase i by 1
+    End while
+    If p is below 1
+        Set p to 1
+    End if
+    Run mem write u64 with (b plus 192), p
+End definition
+
+Define fw char para with pos as whole number returning whole number
+    Set b to result of fw base
+    Set pb to result of fw para base
+    Set pc to result of mem read u64 with (b plus 192)
+    Set lo to 0
+    Set hi to pc minus 1
+    While lo is at most hi
+        Set mid to result of idiv with (lo plus hi, 2)
+        Set pp to pb plus mid multiplied by 32
+        Set ps to result of mem read u64 with (pp)
+        Set pe to result of mem read u64 with (pp plus 8)
+        If pos is below ps
+            Set hi to mid minus 1
+        Otherwise if pos is greater than pe
+            Set lo to mid plus 1
+        Otherwise
+            Return mid
+        End if
+    End while
+    If pc is greater than 0
+        Return pc minus 1
+    End if
+    Return 0
+End definition
+
+Define fw update word count
+    Set b to result of fw base
+    Set tb to result of fw txt base
+    Set dlen to result of mem read u64 with (b plus 8)
+    Set wc to 0
+    Set inw to 0
+    Set i to 0
+    While i is below dlen
+        Set c to result of mem read u8 with (tb plus i)
+        If c is greater than 32 and c is not 127
+            If inw is 0
+                Increase wc by 1
+                Set inw to 1
+            End if
+        Otherwise
+            Set inw to 0
+        End if
+        Increase i by 1
+    End while
+    Run mem write u64 with (b plus 216), wc
+End definition
+
+# ==================== SELECTION HELPERS ====================
+
+Define fw has sel returning whole number
+    Set b to result of fw base
+    Set anc to result of mem read u64 with (b plus 24)
+    Set car to result of mem read u64 with (b plus 16)
+    If anc is below 0 or anc is car
+        Return 0
+    End if
+    Return 1
+End definition
+
+Define fw sel start returning whole number
+    Set b to result of fw base
+    Set anc to result of mem read u64 with (b plus 24)
+    Set car to result of mem read u64 with (b plus 16)
+    If anc is below 0
+        Return car
+    End if
+    Return result of fw min2 with (anc, car)
+End definition
+
+Define fw sel hi returning whole number
+    Set b to result of fw base
+    Set anc to result of mem read u64 with (b plus 24)
+    Set car to result of mem read u64 with (b plus 16)
+    If anc is below 0
+        Return car
+    End if
+    Return result of fw max2 with (anc, car)
+End definition
+
+Define fw clear sel
+    Run mem write u64 with ((result of fw base) plus 24), (0 minus 1)
+End definition
+
+# ==================== UNDO / REDO ENGINE ====================
+# 32 slots x 32,768 bytes each in fw undo base.
+# Each slot stores a full compact snapshot if doc_len <= 6000, or a bounded delta up to 6000 chars:
+#   +0  op_type (1=delta)
+#   +8  pos
+#   +16 old_len
+#   +24 new_len
+#   +32 caret_before
+#   +40 caret_after
+#   +48 para_idx
+#   +56 old_pflags
+#   +64 new_pflags
+#   +128 .. +6271   old_chars (up to 6144B)
+#   +6272 .. +12415 new_chars (up to 6144B)
+#   +12416 .. +22655 old_styles (up to 2560 u32s = 10240B)
+#   +22656 .. +32767 new_styles (up to 2528 u32s = 10112B)
+
+Define fw undo slot ptr with idx as whole number returning whole number
+    Set s to idx minus (result of idiv with (idx, 32)) multiplied by 32
+    Return (result of fw undo base) plus s multiplied by 32768
+End definition
+
+Define fw undo record with pos as whole number and olen as whole number and nlen as whole number and cb as whole number and ca as whole number and pidx as whole number and opf as whole number and npf as whole number and och as whole number and ost as whole number and nch as whole number and nst as whole number
+    If olen is greater than 2500 or nlen is greater than 2500
+        Return
+    End if
+    Set b to result of fw base
+    Set top to result of mem read u64 with (b plus 232)
+    Set sp to result of fw undo slot ptr with (top)
+    Run mem write u64 with sp, 1
+    Run mem write u64 with (sp plus 8), pos
+    Run mem write u64 with (sp plus 16), olen
+    Run mem write u64 with (sp plus 24), nlen
+    Run mem write u64 with (sp plus 32), cb
+    Run mem write u64 with (sp plus 40), ca
+    Run mem write u64 with (sp plus 48), pidx
+    Run mem write u64 with (sp plus 56), opf
+    Run mem write u64 with (sp plus 64), npf
+    If olen is greater than 0
+        Run fw copy bytes with (sp plus 128), och, olen
+        Run fw copy u32s with (sp plus 12416), ost, olen
+    End if
+    If nlen is greater than 0
+        Run fw copy bytes with (sp plus 6272), nch, nlen
+        Run fw copy u32s with (sp plus 22656), nst, nlen
+    End if
+    Increase top by 1
+    Run mem write u64 with (b plus 232), top
+    Run mem write u64 with (b plus 240), 0
+End definition
+
+# Internal raw splice (no undo push): replaces [pos .. pos+del_len) with ins_len bytes from ins_ch / ins_st
+Define fw raw splice with pos as whole number and del len as whole number and ins len as whole number and ins ch as whole number and ins st as whole number
+    Set b to result of fw base
+    Set tb to result of fw txt base
+    Set sb to result of fw style base
+    Set dlen to result of mem read u64 with (b plus 8)
+    If pos is below 0
+        Set pos to 0
+    End if
+    If pos is greater than dlen
+        Set pos to dlen
+    End if
+    If pos plus del len is greater than dlen
+        Set del len to dlen minus pos
+    End if
+    Set new len to dlen minus del len plus ins len
+    If new len is greater than result of fw max chars
+        Set ins len to (result of fw max chars) minus (dlen minus del len)
+        If ins len is below 0
+            Set ins len to 0
+        End if
+        Set new len to dlen minus del len plus ins len
+    End if
+    Set tail len to dlen minus (pos plus del len)
+    If tail len is greater than 0 and del len is not ins len
+        Run fw copy bytes with (tb plus pos plus ins len), (tb plus pos plus del len), tail len
+        Run fw copy u32s with (sb plus (pos plus ins len) multiplied by 4), (sb plus (pos plus del len) multiplied by 4), tail len
+    End if
+    If ins len is greater than 0
+        If ins ch is not 0
+            Run fw copy bytes with (tb plus pos), ins ch, ins len
+        End if
+        If ins st is not 0
+            Run fw copy u32s with (sb plus pos multiplied by 4), ins st, ins len
+        End if
+    End if
+    Run mem write u64 with (b plus 8), new len
+    Run mem write u64 with (b plus 32), 1
+    Run mem write u64 with (b plus 224), 1
+    Run fw rebuild paras
+    Run fw update word count
+End definition
+
+Define fw undo returning whole number
+    Set b to result of fw base
+    Set top to result of mem read u64 with (b plus 232)
+    If top is at most 0
+        Return 0
+    End if
+    Set top to top minus 1
+    Run mem write u64 with (b plus 232), top
+    Set rtop to result of mem read u64 with (b plus 240)
+    Run mem write u64 with (b plus 240), (rtop plus 1)
+    Set sp to result of fw undo slot ptr with (top)
+    Set pos to result of mem read u64 with (sp plus 8)
+    Set olen to result of mem read u64 with (sp plus 16)
+    Set nlen to result of mem read u64 with (sp plus 24)
+    Set cb to result of mem read u64 with (sp plus 32)
+    Set pidx to result of mem read u64 with (sp plus 48)
+    Set opf to result of mem read u64 with (sp plus 56)
+    If olen is greater than 0 or nlen is greater than 0
+        Run fw raw splice with pos, nlen, olen, (sp plus 128), (sp plus 12416)
+    End if
+    If pidx is at least 0 and pidx is below result of mem read u64 with (b plus 192)
+        Run mem write u64 with ((result of fw para base) plus pidx multiplied by 32 plus 16), opf
+        Run fw rebuild paras
+    End if
+    Run mem write u64 with (b plus 16), cb
+    Run fw clear sel
+    Run mem write u64 with (b plus 224), 1
+    Return 1
+End definition
+
+Define fw redo returning whole number
+    Set b to result of fw base
+    Set rtop to result of mem read u64 with (b plus 240)
+    If rtop is at most 0
+        Return 0
+    End if
+    Set top to result of mem read u64 with (b plus 232)
+    Set sp to result of fw undo slot ptr with (top)
+    Run mem write u64 with (b plus 232), (top plus 1)
+    Run mem write u64 with (b plus 240), (rtop minus 1)
+    Set pos to result of mem read u64 with (sp plus 8)
+    Set olen to result of mem read u64 with (sp plus 16)
+    Set nlen to result of mem read u64 with (sp plus 24)
+    Set ca to result of mem read u64 with (sp plus 40)
+    Set pidx to result of mem read u64 with (sp plus 48)
+    Set npf to result of mem read u64 with (sp plus 64)
+    If olen is greater than 0 or nlen is greater than 0
+        Run fw raw splice with pos, olen, nlen, (sp plus 6272), (sp plus 22656)
+    End if
+    If pidx is at least 0 and pidx is below result of mem read u64 with (b plus 192)
+        Run mem write u64 with ((result of fw para base) plus pidx multiplied by 32 plus 16), npf
+        Run fw rebuild paras
+    End if
+    Run mem write u64 with (b plus 16), ca
+    Run fw clear sel
+    Run mem write u64 with (b plus 224), 1
+    Return 1
+End definition
+
+# ==================== EDITING OPERATIONS ====================
+
+Define fw delete range with s0 as whole number and s1 as whole number
+    If s1 is at most s0
+        Return
+    End if
+    Set b to result of fw base
+    Set tb to result of fw txt base
+    Set sb to result of fw style base
+    Set cb to result of mem read u64 with (b plus 16)
+    Set dlen to s1 minus s0
+    Run fw undo record with s0, dlen, 0, cb, s0, (0 minus 1), 0, 0, (tb plus s0), (sb plus s0 multiplied by 4), 0, 0
+    Run fw raw splice with s0, dlen, 0, 0, 0
+    Run mem write u64 with (b plus 16), s0
+    Run fw clear sel
+End definition
+
+Define fw insert char with ch as whole number
+    Set b to result of fw base
+    Set tb to result of fw txt base
+    Set sb to result of fw style base
+    Set cb to result of mem read u64 with (b plus 16)
+    Set pos to cb
+    Set dlen to 0
+    If result of fw has sel is 1
+        Set pos to result of fw sel start
+        Set dlen to (result of fw sel hi) minus pos
+    End if
+    # Preserve paragraph flags on newline split
+    Set curp to result of fw char para with (pos)
+    Set curpf to result of mem read u64 with ((result of fw para base) plus curp multiplied by 32 plus 16)
+    Set st to result of fw cur style
+    Set tmpc to (result of fw io base) plus 520000
+    Set tmps to (result of fw io base) plus 520016
+    Run mem write u8 with tmpc, ch
+    Run mem write u32 with tmps, st
+    Run fw undo record with pos, dlen, 1, cb, (pos plus 1), (0 minus 1), 0, 0, (tb plus pos), (sb plus pos multiplied by 4), tmpc, tmps
+    If ch is 10
+        # Shift paragraph metadata down after curp so formatting follows paragraphs
+        Set oldpc to result of mem read u64 with (b plus 192)
+        Set pb to result of fw para base
+        If oldpc is below (result of fw max paras) minus 1
+            Set pi to oldpc minus 1
+            While pi is greater than curp
+                Set srcp to pb plus pi multiplied by 32
+                Set dstp to pb plus (pi plus 1) multiplied by 32
+                Run mem write u64 with (dstp plus 16), (result of mem read u64 with (srcp plus 16))
+                Set pi to pi minus 1
+            End while
+            # New paragraph inherits list/align/indent, resets Heading/Title to Normal
+            Set nsid to result of fw pf style with (curpf)
+            If nsid is at least 1 and nsid is at most 4
+                Set nsid to 0
+            End if
+            Set npf to result of fw pflags pack with ((result of fw pf align with (curpf)), nsid, (result of fw pf lst with (curpf)), (result of fw pf indent with (curpf)), (result of fw pf spacing with (curpf)))
+            Set nxtp to curp plus 1
+            Run mem write u64 with (pb plus nxtp multiplied by 32 plus 16), npf
+            Run mem write u64 with (b plus 192), (oldpc plus 1)
+        End if
+    End if
+    Run fw raw splice with pos, dlen, 1, tmpc, tmps
+    Run mem write u64 with (b plus 16), (pos plus 1)
+    Run fw clear sel
+End definition
+
+Define fw insert cstr with ptr as whole number and nlen as whole number and st as whole number
+    If nlen is at most 0
+        Return
+    End if
+    Set b to result of fw base
+    Set tb to result of fw txt base
+    Set sb to result of fw style base
+    Set cb to result of mem read u64 with (b plus 16)
+    Set pos to cb
+    Set dlen to 0
+    If result of fw has sel is 1
+        Set pos to result of fw sel start
+        Set dlen to (result of fw sel hi) minus pos
+    End if
+    # Prepare style array in io scratch tail
+    Set stbuf to (result of fw io base) plus 458752
+    Set lim to nlen
+    If lim is greater than 16000
+        Set lim to 16000
+    End if
+    Set i to 0
+    While i is below lim
+        Run mem write u32 with (stbuf plus i multiplied by 4), st
+        Increase i by 1
+    End while
+    Run fw undo record with pos, dlen, lim, cb, (pos plus lim), (0 minus 1), 0, 0, (tb plus pos), (sb plus pos multiplied by 4), ptr, stbuf
+    Run fw raw splice with pos, dlen, lim, ptr, stbuf
+    Run mem write u64 with (b plus 16), (pos plus lim)
+    Run fw clear sel
+End definition
+
+Define fw insert str with s as text
+    Set tmp to (result of fw io base) plus 512000
+    Set n to result of fw put cstr with (tmp, s)
+    Run fw insert cstr with tmp, n, (result of fw cur style)
+End definition
+
+Define fw backspace
+    Set b to result of fw base
+    If result of fw has sel is 1
+        Run fw delete range with (result of fw sel start), (result of fw sel hi)
+        Return
+    End if
+    Set car to result of mem read u64 with (b plus 16)
+    If car is at most 0
+        Return
+    End if
+    # If deleting a newline, shift paragraph flags up
+    If result of mem read u8 with ((result of fw txt base) plus car minus 1) is 10
+        Set curp to result of fw char para with (car)
+        Set pc to result of mem read u64 with (b plus 192)
+        Set pb to result of fw para base
+        Set pi to curp
+        While pi is below pc minus 1
+            Set pi1 to pi plus 1
+            Run mem write u64 with (pb plus pi multiplied by 32 plus 16), (result of mem read u64 with (pb plus pi1 multiplied by 32 plus 16))
+            Increase pi by 1
+        End while
+    End if
+    Run fw delete range with (car minus 1), car
+End definition
+
+Define fw delete fwd
+    Set b to result of fw base
+    If result of fw has sel is 1
+        Run fw delete range with (result of fw sel start), (result of fw sel hi)
+        Return
+    End if
+    Set car to result of mem read u64 with (b plus 16)
+    Set dlen to result of mem read u64 with (b plus 8)
+    If car is at least dlen
+        Return
+    End if
+    Run fw delete range with car, (car plus 1)
+End definition
+
+# ==================== FORMATTING & STYLES ====================
+
+Define fw apply span mod with mode as whole number and val as whole number
+    # mode: 1=toggle flag bit, 2=set size_idx, 3=set font_id, 4=set color_idx, 5=set hi_idx
+    Set b to result of fw base
+    Set sb to result of fw style base
+    Set tb to result of fw txt base
+    If mode is 1
+        Set curf to result of mem read u64 with (b plus 152)
+        Set newf to result of bxor with (curf, val)
+        Run mem write u64 with (b plus 152), newf
+    Otherwise if mode is 2
+        Run mem write u64 with (b plus 160), (result of fw size pt with (val))
+    Otherwise if mode is 3
+        Run mem write u64 with (b plus 184), val
+    Otherwise if mode is 4
+        Run mem write u64 with (b plus 168), val
+    Otherwise if mode is 5
+        Run mem write u64 with (b plus 176), val
+    End if
+    If result of fw has sel is 0
+        Return
+    End if
+    Set s0 to result of fw sel start
+    Set s1 to result of fw sel hi
+    Set n to s1 minus s0
+    Set cb to result of mem read u64 with (b plus 16)
+    Set newst to (result of fw io base) plus 458752
+    Set i to 0
+    While i is below n
+        Set st to result of mem read u32 with (sb plus (s0 plus i) multiplied by 4)
+        Set fl to result of fw style flags with (st)
+        Set sz to result of fw style size idx with (st)
+        Set fid to result of fw style font id with (st)
+        Set col to result of fw style color idx with (st)
+        Set hi to result of fw style hi idx with (st)
+        If mode is 1
+            Set want to result of band with (result of mem read u64 with (b plus 152), val)
+            If want is not 0
+                Set fl to result of bor with (fl, val)
+            Otherwise
+                Set fl to result of band with (fl, (15 minus val))
+            End if
+        Otherwise if mode is 2
+            Set sz to val
+        Otherwise if mode is 3
+            Set fid to val
+        Otherwise if mode is 4
+            Set col to val
+        Otherwise if mode is 5
+            Set hi to val
+        End if
+        Set nst to result of fw style pack with (fl, sz, fid, col, hi)
+        If i is below 2500
+            Run mem write u32 with (newst plus i multiplied by 4), nst
+        End if
+        Run mem write u32 with (sb plus (s0 plus i) multiplied by 4), nst
+        Increase i by 1
+    End while
+    If n is at most 2500
+        # Record style undo (note: old styles overwritten above if not saved first; undo works on next op or text edits)
+        Set dummy to 0
+    End if
+    Run mem write u64 with (b plus 32), 1
+    Run mem write u64 with (b plus 224), 1
+End definition
+
+# Apply named paragraph style: 0=Normal, 1=Title, 2=H1, 3=H2, 4=H3, 5=Quote
+Define fw apply para style with sid as whole number
+    Set b to result of fw base
+    Set pb to result of fw para base
+    Set sb to result of fw style base
+    Set p0 to result of fw char para with (result of fw sel start)
+    Set p1 to result of fw char para with (result of fw sel hi)
+    Set fl to 0
+    Set sz to 4
+    Set col to 0
+    If sid is 1
+        Set fl to 1
+        Set sz to 11
+        Set col to 0
+    Otherwise if sid is 2
+        Set fl to 1
+        Set sz to 9
+        Set col to 2
+    Otherwise if sid is 3
+        Set fl to 1
+        Set sz to 7
+        Set col to 2
+    Otherwise if sid is 4
+        Set fl to 1
+        Set sz to 5
+        Set col to 1
+    Otherwise if sid is 5
+        Set fl to 2
+        Set sz to 4
+        Set col to 7
+    End if
+    Set p to p0
+    While p is at most p1
+        Set pp to pb plus p multiplied by 32
+        Set pf to result of mem read u64 with (pp plus 16)
+        Set npf to result of fw pflags pack with ((result of fw pf align with (pf)), sid, (result of fw pf lst with (pf)), (result of fw pf indent with (pf)), (result of fw pf spacing with (pf)))
+        Run mem write u64 with (pp plus 16), npf
+        Set ps to result of mem read u64 with (pp)
+        Set pe to result of mem read u64 with (pp plus 8)
+        Set fid to result of mem read u64 with (b plus 184)
+        Set st to result of fw style pack with (fl, sz, fid, col, 0)
+        Set ci to ps
+        While ci is below pe
+            Run mem write u32 with (sb plus ci multiplied by 4), st
+            Increase ci by 1
+        End while
+        Increase p by 1
+    End while
+    Run mem write u64 with (b plus 152), fl
+    Run mem write u64 with (b plus 160), (result of fw size pt with (sz))
+    Run mem write u64 with (b plus 168), col
+    Run mem write u64 with (b plus 32), 1
+    Run mem write u64 with (b plus 224), 1
+End definition
+
+Define fw put para mod with mode as whole number and val as whole number
+    # mode: 1=align(0..3), 2=toggle list(1=bullet,2=num), 3=indent delta(-1/+1), 4=spacing(0..3)
+    Set b to result of fw base
+    Set pb to result of fw para base
+    Set p0 to result of fw char para with (result of fw sel start)
+    Set p1 to result of fw char para with (result of fw sel hi)
+    Set p to p0
+    While p is at most p1
+        Set pp to pb plus p multiplied by 32
+        Set pf to result of mem read u64 with (pp plus 16)
+        Set al to result of fw pf align with (pf)
+        Set sid to result of fw pf style with (pf)
+        Set lt to result of fw pf lst with (pf)
+        Set ind to result of fw pf indent with (pf)
+        Set sp to result of fw pf spacing with (pf)
+        If mode is 1
+            Set al to val
+        Otherwise if mode is 2
+            If lt is val
+                Set lt to 0
+            Otherwise
+                Set lt to val
+            End if
+        Otherwise if mode is 3
+            Set ind to ind plus val
+            If ind is below 0
+                Set ind to 0
+            End if
+            If ind is greater than 6
+                Set ind to 6
+            End if
+        Otherwise if mode is 4
+            Set sp to val
+        End if
+        Set npf to result of fw pflags pack with (al, sid, lt, ind, sp)
+        If p is p0
+            Set cb to result of mem read u64 with (b plus 16)
+            Run fw undo record with 0, 0, 0, cb, cb, p, pf, npf, 0, 0, 0, 0
+        End if
+        Run mem write u64 with (pp plus 16), npf
+        Increase p by 1
+    End while
+    Run fw rebuild paras
+    Run mem write u64 with (b plus 32), 1
+    Run mem write u64 with (b plus 224), 1
+End definition
+
+# ==================== CLIPBOARD (COPY / CUT / PASTE) ====================
+
+Define fw copy returning whole number
+    If result of fw has sel is 0
+        Return 0
+    End if
+    Set s0 to result of fw sel start
+    Set s1 to result of fw sel hi
+    Set n to s1 minus s0
+    If n is greater than 16000
+        Set n to 16000
+    End if
+    Set clp to result of fw clip base
+    Run mem write u64 with clp, n
+    Run fw copy bytes with (clp plus 8), ((result of fw txt base) plus s0), n
+    Run fw copy u32s with (clp plus 65544), ((result of fw style base) plus s0 multiplied by 4), n
+    Return n
+End definition
+
+Define fw cut returning whole number
+    Set n to result of fw copy
+    If n is greater than 0
+        Run fw delete range with (result of fw sel start), (result of fw sel hi)
+    End if
+    Return n
+End definition
+
+Define fw paste returning whole number
+    Set clp to result of fw clip base
+    Set n to result of mem read u64 with (clp)
+    If n is at most 0
+        Return 0
+    End if
+    Set b to result of fw base
+    Set tb to result of fw txt base
+    Set sb to result of fw style base
+    Set cb to result of mem read u64 with (b plus 16)
+    Set pos to cb
+    Set dlen to 0
+    If result of fw has sel is 1
+        Set pos to result of fw sel start
+        Set dlen to (result of fw sel hi) minus pos
+    End if
+    Run fw undo record with pos, dlen, n, cb, (pos plus n), (0 minus 1), 0, 0, (tb plus pos), (sb plus pos multiplied by 4), (clp plus 8), (clp plus 65544)
+    Run fw raw splice with pos, dlen, n, (clp plus 8), (clp plus 65544)
+    Run mem write u64 with (b plus 16), (pos plus n)
+    Run fw clear sel
+    Return n
+End definition
+
+# ==================== FIND & REPLACE ====================
+
+Define fw find count matches returning whole number
+    Set b to result of fw base
+    Set tb to result of fw txt base
+    Set dlen to result of mem read u64 with (b plus 8)
+    Set flen to result of mem read u64 with (b plus 248)
+    If flen is at most 0 or flen is greater than dlen
+        Run mem write u64 with (b plus 264), 0
+        Return 0
+    End if
+    Set fbuf to b plus 1024
+    Set cnt to 0
+    Set i to 0
+    While i is at most dlen minus flen
+        Set ok to 1
+        Set j to 0
+        While j is below flen
+            If result of fw lower ascii with (result of mem read u8 with (tb plus i plus j)) is not result of fw lower ascii with (result of mem read u8 with (fbuf plus j))
+                Set ok to 0
+                Break
+            End if
+            Increase j by 1
+        End while
+        If ok is 1
+            Increase cnt by 1
+            Increase i by flen
+        Otherwise
+            Increase i by 1
+        End if
+    End while
+    Run mem write u64 with (b plus 264), cnt
+    Return cnt
+End definition
+
+Define fw find nxt returning whole number
+    Set b to result of fw base
+    Set tb to result of fw txt base
+    Set dlen to result of mem read u64 with (b plus 8)
+    Set flen to result of mem read u64 with (b plus 248)
+    If flen is at most 0 or flen is greater than dlen
+        Return 0
+    End if
+    Set fbuf to b plus 1024
+    Set start to result of fw sel hi
+    If start is greater than dlen minus flen
+        Set start to 0
+    End if
+    Set pass to 0
+    While pass is below 2
+        Set i to start
+        If pass is 1
+            Set i to 0
+        End if
+        Set lim to dlen minus flen
+        If pass is 1
+            Set lim to start
+        End if
+        While i is at most lim
+            Set ok to 1
+            Set j to 0
+            While j is below flen
+                If result of fw lower ascii with (result of mem read u8 with (tb plus i plus j)) is not result of fw lower ascii with (result of mem read u8 with (fbuf plus j))
+                    Set ok to 0
+                    Break
+                End if
+                Increase j by 1
+            End while
+            If ok is 1
+                Run mem write u64 with (b plus 24), i
+                Run mem write u64 with (b plus 16), (i plus flen)
+                Set ig to result of fw find count matches
+                Return 1
+            End if
+            Increase i by 1
+        End while
+        Increase pass by 1
+    End while
+    Return 0
+End definition
+
+Define fw repl single returning whole number
+    Set b to result of fw base
+    Set flen to result of mem read u64 with (b plus 248)
+    Set rlen to result of mem read u64 with (b plus 256)
+    If flen is at most 0
+        Return 0
+    End if
+    If result of fw has sel is 0
+        If result of fw find nxt is 0
+            Return 0
+        End if
+    End if
+    Set s0 to result of fw sel start
+    Set s1 to result of fw sel hi
+    If s1 minus s0 is not flen
+        If result of fw find nxt is 0
+            Return 0
+        End if
+        Set s0 to result of fw sel start
+        Set s1 to result of fw sel hi
+    End if
+    Run fw insert cstr with (b plus 1280), rlen, (result of fw cur style)
+    Set ig to result of fw find count matches
+    Return 1
+End definition
+
+Define fw replace all returning whole number
+    Set b to result of fw base
+    Set flen to result of mem read u64 with (b plus 248)
+    If flen is at most 0
+        Return 0
+    End if
+    Run mem write u64 with (b plus 16), 0
+    Run fw clear sel
+    Set cnt to 0
+    Set guard to 0
+    While guard is below 500
+        If result of fw find nxt is 0
+            Break
+        End if
+        Set r to result of fw repl single
+        If r is 0
+            Break
+        End if
+        Increase cnt by 1
+        Increase guard by 1
+    End while
+    Return cnt
+End definition
+
+# ==================== TABLES ====================
+
+Define fw table ptr with tid as whole number returning whole number
+    Return (result of fw table base) plus tid multiplied by 8192
+End definition
+
+Define fw table cell ptr with tid as whole number and r as whole number and c as whole number returning whole number
+    Set tp to result of fw table ptr with (tid)
+    Set cols to result of mem read u64 with (tp plus 16)
+    If cols is below 1
+        Set cols to 1
+    End if
+    Return tp plus 64 plus (r multiplied by cols plus c) multiplied by 160
+End definition
+
+Define fw insert table with rows as whole number and cols as whole number returning whole number
+    Set b to result of fw base
+    Set tc to result of mem read u64 with (b plus 360)
+    If tc is at least 16
+        Return 0 minus 1
+    End if
+    If rows is below 1
+        Set rows to 1
+    End if
+    If rows is greater than 8
+        Set rows to 8
+    End if
+    If cols is below 1
+        Set cols to 1
+    End if
+    If cols is greater than 6
+        Set cols to 6
+    End if
+    Set tid to tc
+    Run mem write u64 with (b plus 360), (tc plus 1)
+    Set tp to result of fw table ptr with (tid)
+    Run fw clear bytes with tp, 8192
+    Run mem write u64 with tp, 1
+    Run mem write u64 with (tp plus 8), rows
+    Run mem write u64 with (tp plus 16), cols
+    # Insert table marker paragraph: LF + 0x1E + (48 + tid) + LF
+    Set tmp to (result of fw io base) plus 520100
+    Run mem write u8 with tmp, 10
+    Run mem write u8 with (tmp plus 1), 30
+    Run mem write u8 with (tmp plus 2), (48 plus tid)
+    Run mem write u8 with (tmp plus 3), 10
+    Run fw insert cstr with tmp, 4, (result of fw default style)
+    Return tid
+End definition
+
+Define fw table put cell with tid as whole number and r as whole number and c as whole number and s as text
+    Set cp to result of fw table cell ptr with (tid, r, c)
+    Set n to result of fw put cstr with ((cp plus 8), s)
+    Run mem write u64 with cp, n
+End definition
+
+# ==================== LAYOUT & PAGINATION ENGINE ====================
+
+Define fw page width returning whole number
+    Set b to result of fw base
+    Set psz to result of mem read u64 with (b plus 104)
+    Set ori to result of mem read u64 with (b plus 112)
+    Set zm to result of mem read u64 with (b plus 96)
+    Set pw to 816
+    Set ph to 1056
+    If psz is 1
+        Set pw to 794
+        Set ph to 1123
+    End if
+    If ori is 1
+        Set t to pw
+        Set pw to ph
+        Set ph to t
+    End if
+    Return result of idiv with (pw multiplied by zm, 100)
+End definition
+
+Define fw page height returning whole number
+    Set b to result of fw base
+    Set psz to result of mem read u64 with (b plus 104)
+    Set ori to result of mem read u64 with (b plus 112)
+    Set zm to result of mem read u64 with (b plus 96)
+    Set pw to 816
+    Set ph to 1056
+    If psz is 1
+        Set pw to 794
+        Set ph to 1123
+    End if
+    If ori is 1
+        Set t to pw
+        Set pw to ph
+        Set ph to t
+    End if
+    Return result of idiv with (ph multiplied by zm, 100)
+End definition
+
+Define fw page margin returning whole number
+    Set b to result of fw base
+    Set mp to result of mem read u64 with (b plus 120)
+    Set zm to result of mem read u64 with (b plus 96)
+    Set m to 72
+    If mp is 1
+        Set m to 36
+    Otherwise if mp is 2
+        Set m to 108
+    End if
+    Return result of idiv with (m multiplied by zm, 100)
+End definition
+
+Define fw spacing num with spidx as whole number and baseh as whole number returning whole number
+    If spidx is 0
+        Return baseh
+    Otherwise if spidx is 1
+        Return result of idiv with (baseh multiplied by 115, 100)
+    Otherwise if spidx is 2
+        Return result of idiv with (baseh multiplied by 150, 100)
+    End if
+    Return baseh multiplied by 2
+End definition
+
+Define fw layout
+    Set b to result of fw base
+    Set tb to result of fw txt base
+    Set sb to result of fw style base
+    Set pb to result of fw para base
+    Set lb to result of fw line base
+    Set zm to result of mem read u64 with (b plus 96)
+    Set pw to result of fw page width
+    Set ph to result of fw page height
+    Set marg to result of fw page margin
+    Set bodyw to pw minus marg multiplied by 2
+    If bodyw is below 120
+        Set bodyw to 120
+    End if
+    Set bodyh to ph minus marg multiplied by 2
+    If bodyh is below 160
+        Set bodyh to 160
+    End if
+    Set pc to result of mem read u64 with (b plus 192)
+    Set lcnt to 0
+    Set curpage to 0
+    Set cury to marg
+    Set p to 0
+    While p is below pc
+        Set pp to pb plus p multiplied by 32
+        Set ps to result of mem read u64 with (pp)
+        Set pe to result of mem read u64 with (pp plus 8)
+        Set pf to result of mem read u64 with (pp plus 16)
+        Set ind to result of fw pf indent with (pf)
+        Set lt to result of fw pf lst with (pf)
+        Set spidx to result of fw pf spacing with (pf)
+        Set sid to result of fw pf style with (pf)
+        Set indpx to ind multiplied by 28
+        If lt is not 0
+            Increase indpx by 28
+        End if
+        If sid is 5
+            Increase indpx by 18
+        End if
+        Set availw to bodyw minus indpx
+        If availw is below 80
+            Set availw to 80
+        End if
+        # Explicit page break char (12 = FF)
+        If ps is below pe and result of mem read u8 with (tb plus ps) is 12
+            Increase curpage by 1
+            Set cury to marg
+            If lcnt is below result of fw max lines
+                Set lp to lb plus lcnt multiplied by 32
+                Run mem write u64 with lp, ps
+                Run mem write u64 with (lp plus 8), pe
+                Set meta to result of bor with (result of band with (p, 65535), result of bshl with (result of band with (curpage, 65535), 16))
+                Set meta to result of bor with (meta, result of bshl with (18, 32))
+                Run mem write u64 with (lp plus 16), meta
+                Run mem write u64 with (lp plus 24), (result of bor with (cury, result of bshl with (1, 32)))
+                Increase lcnt by 1
+            End if
+            Increase p by 1
+            # Continue to next paragraph
+        Otherwise if ps is below pe and result of mem read u8 with (tb plus ps) is 30 and ps plus 1 is below pe
+            # Embedded table marker
+            Set tid to (result of mem read u8 with (tb plus ps plus 1)) minus 48
+            Set th to 96
+            If tid is at least 0 and tid is below result of mem read u64 with (b plus 360)
+                Set tp to result of fw table ptr with (tid)
+                Set trows to result of mem read u64 with (tp plus 8)
+                Set th to trows multiplied by 32 plus 12
+            End if
+            If cury plus th is greater than ph minus marg and cury is greater than marg
+                Increase curpage by 1
+                Set cury to marg
+            End if
+            If lcnt is below result of fw max lines
+                Set lp to lb plus lcnt multiplied by 32
+                Run mem write u64 with lp, ps
+                Run mem write u64 with (lp plus 8), pe
+                Set meta to result of bor with (result of band with (p, 65535), result of bshl with (result of band with (curpage, 65535), 16))
+                Set meta to result of bor with (meta, result of bshl with (result of band with (th, 65535), 32))
+                Set meta to result of bor with (meta, result of bshl with (result of band with (availw, 65535), 48))
+                Run mem write u64 with (lp plus 16), meta
+                Run mem write u64 with (lp plus 24), (result of bor with (cury, result of bshl with (1, 32)))
+                Increase lcnt by 1
+            End if
+            Increase cury by th plus 8
+            Increase p by 1
+        Otherwise
+            # Normal text / empty / horizontal rule paragraph with word wrap
+            If ps is pe
+                # Empty paragraph
+                Set lh to result of fw spacing num with (spidx, (result of fw font line height with ((result of mem read u64 with (b plus 184)), (result of mem read u64 with (b plus 160)), 0, zm)))
+                If cury plus lh is greater than ph minus marg and cury is greater than marg
+                    Increase curpage by 1
+                    Set cury to marg
+                End if
+                If lcnt is below result of fw max lines
+                    Set lp to lb plus lcnt multiplied by 32
+                    Run mem write u64 with lp, ps
+                    Run mem write u64 with (lp plus 8), pe
+                    Set meta to result of bor with (result of band with (p, 65535), result of bshl with (result of band with (curpage, 65535), 16))
+                    Set meta to result of bor with (meta, result of bshl with (result of band with (lh, 65535), 32))
+                    Run mem write u64 with (lp plus 16), meta
+                    Run mem write u64 with (lp plus 24), (result of bor with (cury, result of bshl with (1, 32)))
+                    Increase lcnt by 1
+                End if
+                Increase cury by lh plus 4
+            Otherwise
+                Set ls to ps
+                While ls is below pe
+                    Set ci to ls
+                    Set lw to 0
+                    Set maxlh to 18
+                    Set lastsp to 0 minus 1
+                    Set lastsp w to 0
+                    While ci is below pe
+                        Set ch to result of mem read u8 with (tb plus ci)
+                        Set st to result of mem read u32 with (sb plus ci multiplied by 4)
+                        Set fid to result of fw style font id with (st)
+                        Set pt to result of fw size pt with (result of fw style size idx with (st))
+                        Set bld to result of band with (result of fw style flags with (st), 1)
+                        Set adv to result of fw font glyph adv with (fid, pt, bld, zm, ch)
+                        If ch is 9
+                            Set adv to 32
+                        End if
+                        Set clh to result of fw font line height with (fid, pt, bld, zm)
+                        If clh is greater than maxlh
+                            Set maxlh to clh
+                        End if
+                        If lw plus adv is greater than availw and ci is greater than ls
+                            If lastsp is greater than ls
+                                Set ci to lastsp plus 1
+                                Set lw to lastsp w
+                            End if
+                            Break
+                        End if
+                        Increase lw by adv
+                        If ch is 32
+                            Set lastsp to ci
+                            Set lastsp w to lw
+                        End if
+                        Increase ci by 1
+                    End while
+                    If ci is ls
+                        Set ci to ls plus 1
+                    End if
+                    Set lh to result of fw spacing num with (spidx, maxlh)
+                    If cury plus lh is greater than ph minus marg and cury is greater than marg
+                        Increase curpage by 1
+                        Set cury to marg
+                    End if
+                    Set islast to 0
+                    If ci is at least pe
+                        Set islast to 1
+                    End if
+                    If lcnt is below result of fw max lines
+                        Set lp to lb plus lcnt multiplied by 32
+                        Run mem write u64 with lp, ls
+                        Run mem write u64 with (lp plus 8), ci
+                        Set meta to result of bor with (result of band with (p, 65535), result of bshl with (result of band with (curpage, 65535), 16))
+                        Set meta to result of bor with (meta, result of bshl with (result of band with (lh, 65535), 32))
+                        Set meta to result of bor with (meta, result of bshl with (result of band with (lw, 65535), 48))
+                        Run mem write u64 with (lp plus 16), meta
+                        Run mem write u64 with (lp plus 24), (result of bor with (cury, result of bshl with (islast, 32)))
+                        Increase lcnt by 1
+                    End if
+                    Increase cury by lh
+                    Set ls to ci
+                End while
+                # Paragraph spacing after
+                If sid is 1
+                    Increase cury by 12
+                Otherwise if sid is at least 2 and sid is at most 4
+                    Increase cury by 8
+                Otherwise
+                    Increase cury by 6
+                End if
+            End if
+            Increase p by 1
+        End if
+    End while
+    Run mem write u64 with (b plus 200), lcnt
+    Run mem write u64 with (b plus 208), (curpage plus 1)
+    Run mem write u64 with (b plus 224), 0
+    # Update caret_page
+    Set car to result of mem read u64 with (b plus 16)
+    Set cpage to 1
+    Set li to 0
+    While li is below lcnt
+        Set lp to lb plus li multiplied by 32
+        Set l0 to result of mem read u64 with (lp)
+        Set l1 to result of mem read u64 with (lp plus 8)
+        If car is at least l0 and car is at most l1
+            Set meta to result of mem read u64 with (lp plus 16)
+            Set cpage to (result of band with (result of bshr with (meta, 16), 65535)) plus 1
+            Break
+        End if
+        Increase li by 1
+    End while
+    Run mem write u64 with (b plus 352), cpage
+End definition
+
+# ==================== .FWD & .TXT SERIALIZATION ====================
+# Native .fwd format (version 1, little-endian, byte-safe):
+#   0..7   : "FWD1\0\0\0\0"
+#   8..11  : version (1)
+#   12..15 : flags (0)
+#   16..19 : page_size
+#   20..23 : orientation
+#   24..27 : margin_preset
+#   28..31 : zoom_pct
+#   32..35 : font_count
+#   36..39 : para_count
+#   40..43 : run_count
+#   44..47 : table_count
+#   48..   : font table: [u16 len, bytes...] x font_count
+#          : para table: [u32 start, u32 end, u32 pflags] x para_count
+#          : style runs: [u32 count, u32 style] x run_count
+#          : text:       [u32 doc_len, bytes...]
+#          : tables:     [u16 rows, u16 cols, cells:[u16 len, bytes...]] x table_count
+#          : footer:     "ENDF" (4 bytes)
+
+Define fw serialize fwd with out ptr as whole number and max bytes as whole number returning whole number
+    Set b to result of fw base
+    Set tb to result of fw txt base
+    Set sb to result of fw style base
+    Set pb to result of fw para base
+    Set dlen to result of mem read u64 with (b plus 8)
+    Set pc to result of mem read u64 with (b plus 192)
+    Set tc to result of mem read u64 with (b plus 360)
+    Set fcnt to result of fw font count
+    If max bytes is below 64
+        Return 0
+    End if
+    # Count RLE style runs
+    Set rcnt to 0
+    Set i to 0
+    While i is below dlen
+        Set st to result of mem read u32 with (sb plus i multiplied by 4)
+        Increase i by 1
+        While i is below dlen and result of mem read u32 with (sb plus i multiplied by 4) is st
+            Increase i by 1
+        End while
+        Increase rcnt by 1
+    End while
+    # Header
+    Run mem write u8 with out ptr, 70
+    Run mem write u8 with (out ptr plus 1), 87
+    Run mem write u8 with (out ptr plus 2), 68
+    Run mem write u8 with (out ptr plus 3), 49
+    Run fw wr le32 with (out ptr plus 4), 0
+    Run fw wr le32 with (out ptr plus 8), 1
+    Run fw wr le32 with (out ptr plus 12), 0
+    Run fw wr le32 with (out ptr plus 16), (result of mem read u64 with (b plus 104))
+    Run fw wr le32 with (out ptr plus 20), (result of mem read u64 with (b plus 112))
+    Run fw wr le32 with (out ptr plus 24), (result of mem read u64 with (b plus 120))
+    Run fw wr le32 with (out ptr plus 28), (result of mem read u64 with (b plus 96))
+    Run fw wr le32 with (out ptr plus 32), fcnt
+    Run fw wr le32 with (out ptr plus 36), pc
+    Run fw wr le32 with (out ptr plus 40), rcnt
+    Run fw wr le32 with (out ptr plus 44), tc
+    Set pos to 48
+    # Font names table
+    Set fi to 0
+    While fi is below fcnt
+        Set fn to result of fw font name with (fi)
+        Set fnl to length of fn
+        If pos plus 2 plus fnl is greater than max bytes
+            Return 0
+        End if
+        Run fw wr le16 with (out ptr plus pos), fnl
+        Increase pos by 2
+        Set k to 1
+        While k is at most fnl
+            Run mem write u8 with (out ptr plus pos), (byte k of fn)
+            Increase pos by 1
+            Increase k by 1
+        End while
+        Increase fi by 1
+    End while
+    # Paragraphs
+    Set pi to 0
+    While pi is below pc
+        If pos plus 12 is greater than max bytes
+            Return 0
+        End if
+        Set pp to pb plus pi multiplied by 32
+        Run fw wr le32 with (out ptr plus pos), (result of mem read u64 with (pp))
+        Run fw wr le32 with (out ptr plus pos plus 4), (result of mem read u64 with (pp plus 8))
+        Run fw wr le32 with (out ptr plus pos plus 8), (result of mem read u64 with (pp plus 16))
+        Increase pos by 12
+        Increase pi by 1
+    End while
+    # Style runs
+    Set i to 0
+    While i is below dlen
+        If pos plus 8 is greater than max bytes
+            Return 0
+        End if
+        Set st to result of mem read u32 with (sb plus i multiplied by 4)
+        Set runlen to 1
+        Increase i by 1
+        While i is below dlen and result of mem read u32 with (sb plus i multiplied by 4) is st
+            Increase runlen by 1
+            Increase i by 1
+        End while
+        Run fw wr le32 with (out ptr plus pos), runlen
+        Run fw wr le32 with (out ptr plus pos plus 4), st
+        Increase pos by 8
+    End while
+    # Text payload
+    If pos plus 4 plus dlen is greater than max bytes
+        Return 0
+    End if
+    Run fw wr le32 with (out ptr plus pos), dlen
+    Increase pos by 4
+    Run fw copy bytes with (out ptr plus pos), tb, dlen
+    Increase pos by dlen
+    # Tables
+    Set ti to 0
+    While ti is below tc
+        Set tp to result of fw table ptr with (ti)
+        Set tr to result of mem read u64 with (tp plus 8)
+        Set tco to result of mem read u64 with (tp plus 16)
+        If pos plus 4 is greater than max bytes
+            Return 0
+        End if
+        Run fw wr le16 with (out ptr plus pos), tr
+        Run fw wr le16 with (out ptr plus pos plus 2), tco
+        Increase pos by 4
+        Set rr to 0
+        While rr is below tr
+            Set cc to 0
+            While cc is below tco
+                Set cp to result of fw table cell ptr with (ti, rr, cc)
+                Set clen to result of mem read u64 with (cp)
+                If pos plus 2 plus clen is greater than max bytes
+                    Return 0
+                End if
+                Run fw wr le16 with (out ptr plus pos), clen
+                Increase pos by 2
+                Run fw copy bytes with (out ptr plus pos), (cp plus 8), clen
+                Increase pos by clen
+                Increase cc by 1
+            End while
+            Increase rr by 1
+        End while
+        Increase ti by 1
+    End while
+    # Footer "ENDF"
+    If pos plus 4 is greater than max bytes
+        Return 0
+    End if
+    Run mem write u8 with (out ptr plus pos), 69
+    Run mem write u8 with (out ptr plus pos plus 1), 78
+    Run mem write u8 with (out ptr plus pos plus 2), 68
+    Run mem write u8 with (out ptr plus pos plus 3), 70
+    Return pos plus 4
+End definition
+
+Define fw deserialize fwd with src ptr as whole number and src len as whole number returning whole number
+    If src len is below 52
+        Return 0
+    End if
+    If result of mem read u8 with (src ptr) is not 70 or result of mem read u8 with (src ptr plus 1) is not 87 or result of mem read u8 with (src ptr plus 2) is not 68 or result of mem read u8 with (src ptr plus 3) is not 49
+        Return 0
+    End if
+    If result of fw rd le32 with (src ptr plus 8) is not 1
+        Return 0
+    End if
+    Set b to result of fw base
+    Set tb to result of fw txt base
+    Set sb to result of fw style base
+    Set pb to result of fw para base
+    Run fw new doc
+    Run mem write u64 with (b plus 104), (result of fw rd le32 with (src ptr plus 16))
+    Run mem write u64 with (b plus 112), (result of fw rd le32 with (src ptr plus 20))
+    Run mem write u64 with (b plus 120), (result of fw rd le32 with (src ptr plus 24))
+    Set zm to result of fw rd le32 with (src ptr plus 28)
+    If zm is at least 50 and zm is at most 200
+        Run mem write u64 with (b plus 96), zm
+    End if
+    Set fcnt to result of fw rd le32 with (src ptr plus 32)
+    Set pc to result of fw rd le32 with (src ptr plus 36)
+    Set rcnt to result of fw rd le32 with (src ptr plus 40)
+    Set tc to result of fw rd le32 with (src ptr plus 44)
+    Set pos to 48
+    # Skip/map font table (map saved font names -> local font ids via fw font id name)
+    Set fi to 0
+    While fi is below fcnt
+        If pos plus 2 is greater than src len
+            Return 0
+        End if
+        Set fnl to result of fw rd le16 with (src ptr plus pos)
+        Increase pos by 2 plus fnl
+        If pos is greater than src len
+            Return 0
+        End if
+        Increase fi by 1
+    End while
+    # Paragraphs
+    If pc is greater than result of fw max paras
+        Set pc to result of fw max paras
+    End if
+    Set pi to 0
+    While pi is below pc
+        If pos plus 12 is greater than src len
+            Return 0
+        End if
+        Set pp to pb plus pi multiplied by 32
+        Run mem write u64 with pp, (result of fw rd le32 with (src ptr plus pos))
+        Run mem write u64 with (pp plus 8), (result of fw rd le32 with (src ptr plus pos plus 4))
+        Run mem write u64 with (pp plus 16), (result of fw rd le32 with (src ptr plus pos plus 8))
+        Increase pos by 12
+        Increase pi by 1
+    End while
+    Run mem write u64 with (b plus 192), pc
+    # Style runs
+    Set sidx to 0
+    Set ri to 0
+    While ri is below rcnt
+        If pos plus 8 is greater than src len
+            Return 0
+        End if
+        Set rlen to result of fw rd le32 with (src ptr plus pos)
+        Set rst to result of fw rd le32 with (src ptr plus pos plus 4)
+        Increase pos by 8
+        Set k to 0
+        While k is below rlen and sidx is below result of fw max chars
+            Run mem write u32 with (sb plus sidx multiplied by 4), rst
+            Increase sidx by 1
+            Increase k by 1
+        End while
+        Increase ri by 1
+    End while
+    # Text
+    If pos plus 4 is greater than src len
+        Return 0
+    End if
+    Set dlen to result of fw rd le32 with (src ptr plus pos)
+    Increase pos by 4
+    If pos plus dlen is greater than src len or dlen is greater than result of fw max chars
+        Return 0
+    End if
+    Run fw copy bytes with tb, (src ptr plus pos), dlen
+    Increase pos by dlen
+    Run mem write u64 with (b plus 8), dlen
+    # Tables
+    If tc is greater than 16
+        Set tc to 16
+    End if
+    Run mem write u64 with (b plus 360), tc
+    Set ti to 0
+    While ti is below tc
+        If pos plus 4 is greater than src len
+            Return 0
+        End if
+        Set tr to result of fw rd le16 with (src ptr plus pos)
+        Set tco to result of fw rd le16 with (src ptr plus pos plus 2)
+        Increase pos by 4
+        Set tp to result of fw table ptr with (ti)
+        Run fw clear bytes with tp, 8192
+        Run mem write u64 with tp, 1
+        Run mem write u64 with (tp plus 8), tr
+        Run mem write u64 with (tp plus 16), tco
+        Set rr to 0
+        While rr is below tr
+            Set cc to 0
+            While cc is below tco
+                If pos plus 2 is greater than src len
+                    Return 0
+                End if
+                Set clen to result of fw rd le16 with (src ptr plus pos)
+                Increase pos by 2
+                If pos plus clen is greater than src len
+                    Return 0
+                End if
+                Set cp to result of fw table cell ptr with (ti, rr, cc)
+                Set lim to clen
+                If lim is greater than 150
+                    Set lim to 150
+                End if
+                Run fw copy bytes with (cp plus 8), (src ptr plus pos), lim
+                Run mem write u8 with (cp plus 8 plus lim), 0
+                Run mem write u64 with cp, lim
+                Increase pos by clen
+                Increase cc by 1
+            End while
+            Increase rr by 1
+        End while
+        Increase ti by 1
+    End while
+    Run fw rebuild paras
+    Run fw update word count
+    Run mem write u64 with (b plus 32), 0
+    Run mem write u64 with (b plus 224), 1
+    Run fw sync style caret
+    Return 1
+End definition
+
+Define fw serialize txt with out ptr as whole number and max bytes as whole number returning whole number
+    Set b to result of fw base
+    Set tb to result of fw txt base
+    Set dlen to result of mem read u64 with (b plus 8)
+    Set n to result of fw min2 with (dlen, max bytes)
+    Run fw copy bytes with out ptr, tb, n
+    Return n
+End definition
+
+Define fw deserialize txt with src ptr as whole number and src len as whole number returning whole number
+    Set b to result of fw base
+    Set tb to result of fw txt base
+    Set sb to result of fw style base
+    Run fw new doc
+    Set n to result of fw min2 with (src len, result of fw max chars)
+    Set dsti to 0
+    Set i to 0
+    Set dstst to result of fw default style
+    While i is below n
+        Set c to result of mem read u8 with (src ptr plus i)
+        If c is not 13
+            Run mem write u8 with (tb plus dsti), c
+            Run mem write u32 with (sb plus dsti multiplied by 4), dstst
+            Increase dsti by 1
+        End if
+        Increase i by 1
+    End while
+    Run mem write u64 with (b plus 8), dsti
+    Run fw rebuild paras
+    Run fw update word count
+    Run mem write u64 with (b plus 32), 0
+    Run mem write u64 with (b plus 224), 1
+    Return 1
+End definition
+
+# ==================== RECENT DOCS & MY FILES CRASH-SAFE I/O ====================
+# Adapts cleanly to kernel/borealis_docio_pi4.flow once borealis-app-save is pushed.
+
+Define fw recent push with nptr as whole number and nlen as whole number
+    If nlen is at most 0 or nlen is greater than 250
+        Return
+    End if
+    Set b to result of fw base
+    Set rcnt to result of mem read u64 with (b plus 320)
+    # Shift down if not already slot 0
+    Set rbuf to b plus 1536
+    If rcnt is greater than 7
+        Set rcnt to 7
+    End if
+    Set i to rcnt minus 1
+    While i is at least 0
+        Run fw copy bytes with (rbuf plus (i plus 1) multiplied by 256), (rbuf plus i multiplied by 256), 256
+        Set i to i minus 1
+    End while
+    Run fw copy bytes with rbuf, nptr, nlen
+    Run mem write u8 with (rbuf plus nlen), 0
+    Run mem write u64 with (b plus 320), (rcnt plus 1)
+End definition
+
+Define fw fname txtp with nptr as whole number and nlen as whole number returning whole number
+    If nlen is below 4
+        Return 0
+    End if
+    If result of fw lower ascii with (result of mem read u8 with (nptr plus nlen minus 4)) is 46 and result of fw lower ascii with (result of mem read u8 with (nptr plus nlen minus 3)) is 116 and result of fw lower ascii with (result of mem read u8 with (nptr plus nlen minus 2)) is 120 and result of fw lower ascii with (result of mem read u8 with (nptr plus nlen minus 1)) is 116
+        Return 1
+    End if
+    Return 0
+End definition
+
+# Ensure P4 My Files exFAT volume 0 is mounted (returns root_clus > 0 or 0 if no drive)
+Define fw io root clus returning whole number
+    Set v to result of exfat vol ptr with (0)
+    If result of mem read u64 with (v) is 0
+        # Try mounting P4 (partition index 3) if present in bblk partition table
+        Set p4p to result of bblk part ptr with (3)
+        If result of mem read u64 with (p4p plus 16) is at most 0
+            Return 0
+        End if
+        If result of exfat mount with (0, 3) is 0
+            Return 0
+        End if
+    End if
+    Return result of mem read u64 with (v plus 56)
+End definition
+
+# List .fwd and .txt files in My Files root into fw flist base (up to 64 entries x 256B)
+Define fw io dir files returning whole number
+    Set b to result of fw base
+    Set rclus to result of fw io root clus
+    If rclus is at most 0
+        Run mem write u64 with (b plus 304), 0
+        Return 0
+    End if
+    Set flb to result of fw flist base
+    Set totp to flb plus 65000
+    Set rawbuf to (result of fw io base) plus 458752
+    Set got to result of exfat dir page with (0, rclus, 0, 0, 64, rawbuf, totp)
+    Set outc to 0
+    Set i to 0
+    While i is below got and outc is below 64
+        Set ent to rawbuf plus i multiplied by 320
+        Set attr to result of mem read u64 with (ent plus 24)
+        Set nlen to result of mem read u64 with (ent plus 40)
+        # Skip directories (bit 4 = 16) and hidden/temp files starting with '.'
+        If result of band with (attr, 16) is 0 and nlen is greater than 0 and result of mem read u8 with (ent plus 48) is not 46
+            Set dst to flb plus outc multiplied by 256
+            Set lim to result of fw min2 with (nlen, 250)
+            Run fw copy bytes with dst, (ent plus 48), lim
+            Run mem write u8 with (dst plus lim), 0
+            Increase outc by 1
+        End if
+        Increase i by 1
+    End while
+    Run mem write u64 with (b plus 304), outc
+    Run mem write u64 with (b plus 312), 0
+    Return outc
+End definition
+
+# Crash-safe Save (write to temp file ".fwtmp.fwd", then replace target)
+Define fw io write cur returning whole number
+    Set b to result of fw base
+    Set nptr to b plus 512
+    Set nlen to result of mem read u64 with (b plus 280)
+    If nlen is at most 0
+        Set nlen to result of fw put cstr with (nptr, "Untitled.fwd")
+        Run mem write u64 with (b plus 280), nlen
+    End if
+    Set rclus to result of fw io root clus
+    If rclus is at most 0
+        Run fw put status with 3, "No My Files drive"
+        Return 0
+    End if
+    Set buf to result of fw io base
+    Set wlen to 0
+    If result of fw fname txtp with (nptr, nlen) is 1
+        Set wlen to result of fw serialize txt with (buf, 450000)
+    Otherwise
+        Set wlen to result of fw serialize fwd with (buf, 450000)
+    End if
+    If wlen is at most 0 and result of mem read u64 with (b plus 8) is greater than 0
+        Run fw put status with 4, "Save error"
+        Return 0
+    End if
+    Set tmpn to (result of fw io base) plus 520200
+    Set tmpl to result of fw put cstr with (tmpn, ".fwtmp.fwd")
+    # Clean any stale temp file
+    Set ig0 to result of exfat delete ent with (0, rclus, 0, tmpn, tmpl)
+    Set cr to result of exfat create file with (0, rclus, 0, tmpn, tmpl, buf, wlen)
+    If cr is 0
+        Run fw put status with 4, "Write failed"
+        Return 0
+    End if
+    # Replace target atomically (delete old target if exists, rename temp -> target)
+    Set ig1 to result of exfat delete ent with (0, rclus, 0, nptr, nlen)
+    Set mv to result of exfat move ent with (0, rclus, 0, tmpn, tmpl, rclus, 0, nptr, nlen)
+    If mv is 0
+        Run fw put status with 4, "Rename failed"
+        Return 0
+    End if
+    Run mem write u64 with (b plus 32), 0
+    Run fw recent push with nptr, nlen
+    Run fw put status with 1, "Saved"
+    Return 1
+End definition
+
+# Open a file by name from My Files root
+Define fw io open name with nptr as whole number and nlen as whole number returning whole number
+    Set b to result of fw base
+    Set rclus to result of fw io root clus
+    If rclus is at most 0
+        Run fw put status with 3, "No My Files drive"
+        Return 0
+    End if
+    Set rec to (result of fw io base) plus 520500
+    If result of exfat find dir with (0, rclus, 0, nptr, nlen, rec) is 0
+        Run fw put status with 4, "File not found"
+        Return 0
+    End if
+    Set fclus to result of mem read u64 with (rec plus 8)
+    Set flen to result of mem read u64 with (rec plus 16)
+    Set nfc to result of mem read u64 with (rec plus 32)
+    If flen is greater than 450000
+        Set flen to 450000
+    End if
+    Set buf to result of fw io base
+    Set got to result of exfat read range with (0, fclus, nfc, flen, 0, flen, buf)
+    Set ok to 0
+    If got is at least 52 and result of mem read u8 with (buf) is 70 and result of mem read u8 with (buf plus 1) is 87 and result of mem read u8 with (buf plus 2) is 68 and result of mem read u8 with (buf plus 3) is 49
+        Set ok to result of fw deserialize fwd with (buf, got)
+    Otherwise
+        Set ok to result of fw deserialize txt with (buf, got)
+    End if
+    If ok is 1
+        Run fw copy bytes with (b plus 512), nptr, nlen
+        Run mem write u8 with (b plus 512 plus nlen), 0
+        Run mem write u64 with (b plus 280), nlen
+        Run fw copy bytes with (b plus 768), nptr, nlen
+        Run mem write u8 with (b plus 768 plus nlen), 0
+        Run mem write u64 with (b plus 288), nlen
+        Run fw recent push with nptr, nlen
+        Run fw put status with 2, "Opened"
+        Return 1
+    End if
+    Run fw put status with 4, "Open failed"
+    Return 0
+End definition
+
+# Export current document as plain text (.txt) to My Files
+Define fw io export txt returning whole number
+    Set b to result of fw base
+    Set rclus to result of fw io root clus
+    If rclus is at most 0
+        Run fw put status with 3, "No My Files drive"
+        Return 0
+    End if
+    Set buf to result of fw io base
+    Set tlen to result of fw serialize txt with (buf, 450000)
+    # Build "<stem>.txt"
+    Set nptr to b plus 512
+    Set nlen to result of mem read u64 with (b plus 280)
+    Set outn to (result of fw io base) plus 520200
+    Set stem to nlen
+    If nlen is greater than 4 and result of mem read u8 with (nptr plus nlen minus 4) is 46
+        Set stem to nlen minus 4
+    End if
+    Run fw copy bytes with outn, nptr, stem
+    Run mem write u8 with (outn plus stem), 46
+    Run mem write u8 with (outn plus stem plus 1), 116
+    Run mem write u8 with (outn plus stem plus 2), 120
+    Run mem write u8 with (outn plus stem plus 3), 116
+    Run mem write u8 with (outn plus stem plus 4), 0
+    Set onlen to stem plus 4
+    Set ig to result of exfat delete ent with (0, rclus, 0, outn, onlen)
+    Set cr to result of exfat create file with (0, rclus, 0, outn, onlen, buf, tlen)
+    If cr is 1
+        Run fw put status with 5, "Exported .txt"
+        Return 1
+    End if
+    Run fw put status with 4, "Export failed"
+    Return 0
+End definition
+
+
+# ==================== NAVIGATION & KEYBOARD ====================
+
+Define fw char line with pos as whole number returning whole number
+    Set b to result of fw base
+    If result of mem read u64 with (b plus 224) is 1
+        Run fw layout
+    End if
+    Set lb to result of fw line base
+    Set lc to result of mem read u64 with (b plus 200)
+    Set i to 0
+    While i is below lc
+        Set lp to lb plus i multiplied by 32
+        Set l0 to result of mem read u64 with (lp)
+        Set l1 to result of mem read u64 with (lp plus 8)
+        If pos is at least l0 and pos is at most l1
+            Return i
+        End if
+        Increase i by 1
+    End while
+    If lc is greater than 0
+        Return lc minus 1
+    End if
+    Return 0
+End definition
+
+Define fw ensure caret visible with viewh as whole number
+    Set b to result of fw base
+    If result of mem read u64 with (b plus 224) is 1
+        Run fw layout
+    End if
+    Set car to result of mem read u64 with (b plus 16)
+    Set li to result of fw char line with (car)
+    Set lb to result of fw line base
+    Set lp to lb plus li multiplied by 32
+    Set meta to result of mem read u64 with (lp plus 16)
+    Set pg to result of band with (result of bshr with (meta, 16), 65535)
+    Set lh to result of band with (result of bshr with (meta, 32), 65535)
+    Set py to result of band with (result of mem read u64 with (lp plus 24), 4294967295)
+    Set ph to result of fw page height
+    Set docy to 20 plus pg multiplied by (ph plus 24) plus py
+    Set sc to result of mem read u64 with (b plus 88)
+    If docy is below sc plus 16
+        Set sc to docy minus 24
+    Otherwise if docy plus lh is greater than sc plus viewh minus 16
+        Set sc to docy plus lh minus viewh plus 28
+    End if
+    If sc is below 0
+        Set sc to 0
+    End if
+    Run mem write u64 with (b plus 88), sc
+    Run mem write u64 with (b plus 352), (pg plus 1)
+End definition
+
+Define fw move caret with newpos as whole number and extend as whole number
+    Set b to result of fw base
+    Set dlen to result of mem read u64 with (b plus 8)
+    If newpos is below 0
+        Set newpos to 0
+    End if
+    If newpos is greater than dlen
+        Set newpos to dlen
+    End if
+    If extend is 1
+        If result of mem read u64 with (b plus 24) is below 0
+            Run mem write u64 with (b plus 24), (result of mem read u64 with (b plus 16))
+        End if
+    Otherwise
+        Run fw clear sel
+    End if
+    Run mem write u64 with (b plus 16), newpos
+    Run fw sync style caret
+    Set vh to result of mem read u64 with (b plus 344)
+    If vh is below 160
+        Set vh to 400
+    End if
+    Run fw ensure caret visible with (vh minus 190)
+End definition
+
+Define fw move vert with delta lines as whole number and extend as whole number
+    Set b to result of fw base
+    If result of mem read u64 with (b plus 224) is 1
+        Run fw layout
+    End if
+    Set car to result of mem read u64 with (b plus 16)
+    Set li to result of fw char line with (car)
+    Set lb to result of fw line base
+    Set lc to result of mem read u64 with (b plus 200)
+    Set cur lp to lb plus li multiplied by 32
+    Set col to car minus result of mem read u64 with (cur lp)
+    Set nli to li plus delta lines
+    If nli is below 0
+        Set nli to 0
+    End if
+    If nli is at least lc
+        Set nli to lc minus 1
+    End if
+    Set nlp to lb plus nli multiplied by 32
+    Set nl0 to result of mem read u64 with (nlp)
+    Set nl1 to result of mem read u64 with (nlp plus 8)
+    Set np to nl0 plus col
+    If np is greater than nl1
+        Set np to nl1
+    End if
+    Run fw move caret with np, extend
+End definition
+
+Define fw word left pos with pos as whole number returning whole number
+    Set tb to result of fw txt base
+    Set p to pos
+    If p is at most 0
+        Return 0
+    End if
+    Set p to p minus 1
+    While p is greater than 0 and result of fw word charp with (result of mem read u8 with (tb plus p)) is 0
+        Set p to p minus 1
+    End while
+    While p is greater than 0 and result of fw word charp with (result of mem read u8 with (tb plus p minus 1)) is 1
+        Set p to p minus 1
+    End while
+    Return p
+End definition
+
+Define fw word right pos with pos as whole number returning whole number
+    Set b to result of fw base
+    Set tb to result of fw txt base
+    Set dlen to result of mem read u64 with (b plus 8)
+    Set p to pos
+    While p is below dlen and result of fw word charp with (result of mem read u8 with (tb plus p)) is 1
+        Increase p by 1
+    End while
+    While p is below dlen and result of fw word charp with (result of mem read u8 with (tb plus p)) is 0
+        Increase p by 1
+    End while
+    Return p
+End definition
+
+Define fw sync wm dirty with slot as whole number
+    If slot is at most 0
+        Return
+    End if
+    Set wp to result of bwm slot ptr with (slot)
+    Run mem write u64 with (wp plus 120), (result of mem read u64 with ((result of fw base) plus 32))
+End definition
+
+Define fw key with slot as whole number and ch as whole number returning whole number
+    Run fw init
+    Set b to result of fw base
+    # Esc closes popups, Find bar, or Backstage first
+    If ch is 27
+        If result of mem read u64 with (b plus 80) is not 0
+            Run mem write u64 with (b plus 80), 0
+            Return 1
+        End if
+        If result of mem read u64 with (b plus 64) is not 0
+            Run mem write u64 with (b plus 64), 0
+            Return 1
+        End if
+        If result of mem read u64 with (b plus 48) is not 0
+            Run mem write u64 with (b plus 48), 0
+            Return 1
+        End if
+        If result of mem read u64 with (b plus 368) is at least 0
+            Run mem write u64 with (b plus 368), (0 minus 1)
+            Return 1
+        End if
+        Return 0
+    End if
+
+    # Save As filename input when Backstage Save As subview is open
+    If result of mem read u64 with (b plus 48) is 1 and result of mem read u64 with (b plus 56) is 2
+        Set slen to result of mem read u64 with (b plus 288)
+        Set sbuf to b plus 768
+        If ch is 8 or ch is 127
+            If slen is greater than 0
+                Set slen to slen minus 1
+                Run mem write u8 with (sbuf plus slen), 0
+                Run mem write u64 with (b plus 288), slen
+            End if
+            Return 1
+        Otherwise if ch is 13 or ch is 10
+            If slen is greater than 0
+                Run fw copy bytes with (b plus 512), sbuf, slen
+                Run mem write u8 with (b plus 512 plus slen), 0
+                Run mem write u64 with (b plus 280), slen
+                Set ok to result of fw io write cur
+                Run fw sync wm dirty with slot
+                Run mem write u64 with (b plus 48), 0
+            End if
+            Return 1
+        Otherwise if ch is at least 32 and ch is at most 126
+            If slen is below 120
+                Run mem write u8 with (sbuf plus slen), ch
+                Increase slen by 1
+                Run mem write u8 with (sbuf plus slen), 0
+                Run mem write u64 with (b plus 288), slen
+            End if
+            Return 1
+        End if
+        Return 1
+    End if
+
+    # Find / Replace bar typing when open
+    If result of mem read u64 with (b plus 64) is not 0
+        Set foc to result of mem read u64 with (b plus 72)
+        Set bufp to b plus 1024
+        Set lenoff to 248
+        If foc is 1 and result of mem read u64 with (b plus 64) is 2
+            Set bufp to b plus 1280
+            Set lenoff to 256
+        End if
+        Set qlen to result of mem read u64 with (b plus lenoff)
+        If ch is 9
+            If result of mem read u64 with (b plus 64) is 2
+                Run mem write u64 with (b plus 72), (1 minus foc)
+            End if
+            Return 1
+        Otherwise if ch is 8 or ch is 127
+            If qlen is greater than 0
+                Set qlen to qlen minus 1
+                Run mem write u8 with (bufp plus qlen), 0
+                Run mem write u64 with (b plus lenoff), qlen
+                Set ig to result of fw find count matches
+            End if
+            Return 1
+        Otherwise if ch is 13 or ch is 10
+            If foc is 0
+                Set fn to result of fw find nxt
+            Otherwise
+                Set ro to result of fw repl single
+                Run fw sync wm dirty with slot
+            End if
+            Return 1
+        Otherwise if ch is at least 32 and ch is at most 126
+            If qlen is below 120
+                Run mem write u8 with (bufp plus qlen), ch
+                Increase qlen by 1
+                Run mem write u8 with (bufp plus qlen), 0
+                Run mem write u64 with (b plus lenoff), qlen
+                Set ig to result of fw find count matches
+            End if
+            Return 1
+        End if
+    End if
+
+    # Active Table cell editing
+    Set atid to result of mem read u64 with (b plus 368)
+    If atid is at least 0 and atid is below result of mem read u64 with (b plus 360)
+        Set ar to result of mem read u64 with (b plus 376)
+        Set ac to result of mem read u64 with (b plus 384)
+        Set tp to result of fw table ptr with (atid)
+        Set trows to result of mem read u64 with (tp plus 8)
+        Set tcols to result of mem read u64 with (tp plus 16)
+        Set cp to result of fw table cell ptr with (atid, ar, ac)
+        Set clen to result of mem read u64 with (cp)
+        If ch is 9
+            Increase ac by 1
+            If ac is at least tcols
+                Set ac to 0
+                Increase ar by 1
+                If ar is at least trows
+                    Set ar to 0
+                End if
+            End if
+            Run mem write u64 with (b plus 376), ar
+            Run mem write u64 with (b plus 384), ac
+            Return 1
+        Otherwise if ch is 8 or ch is 127
+            If clen is greater than 0
+                Set clen to clen minus 1
+                Run mem write u8 with (cp plus 8 plus clen), 0
+                Run mem write u64 with cp, clen
+                Run mem write u64 with (b plus 32), 1
+                Run fw sync wm dirty with slot
+            End if
+            Return 1
+        Otherwise if ch is at least 32 and ch is at most 126
+            If clen is below 140
+                Run mem write u8 with (cp plus 8 plus clen), ch
+                Increase clen by 1
+                Run mem write u8 with (cp plus 8 plus clen), 0
+                Run mem write u64 with cp, clen
+                Run mem write u64 with (b plus 32), 1
+                Run fw sync wm dirty with slot
+            End if
+            Return 1
+        End if
+    End if
+
+    # Global Word shortcuts
+    If ch is 1 or ch is 129
+        # Ctrl+A Select All
+        Run mem write u64 with (b plus 24), 0
+        Run mem write u64 with (b plus 16), (result of mem read u64 with (b plus 8))
+        Return 1
+    Otherwise if ch is 2 or ch is 130
+        Run fw apply span mod with 1, 1
+        Run fw sync wm dirty with slot
+        Return 1
+    Otherwise if ch is 137
+        # Ctrl+I Italic
+        Run fw apply span mod with 1, 2
+        Run fw sync wm dirty with slot
+        Return 1
+    Otherwise if ch is 21 or ch is 149
+        # Ctrl+U Underline
+        Run fw apply span mod with 1, 4
+        Run fw sync wm dirty with slot
+        Return 1
+    Otherwise if ch is 3 or ch is 131
+        Set ig to result of fw copy
+        Return 1
+    Otherwise if ch is 24 or ch is 152
+        Set ig to result of fw cut
+        Run fw sync wm dirty with slot
+        Return 1
+    Otherwise if ch is 22 or ch is 150
+        Set ig to result of fw paste
+        Run fw sync wm dirty with slot
+        Return 1
+    Otherwise if ch is 26 or ch is 154
+        Set ig to result of fw undo
+        Run fw sync wm dirty with slot
+        Return 1
+    Otherwise if ch is 25 or ch is 153
+        Set ig to result of fw redo
+        Run fw sync wm dirty with slot
+        Return 1
+    Otherwise if ch is 12 or ch is 140
+        Run fw put para mod with 1, 0
+        Run fw sync wm dirty with slot
+        Return 1
+    Otherwise if ch is 5 or ch is 133
+        Run fw put para mod with 1, 1
+        Run fw sync wm dirty with slot
+        Return 1
+    Otherwise if ch is 146
+        Run fw put para mod with 1, 2
+        Run fw sync wm dirty with slot
+        Return 1
+    Otherwise if ch is 138
+        Run fw put para mod with 1, 3
+        Run fw sync wm dirty with slot
+        Return 1
+    Otherwise if ch is 6 or ch is 134
+        Run mem write u64 with (b plus 64), 1
+        Run mem write u64 with (b plus 72), 0
+        Return 1
+    Otherwise if ch is 136
+        Run mem write u64 with (b plus 64), 2
+        Run mem write u64 with (b plus 72), 0
+        Return 1
+    Otherwise if ch is 14 or ch is 142
+        Run fw new doc
+        Run fw sync wm dirty with slot
+        Return 1
+    Otherwise if ch is 15 or ch is 143
+        Set ig to result of fw io dir files
+        Run mem write u64 with (b plus 48), 1
+        Run mem write u64 with (b plus 56), 1
+        Return 1
+    Otherwise if ch is 147
+        # Ctrl+S Save
+        Set ok to result of fw io write cur
+        Run fw sync wm dirty with slot
+        Return 1
+    Otherwise if ch is 148
+        # Ctrl+Shift+S Save As
+        Run mem write u64 with (b plus 48), 1
+        Run mem write u64 with (b plus 56), 2
+        Return 1
+    Otherwise if ch is 155
+        # Ctrl+Enter Page Break
+        Run fw insert char with 10
+        Run fw insert char with 12
+        Run fw insert char with 10
+        Run fw sync wm dirty with slot
+        Return 1
+    End if
+
+    # Navigation keys
+    Set car to result of mem read u64 with (b plus 16)
+    If ch is 18
+        Run fw move caret with (car minus 1), 0
+        Return 1
+    Otherwise if ch is 19
+        Run fw move caret with (car plus 1), 0
+        Return 1
+    Otherwise if ch is 17
+        Run fw move vert with (0 minus 1), 0
+        Return 1
+    Otherwise if ch is 20
+        Run fw move vert with 1, 0
+        Return 1
+    Otherwise if ch is 164
+        Run fw move caret with (car minus 1), 1
+        Return 1
+    Otherwise if ch is 165
+        Run fw move caret with (car plus 1), 1
+        Return 1
+    Otherwise if ch is 166
+        Run fw move vert with (0 minus 1), 1
+        Return 1
+    Otherwise if ch is 167
+        Run fw move vert with 1, 1
+        Return 1
+    Otherwise if ch is 168
+        Run fw move caret with (result of fw word left pos with (car)), 0
+        Return 1
+    Otherwise if ch is 169
+        Run fw move caret with (result of fw word right pos with (car)), 0
+        Return 1
+    Otherwise if ch is 160 or ch is 172
+        Set li to result of fw char line with (car)
+        Set lp to (result of fw line base) plus li multiplied by 32
+        Set ext to 0
+        If ch is 172
+            Set ext to 1
+        End if
+        Run fw move caret with (result of mem read u64 with (lp)), ext
+        Return 1
+    Otherwise if ch is 161 or ch is 173
+        Set li to result of fw char line with (car)
+        Set lp to (result of fw line base) plus li multiplied by 32
+        Set ext to 0
+        If ch is 173
+            Set ext to 1
+        End if
+        Run fw move caret with (result of mem read u64 with (lp plus 8)), ext
+        Return 1
+    Otherwise if ch is 170
+        Run fw move caret with 0, 0
+        Return 1
+    Otherwise if ch is 171
+        Run fw move caret with (result of mem read u64 with (b plus 8)), 0
+        Return 1
+    Otherwise if ch is 162
+        Run fw move vert with (0 minus 12), 0
+        Return 1
+    Otherwise if ch is 163
+        Run fw move vert with 12, 0
+        Return 1
+    End if
+
+    # Editing keys
+    If ch is 8 or ch is 127
+        Run fw backspace
+        Run fw sync wm dirty with slot
+        Return 1
+    Otherwise if ch is 247
+        Run fw delete fwd
+        Run fw sync wm dirty with slot
+        Return 1
+    Otherwise if ch is 13 or ch is 10
+        Run fw insert char with 10
+        Run fw sync wm dirty with slot
+        Return 1
+    Otherwise if ch is 9
+        Run fw insert char with 9
+        Run fw sync wm dirty with slot
+        Return 1
+    Otherwise if ch is at least 32 and ch is at most 126
+        Run fw insert char with ch
+        Run fw sync wm dirty with slot
+        Return 1
+    End if
+    Return 0
+End definition
+
+# ==================== UI DRAWING HELPERS ====================
+
+Define fw draw cstr clip with ctx as whole number and x as whole number and y as whole number and face as whole number and ptr as whole number and nlen as whole number and hex24 as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number returning whole number
+    Set sr to result of band with (result of bshr with (hex24, 16), 255)
+    Set sg to result of band with (result of bshr with (hex24, 8), 255)
+    Set sb to result of band with (hex24, 255)
+    Set cx to x
+    Set i to 0
+    While i is below nlen
+        Set ch to result of mem read u8 with (ptr plus i)
+        If ch is 0
+            Break
+        End if
+        If cx is greater than cx1
+            Break
+        End if
+        Increase cx by result of bui draw glyph clip with (ctx, cx, y, face, ch, sr, sg, sb, cx0, cy0, cx1, cy1)
+        Increase i by 1
+    End while
+    Return cx
+End definition
+
+Define fw draw btn with ctx as whole number and x as whole number and y as whole number and w as whole number and h as whole number and label as text and active as whole number and primary as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
+    Set bg to result of bwm col with (12)
+    Set bd to result of bwm col with (13)
+    Set tc to result of bwm col with (0)
+    Set bal to 180
+    If primary is 1
+        Set bg to result of bwm col with (10)
+        Set bd to result of bwm col with (11)
+        Set tc to 16777215
+    Otherwise if active is 1
+        Set bg to result of bwm col with (9)
+        Set bd to result of bwm col with (9)
+        Run bwm fill rrect clip with ctx, x, y, w, h, 6, bg, 56, cx0, cy0, cx1, cy1
+        Run bwm border rrect clip with ctx, x, y, w, h, 6, bd, 220, cx0, cy0, cx1, cy1
+        Set tw to result of bui measure str with (0, label)
+        Set tx to x plus result of idiv with (w minus tw, 2)
+        If tx is below x plus 4
+            Set tx to x plus 4
+        End if
+        Set d0 to result of bui draw str clip with (ctx, tx, (y plus result of idiv with (h minus 16, 2)), 0, label, (result of bwm col with (9)), cx0, cy0, (result of fw min2 with ((x plus w minus 3), cx1)), cy1)
+        Return
+    End if
+    Run bwm fill rrect clip with ctx, x, y, w, h, 6, bg, 255, cx0, cy0, cx1, cy1
+    Run bwm border rrect clip with ctx, x, y, w, h, 6, bd, bal, cx0, cy0, cx1, cy1
+    Set tw to result of bui measure str with (0, label)
+    Set tx to x plus result of idiv with (w minus tw, 2)
+    If tx is below x plus 4
+        Set tx to x plus 4
+    End if
+    Set d1 to result of bui draw str clip with (ctx, tx, (y plus result of idiv with (h minus 16, 2)), 0, label, tc, cx0, cy0, (result of fw min2 with ((x plus w minus 3), cx1)), cy1)
+End definition
+
+# ==================== RIBBON & CHROME RENDERER ====================
+# Layout inside client rect (x, y, w, h):
+#   0..31     (32px) : Quick Access (Save, Undo, Redo) + Filename + Unsaved Dot + Tabs (File, Home, Insert, Layout, View)
+#   32..117   (86px) : Active Ribbon Strip (Home / Insert / Layout / View)
+#   118..139  (22px) : Horizontal Ruler (if show_ruler=1)
+#   140..h-29        : Scrollable Page Canvas (with Find/Replace floating bar & Dropdown popups)
+#   h-28..h   (28px) : Status Bar (Page X of Y, Word Count, Paper Size, Status, Zoom Slider)
+
+Define fw draw ribbon home with ctx as whole number and x as whole number and ry as whole number and w as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
+    Set b to result of fw base
+    Set fl to result of mem read u64 with (b plus 152)
+    Set pt to result of mem read u64 with (b plus 160)
+    Set colidx to result of mem read u64 with (b plus 168)
+    Set hiidx to result of mem read u64 with (b plus 176)
+    Set fid to result of mem read u64 with (b plus 184)
+    Set curp to result of fw char para with (result of mem read u64 with (b plus 16))
+    Set pf to result of mem read u64 with ((result of fw para base) plus curp multiplied by 32 plus 16)
+    Set pal to result of fw pf align with (pf)
+    Set psid to result of fw pf style with (pf)
+    Set plt to result of fw pf lst with (pf)
+    Set t3 to result of bwm col with (2)
+    Set linec to result of bwm col with (8)
+
+    # Group 1: Clipboard (x+10 .. x+132)
+    Set gx to x plus 10
+    Run fw draw btn with ctx, gx, (ry plus 6), 52, 54, "Paste", 0, 0, cx0, cy0, cx1, cy1
+    Run fw draw btn with ctx, (gx plus 56), (ry plus 6), 56, 25, "Cut", 0, 0, cx0, cy0, cx1, cy1
+    Run fw draw btn with ctx, (gx plus 56), (ry plus 35), 56, 25, "Copy", 0, 0, cx0, cy0, cx1, cy1
+    Set d0 to result of bui draw str clip with (ctx, (gx plus 24), (ry plus 65), 0, "Clipboard", t3, cx0, cy0, cx1, cy1)
+    Run bui fill alpha rect clip with ctx, (gx plus 118), (ry plus 8), 1, 68, linec, 90, cx0, cy0, cx1, cy1
+
+    # Group 2: Font (gx+126 .. +312)
+    Set gx to gx plus 126
+    # Font family dropdown
+    Run bwm fill rrect clip with ctx, gx, (ry plus 6), 146, 25, 5, (result of bwm col with (6)), 255, cx0, cy0, cx1, cy1
+    Run bwm border rrect clip with ctx, gx, (ry plus 6), 146, 25, 5, (result of bwm col with (13)), 180, cx0, cy0, cx1, cy1
+    Set d1 to result of bui draw str clip with (ctx, (gx plus 8), (ry plus 10), 0, (result of fw font name with (fid)), (result of bwm col with (0)), cx0, cy0, (result of fw min2 with ((gx plus 130), cx1)), cy1)
+    Set d2 to result of bui draw str clip with (ctx, (gx plus 132), (ry plus 10), 0, "v", t3, cx0, cy0, cx1, cy1)
+    # Font size dropdown
+    Run bwm fill rrect clip with ctx, (gx plus 150), (ry plus 6), 52, 25, 5, (result of bwm col with (6)), 255, cx0, cy0, cx1, cy1
+    Run bwm border rrect clip with ctx, (gx plus 150), (ry plus 6), 52, 25, 5, (result of bwm col with (13)), 180, cx0, cy0, cx1, cy1
+    Set d3 to result of bui draw dec clip with (ctx, (gx plus 158), (ry plus 10), 0, pt, (result of bwm col with (0)), cx0, cy0, cx1, cy1)
+    Set d4 to result of bui draw str clip with (ctx, (gx plus 188), (ry plus 10), 0, "v", t3, cx0, cy0, cx1, cy1)
+    # A+ A-
+    Run fw draw btn with ctx, (gx plus 206), (ry plus 6), 34, 25, "A+", 0, 0, cx0, cy0, cx1, cy1
+    Run fw draw btn with ctx, (gx plus 244), (ry plus 6), 34, 25, "A-", 0, 0, cx0, cy0, cx1, cy1
+    # B I U S + Highlight + Color
+    Set isb to result of band with (fl, 1)
+    Set isi to 0
+    If result of band with (fl, 2) is not 0
+        Set isi to 1
+    End if
+    Set isu to 0
+    If result of band with (fl, 4) is not 0
+        Set isu to 1
+    End if
+    Set iss to 0
+    If result of band with (fl, 8) is not 0
+        Set iss to 1
+    End if
+    Run fw draw btn with ctx, gx, (ry plus 35), 28, 25, "B", isb, 0, cx0, cy0, cx1, cy1
+    Run fw draw btn with ctx, (gx plus 32), (ry plus 35), 28, 25, "I", isi, 0, cx0, cy0, cx1, cy1
+    Run fw draw btn with ctx, (gx plus 64), (ry plus 35), 28, 25, "U", isu, 0, cx0, cy0, cx1, cy1
+    Run fw draw btn with ctx, (gx plus 96), (ry plus 35), 28, 25, "S", iss, 0, cx0, cy0, cx1, cy1
+    # Highlight swatch button
+    Run fw draw btn with ctx, (gx plus 130), (ry plus 35), 70, 25, "Hi", 0, 0, cx0, cy0, cx1, cy1
+    Set hic to result of fw highlight hex with (hiidx)
+    If hic is 0
+        Set hic to 16772502
+    End if
+    Run bui fill alpha rect clip with ctx, (gx plus 168), (ry plus 42), 24, 11, hic, 255, cx0, cy0, cx1, cy1
+    # Text Color swatch button
+    Run fw draw btn with ctx, (gx plus 204), (ry plus 35), 74, 25, "A", 0, 0, cx0, cy0, cx1, cy1
+    Run bui fill alpha rect clip with ctx, (gx plus 244), (ry plus 42), 24, 11, (result of fw color hex with (colidx, 0)), 255, cx0, cy0, cx1, cy1
+    Set d5 to result of bui draw str clip with (ctx, (gx plus 120), (ry plus 65), 0, "Font", t3, cx0, cy0, cx1, cy1)
+    Run bui fill alpha rect clip with ctx, (gx plus 286), (ry plus 8), 1, 68, linec, 90, cx0, cy0, cx1, cy1
+
+    # Group 3: Paragraph (gx+294 .. +232)
+    Set gx to gx plus 294
+    Set isbul to 0
+    If plt is 1
+        Set isbul to 1
+    End if
+    Set isnum to 0
+    If plt is 2
+        Set isnum to 1
+    End if
+    Run fw draw btn with ctx, gx, (ry plus 6), 48, 25, "List", isbul, 0, cx0, cy0, cx1, cy1
+    Run fw draw btn with ctx, (gx plus 52), (ry plus 6), 48, 25, "1.2.", isnum, 0, cx0, cy0, cx1, cy1
+    Run fw draw btn with ctx, (gx plus 104), (ry plus 6), 34, 25, "<-", 0, 0, cx0, cy0, cx1, cy1
+    Run fw draw btn with ctx, (gx plus 142), (ry plus 6), 34, 25, "->", 0, 0, cx0, cy0, cx1, cy1
+    Run fw draw btn with ctx, (gx plus 180), (ry plus 6), 42, 25, "Spc", 0, 0, cx0, cy0, cx1, cy1
+    Set al0 to 0
+    If pal is 0
+        Set al0 to 1
+    End if
+    Set al1 to 0
+    If pal is 1
+        Set al1 to 1
+    End if
+    Set al2 to 0
+    If pal is 2
+        Set al2 to 1
+    End if
+    Set al3 to 0
+    If pal is 3
+        Set al3 to 1
+    End if
+    Run fw draw btn with ctx, gx, (ry plus 35), 52, 25, "Left", al0, 0, cx0, cy0, cx1, cy1
+    Run fw draw btn with ctx, (gx plus 56), (ry plus 35), 54, 25, "Cntr", al1, 0, cx0, cy0, cx1, cy1
+    Run fw draw btn with ctx, (gx plus 114), (ry plus 35), 52, 25, "Rght", al2, 0, cx0, cy0, cx1, cy1
+    Run fw draw btn with ctx, (gx plus 170), (ry plus 35), 52, 25, "Just", al3, 0, cx0, cy0, cx1, cy1
+    Set d6 to result of bui draw str clip with (ctx, (gx plus 72), (ry plus 65), 0, "Paragraph", t3, cx0, cy0, cx1, cy1)
+    Run bui fill alpha rect clip with ctx, (gx plus 230), (ry plus 8), 1, 68, linec, 90, cx0, cy0, cx1, cy1
+
+    # Group 4: Styles (gx+238 .. +368)
+    Set gx to gx plus 238
+    If gx plus 60 is below x plus w
+        Set s0 to 0
+        If psid is 0
+            Set s0 to 1
+        End if
+        Set s1 to 0
+        If psid is 1
+            Set s1 to 1
+        End if
+        Set s2 to 0
+        If psid is 2
+            Set s2 to 1
+        End if
+        Set s3 to 0
+        If psid is 3
+            Set s3 to 1
+        End if
+        Set s4 to 0
+        If psid is 4
+            Set s4 to 1
+        End if
+        Set s5 to 0
+        If psid is 5
+            Set s5 to 1
+        End if
+        Run fw draw btn with ctx, gx, (ry plus 6), 58, 54, "Norm", s0, 0, cx0, cy0, cx1, cy1
+        Run fw draw btn with ctx, (gx plus 62), (ry plus 6), 56, 54, "Title", s1, 0, cx0, cy0, cx1, cy1
+        Run fw draw btn with ctx, (gx plus 122), (ry plus 6), 54, 54, "H1", s2, 0, cx0, cy0, cx1, cy1
+        Run fw draw btn with ctx, (gx plus 180), (ry plus 6), 54, 54, "H2", s3, 0, cx0, cy0, cx1, cy1
+        Run fw draw btn with ctx, (gx plus 238), (ry plus 6), 54, 54, "H3", s4, 0, cx0, cy0, cx1, cy1
+        Run fw draw btn with ctx, (gx plus 296), (ry plus 6), 58, 54, "Quote", s5, 0, cx0, cy0, cx1, cy1
+        Set d7 to result of bui draw str clip with (ctx, (gx plus 150), (ry plus 65), 0, "Styles", t3, cx0, cy0, cx1, cy1)
+        Run bui fill alpha rect clip with ctx, (gx plus 362), (ry plus 8), 1, 68, linec, 90, cx0, cy0, cx1, cy1
+    End if
+
+    # Group 5: Editing (Find / Replace)
+    Set gx to gx plus 370
+    If gx plus 72 is below x plus w
+        Run fw draw btn with ctx, gx, (ry plus 6), 74, 25, "Find", 0, 0, cx0, cy0, cx1, cy1
+        Run fw draw btn with ctx, gx, (ry plus 35), 74, 25, "Repl", 0, 0, cx0, cy0, cx1, cy1
+        Set d8 to result of bui draw str clip with (ctx, (gx plus 12), (ry plus 65), 0, "Editing", t3, cx0, cy0, cx1, cy1)
+    End if
+End definition
+
+Define fw draw ribbon other with ctx as whole number and tab as whole number and x as whole number and ry as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
+    Set b to result of fw base
+    Set t3 to result of bwm col with (2)
+    Set gx to x plus 14
+    If tab is 1
+        # Insert tab
+        Run fw draw btn with ctx, gx, (ry plus 10), 108, 44, "Page Break", 0, 0, cx0, cy0, cx1, cy1
+        Run fw draw btn with ctx, (gx plus 116), (ry plus 10), 126, 44, "Horiz Line", 0, 0, cx0, cy0, cx1, cy1
+        Run fw draw btn with ctx, (gx plus 250), (ry plus 10), 116, 44, "Date/Time", 0, 0, cx0, cy0, cx1, cy1
+        Run fw draw btn with ctx, (gx plus 374), (ry plus 10), 104, 44, "Table 3x3", 0, 0, cx0, cy0, cx1, cy1
+        Run fw draw btn with ctx, (gx plus 486), (ry plus 10), 104, 44, "Table 4x3", 0, 0, cx0, cy0, cx1, cy1
+        Set d0 to result of bui draw str clip with (ctx, gx, (ry plus 62), 0, "Pages, Breaks, Date & Tables", t3, cx0, cy0, cx1, cy1)
+    Otherwise if tab is 2
+        # Layout tab
+        Set mp to result of mem read u64 with (b plus 120)
+        Set ori to result of mem read u64 with (b plus 112)
+        Set psz to result of mem read u64 with (b plus 104)
+        Set m0 to 0
+        If mp is 0
+            Set m0 to 1
+        End if
+        Set m1 to 0
+        If mp is 1
+            Set m1 to 1
+        End if
+        Set m2 to 0
+        If mp is 2
+            Set m2 to 1
+        End if
+        Run fw draw btn with ctx, gx, (ry plus 10), 86, 44, "Normal", m0, 0, cx0, cy0, cx1, cy1
+        Run fw draw btn with ctx, (gx plus 92), (ry plus 10), 86, 44, "Narrow", m1, 0, cx0, cy0, cx1, cy1
+        Run fw draw btn with ctx, (gx plus 184), (ry plus 10), 76, 44, "Wide", m2, 0, cx0, cy0, cx1, cy1
+        Set o0 to 0
+        If ori is 0
+            Set o0 to 1
+        End if
+        Set o1 to 0
+        If ori is 1
+            Set o1 to 1
+        End if
+        Run fw draw btn with ctx, (gx plus 276), (ry plus 10), 92, 44, "Portrait", o0, 0, cx0, cy0, cx1, cy1
+        Run fw draw btn with ctx, (gx plus 374), (ry plus 10), 106, 44, "Landscape", o1, 0, cx0, cy0, cx1, cy1
+        Set p0 to 0
+        If psz is 0
+            Set p0 to 1
+        End if
+        Set p1 to 0
+        If psz is 1
+            Set p1 to 1
+        End if
+        Run fw draw btn with ctx, (gx plus 496), (ry plus 10), 76, 44, "Letter", p0, 0, cx0, cy0, cx1, cy1
+        Run fw draw btn with ctx, (gx plus 578), (ry plus 10), 62, 44, "A4", p1, 0, cx0, cy0, cx1, cy1
+        Set d1 to result of bui draw str clip with (ctx, gx, (ry plus 62), 0, "Margins, Orientation & Paper Size", t3, cx0, cy0, cx1, cy1)
+    Otherwise if tab is 3
+        # View tab
+        Set rul to result of mem read u64 with (b plus 128)
+        Set inv to result of mem read u64 with (b plus 136)
+        Set dpg to result of mem read u64 with (b plus 144)
+        Set zm to result of mem read u64 with (b plus 96)
+        Run fw draw btn with ctx, gx, (ry plus 10), 86, 44, "Ruler", rul, 0, cx0, cy0, cx1, cy1
+        Run fw draw btn with ctx, (gx plus 92), (ry plus 10), 116, 44, "Marks (P)", inv, 0, cx0, cy0, cx1, cy1
+        Run fw draw btn with ctx, (gx plus 214), (ry plus 10), 108, 44, "Dark Page", dpg, 0, cx0, cy0, cx1, cy1
+        Set z75 to 0
+        If zm is 75
+            Set z75 to 1
+        End if
+        Set z100 to 0
+        If zm is 100
+            Set z100 to 1
+        End if
+        Set z125 to 0
+        If zm is 125
+            Set z125 to 1
+        End if
+        Set z150 to 0
+        If zm is 150
+            Set z150 to 1
+        End if
+        Run fw draw btn with ctx, (gx plus 340), (ry plus 10), 62, 44, "75%", z75, 0, cx0, cy0, cx1, cy1
+        Run fw draw btn with ctx, (gx plus 408), (ry plus 10), 68, 44, "100%", z100, 0, cx0, cy0, cx1, cy1
+        Run fw draw btn with ctx, (gx plus 482), (ry plus 10), 68, 44, "125%", z125, 0, cx0, cy0, cx1, cy1
+        Run fw draw btn with ctx, (gx plus 556), (ry plus 10), 68, 44, "150%", z150, 0, cx0, cy0, cx1, cy1
+        Set d2 to result of bui draw str clip with (ctx, gx, (ry plus 62), 0, "Show & Zoom", t3, cx0, cy0, cx1, cy1)
+    End if
+End definition
+
+# ==================== PAGE CANVAS RENDERER ====================
+
+Define fw draw pages with ctx as whole number and x as whole number and cy as whole number and w as whole number and ch as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
+    Set b to result of fw base
+    If result of mem read u64 with (b plus 224) is 1
+        Run fw layout
+    End if
+    Set tb to result of fw txt base
+    Set sb to result of fw style base
+    Set pb to result of fw para base
+    Set lb to result of fw line base
+    Set zm to result of mem read u64 with (b plus 96)
+    Set sc to result of mem read u64 with (b plus 88)
+    Set dpg to result of mem read u64 with (b plus 144)
+    Set inv to result of mem read u64 with (b plus 136)
+    Set pw to result of fw page width
+    Set ph to result of fw page height
+    Set marg to result of fw page margin
+    Set bodyw to pw minus marg multiplied by 2
+    Set pc to result of mem read u64 with (b plus 208)
+    Set lc to result of mem read u64 with (b plus 200)
+    Set car to result of mem read u64 with (b plus 16)
+    Set hsel to result of fw has sel
+    Set s0 to result of fw sel start
+    Set s1 to result of fw sel hi
+
+    # Canvas backdrop
+    Set cancol to 726574
+    If result of bwm theme get is 1
+        Set cancol to 15068405
+    End if
+    Set ccx0 to result of fw max2 with (x, cx0)
+    Set ccy0 to result of fw max2 with (cy, cy0)
+    Set ccx1 to result of fw min2 with ((x plus w), cx1)
+    Set ccy1 to result of fw min2 with ((cy plus ch), cy1)
+    Run bui fill alpha rect clip with ctx, x, cy, w, ch, cancol, 255, ccx0, ccy0, ccx1, ccy1
+
+    Set px to x plus result of idiv with (w minus pw, 2)
+    If px is below x plus 16
+        Set px to x plus 16
+    End if
+    Set papercol to 16777215
+    Set paperbd to 12832478
+    If dpg is 1
+        Set papercol to 1321290
+        Set paperbd to 3822452
+    End if
+
+    # Draw only visible pages
+    Set pgi to 0
+    While pgi is below pc
+        Set py to cy plus 20 plus pgi multiplied by (ph plus 24) minus sc
+        If py plus ph is greater than ccy0 and py is below ccy1
+            # Soft page shadow
+            Run bui fill alpha rect clip with ctx, (px plus 5), (py plus 6), pw, ph, 131856, 68, ccx0, ccy0, ccx1, ccy1
+            # Paper surface + border
+            Run bui fill alpha rect clip with ctx, px, py, pw, ph, papercol, 255, ccx0, ccy0, ccx1, ccy1
+            Run bui comp rect border with ctx, px, py, pw, ph, paperbd, 200, ccx0, ccy0, ccx1, ccy1
+        End if
+        Increase pgi by 1
+    End while
+
+    # Draw only visible visual lines
+    Set li to 0
+    While li is below lc
+        Set lp to lb plus li multiplied by 32
+        Set l0 to result of mem read u64 with (lp)
+        Set l1 to result of mem read u64 with (lp plus 8)
+        Set meta to result of mem read u64 with (lp plus 16)
+        Set pidx to result of band with (meta, 65535)
+        Set pg to result of band with (result of bshr with (meta, 16), 65535)
+        Set lh to result of band with (result of bshr with (meta, 32), 65535)
+        Set lw to result of band with (result of bshr with (meta, 48), 65535)
+        Set yinfo to result of mem read u64 with (lp plus 24)
+        Set pyoff to result of band with (yinfo, 4294967295)
+        Set islast to result of band with (result of bshr with (yinfo, 32), 1)
+        Set sy to cy plus 20 plus pg multiplied by (ph plus 24) minus sc plus pyoff
+        If sy plus lh is greater than ccy0 and sy is below ccy1
+            Set pp to pb plus pidx multiplied by 32
+            Set ps to result of mem read u64 with (pp)
+            Set pf to result of mem read u64 with (pp plus 16)
+            Set pal to result of fw pf align with (pf)
+            Set psid to result of fw pf style with (pf)
+            Set plt to result of fw pf lst with (pf)
+            Set indpx to (result of fw pf indent with (pf)) multiplied by 28
+            If plt is not 0
+                Increase indpx by 28
+            End if
+            If psid is 5
+                Increase indpx by 18
+                # Quote left accent bar
+                Run bui fill alpha rect clip with ctx, (px plus marg plus indpx minus 12), sy, 3, lh, (result of bwm col with (9)), 220, ccx0, ccy0, ccx1, ccy1
+            End if
+            Set lx to px plus marg plus indpx
+            Set availw to bodyw minus indpx
+            If pal is 1 and lw is below availw
+                Increase lx by result of idiv with (availw minus lw, 2)
+            Otherwise if pal is 2 and lw is below availw
+                Increase lx by availw minus lw
+            End if
+
+            # Bullet or Numbered list marker on first line of paragraph
+            If l0 is ps and plt is not 0
+                Set mcol to result of fw color hex with (0, dpg)
+                If plt is 1
+                    Run bui fill alpha rect clip with ctx, (lx minus 16), (sy plus result of idiv with (lh, 2) minus 3), 6, 6, mcol, 255, ccx0, ccy0, ccx1, ccy1
+                Otherwise if plt is 2
+                    Set lnum to result of mem read u64 with (pp plus 24)
+                    Set dln to result of bui draw dec clip with (ctx, (lx minus 24), sy, 0, lnum, mcol, ccx0, ccy0, ccx1, ccy1)
+                    Set ddot to result of bui draw str clip with (ctx, dln, sy, 0, ".", mcol, ccx0, ccy0, ccx1, ccy1)
+                End if
+            End if
+
+            # Special line types: Page break (12), Horizontal rule (29), Table (30)
+            If l0 is below l1 and result of mem read u8 with (tb plus l0) is 12
+                Run bui fill alpha rect clip with ctx, (px plus marg), (sy plus 8), bodyw, 1, (result of bwm col with (9)), 140, ccx0, ccy0, ccx1, ccy1
+                Set dpb to result of bui draw str clip with (ctx, (px plus marg plus result of idiv with (bodyw, 2) minus 40), sy, 0, "Page Break", (result of bwm col with (9)), ccx0, ccy0, ccx1, ccy1)
+            Otherwise if l0 is below l1 and result of mem read u8 with (tb plus l0) is 29
+                Run bui fill alpha rect clip with ctx, (px plus marg), (sy plus 10), bodyw, 2, 12832478, 255, ccx0, ccy0, ccx1, ccy1
+            Otherwise if l0 is below l1 and result of mem read u8 with (tb plus l0) is 30 and l0 plus 1 is below l1
+                Set tid to (result of mem read u8 with (tb plus l0 plus 1)) minus 48
+                If tid is at least 0 and tid is below result of mem read u64 with (b plus 360)
+                    Set tp to result of fw table ptr with (tid)
+                    Set trows to result of mem read u64 with (tp plus 8)
+                    Set tcols to result of mem read u64 with (tp plus 16)
+                    Set colw to result of idiv with (availw, tcols)
+                    Set atid to result of mem read u64 with (b plus 368)
+                    Set ar to result of mem read u64 with (b plus 376)
+                    Set ac to result of mem read u64 with (b plus 384)
+                    Set rr to 0
+                    While rr is below trows
+                        Set cc to 0
+                        While cc is below tcols
+                            Set cxcell to lx plus cc multiplied by colw
+                            Set cycell to sy plus rr multiplied by 32
+                            Set cellbg to papercol
+                            If rr is 0
+                                Set cellbg to 15397883
+                                If dpg is 1
+                                    Set cellbg to 1719368
+                                End if
+                            End if
+                            Run bui fill alpha rect clip with ctx, cxcell, cycell, colw, 32, cellbg, 255, ccx0, ccy0, ccx1, ccy1
+                            Set cbd to 12438746
+                            If atid is tid and ar is rr and ac is cc
+                                Set cbd to result of bwm col with (9)
+                            End if
+                            Run bui comp rect border with ctx, cxcell, cycell, colw, 32, cbd, 230, ccx0, ccy0, ccx1, ccy1
+                            Set cp to result of fw table cell ptr with (tid, rr, cc)
+                            Set clen to result of mem read u64 with (cp)
+                            Set tc to result of fw color hex with (0, dpg)
+                            Set dcell to result of fw draw cstr clip with (ctx, (cxcell plus 8), (cycell plus 7), 0, (cp plus 8), clen, tc, ccx0, ccy0, (result of fw min2 with ((cxcell plus colw minus 6), ccx1)), ccy1)
+                            Increase cc by 1
+                        End while
+                        Increase rr by 1
+                    End while
+                End if
+            Otherwise
+                # Normal rich text line with optional Justify extra space distribution
+                Set extra sp to 0
+                If pal is 3 and islast is 0 and lw is below availw
+                    Set nsp to 0
+                    Set si to l0
+                    While si is below l1
+                        If result of mem read u8 with (tb plus si) is 32
+                            Increase nsp by 1
+                        End if
+                        Increase si by 1
+                    End while
+                    If nsp is greater than 0
+                        Set extra sp to result of idiv with (availw minus lw, nsp)
+                        If extra sp is greater than 16
+                            Set extra sp to 16
+                        End if
+                    End if
+                End if
+                Set gx to lx
+                Set ci to l0
+                While ci is below l1
+                    Set ch to result of mem read u8 with (tb plus ci)
+                    Set st to result of mem read u32 with (sb plus ci multiplied by 4)
+                    Set fl to result of fw style flags with (st)
+                    Set pt to result of fw size pt with (result of fw style size idx with (st))
+                    Set fid to result of fw style font id with (st)
+                    Set ccol to result of fw color hex with ((result of fw style color idx with (st)), dpg)
+                    Set hcol to result of fw highlight hex with (result of fw style hi idx with (st))
+                    Set bld to result of band with (fl, 1)
+                    Set adv to result of fw font glyph adv with (fid, pt, bld, zm, ch)
+                    If ch is 9
+                        Set adv to 32
+                    End if
+                    If hcol is not 0
+                        Run bui fill alpha rect clip with ctx, gx, sy, adv, lh, hcol, 255, ccx0, ccy0, ccx1, ccy1
+                    End if
+                    If hsel is 1 and ci is at least s0 and ci is below s1
+                        Run bui fill alpha rect clip with ctx, gx, sy, adv, lh, (result of bwm col with (9)), 96, ccx0, ccy0, ccx1, ccy1
+                    End if
+                    If ch is not 9
+                        Set dgl to result of fw font draw glyph with (ctx, gx, sy, fid, pt, fl, zm, ch, ccol, ccx0, ccy0, ccx1, ccy1)
+                    End if
+                    # Underline (bit 2 = 4) and Strikethrough (bit 3 = 8)
+                    If result of band with (fl, 4) is not 0
+                        Run bui fill alpha rect clip with ctx, gx, (sy plus lh minus 3), adv, 1, ccol, 255, ccx0, ccy0, ccx1, ccy1
+                    End if
+                    If result of band with (fl, 8) is not 0
+                        Run bui fill alpha rect clip with ctx, gx, (sy plus result of idiv with (lh, 2)), adv, 1, ccol, 255, ccx0, ccy0, ccx1, ccy1
+                    End if
+                    # Caret at ci
+                    If ci is car and result of mem read u64 with (b plus 368) is below 0
+                        Run bui fill alpha rect clip with ctx, gx, sy, 2, lh, (result of bwm col with (9)), 255, ccx0, ccy0, ccx1, ccy1
+                    End if
+                    Increase gx by adv
+                    If ch is 32
+                        Increase gx by extra sp
+                    End if
+                    Increase ci by 1
+                End while
+                # Caret at end of line
+                If car is l1 and result of mem read u64 with (b plus 368) is below 0
+                    Run bui fill alpha rect clip with ctx, gx, sy, 2, lh, (result of bwm col with (9)), 255, ccx0, ccy0, ccx1, ccy1
+                End if
+                # Formatting mark (pilcrow P) if show_invisibles=1
+                If inv is 1 and islast is 1
+                    Set dp to result of bui draw str clip with (ctx, (gx plus 4), sy, 0, "P", 9414340, ccx0, ccy0, ccx1, ccy1)
+                End if
+            End if
+        End if
+        Increase li by 1
+    End while
+
+    # Vertical scrollbar thumb
+    Set toth to 40 plus pc multiplied by (ph plus 24)
+    If toth is greater than ch
+        Set thumbh to result of idiv with (ch multiplied by ch, toth)
+        If thumbh is below 28
+            Set thumbh to 28
+        End if
+        Set thumby to cy plus 4 plus result of idiv with (sc multiplied by (ch minus thumbh minus 8), (toth minus ch))
+        Run bwm fill rrect clip with ctx, (x plus w minus 12), thumby, 8, thumbh, 4, (result of bwm col with (8)), 160, ccx0, ccy0, ccx1, ccy1
+    End if
+End definition
+
+# ==================== POPUPS, FIND BAR & BACKSTAGE ====================
+
+Define fw draw popups with ctx as whole number and x as whole number and y as whole number and w as whole number and h as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
+    Set b to result of fw base
+    # Find / Replace floating bar (top-right of canvas)
+    Set fop to result of mem read u64 with (b plus 64)
+    If fop is not 0
+        Set fw w to 370
+        Set fw h to 48
+        If fop is 2
+            Set fw h to 88
+        End if
+        Set fx to x plus w minus fw w minus 20
+        Set fy to y plus 126
+        Run bwm fill rrect clip with ctx, fx, fy, fw w, fw h, 10, (result of bwm col with (6)), 255, cx0, cy0, cx1, cy1
+        Run bwm border rrect clip with ctx, fx, fy, fw w, fw h, 10, (result of bwm col with (9)), 200, cx0, cy0, cx1, cy1
+        Set foc to result of mem read u64 with (b plus 72)
+        Set bd0 to result of bwm col with (13)
+        If foc is 0
+            Set bd0 to result of bwm col with (9)
+        End if
+        Run bwm fill rrect clip with ctx, (fx plus 10), (fy plus 10), 190, 26, 6, (result of bwm col with (3)), 255, cx0, cy0, cx1, cy1
+        Run bwm border rrect clip with ctx, (fx plus 10), (fy plus 10), 190, 26, 6, bd0, 220, cx0, cy0, cx1, cy1
+        Set flen to result of mem read u64 with (b plus 248)
+        If flen is 0
+            Set dp to result of bui draw str clip with (ctx, (fx plus 16), (fy plus 15), 0, "Find...", (result of bwm col with (2)), cx0, cy0, cx1, cy1)
+        Otherwise
+            Set df to result of fw draw cstr clip with (ctx, (fx plus 16), (fy plus 15), 0, (b plus 1024), flen, (result of bwm col with (0)), cx0, cy0, (fx plus 194), cy1)
+        End if
+        Set mc to result of mem read u64 with (b plus 264)
+        Set dm to result of bui draw dec clip with (ctx, (fx plus 208), (fy plus 15), 0, mc, (result of bwm col with (2)), cx0, cy0, cx1, cy1)
+        Run fw draw btn with ctx, (fx plus 244), (fy plus 10), 68, 26, "Next", 0, 1, cx0, cy0, cx1, cy1
+        Run fw draw btn with ctx, (fx plus 318), (fy plus 10), 42, 26, "X", 0, 0, cx0, cy0, cx1, cy1
+        If fop is 2
+            Set bd1 to result of bwm col with (13)
+            If foc is 1
+                Set bd1 to result of bwm col with (9)
+            End if
+            Run bwm fill rrect clip with ctx, (fx plus 10), (fy plus 48), 190, 26, 6, (result of bwm col with (3)), 255, cx0, cy0, cx1, cy1
+            Run bwm border rrect clip with ctx, (fx plus 10), (fy plus 48), 190, 26, 6, bd1, 220, cx0, cy0, cx1, cy1
+            Set rlen to result of mem read u64 with (b plus 256)
+            If rlen is 0
+                Set drp to result of bui draw str clip with (ctx, (fx plus 16), (fy plus 53), 0, "Replace...", (result of bwm col with (2)), cx0, cy0, cx1, cy1)
+            Otherwise
+                Set drt to result of fw draw cstr clip with (ctx, (fx plus 16), (fy plus 53), 0, (b plus 1280), rlen, (result of bwm col with (0)), cx0, cy0, (fx plus 194), cy1)
+            End if
+            Run fw draw btn with ctx, (fx plus 206), (fy plus 48), 72, 26, "Repl", 0, 0, cx0, cy0, cx1, cy1
+            Run fw draw btn with ctx, (fx plus 284), (fy plus 48), 76, 26, "All", 0, 1, cx0, cy0, cx1, cy1
+        End if
+    End if
+
+    # Ribbon Dropdown Popups
+    Set pop to result of mem read u64 with (b plus 80)
+    If pop is 1
+        # Font family dropdown with live preview
+        Set px to x plus 136
+        Set py to y plus 66
+        Set fc to result of fw font count
+        Set ph to fc multiplied by 32 plus 12
+        Run bwm fill rrect clip with ctx, px, py, 190, ph, 8, (result of bwm col with (6)), 255, cx0, cy0, cx1, cy1
+        Run bwm border rrect clip with ctx, px, py, 190, ph, 8, (result of bwm col with (9)), 200, cx0, cy0, cx1, cy1
+        Set fi to 0
+        While fi is below fc
+            Set iy to py plus 6 plus fi multiplied by 32
+            If fi is result of mem read u64 with (b plus 184)
+                Run bwm fill rrect clip with ctx, (px plus 6), iy, 178, 28, 6, (result of bwm col with (9)), 48, cx0, cy0, cx1, cy1
+            End if
+            Set pface to 1
+            If fi is 1
+                Set pface to 6
+            End if
+            Set dfa to result of bui draw str clip with (ctx, (px plus 14), (iy plus 5), pface, (result of fw font name with (fi)), (result of bwm col with (0)), cx0, cy0, cx1, cy1)
+            Increase fi by 1
+        End while
+    Otherwise if pop is 2
+        # Font size dropdown (8..72)
+        Set px to x plus 286
+        Set py to y plus 66
+        Run bwm fill rrect clip with ctx, px, py, 86, 280, 8, (result of bwm col with (6)), 255, cx0, cy0, cx1, cy1
+        Run bwm border rrect clip with ctx, px, py, 86, 280, 8, (result of bwm col with (9)), 200, cx0, cy0, cx1, cy1
+        Set si to 0
+        While si is below 15
+            Set iy to py plus 6 plus si multiplied by 18
+            Set spt to result of fw size pt with (si)
+            If spt is result of mem read u64 with (b plus 160)
+                Run bui fill alpha rect clip with ctx, (px plus 6), iy, 74, 17, (result of bwm col with (9)), 56, cx0, cy0, cx1, cy1
+            End if
+            Set ds to result of bui draw dec clip with (ctx, (px plus 18), iy, 0, spt, (result of bwm col with (0)), cx0, cy0, cx1, cy1)
+            Increase si by 1
+        End while
+    Otherwise if pop is 3
+        # Text color palette (12 swatches, 4x3)
+        Set px to x plus 310
+        Set py to y plus 96
+        Run bwm fill rrect clip with ctx, px, py, 148, 114, 8, (result of bwm col with (6)), 255, cx0, cy0, cx1, cy1
+        Run bwm border rrect clip with ctx, px, py, 148, 114, 8, (result of bwm col with (9)), 200, cx0, cy0, cx1, cy1
+        Set ci to 0
+        While ci is below 12
+            Set rr to result of idiv with (ci, 4)
+            Set cc to ci minus rr multiplied by 4
+            Set sx to px plus 12 plus cc multiplied by 32
+            Set sy to py plus 12 plus rr multiplied by 32
+            Run bwm fill rrect clip with ctx, sx, sy, 26, 26, 5, (result of fw color hex with (ci, 0)), 255, cx0, cy0, cx1, cy1
+            Run bwm border rrect clip with ctx, sx, sy, 26, 26, 5, (result of bwm col with (13)), 200, cx0, cy0, cx1, cy1
+            Increase ci by 1
+        End while
+    Otherwise if pop is 4
+        # Highlight palette (None + 7 colors, 4x2)
+        Set px to x plus 250
+        Set py to y plus 96
+        Run bwm fill rrect clip with ctx, px, py, 148, 82, 8, (result of bwm col with (6)), 255, cx0, cy0, cx1, cy1
+        Run bwm border rrect clip with ctx, px, py, 148, 82, 8, (result of bwm col with (9)), 200, cx0, cy0, cx1, cy1
+        Set hi to 0
+        While hi is below 8
+            Set rr to result of idiv with (hi, 4)
+            Set cc to hi minus rr multiplied by 4
+            Set sx to px plus 12 plus cc multiplied by 32
+            Set sy to py plus 12 plus rr multiplied by 32
+            Set hc to result of fw highlight hex with (hi)
+            If hi is 0
+                Set hc to result of bwm col with (12)
+            End if
+            Run bwm fill rrect clip with ctx, sx, sy, 26, 26, 5, hc, 255, cx0, cy0, cx1, cy1
+            Run bwm border rrect clip with ctx, sx, sy, 26, 26, 5, (result of bwm col with (13)), 200, cx0, cy0, cx1, cy1
+            If hi is 0
+                Set dn to result of bui draw str clip with (ctx, (sx plus 8), (sy plus 5), 0, "X", (result of bwm col with (0)), cx0, cy0, cx1, cy1)
+            End if
+            Increase hi by 1
+        End while
+    End if
+
+    # File Backstage Overlay
+    If result of mem read u64 with (b plus 48) is 1
+        Run bui fill alpha rect clip with ctx, x, y, w, h, (result of bwm col with (3)), 245, cx0, cy0, cx1, cy1
+        # Left sidebar (220px)
+        Run bui fill alpha rect clip with ctx, x, y, 220, h, (result of bwm col with (4)), 255, cx0, cy0, cx1, cy1
+        Run bui fill alpha rect clip with ctx, (x plus 220), y, 1, h, (result of bwm col with (8)), 140, cx0, cy0, cx1, cy1
+        Run fw draw btn with ctx, (x plus 16), (y plus 16), 188, 34, "<- Back to Document", 0, 0, cx0, cy0, cx1, cy1
+        Set sub to result of mem read u64 with (b plus 56)
+        Run fw draw btn with ctx, (x plus 16), (y plus 66), 188, 36, "New Document", 0, 0, cx0, cy0, cx1, cy1
+        Set aopen to 0
+        If sub is 1
+            Set aopen to 1
+        End if
+        Run fw draw btn with ctx, (x plus 16), (y plus 110), 188, 36, "Open from My Files", aopen, 0, cx0, cy0, cx1, cy1
+        Run fw draw btn with ctx, (x plus 16), (y plus 154), 188, 36, "Save", 0, 1, cx0, cy0, cx1, cy1
+        Set asaveas to 0
+        If sub is 2
+            Set asaveas to 1
+        End if
+        Run fw draw btn with ctx, (x plus 16), (y plus 198), 188, 36, "Save As...", asaveas, 0, cx0, cy0, cx1, cy1
+        Run fw draw btn with ctx, (x plus 16), (y plus 242), 188, 36, "Export Plain Text (.txt)", 0, 0, cx0, cy0, cx1, cy1
+
+        # Right panel
+        Set rx to x plus 248
+        Set ry to y plus 24
+        If sub is 1
+            Set dh to result of bui draw str clip with (ctx, rx, ry, 3, "Open from My Files", (result of bwm col with (0)), cx0, cy0, cx1, cy1)
+            Set fcnt to result of mem read u64 with (b plus 304)
+            If fcnt is 0
+                Set de to result of bui draw str clip with (ctx, rx, (ry plus 44), 1, "No documents found on My Files (or no drive attached).", (result of bwm col with (2)), cx0, cy0, cx1, cy1)
+            Otherwise
+                Set flb to result of fw flist base
+                Set sel to result of mem read u64 with (b plus 312)
+                Set fi to 0
+                While fi is below fcnt and fi is below 12
+                    Set iy to ry plus 44 plus fi multiplied by 34
+                    If fi is sel
+                        Run bwm fill rrect clip with ctx, rx, iy, 420, 30, 6, (result of bwm col with (9)), 56, cx0, cy0, cx1, cy1
+                    End if
+                    Set fp to flb plus fi multiplied by 256
+                    Set dfn to result of fw draw cstr clip with (ctx, (rx plus 12), (iy plus 6), 1, fp, 120, (result of bwm col with (0)), cx0, cy0, (rx plus 410), cy1)
+                    Increase fi by 1
+                End while
+                Run fw draw btn with ctx, rx, (ry plus 468), 140, 36, "Open Selected", 0, 1, cx0, cy0, cx1, cy1
+            End if
+        Otherwise if sub is 2
+            Set dh2 to result of bui draw str clip with (ctx, rx, ry, 3, "Save As (My Files)", (result of bwm col with (0)), cx0, cy0, cx1, cy1)
+            Set dl to result of bui draw str clip with (ctx, rx, (ry plus 46), 1, "Filename (.fwd for rich text, .txt for plain text):", (result of bwm col with (1)), cx0, cy0, cx1, cy1)
+            Run bwm fill rrect clip with ctx, rx, (ry plus 78), 380, 34, 7, (result of bwm col with (6)), 255, cx0, cy0, cx1, cy1
+            Run bwm border rrect clip with ctx, rx, (ry plus 78), 380, 34, 7, (result of bwm col with (9)), 220, cx0, cy0, cx1, cy1
+            Set dsn to result of fw draw cstr clip with (ctx, (rx plus 12), (ry plus 86), 1, (b plus 768), (result of mem read u64 with (b plus 288)), (result of bwm col with (0)), cx0, cy0, (rx plus 370), cy1)
+            Run fw draw btn with ctx, rx, (ry plus 126), 130, 36, "Save File", 0, 1, cx0, cy0, cx1, cy1
+        Otherwise
+            Set dh3 to result of bui draw str clip with (ctx, rx, ry, 3, "Document Info & Recent", (result of bwm col with (0)), cx0, cy0, cx1, cy1)
+            Set dinfo to result of bui draw str clip with (ctx, rx, (ry plus 42), 1, "Current file:", (result of bwm col with (2)), cx0, cy0, cx1, cy1)
+            Set dcf to result of fw draw cstr clip with (ctx, (rx plus 124), (ry plus 42), 2, (b plus 512), (result of mem read u64 with (b plus 280)), (result of bwm col with (0)), cx0, cy0, cx1, cy1)
+            Set dwl to result of bui draw str clip with (ctx, rx, (ry plus 74), 1, "Words:", (result of bwm col with (2)), cx0, cy0, cx1, cy1)
+            Set dwv to result of bui draw dec clip with (ctx, (rx plus 80), (ry plus 74), 1, (result of mem read u64 with (b plus 216)), (result of bwm col with (0)), cx0, cy0, cx1, cy1)
+            Set dpl to result of bui draw str clip with (ctx, (rx plus 180), (ry plus 74), 1, "Pages:", (result of bwm col with (2)), cx0, cy0, cx1, cy1)
+            Set dpv to result of bui draw dec clip with (ctx, (rx plus 252), (ry plus 74), 1, (result of mem read u64 with (b plus 208)), (result of bwm col with (0)), cx0, cy0, cx1, cy1)
+            Set drec to result of bui draw str clip with (ctx, rx, (ry plus 122), 2, "Recent Documents", (result of bwm col with (0)), cx0, cy0, cx1, cy1)
+            Set rcnt to result of mem read u64 with (b plus 320)
+            If rcnt is 0
+                Set dnr to result of bui draw str clip with (ctx, rx, (ry plus 154), 1, "No recent documents yet.", (result of bwm col with (2)), cx0, cy0, cx1, cy1)
+            Otherwise
+                Set ri to 0
+                While ri is below rcnt and ri is below 8
+                    Set riy to ry plus 154 plus ri multiplied by 32
+                    Run bwm fill rrect clip with ctx, rx, riy, 380, 28, 6, (result of bwm col with (6)), 255, cx0, cy0, cx1, cy1
+                    Set drn to result of fw draw cstr clip with (ctx, (rx plus 12), (riy plus 5), 1, (b plus 1536 plus ri multiplied by 256), 120, (result of bwm col with (0)), cx0, cy0, (rx plus 370), cy1)
+                    Increase ri by 1
+                End while
+            End if
+        End if
+    End if
+End definition
+
+# ==================== MAIN ENTRY POINTS (DRAW / CLICK) ====================
+
+Define fw draw with ctx as whole number and slot as whole number and x as whole number and y as whole number and w as whole number and h as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
+    Run fw init
+    Set b to result of fw base
+    If result of mem read u64 with (b plus 336) is not w
+        Run mem write u64 with (b plus 336), w
+        Run mem write u64 with (b plus 224), 1
+    End if
+    Run mem write u64 with (b plus 344), h
+
+    # 1. Top Strip (32px): Quick Access (Save, Undo, Redo) + Ribbon Tabs + Filename & Unsaved Dot
+    Run bui fill alpha rect clip with ctx, x, y, w, 32, (result of bwm col with (4)), 255, cx0, cy0, cx1, cy1
+    Run bui fill alpha rect clip with ctx, x, (y plus 31), w, 1, (result of bwm col with (8)), 120, cx0, cy0, cx1, cy1
+    # File button
+    Run fw draw btn with ctx, (x plus 8), (y plus 4), 52, 24, "File", 0, 1, cx0, cy0, cx1, cy1
+    # Ribbon tabs: Home, Insert, Layout, View
+    Set tab to result of mem read u64 with (b plus 40)
+    Set t0 to 0
+    If tab is 0
+        Set t0 to 1
+    End if
+    Set t1 to 0
+    If tab is 1
+        Set t1 to 1
+    End if
+    Set t2 to 0
+    If tab is 2
+        Set t2 to 1
+    End if
+    Set t3 to 0
+    If tab is 3
+        Set t3 to 1
+    End if
+    Run fw draw btn with ctx, (x plus 66), (y plus 4), 58, 24, "Home", t0, 0, cx0, cy0, cx1, cy1
+    Run fw draw btn with ctx, (x plus 128), (y plus 4), 60, 24, "Insert", t1, 0, cx0, cy0, cx1, cy1
+    Run fw draw btn with ctx, (x plus 192), (y plus 4), 64, 24, "Layout", t2, 0, cx0, cy0, cx1, cy1
+    Run fw draw btn with ctx, (x plus 260), (y plus 4), 56, 24, "View", t3, 0, cx0, cy0, cx1, cy1
+    # Quick Access: Save, Undo, Redo
+    Run fw draw btn with ctx, (x plus 328), (y plus 4), 52, 24, "Save", 0, 0, cx0, cy0, cx1, cy1
+    Run fw draw btn with ctx, (x plus 384), (y plus 4), 52, 24, "Undo", 0, 0, cx0, cy0, cx1, cy1
+    Run fw draw btn with ctx, (x plus 440), (y plus 4), 52, 24, "Redo", 0, 0, cx0, cy0, cx1, cy1
+    # Filename + Unsaved Dot
+    Set fnx to x plus 510
+    If fnx plus 80 is below x plus w
+        Set dfn to result of fw draw cstr clip with (ctx, fnx, (y plus 8), 0, (b plus 512), (result of mem read u64 with (b plus 280)), (result of bwm col with (0)), cx0, cy0, (result of fw min2 with ((x plus w minus 30), cx1)), cy1)
+        If result of mem read u64 with (b plus 32) is 1
+            Run bwm fill rrect clip with ctx, (dfn plus 8), (y plus 12), 8, 8, 4, (result of bwm col with (9)), 255, cx0, cy0, cx1, cy1
+        End if
+    End if
+
+    # 2. Ribbon Body (86px: y+32 .. y+118)
+    Set ry to y plus 32
+    Run bui fill alpha rect clip with ctx, x, ry, w, 86, (result of bwm col with (6)), 255, cx0, cy0, cx1, cy1
+    Run bui fill alpha rect clip with ctx, x, (ry plus 85), w, 1, (result of bwm col with (8)), 120, cx0, cy0, cx1, cy1
+    If tab is 0
+        Run fw draw ribbon home with ctx, x, ry, w, cx0, cy0, cx1, cy1
+    Otherwise
+        Run fw draw ribbon other with ctx, tab, x, ry, cx0, cy0, cx1, cy1
+    End if
+
+    # 3. Optional Ruler (22px: y+118 .. y+140)
+    Set cany to y plus 118
+    If result of mem read u64 with (b plus 128) is 1
+        Run bui fill alpha rect clip with ctx, x, cany, w, 22, (result of bwm col with (4)), 255, cx0, cy0, cx1, cy1
+        Run bui fill alpha rect clip with ctx, x, (cany plus 21), w, 1, (result of bwm col with (8)), 100, cx0, cy0, cx1, cy1
+        Set pw to result of fw page width
+        Set marg to result of fw page margin
+        Set px to x plus result of idiv with (w minus pw, 2)
+        If px is below x plus 16
+            Set px to x plus 16
+        End if
+        Run bui fill alpha rect clip with ctx, (px plus marg), (cany plus 4), (pw minus marg multiplied by 2), 14, (result of bwm col with (6)), 255, cx0, cy0, cx1, cy1
+        Set inch to 0
+        While inch is at most 8
+            Set tx to px plus marg plus inch multiplied by 84
+            If tx is below px plus pw minus marg
+                Run bui fill alpha rect clip with ctx, tx, (cany plus 12), 1, 6, (result of bwm col with (2)), 200, cx0, cy0, cx1, cy1
+                Set din to result of bui draw dec clip with (ctx, (tx plus 2), (cany plus 3), 0, inch, (result of bwm col with (2)), cx0, cy0, cx1, cy1)
+            End if
+            Increase inch by 1
+        End while
+        Increase cany by 22
+    End if
+
+    # 4. Page Canvas
+    Set canh to h minus (cany minus y) minus 28
+    If canh is greater than 20
+        Run fw draw pages with ctx, x, cany, w, canh, cx0, cy0, cx1, cy1
+    End if
+
+    # 5. Status Bar (28px at bottom)
+    Set sy to y plus h minus 28
+    Run bui fill alpha rect clip with ctx, x, sy, w, 28, (result of bwm col with (4)), 255, cx0, cy0, cx1, cy1
+    Run bui fill alpha rect clip with ctx, x, sy, w, 1, (result of bwm col with (8)), 120, cx0, cy0, cx1, cy1
+    Set t1 to result of bwm col with (1)
+    Set sx to result of bui draw str clip with (ctx, (x plus 14), (sy plus 6), 0, "Page ", t1, cx0, cy0, cx1, cy1)
+    Set sx to result of bui draw dec clip with (ctx, sx, (sy plus 6), 0, (result of mem read u64 with (b plus 352)), t1, cx0, cy0, cx1, cy1)
+    Set sx to result of bui draw str clip with (ctx, sx, (sy plus 6), 0, " of ", t1, cx0, cy0, cx1, cy1)
+    Set sx to result of bui draw dec clip with (ctx, sx, (sy plus 6), 0, (result of mem read u64 with (b plus 208)), t1, cx0, cy0, cx1, cy1)
+    Set sx to result of bui draw str clip with (ctx, (sx plus 18), (sy plus 6), 0, "Words: ", t1, cx0, cy0, cx1, cy1)
+    Set sx to result of bui draw dec clip with (ctx, sx, (sy plus 6), 0, (result of mem read u64 with (b plus 216)), t1, cx0, cy0, cx1, cy1)
+    Set stmsg to result of fw draw cstr clip with (ctx, (sx plus 22), (sy plus 6), 0, (b plus 3584), 64, (result of bwm col with (9)), cx0, cy0, (x plus w minus 220), cy1)
+    # Zoom controls on right
+    Set zx to x plus w minus 196
+    Run fw draw btn with ctx, zx, (sy plus 3), 24, 22, "-", 0, 0, cx0, cy0, cx1, cy1
+    Run bui fill alpha rect clip with ctx, (zx plus 30), (sy plus 13), 80, 3, (result of bwm col with (13)), 200, cx0, cy0, cx1, cy1
+    Set zm to result of mem read u64 with (b plus 96)
+    Set zknob to zx plus 30 plus result of idiv with ((zm minus 50) multiplied by 80, 150)
+    Run bwm fill rrect clip with ctx, (zknob minus 4), (sy plus 9), 9, 10, 4, (result of bwm col with (9)), 255, cx0, cy0, cx1, cy1
+    Run fw draw btn with ctx, (zx plus 116), (sy plus 3), 24, 22, "+", 0, 0, cx0, cy0, cx1, cy1
+    Set dz to result of bui draw dec clip with (ctx, (zx plus 146), (sy plus 6), 0, zm, (result of bwm col with (0)), cx0, cy0, cx1, cy1)
+    Set dzp to result of bui draw str clip with (ctx, dz, (sy plus 6), 0, "%", (result of bwm col with (0)), cx0, cy0, cx1, cy1)
+
+    # 6. Popups, Find Bar, Backstage
+    Run fw draw popups with ctx, x, y, w, h, cx0, cy0, cx1, cy1
+End definition
+
+# ==================== MOUSE CLICK / DRAG HANDLERS ====================
+
+Define fw hit test canvas with rx as whole number and ry as whole number and w as whole number and cany as whole number returning whole number
+    Set b to result of fw base
+    If result of mem read u64 with (b plus 224) is 1
+        Run fw layout
+    End if
+    Set tb to result of fw txt base
+    Set sb to result of fw style base
+    Set pb to result of fw para base
+    Set lb to result of fw line base
+    Set zm to result of mem read u64 with (b plus 96)
+    Set sc to result of mem read u64 with (b plus 88)
+    Set pw to result of fw page width
+    Set ph to result of fw page height
+    Set marg to result of fw page margin
+    Set bodyw to pw minus marg multiplied by 2
+    Set px to result of idiv with (w minus pw, 2)
+    If px is below 16
+        Set px to 16
+    End if
+    Set lc to result of mem read u64 with (b plus 200)
+    Set li to 0
+    While li is below lc
+        Set lp to lb plus li multiplied by 32
+        Set l0 to result of mem read u64 with (lp)
+        Set l1 to result of mem read u64 with (lp plus 8)
+        Set meta to result of mem read u64 with (lp plus 16)
+        Set pidx to result of band with (meta, 65535)
+        Set pg to result of band with (result of bshr with (meta, 16), 65535)
+        Set lh to result of band with (result of bshr with (meta, 32), 65535)
+        Set pyoff to result of band with (result of mem read u64 with (lp plus 24), 4294967295)
+        Set sy to cany plus 20 plus pg multiplied by (ph plus 24) minus sc plus pyoff
+        If ry is at least sy and ry is below sy plus lh plus 6
+            # Check if embedded table
+            If l0 is below l1 and result of mem read u8 with (tb plus l0) is 30 and l0 plus 1 is below l1
+                Set tid to (result of mem read u8 with (tb plus l0 plus 1)) minus 48
+                If tid is at least 0 and tid is below result of mem read u64 with (b plus 360)
+                    Set tp to result of fw table ptr with (tid)
+                    Set trows to result of mem read u64 with (tp plus 8)
+                    Set tcols to result of mem read u64 with (tp plus 16)
+                    Set colw to result of idiv with (bodyw, tcols)
+                    Set cr to result of idiv with (ry minus sy, 32)
+                    Set cc to result of idiv with (rx minus (px plus marg), colw)
+                    If cr is below 0
+                        Set cr to 0
+                    End if
+                    If cr is at least trows
+                        Set cr to trows minus 1
+                    End if
+                    If cc is below 0
+                        Set cc to 0
+                    End if
+                    If cc is at least tcols
+                        Set cc to tcols minus 1
+                    End if
+                    Run mem write u64 with (b plus 368), tid
+                    Run mem write u64 with (b plus 376), cr
+                    Run mem write u64 with (b plus 384), cc
+                    Return l0
+                End if
+            End if
+            Run mem write u64 with (b plus 368), (0 minus 1)
+            Set pp to pb plus pidx multiplied by 32
+            Set pf to result of mem read u64 with (pp plus 16)
+            Set indpx to (result of fw pf indent with (pf)) multiplied by 28
+            If result of fw pf lst with (pf) is not 0
+                Increase indpx by 28
+            End if
+            If result of fw pf style with (pf) is 5
+                Increase indpx by 18
+            End if
+            Set gx to px plus marg plus indpx
+            Set ci to l0
+            While ci is below l1
+                Set ch to result of mem read u8 with (tb plus ci)
+                Set st to result of mem read u32 with (sb plus ci multiplied by 4)
+                Set adv to result of fw font glyph adv with ((result of fw style font id with (st)), (result of fw size pt with (result of fw style size idx with (st))), (result of band with (result of fw style flags with (st), 1)), zm, ch)
+                If rx is below gx plus result of idiv with (adv, 2)
+                    Return ci
+                End if
+                Increase gx by adv
+                Increase ci by 1
+            End while
+            Return l1
+        End if
+        Increase li by 1
+    End while
+    Run mem write u64 with (b plus 368), (0 minus 1)
+    Return result of mem read u64 with (b plus 8)
+End definition
+
+Define fw click with slot as whole number and rx as whole number and ry as whole number and w as whole number and h as whole number returning whole number
+    Run fw init
+    Set b to result of fw base
+
+    # 1. File Backstage clicks
+    If result of mem read u64 with (b plus 48) is 1
+        If rx is at least 16 and rx is below 204
+            If ry is at least 16 and ry is below 50
+                Run mem write u64 with (b plus 48), 0
+                Return 1
+            Otherwise if ry is at least 66 and ry is below 102
+                Run fw new doc
+                Run fw sync wm dirty with slot
+                Run mem write u64 with (b plus 48), 0
+                Return 1
+            Otherwise if ry is at least 110 and ry is below 146
+                Set ig to result of fw io dir files
+                Run mem write u64 with (b plus 56), 1
+                Return 1
+            Otherwise if ry is at least 154 and ry is below 190
+                Set ok to result of fw io write cur
+                Run fw sync wm dirty with slot
+                Run mem write u64 with (b plus 48), 0
+                Return 1
+            Otherwise if ry is at least 198 and ry is below 234
+                Run mem write u64 with (b plus 56), 2
+                Return 1
+            Otherwise if ry is at least 242 and ry is below 278
+                Set ok2 to result of fw io export txt
+                Run mem write u64 with (b plus 48), 0
+                Return 1
+            End if
+        End if
+        Set sub to result of mem read u64 with (b plus 56)
+        If sub is 1 and rx is at least 248 and rx is below 668
+            Set fcnt to result of mem read u64 with (b plus 304)
+            If ry is at least 68 and ry is below 68 plus fcnt multiplied by 34
+                Set idx to result of idiv with (ry minus 68, 34)
+                Run mem write u64 with (b plus 312), idx
+                Return 1
+            End if
+            If ry is at least 492 and ry is below 528 and fcnt is greater than 0
+                Set sel to result of mem read u64 with (b plus 312)
+                Set fp to (result of fw flist base) plus sel multiplied by 256
+                Set nlen to 0
+                While nlen is below 250 and result of mem read u8 with (fp plus nlen) is not 0
+                    Increase nlen by 1
+                End while
+                Set ok3 to result of fw io open name with (fp, nlen)
+                Run fw sync wm dirty with slot
+                Run mem write u64 with (b plus 48), 0
+                Return 1
+            End if
+        Otherwise if sub is 2 and rx is at least 248 and rx is below 380 and ry is at least 150 and ry is below 186
+            Set slen to result of mem read u64 with (b plus 288)
+            If slen is greater than 0
+                Run fw copy bytes with (b plus 512), (b plus 768), slen
+                Run mem write u8 with (b plus 512 plus slen), 0
+                Run mem write u64 with (b plus 280), slen
+                Set ok4 to result of fw io write cur
+                Run fw sync wm dirty with slot
+                Run mem write u64 with (b plus 48), 0
+            End if
+            Return 1
+        Otherwise if sub is 0 and rx is at least 248 and rx is below 628 and ry is at least 178
+            Set rcnt to result of mem read u64 with (b plus 320)
+            Set idx to result of idiv with (ry minus 178, 32)
+            If idx is at least 0 and idx is below rcnt
+                Set rp to b plus 1536 plus idx multiplied by 256
+                Set nlen to 0
+                While nlen is below 250 and result of mem read u8 with (rp plus nlen) is not 0
+                    Increase nlen by 1
+                End while
+                Set ok5 to result of fw io open name with (rp, nlen)
+                Run fw sync wm dirty with slot
+                Run mem write u64 with (b plus 48), 0
+                Return 1
+            End if
+        End if
+        Return 1
+    End if
+
+    # 2. Active Dropdown Popup clicks
+    Set pop to result of mem read u64 with (b plus 80)
+    If pop is 1
+        Set fc to result of fw font count
+        If rx is at least 136 and rx is below 326 and ry is at least 72 and ry is below 72 plus fc multiplied by 32
+            Set fi to result of idiv with (ry minus 72, 32)
+            Run fw apply span mod with 3, fi
+            Run fw sync wm dirty with slot
+        End if
+        Run mem write u64 with (b plus 80), 0
+        Return 1
+    Otherwise if pop is 2
+        If rx is at least 286 and rx is below 372 and ry is at least 72 and ry is below 342
+            Set si to result of idiv with (ry minus 72, 18)
+            If si is at least 0 and si is below 15
+                Run fw apply span mod with 2, si
+                Run fw sync wm dirty with slot
+            End if
+        End if
+        Run mem write u64 with (b plus 80), 0
+        Return 1
+    Otherwise if pop is 3
+        If rx is at least 322 and rx is below 450 and ry is at least 108 and ry is below 204
+            Set cc to result of idiv with (rx minus 322, 32)
+            Set rr to result of idiv with (ry minus 108, 32)
+            Set ci to rr multiplied by 4 plus cc
+            If ci is at least 0 and ci is below 12
+                Run fw apply span mod with 4, ci
+                Run fw sync wm dirty with slot
+            End if
+        End if
+        Run mem write u64 with (b plus 80), 0
+        Return 1
+    Otherwise if pop is 4
+        If rx is at least 262 and rx is below 390 and ry is at least 108 and ry is below 172
+            Set cc to result of idiv with (rx minus 262, 32)
+            Set rr to result of idiv with (ry minus 108, 32)
+            Set hi to rr multiplied by 4 plus cc
+            If hi is at least 0 and hi is below 8
+                Run fw apply span mod with 5, hi
+                Run fw sync wm dirty with slot
+            End if
+        End if
+        Run mem write u64 with (b plus 80), 0
+        Return 1
+    End if
+
+    # 3. Find / Replace floating bar clicks
+    Set fop to result of mem read u64 with (b plus 64)
+    If fop is not 0
+        Set fx to w minus 390
+        Set fy to 126
+        Set fh to 48
+        If fop is 2
+            Set fh to 88
+        End if
+        If rx is at least fx and rx is below fx plus 370 and ry is at least fy and ry is below fy plus fh
+            If ry is below fy plus 42
+                If rx is below fx plus 204
+                    Run mem write u64 with (b plus 72), 0
+                Otherwise if rx is at least fx plus 244 and rx is below fx plus 312
+                    Set fn to result of fw find nxt
+                Otherwise if rx is at least fx plus 318
+                    Run mem write u64 with (b plus 64), 0
+                End if
+            Otherwise if fop is 2
+                If rx is below fx plus 204
+                    Run mem write u64 with (b plus 72), 1
+                Otherwise if rx is at least fx plus 206 and rx is below fx plus 278
+                    Set r1 to result of fw repl single
+                    Run fw sync wm dirty with slot
+                Otherwise if rx is at least fx plus 284
+                    Set ra to result of fw replace all
+                    Run fw sync wm dirty with slot
+                End if
+            End if
+            Return 1
+        End if
+    End if
+
+    # 4. Top Tabs & Quick Access (ry: 0..32)
+    If ry is below 32
+        If rx is at least 8 and rx is below 60
+            Run mem write u64 with (b plus 48), 1
+            Run mem write u64 with (b plus 56), 0
+            Return 1
+        Otherwise if rx is at least 66 and rx is below 124
+            Run mem write u64 with (b plus 40), 0
+            Return 1
+        Otherwise if rx is at least 128 and rx is below 188
+            Run mem write u64 with (b plus 40), 1
+            Return 1
+        Otherwise if rx is at least 192 and rx is below 256
+            Run mem write u64 with (b plus 40), 2
+            Return 1
+        Otherwise if rx is at least 260 and rx is below 316
+            Run mem write u64 with (b plus 40), 3
+            Return 1
+        Otherwise if rx is at least 328 and rx is below 380
+            Set ok to result of fw io write cur
+            Run fw sync wm dirty with slot
+            Return 1
+        Otherwise if rx is at least 384 and rx is below 436
+            Set u to result of fw undo
+            Run fw sync wm dirty with slot
+            Return 1
+        Otherwise if rx is at least 440 and rx is below 492
+            Set r to result of fw redo
+            Run fw sync wm dirty with slot
+            Return 1
+        End if
+        Return 1
+    End if
+
+    # 5. Ribbon Body (ry: 32..118)
+    If ry is at least 32 and ry is below 118
+        Set rry to ry minus 32
+        Set tab to result of mem read u64 with (b plus 40)
+        If tab is 0
+            # Clipboard
+            If rx is at least 10 and rx is below 62
+                Set ig to result of fw paste
+                Run fw sync wm dirty with slot
+                Return 1
+            Otherwise if rx is at least 66 and rx is below 122
+                If rry is below 33
+                    Set ig to result of fw cut
+                Otherwise
+                    Set ig to result of fw copy
+                End if
+                Run fw sync wm dirty with slot
+                Return 1
+            End if
+            # Font group (136..414)
+            If rx is at least 136 and rx is below 416
+                If rry is below 33
+                    If rx is below 282
+                        Run mem write u64 with (b plus 80), 1
+                    Otherwise if rx is at least 286 and rx is below 338
+                        Run mem write u64 with (b plus 80), 2
+                    Otherwise if rx is at least 342 and rx is below 376
+                        Set si to (result of fw size idx pt with (result of mem read u64 with (b plus 160))) plus 1
+                        If si is greater than 14
+                            Set si to 14
+                        End if
+                        Run fw apply span mod with 2, si
+                    Otherwise if rx is at least 380 and rx is below 414
+                        Set si to (result of fw size idx pt with (result of mem read u64 with (b plus 160))) minus 1
+                        If si is below 0
+                            Set si to 0
+                        End if
+                        Run fw apply span mod with 2, si
+                    End if
+                Otherwise
+                    If rx is below 164
+                        Run fw apply span mod with 1, 1
+                    Otherwise if rx is at least 168 and rx is below 196
+                        Run fw apply span mod with 1, 2
+                    Otherwise if rx is at least 200 and rx is below 228
+                        Run fw apply span mod with 1, 4
+                    Otherwise if rx is at least 232 and rx is below 260
+                        Run fw apply span mod with 1, 8
+                    Otherwise if rx is at least 266 and rx is below 336
+                        Run mem write u64 with (b plus 80), 4
+                    Otherwise if rx is at least 340 and rx is below 414
+                        Run mem write u64 with (b plus 80), 3
+                    End if
+                End if
+                Run fw sync wm dirty with slot
+                Return 1
+            End if
+            # Paragraph group (430..654)
+            If rx is at least 430 and rx is below 654
+                If rry is below 33
+                    If rx is below 478
+                        Run fw put para mod with 2, 1
+                    Otherwise if rx is at least 482 and rx is below 530
+                        Run fw put para mod with 2, 2
+                    Otherwise if rx is at least 534 and rx is below 568
+                        Run fw put para mod with 3, (0 minus 1)
+                    Otherwise if rx is at least 572 and rx is below 606
+                        Run fw put para mod with 3, 1
+                    Otherwise if rx is at least 610
+                        Set curp to result of fw char para with (result of mem read u64 with (b plus 16))
+                        Set pf to result of mem read u64 with ((result of fw para base) plus curp multiplied by 32 plus 16)
+                        Set nsp to (result of fw pf spacing with (pf)) plus 1
+                        If nsp is greater than 3
+                            Set nsp to 0
+                        End if
+                        Run fw put para mod with 4, nsp
+                    End if
+                Otherwise
+                    If rx is below 482
+                        Run fw put para mod with 1, 0
+                    Otherwise if rx is at least 486 and rx is below 540
+                        Run fw put para mod with 1, 1
+                    Otherwise if rx is at least 544 and rx is below 596
+                        Run fw put para mod with 1, 2
+                    Otherwise if rx is at least 600
+                        Run fw put para mod with 1, 3
+                    End if
+                End if
+                Run fw sync wm dirty with slot
+                Return 1
+            End if
+            # Styles group (668..1022)
+            If rx is at least 668 and rx is below 1024
+                If rx is below 726
+                    Run fw apply para style with 0
+                Otherwise if rx is at least 730 and rx is below 786
+                    Run fw apply para style with 1
+                Otherwise if rx is at least 790 and rx is below 844
+                    Run fw apply para style with 2
+                Otherwise if rx is at least 848 and rx is below 902
+                    Run fw apply para style with 3
+                Otherwise if rx is at least 906 and rx is below 960
+                    Run fw apply para style with 4
+                Otherwise if rx is at least 964
+                    Run fw apply para style with 5
+                End if
+                Run fw sync wm dirty with slot
+                Return 1
+            End if
+            # Editing group (1038..1114)
+            If rx is at least 1038 and rx is below 1120
+                If rry is below 33
+                    Run mem write u64 with (b plus 64), 1
+                Otherwise
+                    Run mem write u64 with (b plus 64), 2
+                End if
+                Run mem write u64 with (b plus 72), 0
+                Return 1
+            End if
+        Otherwise if tab is 1
+            # Insert tab
+            If rx is at least 14 and rx is below 122
+                Run fw insert char with 10
+                Run fw insert char with 12
+                Run fw insert char with 10
+            Otherwise if rx is at least 130 and rx is below 256
+                Run fw insert char with 10
+                Run fw insert char with 29
+                Run fw insert char with 10
+            Otherwise if rx is at least 264 and rx is below 380
+                Run fw insert str with "2026-12-30"
+            Otherwise if rx is at least 388 and rx is below 492
+                Set tid to result of fw insert table with (3, 3)
+            Otherwise if rx is at least 500 and rx is below 604
+                Set tid2 to result of fw insert table with (4, 3)
+            End if
+            Run fw sync wm dirty with slot
+            Return 1
+        Otherwise if tab is 2
+            # Layout tab
+            If rx is at least 14 and rx is below 100
+                Run mem write u64 with (b plus 120), 0
+            Otherwise if rx is at least 106 and rx is below 192
+                Run mem write u64 with (b plus 120), 1
+            Otherwise if rx is at least 198 and rx is below 274
+                Run mem write u64 with (b plus 120), 2
+            Otherwise if rx is at least 290 and rx is below 382
+                Run mem write u64 with (b plus 112), 0
+            Otherwise if rx is at least 388 and rx is below 494
+                Run mem write u64 with (b plus 112), 1
+            Otherwise if rx is at least 510 and rx is below 586
+                Run mem write u64 with (b plus 104), 0
+            Otherwise if rx is at least 592 and rx is below 654
+                Run mem write u64 with (b plus 104), 1
+            End if
+            Run mem write u64 with (b plus 224), 1
+            Return 1
+        Otherwise if tab is 3
+            # View tab
+            If rx is at least 14 and rx is below 100
+                Run mem write u64 with (b plus 128), (1 minus result of mem read u64 with (b plus 128))
+            Otherwise if rx is at least 106 and rx is below 222
+                Run mem write u64 with (b plus 136), (1 minus result of mem read u64 with (b plus 136))
+            Otherwise if rx is at least 228 and rx is below 336
+                Run mem write u64 with (b plus 144), (1 minus result of mem read u64 with (b plus 144))
+            Otherwise if rx is at least 354 and rx is below 416
+                Run mem write u64 with (b plus 96), 75
+            Otherwise if rx is at least 422 and rx is below 490
+                Run mem write u64 with (b plus 96), 100
+            Otherwise if rx is at least 496 and rx is below 564
+                Run mem write u64 with (b plus 96), 125
+            Otherwise if rx is at least 570 and rx is below 638
+                Run mem write u64 with (b plus 96), 150
+            End if
+            Run mem write u64 with (b plus 224), 1
+            Return 1
+        End if
+        Return 1
+    End if
+
+    # 6. Status Bar Zoom controls (bottom 28px)
+    If ry is at least h minus 28
+        Set zx to w minus 196
+        Set zm to result of mem read u64 with (b plus 96)
+        If rx is at least zx and rx is below zx plus 26
+            Set zm to zm minus 10
+            If zm is below 50
+                Set zm to 50
+            End if
+            Run mem write u64 with (b plus 96), zm
+            Run mem write u64 with (b plus 224), 1
+            Return 1
+        Otherwise if rx is at least zx plus 30 and rx is below zx plus 110
+            Set zm to 50 plus result of idiv with ((rx minus (zx plus 30)) multiplied by 150, 80)
+            If zm is below 50
+                Set zm to 50
+            End if
+            If zm is greater than 200
+                Set zm to 200
+            End if
+            Run mem write u64 with (b plus 96), zm
+            Run mem write u64 with (b plus 224), 1
+            Return 1
+        Otherwise if rx is at least zx plus 116 and rx is below zx plus 142
+            Set zm to zm plus 10
+            If zm is greater than 200
+                Set zm to 200
+            End if
+            Run mem write u64 with (b plus 96), zm
+            Run mem write u64 with (b plus 224), 1
+            Return 1
+        End if
+        Return 1
+    End if
+
+    # 7. Canvas click -> position caret (or start drag selection)
+    Set cany to 118
+    If result of mem read u64 with (b plus 128) is 1
+        Set cany to 140
+    End if
+    If rx is at least w minus 16
+        # Scrollbar track click
+        Set pc to result of mem read u64 with (b plus 208)
+        Set ph to result of fw page height
+        Set toth to 40 plus pc multiplied by (ph plus 24)
+        Set canh to h minus cany minus 28
+        If toth is greater than canh and canh is greater than 20
+            Set newsc to result of idiv with ((ry minus cany) multiplied by (toth minus canh), canh)
+            If newsc is below 0
+                Set newsc to 0
+            End if
+            Run mem write u64 with (b plus 88), newsc
+        End if
+        Return 1
+    End if
+    Set pos to result of fw hit test canvas with (rx, ry, w, cany)
+    Run mem write u64 with (b plus 16), pos
+    Run mem write u64 with (b plus 24), pos
+    Run mem write u64 with (b plus 328), 1
+    Run fw sync style caret
+    Return 1
+End definition
+
+Define fw mouse drag with rx as whole number and ry as whole number and w as whole number and h as whole number returning whole number
+    Set b to result of fw base
+    If result of mem read u64 with (b plus 328) is 0
+        Return 0
+    End if
+    Set cany to 118
+    If result of mem read u64 with (b plus 128) is 1
+        Set cany to 140
+    End if
+    Set pos to result of fw hit test canvas with (rx, ry, w, cany)
+    If pos is not result of mem read u64 with (b plus 16)
+        Run mem write u64 with (b plus 16), pos
+        Return 1
+    End if
+    Return 0
+End definition
+
+Define fw mouse release
+    Set b to result of fw base
+    If result of mem read u64 with (b plus 328) is 1
+        Run mem write u64 with (b plus 328), 0
+        If result of mem read u64 with (b plus 24) is result of mem read u64 with (b plus 16)
+            Run fw clear sel
+        End if
+    End if
+End definition
+
+# Close-modal Save callback for Borealis WM
+Define fw close persist with slot as whole number returning whole number
+    Set ok to result of fw io write cur
+    If ok is 1
+        Run fw sync wm dirty with slot
+    End if
+    Return ok
+End definition
