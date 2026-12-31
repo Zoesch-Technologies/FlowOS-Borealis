@@ -1008,6 +1008,49 @@ Define js bi buf with vm as whole number and nid as whole number and thv as whol
         End if
         Return result of js val undef
     End if
+    If nid is 471
+        # get %TypedArray%.prototype.byteLength
+        If result of js val tag with (thv) is not 65533 or result of js obj kind with (vm, result of js val payload with (thv)) is not 9
+            Run js vm throw msg with vm, 568, "TypeError: Method get TypedArray.prototype.byteLength called on incompatible receiver"
+            Return result of js val undef
+        End if
+        Set tdp to result of js obj data with (vm, result of js val payload with (thv))
+        Return result of js val i32 with (result of mem read u64 with (tdp plus 16))
+    End if
+    If nid is 472
+        # get %TypedArray%.prototype.byteOffset
+        If result of js val tag with (thv) is not 65533 or result of js obj kind with (vm, result of js val payload with (thv)) is not 9
+            Run js vm throw msg with vm, 568, "TypeError: Method get TypedArray.prototype.byteOffset called on incompatible receiver"
+            Return result of js val undef
+        End if
+        Set tdp to result of js obj data with (vm, result of js val payload with (thv))
+        Return result of js val i32 with (result of mem read u64 with (tdp plus 8))
+    End if
+    If nid is 473
+        # get %TypedArray%.prototype.length
+        If result of js val tag with (thv) is not 65533 or result of js obj kind with (vm, result of js val payload with (thv)) is not 9
+            Run js vm throw msg with vm, 568, "TypeError: Method get TypedArray.prototype.length called on incompatible receiver"
+            Return result of js val undef
+        End if
+        Return result of js val i32 with (result of js obj len with (vm, result of js val payload with (thv)))
+    End if
+    If nid is 474
+        # get %TypedArray%.prototype.buffer
+        If result of js val tag with (thv) is not 65533 or result of js obj kind with (vm, result of js val payload with (thv)) is not 9
+            Run js vm throw msg with vm, 568, "TypeError: Method get TypedArray.prototype.buffer called on incompatible receiver"
+            Return result of js val undef
+        End if
+        Set tdp to result of js obj data with (vm, result of js val payload with (thv))
+        Return result of js val obj with (result of mem read u64 with (tdp))
+    End if
+    If nid is 475
+        # get ArrayBuffer.prototype.byteLength
+        If result of js val tag with (thv) is not 65533 or result of js obj kind with (vm, result of js val payload with (thv)) is not 8
+            Run js vm throw msg with vm, 568, "TypeError: Method get ArrayBuffer.prototype.byteLength called on incompatible receiver"
+            Return result of js val undef
+        End if
+        Return result of js val i32 with (result of js obj len with (vm, result of js val payload with (thv)))
+    End if
     Return result of js val undef
 End definition
 
@@ -1631,32 +1674,73 @@ Define js builtins init with vm as whole number
     Set ok to result of js obj put lit with (vm, gobj, "ArrayBuffer", abctor)
     Run js def method with vm, pta, "subarray", 452, 2
     Run js def method with vm, pta, "set", 453, 2
-    Set ta443c to result of js func new native with (vm, "Int8Array", 443, 1)
-    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (ta443c))) plus 64), (result of js val obj with (pta))
+    Set ok to result of js obj def prop with (vm, pta, result of js str new lit with (vm, "byteLength"), result of js func new native with (vm, "get byteLength", 471, 0), 0, 12)
+    Set ok to result of js obj def prop with (vm, pta, result of js str new lit with (vm, "byteOffset"), result of js func new native with (vm, "get byteOffset", 472, 0), 0, 12)
+    Set ok to result of js obj def prop with (vm, pta, result of js str new lit with (vm, "length"), result of js func new native with (vm, "get length", 473, 0), 0, 12)
+    Set ok to result of js obj def prop with (vm, pta, result of js str new lit with (vm, "buffer"), result of js func new native with (vm, "get buffer", 474, 0), 0, 12)
+    Set ok to result of js obj def prop with (vm, pab, result of js str new lit with (vm, "byteLength"), result of js func new native with (vm, "get byteLength", 475, 0), 0, 12)
+    Set ta443p to result of js obj new with (vm, pta)
+    Set ok to result of js obj def prop with (vm, ta443p, result of js str new lit with (vm, "BYTES_PER_ELEMENT"), result of js val i32 with (1), 0, 0)
+    Set ta443c to result of js func new native with (vm, "Int8Array", 443, 3)
+    Set ok to result of js obj def prop with (vm, result of js ensure aux obj with (vm, result of js val payload with (ta443c)), result of js str new lit with (vm, "BYTES_PER_ELEMENT"), result of js val i32 with (1), 0, 0)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (ta443c))) plus 64), (result of js val obj with (ta443p))
+    Set ok to result of js obj put lit with (vm, ta443p, "constructor", ta443c)
     Set ok to result of js obj put lit with (vm, gobj, "Int8Array", ta443c)
-    Set ta444c to result of js func new native with (vm, "Uint8Array", 444, 1)
-    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (ta444c))) plus 64), (result of js val obj with (pta))
+    Set ta444p to result of js obj new with (vm, pta)
+    Set ok to result of js obj def prop with (vm, ta444p, result of js str new lit with (vm, "BYTES_PER_ELEMENT"), result of js val i32 with (1), 0, 0)
+    Set ta444c to result of js func new native with (vm, "Uint8Array", 444, 3)
+    Set ok to result of js obj def prop with (vm, result of js ensure aux obj with (vm, result of js val payload with (ta444c)), result of js str new lit with (vm, "BYTES_PER_ELEMENT"), result of js val i32 with (1), 0, 0)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (ta444c))) plus 64), (result of js val obj with (ta444p))
+    Set ok to result of js obj put lit with (vm, ta444p, "constructor", ta444c)
     Set ok to result of js obj put lit with (vm, gobj, "Uint8Array", ta444c)
-    Set ta445c to result of js func new native with (vm, "Uint8ClampedArray", 445, 1)
-    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (ta445c))) plus 64), (result of js val obj with (pta))
+    Set ta445p to result of js obj new with (vm, pta)
+    Set ok to result of js obj def prop with (vm, ta445p, result of js str new lit with (vm, "BYTES_PER_ELEMENT"), result of js val i32 with (1), 0, 0)
+    Set ta445c to result of js func new native with (vm, "Uint8ClampedArray", 445, 3)
+    Set ok to result of js obj def prop with (vm, result of js ensure aux obj with (vm, result of js val payload with (ta445c)), result of js str new lit with (vm, "BYTES_PER_ELEMENT"), result of js val i32 with (1), 0, 0)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (ta445c))) plus 64), (result of js val obj with (ta445p))
+    Set ok to result of js obj put lit with (vm, ta445p, "constructor", ta445c)
     Set ok to result of js obj put lit with (vm, gobj, "Uint8ClampedArray", ta445c)
-    Set ta446c to result of js func new native with (vm, "Int16Array", 446, 1)
-    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (ta446c))) plus 64), (result of js val obj with (pta))
+    Set ta446p to result of js obj new with (vm, pta)
+    Set ok to result of js obj def prop with (vm, ta446p, result of js str new lit with (vm, "BYTES_PER_ELEMENT"), result of js val i32 with (2), 0, 0)
+    Set ta446c to result of js func new native with (vm, "Int16Array", 446, 3)
+    Set ok to result of js obj def prop with (vm, result of js ensure aux obj with (vm, result of js val payload with (ta446c)), result of js str new lit with (vm, "BYTES_PER_ELEMENT"), result of js val i32 with (2), 0, 0)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (ta446c))) plus 64), (result of js val obj with (ta446p))
+    Set ok to result of js obj put lit with (vm, ta446p, "constructor", ta446c)
     Set ok to result of js obj put lit with (vm, gobj, "Int16Array", ta446c)
-    Set ta447c to result of js func new native with (vm, "Uint16Array", 447, 1)
-    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (ta447c))) plus 64), (result of js val obj with (pta))
+    Set ta447p to result of js obj new with (vm, pta)
+    Set ok to result of js obj def prop with (vm, ta447p, result of js str new lit with (vm, "BYTES_PER_ELEMENT"), result of js val i32 with (2), 0, 0)
+    Set ta447c to result of js func new native with (vm, "Uint16Array", 447, 3)
+    Set ok to result of js obj def prop with (vm, result of js ensure aux obj with (vm, result of js val payload with (ta447c)), result of js str new lit with (vm, "BYTES_PER_ELEMENT"), result of js val i32 with (2), 0, 0)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (ta447c))) plus 64), (result of js val obj with (ta447p))
+    Set ok to result of js obj put lit with (vm, ta447p, "constructor", ta447c)
     Set ok to result of js obj put lit with (vm, gobj, "Uint16Array", ta447c)
-    Set ta448c to result of js func new native with (vm, "Int32Array", 448, 1)
-    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (ta448c))) plus 64), (result of js val obj with (pta))
+    Set ta448p to result of js obj new with (vm, pta)
+    Set ok to result of js obj def prop with (vm, ta448p, result of js str new lit with (vm, "BYTES_PER_ELEMENT"), result of js val i32 with (4), 0, 0)
+    Set ta448c to result of js func new native with (vm, "Int32Array", 448, 3)
+    Set ok to result of js obj def prop with (vm, result of js ensure aux obj with (vm, result of js val payload with (ta448c)), result of js str new lit with (vm, "BYTES_PER_ELEMENT"), result of js val i32 with (4), 0, 0)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (ta448c))) plus 64), (result of js val obj with (ta448p))
+    Set ok to result of js obj put lit with (vm, ta448p, "constructor", ta448c)
     Set ok to result of js obj put lit with (vm, gobj, "Int32Array", ta448c)
-    Set ta449c to result of js func new native with (vm, "Uint32Array", 449, 1)
-    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (ta449c))) plus 64), (result of js val obj with (pta))
+    Set ta449p to result of js obj new with (vm, pta)
+    Set ok to result of js obj def prop with (vm, ta449p, result of js str new lit with (vm, "BYTES_PER_ELEMENT"), result of js val i32 with (4), 0, 0)
+    Set ta449c to result of js func new native with (vm, "Uint32Array", 449, 3)
+    Set ok to result of js obj def prop with (vm, result of js ensure aux obj with (vm, result of js val payload with (ta449c)), result of js str new lit with (vm, "BYTES_PER_ELEMENT"), result of js val i32 with (4), 0, 0)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (ta449c))) plus 64), (result of js val obj with (ta449p))
+    Set ok to result of js obj put lit with (vm, ta449p, "constructor", ta449c)
     Set ok to result of js obj put lit with (vm, gobj, "Uint32Array", ta449c)
-    Set ta450c to result of js func new native with (vm, "Float32Array", 450, 1)
-    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (ta450c))) plus 64), (result of js val obj with (pta))
+    Set ta450p to result of js obj new with (vm, pta)
+    Set ok to result of js obj def prop with (vm, ta450p, result of js str new lit with (vm, "BYTES_PER_ELEMENT"), result of js val i32 with (4), 0, 0)
+    Set ta450c to result of js func new native with (vm, "Float32Array", 450, 3)
+    Set ok to result of js obj def prop with (vm, result of js ensure aux obj with (vm, result of js val payload with (ta450c)), result of js str new lit with (vm, "BYTES_PER_ELEMENT"), result of js val i32 with (4), 0, 0)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (ta450c))) plus 64), (result of js val obj with (ta450p))
+    Set ok to result of js obj put lit with (vm, ta450p, "constructor", ta450c)
     Set ok to result of js obj put lit with (vm, gobj, "Float32Array", ta450c)
-    Set ta451c to result of js func new native with (vm, "Float64Array", 451, 1)
-    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (ta451c))) plus 64), (result of js val obj with (pta))
+    Set ta451p to result of js obj new with (vm, pta)
+    Set ok to result of js obj def prop with (vm, ta451p, result of js str new lit with (vm, "BYTES_PER_ELEMENT"), result of js val i32 with (8), 0, 0)
+    Set ta451c to result of js func new native with (vm, "Float64Array", 451, 3)
+    Set ok to result of js obj def prop with (vm, result of js ensure aux obj with (vm, result of js val payload with (ta451c)), result of js str new lit with (vm, "BYTES_PER_ELEMENT"), result of js val i32 with (8), 0, 0)
+    Run mem write u64 with ((result of js obj data with (vm, result of js val payload with (ta451c))) plus 64), (result of js val obj with (ta451p))
+    Set ok to result of js obj put lit with (vm, ta451p, "constructor", ta451c)
     Set ok to result of js obj put lit with (vm, gobj, "Float64Array", ta451c)
     Run js def method with vm, pdv, "getInt8", 455, 1
     Run js def method with vm, pdv, "getUint8", 456, 1

@@ -526,6 +526,10 @@ Define js lx step with lx as whole number returning whole number
             End if
         Otherwise if ch is 239 and p plus 2 is below slen and result of mem read u8 with (sptr plus p plus 1) is 187 and result of mem read u8 with (sptr plus p plus 2) is 191
             Set p to p plus 3
+        Otherwise if ch is 226 and p plus 2 is below slen and result of mem read u8 with (sptr plus p plus 1) is 128 and (result of mem read u8 with (sptr plus p plus 2) is 168 or result of mem read u8 with (sptr plus p plus 2) is 169)
+            Set hadnl to 1
+            Set line to line plus 1
+            Set p to p plus 3
         Otherwise
             Break
         End if
@@ -544,11 +548,28 @@ Define js lx step with lx as whole number returning whole number
     If ch is 35
         Set p to p plus 1
         Set idst to p
-        While p is below slen and result of js lx chk id cont with (result of mem read u8 with (sptr plus p)) is 1
-            Set p to p plus 1
+        Set obuf to (result of mem read u64 with (vm plus 320)) plus 4096
+        Run mem write u8 with obuf, 35
+        Set opos to 1
+        While p is below slen
+            Set cc to result of mem read u8 with (sptr plus p)
+            If result of js lx chk id cont with (cc) is 1
+                If opos is below 1024
+                    Run mem write u8 with (obuf plus opos), cc
+                    Set opos to opos plus 1
+                End if
+                Set p to p plus 1
+            Otherwise if cc is 92 and p plus 1 is below slen and result of mem read u8 with (sptr plus p plus 1) is 117
+                Set p to p plus 1
+                Run mem write u64 with (lx plus 24), p
+                Set opos to result of js lx read escape with (lx, obuf, opos, 1024)
+                Set p to result of mem read u64 with (lx plus 24)
+            Otherwise
+                Break
+            End if
         End while
         Run mem write u64 with (lx plus 24), p
-        Set sv to result of js str new bytes with (vm, sptr plus idst minus 1, p minus idst plus 1)
+        Set sv to result of js str new bytes with (vm, obuf, opos)
         Run mem write u64 with (lx plus 40), 10
         Run mem write u64 with (lx plus 56), (p minus idst plus 1)
         Run mem write u64 with (lx plus 64), sv

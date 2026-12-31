@@ -69,6 +69,10 @@ Define js cvt num with vm as whole number and val as whole number returning whol
         End if
         Return 0
     End if
+    If tg is 65535
+        Run js vm throw msg with vm, 568, "TypeError: Cannot convert a Symbol value to a number"
+        Return result of js f64 nan
+    End if
     If tg is 65534
         Set hdl to result of js val payload with (val)
         Return result of js str parse f64 with (result of js obj data with (vm, hdl), result of js obj len with (vm, hdl))

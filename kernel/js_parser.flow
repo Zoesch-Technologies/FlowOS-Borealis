@@ -170,9 +170,19 @@ Define js ps parse pat with ps as whole number returning whole number
                     Set t to result of js ps adv with (ps)
                     Set defn to result of js ps parse asgn with (ps)
                 End if
+                If isr is 1 and result of js ps tok with (ps) is 92
+                    Run js ps fail with ps, "SyntaxError: Rest element may not have a default initializer"
+                    Break
+                End if
                 Set pn to result of js ps node with (ps, 18, sub, defn, isr, 0)
                 Set lst to result of js ps cons with (ps, pn, lst)
                 Set cnt to cnt plus 1
+                If isr is 1
+                    If result of js ps tok with (ps) is 77
+                        Run js ps fail with ps, "SyntaxError: Rest element must be last element"
+                    End if
+                    Break
+                End if
                 If result of js ps tok with (ps) is 77
                     Set t to result of js ps adv with (ps)
                 Otherwise
@@ -191,9 +201,17 @@ Define js ps parse pat with ps as whole number returning whole number
             If result of js ps tok with (ps) is 79
                 Set t to result of js ps adv with (ps)
                 Set rp to result of js ps parse pat with (ps)
+                If result of js ps tok with (ps) is 92
+                    Run js ps fail with ps, "SyntaxError: Rest element may not have a default initializer"
+                    Break
+                End if
                 Set pn to result of js ps node with (ps, 7, 0, rp, 16, 0)
                 Set lst to result of js ps cons with (ps, pn, lst)
                 Set cnt to cnt plus 1
+                If result of js ps tok with (ps) is 77
+                    Run js ps fail with ps, "SyntaxError: Rest element must be last element"
+                End if
+                Break
             Otherwise
                 Set comp to 0
                 Set kn to 0
@@ -215,6 +233,10 @@ Define js ps parse pat with ps as whole number returning whole number
                     Set t to result of js ps adv with (ps)
                     Set target to result of js ps parse pat with (ps)
                 Otherwise
+                    If comp is 1 or ptk is 2 or ptk is 3
+                        Run js ps fail with ps, "SyntaxError: Expected ':' in object pattern"
+                        Break
+                    End if
                     Set target to result of js ps node with (ps, 2, kn, 0, 0, 0)
                 End if
                 Set defn to 0
@@ -255,8 +277,18 @@ Define js ps parse params with ps as whole number returning whole number
             Set t to result of js ps adv with (ps)
             Set defn to result of js ps parse asgn with (ps)
         End if
+        If isr is 1 and result of js ps tok with (ps) is 92
+            Run js ps fail with ps, "SyntaxError: Rest parameter may not have a default initializer"
+            Break
+        End if
         Set pn to result of js ps node with (ps, 18, pat, defn, isr, 0)
         Set lst to result of js ps cons with (ps, pn, lst)
+        If isr is 1
+            If result of js ps tok with (ps) is 77
+                Run js ps fail with ps, "SyntaxError: Rest parameter must be last formal parameter"
+            End if
+            Break
+        End if
         If result of js ps tok with (ps) is 77
             Set t to result of js ps adv with (ps)
         Otherwise
@@ -605,6 +637,10 @@ Define js ps parse primary with ps as whole number returning whole number
                     Set t to result of js ps adv with (ps)
                     Set vn to result of js ps parse asgn with (ps)
                 Otherwise
+                    If pflg is not 0 or fflg is not 0 or (ptk is not 1 and ptk is not 31 and ptk is not 54 and ptk is not 55 and ptk is not 56)
+                        Run js ps fail with ps, "SyntaxError: Expected ':' after property name"
+                        Break
+                    End if
                     Set vn to result of js ps node with (ps, 2, kn, 0, 0, 0)
                 End if
                 Set pn to result of js ps node with (ps, 7, kn, vn, pflg, 0)

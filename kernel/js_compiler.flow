@@ -140,6 +140,19 @@ Define js cp pop lp with cp as whole number and brkpc as whole number and contpc
 End definition
 
 # Emit destructuring assignment/declaration (value is already on top of stack; leaves value on stack if keep=1, else pops)
+Define js cp put fn nm with sub as whole number and defn as whole number
+    If sub is 0 or defn is 0
+        Return
+    End if
+    If result of mem read u64 with (sub) is not 2
+        Return
+    End if
+    Set dk to result of mem read u64 with (defn)
+    If (dk is 14 or dk is 15) and result of mem read u64 with (defn plus 8) is 0
+        Run mem write u64 with (defn plus 8), (result of mem read u64 with (sub plus 8))
+    End if
+End definition
+
 Define js cp cmp pat with cp as whole number and pat as whole number and vkind as whole number
     # Value to bind is on top of stack; consumes it!
     Set vm to result of mem read u64 with (cp)
@@ -222,6 +235,7 @@ Define js cp cmp pat with cp as whole number and pat as whole number and vkind a
                     Set t to result of js cp emit with (cp, 1, 0, ici)
                     Set t to result of js cp emit with (cp, 18, 0, 0)
                     If defn is not 0
+                        Run js cp put fn nm with sub, defn
                         Set jskip to result of js cp emit with (cp, 37, 0, 0)
                         Set t to result of js cp emit with (cp, 6, 0, 0)
                         Run js cp cmp expr with cp, defn
@@ -267,6 +281,7 @@ Define js cp cmp pat with cp as whole number and pat as whole number and vkind a
                     Set defn to result of mem read u64 with (vn plus 16)
                 End if
                 If defn is not 0
+                    Run js cp put fn nm with sub, defn
                     Set jskip to result of js cp emit with (cp, 37, 0, 0)
                     Set t to result of js cp emit with (cp, 6, 0, 0)
                     Run js cp cmp expr with cp, defn
@@ -1120,6 +1135,7 @@ Define js cp cmp stmt with cp as whole number and st as whole number and keepres
             Set pat to result of mem read u64 with (dn plus 8)
             Set initn to result of mem read u64 with (dn plus 16)
             If initn is not 0
+                Run js cp put fn nm with pat, initn
                 Run js cp cmp expr with cp, initn
             Otherwise
                 Set t to result of js cp emit with (cp, 2, 0, 0)

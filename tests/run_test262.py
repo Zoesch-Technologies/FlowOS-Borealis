@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Official tc39/test262 runner for BorealisJS (build/bin/borealis_js_cli).
 
-Runs deterministic, non-hand-picked slices of official test262 directories
-(every Nth sorted file when a directory exceeds --max-per-area), prepending
-harness/assert.js, harness/sta.js, and any frontmatter includes.
+Supports --full (100% of every file in all 15 in-scope ES5-ES2023 feature areas,
+zero sampling) as well as --area <substr> for rapid per-area iteration, and
+reports exact counts for all deliberately out-of-scope test262 directories.
 """
 from __future__ import annotations
 
@@ -40,6 +40,25 @@ AREAS = [
     ("Built-ins: Promise, Map, Set, Proxy, TypedArray", ["test/built-ins/Promise/resolve", "test/built-ins/Promise/reject", "test/built-ins/Promise/prototype/then", "test/built-ins/Map/prototype/set", "test/built-ins/Map/prototype/get", "test/built-ins/Set/prototype/add", "test/built-ins/Set/prototype/has", "test/built-ins/Proxy/get", "test/built-ins/ArrayBuffer", "test/built-ins/DataView/prototype/getInt32", "test/built-ins/TypedArray/prototype/subarray"]),
 ]
 
+OUT_OF_SCOPE_DIRS = [
+    ("test/intl402", "ECMA-402 Internationalization API (Intl.*)"),
+    ("test/annexB", "Legacy browser web-compatibility Annex B"),
+    ("test/staging", "Unmerged TC39 Stage 3/4 staging proposals"),
+    ("test/harness", "Test262 meta-harness self-tests"),
+    ("test/built-ins/Temporal", "ES2025/Stage 3 Temporal date-time API"),
+    ("test/built-ins/Iterator", "ES2025 Iterator Helpers"),
+    ("test/built-ins/Atomics", "Shared-memory multi-threaded Atomics"),
+    ("test/built-ins/SharedArrayBuffer", "Shared-memory multi-threaded buffers"),
+    ("test/built-ins/DisposableStack", "Explicit Resource Management (using)"),
+    ("test/built-ins/AsyncDisposableStack", "Async Explicit Resource Management"),
+    ("test/built-ins/ShadowRealm", "Stage 3 ShadowRealm"),
+    ("test/built-ins/WeakRef", "GC WeakRef"),
+    ("test/built-ins/FinalizationRegistry", "GC FinalizationRegistry"),
+    ("test/language/module-code", "ES Modules (host module loader out of scope)"),
+    ("test/language/import", "Dynamic/static import declarations"),
+    ("test/language/export", "Module export declarations"),
+]
+
 HARNESS_CACHE: dict[str, str] = {}
 
 def load_harness(name: str) -> str:
@@ -51,7 +70,7 @@ def load_harness(name: str) -> str:
 def parse_frontmatter(src: str) -> dict:
     m = re.search(r"/\*---(.*?)---\*/", src, re.S)
     if not m:
-        return {}
+        return {"includes": [], "flags": [], "negative": None}
     fm = m.group(1)
     meta: dict = {"includes": [], "flags": [], "negative": None}
     inc = re.search(r"includes:\s*\[([^\]]*)\]", fm)
@@ -82,11 +101,22 @@ def decode_bytes_section(stdout: str, begin: str, end: str) -> str:
             pass
     return bytes(bs).decode("utf-8", errors="replace")
 
-def run_one(path: Path) -> tuple[bool, str]:
+def encode_payload(full: str) -> bytes:
+    out_lines: list[str] = []
+    for raw in full.split("\n"):
+        if len(raw) <= 1800:
+            out_lines.append(raw)
+        else:
+            for i in range(0, len(raw), 1800):
+                chunk = raw[i:i+1800]
+                out_lines.append(("\x01" + chunk) if i + 1800 < len(raw) else chunk)
+    return (f"{len(out_lines)}\n" + "\n".join(out_lines) + "\n").encode("utf-8", errors="replace")
+
+def run_one(path: Path) -> tuple[bool | None, str, str]:
     src = path.read_text(encoding="utf-8", errors="replace")
     meta = parse_frontmatter(src)
     if "module" in meta["flags"] or "async" in meta["flags"]:
-        return (None, "skip_module_or_async")  # type: ignore
+        return (None, "skip_module_or_async", str(path.relative_to(TEST262)))
     parts = []
     if "onlyStrict" in meta["flags"]:
         parts.append('"use strict";')
@@ -96,94 +126,139 @@ def run_one(path: Path) -> tuple[bool, str]:
         for inc in meta["includes"]:
             parts.append(load_harness(inc))
     parts.append(src)
-    full = "\n".join(parts)
-    lines = full.splitlines()
-    payload = f"{len(lines)}\n" + "\n".join(lines) + "\n"
+    payload = encode_payload("\n".join(parts))
     try:
         proc = subprocess.run(
             [str(CLI)],
-            input=payload.encode("utf-8", errors="replace"),
+            input=payload,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             timeout=3,
         )
     except subprocess.TimeoutExpired:
-        return (False, "timeout")
+        return (False, "timeout", str(path.relative_to(TEST262)))
     if proc.returncode != 0:
-        return (False, f"crash_rc_{proc.returncode}")
+        return (False, f"crash_rc_{proc.returncode}", str(path.relative_to(TEST262)))
     out = proc.stdout.decode("utf-8", errors="replace")
     m = re.search(r"JS_EC\s+(\d+)", out)
     if not m:
-        return (False, "no_ec")
+        return (False, "no_ec", str(path.relative_to(TEST262)))
     ec = int(m.group(1))
     err_txt = decode_bytes_section(out, "JS_ERR_BEGIN", "JS_ERR_END")
     neg = meta["negative"]
+    rel = str(path.relative_to(TEST262))
     if neg is None:
         if ec == 0:
-            return (True, "ok")
+            return (True, "ok", rel)
         reason = err_txt.splitlines()[0][:80] if err_txt else f"ec={ec}"
-        return (False, f"ec{ec}:{reason}")
+        return (False, f"ec{ec}:{reason}", rel)
     else:
         if neg["phase"] == "parse":
-            return (ec == 1, "neg_parse_ok" if ec == 1 else f"expected_parse_err_got_ec{ec}")
+            return (ec == 1, "neg_parse_ok" if ec == 1 else f"expected_parse_err_got_ec{ec}", rel)
         if ec in (1, 2):
-            return (True, "neg_ok")
-        return (False, f"expected_neg_got_ec{ec}")
+            return (True, "neg_ok", rel)
+        return (False, f"expected_neg_got_ec{ec}", rel)
 
 def main() -> int:
     ap = argparse.ArgumentParser()
+    ap.add_argument("--full", action="store_true", help="Run 100% of every file in all in-scope directories (zero sampling)")
     ap.add_argument("--max-per-area", type=int, default=60)
-    ap.add_argument("--workers", type=int, default=8)
+    ap.add_argument("--area", type=str, default="", help="Only run areas matching this case-insensitive substring")
+    ap.add_argument("--workers", type=int, default=16)
     ap.add_argument("--json-out", type=str, default="")
     args = ap.parse_args()
 
+    max_per = 0 if args.full else args.max_per_area
     t0 = time.time()
     summary = []
     fail_reasons: collections.Counter[str] = collections.Counter()
+    fail_examples: dict[str, list[str]] = collections.defaultdict(list)
     tot_pass = 0
     tot_run = 0
+    tot_skip = 0
+    tot_files = 0
 
     for area_name, dirs in AREAS:
+        if args.area and args.area.lower() not in area_name.lower():
+            continue
         files: list[Path] = []
         for d in dirs:
             dp = TEST262 / d
             if dp.exists():
                 files.extend(sorted(dp.rglob("*.js")))
-        # Filter out fixture files
         files = [f for f in files if not f.name.endswith("_FIXTURE.js")]
-        # Deterministic even stride sampling (no hand-picking)
-        if len(files) > args.max_per_area:
-            step = len(files) / args.max_per_area
-            files = [files[int(i * step)] for i in range(args.max_per_area)]
+        tot_files += len(files)
+        if max_per > 0 and len(files) > max_per:
+            step = len(files) / max_per
+            files = [files[int(i * step)] for i in range(max_per)]
 
         passed = 0
         run_cnt = 0
-        skipped = 0
+        skip_cnt = 0
+        crashes = 0
+        area_fails: collections.Counter[str] = collections.Counter()
         with concurrent.futures.ThreadPoolExecutor(max_workers=args.workers) as ex:
-            for ok, reason in ex.map(run_one, files):
+            for ok, reason, rel in ex.map(run_one, files):
                 if ok is None:
-                    skipped += 1
+                    skip_cnt += 1
                     continue
                 run_cnt += 1
                 if ok:
                     passed += 1
                 else:
                     fail_reasons[reason] += 1
+                    area_fails[reason] += 1
+                    if len(fail_examples[reason]) < 3:
+                        fail_examples[reason].append(rel)
+                    if reason.startswith("crash_"):
+                        crashes += 1
         pct = (100.0 * passed / run_cnt) if run_cnt else 0.0
         tot_pass += passed
         tot_run += run_cnt
-        summary.append({"area": area_name, "passed": passed, "total": run_cnt, "skipped": skipped, "pct": round(pct, 1)})
-        print(f"{area_name:48s} {passed:4d}/{run_cnt:<4d} ({pct:5.1f}%) [skip={skipped}]")
+        tot_skip += skip_cnt
+        summary.append({
+            "area": area_name,
+            "files": len(files),
+            "passed": passed,
+            "run": run_cnt,
+            "skipped": skip_cnt,
+            "pct": round(pct, 2),
+            "crashes": crashes,
+            "top_fails": area_fails.most_common(3),
+        })
+        print(f"  {area_name:48s} {passed:5d}/{run_cnt:<5d} ({pct:5.1f}%)  skip={skip_cnt:<4d} crashes={crashes}", flush=True)
 
-    ov = (100.0 * tot_pass / tot_run) if tot_run else 0.0
-    print("-" * 74)
-    print(f"{'OVERALL':48s} {tot_pass:4d}/{tot_run:<4d} ({ov:5.1f}%) in {time.time()-t0:.1f}s")
-    print("\nTop 15 failure reasons:")
-    for r, c in fail_reasons.most_common(15):
-        print(f"  {c:4d}  {r}")
+    elapsed = time.time() - t0
+    overall_pct = (100.0 * tot_pass / tot_run) if tot_run else 0.0
+    mode = "FULL (100% of files, zero sampling)" if max_per == 0 else f"SAMPLED (max {max_per}/area)"
+    print(f"\nOVERALL [{mode}]: {tot_pass}/{tot_run} ({overall_pct:.2f}%)  skipped(module/async)={tot_skip}  elapsed={elapsed:.1f}s")
+    print("\nTop 20 failure clusters:")
+    for reason, cnt in fail_reasons.most_common(20):
+        ex = fail_examples[reason][0] if fail_examples[reason] else ""
+        print(f"  {cnt:5d}x  {reason}   (e.g. {ex})")
+
+    if args.full and not args.area:
+        print("\nDeliberately Out-of-Scope test262 Directories:")
+        oos_tot = 0
+        for rel_d, desc in OUT_OF_SCOPE_DIRS:
+            dp = TEST262 / rel_d
+            c = sum(1 for f in dp.rglob("*.js") if not f.name.endswith("_FIXTURE.js")) if dp.exists() else 0
+            oos_tot += c
+            print(f"  {rel_d:36s} {c:6d}  -- {desc}")
+        print(f"  {'TOTAL LISTED OUT-OF-SCOPE':36s} {oos_tot:6d}")
+
     if args.json_out:
-        Path(args.json_out).write_text(json.dumps({"overall": {"passed": tot_pass, "total": tot_run, "pct": round(ov, 1)}, "areas": summary, "top_failures": fail_reasons.most_common(25)}, indent=2) + "\n")
+        Path(args.json_out).write_text(json.dumps({
+            "mode": mode,
+            "passed": tot_pass,
+            "run": tot_run,
+            "skipped": tot_skip,
+            "pct": round(overall_pct, 2),
+            "elapsed_s": round(elapsed, 2),
+            "areas": summary,
+            "top_failures": [{"reason": r, "count": c, "examples": fail_examples[r]} for r, c in fail_reasons.most_common(30)],
+        }, indent=2))
     return 0
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(main())
