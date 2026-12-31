@@ -499,3 +499,124 @@ def main():
                    marker="BUILD COMPLETE:", count_output=False)
         results.append(r)
         built = r["status"] == "PASS"
+
+        expected_names = [s[0] for s in planned]
+        if built:
+            saved = WORK / "artifacts"
+            for n in ARTIFACTS:
+                shutil.copy2(ROOT / "build" / n, saved / n)
+            shutil.copy2(ROOT / "build/pi4/kernel_pi4_all.flow", saved / "cached.flow")
+            shutil.copy2(ROOT / "build/pi4/kernel_pi4_uncached_all.flow", saved / "uncached.flow")
+            env["BOREALIS_LEGACY_SOURCE"] = str(saved / "cached.flow")
+            hashes = {n: sha(saved / n) for n in (*ARTIFACTS, "cached.flow", "uncached.flow")}
+            manifest["artifacts"] = hashes
+
+            def verify_release():
+                verify_source({"cached": saved / "cached.flow", "uncached": saved / "uncached.flow"})
+                print("PASS release sources exclude test modules and use release settings")
+                verify_artifacts(saved)
+
+            results.append(internal("release_contents", verify_release))
+
+            # Do not allow a stale seed to satisfy the file-operation crash test.
+            (ROOT / "build/pi4/storage-work/crash_seed.img").unlink(missing_ok=True)
+
+            def run_suite(s):
+                name, cmd, minimum, marker = s
+                if name == "files_e2e" and results[0]["status"] != "PASS":
+                    return finish(run_command(name, ["bash", "-c", "echo 'FAIL test-disk kernel build failed'; exit 1"], env))
+                return finish(run_command(name, cmd, env), minimum, marker)
+
+            pending = list(planned)
+            completed = {}
+            running = {}
+            # Partition expansion has a strict five-second deadline. Run it without
+            # competing suites so host load does not cause a false timeout.
+            # USB lock/save also exercises transfer timeouts; run it separately.
+            for isolated in ("partitions", "usb_lock"):
+                suite = next(s for s in pending if s[0] == isolated)
+                pending.remove(suite)
+                completed[isolated] = run_suite(suite)
+            jobs = max(1, int(os.environ.get("BOREALIS_RELEASE_JOBS", "3")))
+            # Start long storage-related suites first.
+            priority = {"partitions": 0, "storage": 1, "files_e2e": 2}
+            pending.sort(key=lambda s: priority.get(s[0], 3))
+            with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
+                while pending or running:
+                    for s in list(pending):
+                        if len(running) >= jobs:
+                            break
+                        if s[0] == "file_operations":
+                            if "storage" not in completed:
+                                continue
+                            if completed["storage"]["status"] != "PASS":
+                                pending.remove(s)
+                                failed = finish(run_command(s[0], ["bash", "-c",
+                                                "echo 'FAIL storage suite failed; file operations cannot use its seed'; exit 1"], env))
+                                completed[s[0]] = failed
+                                continue
+                        pending.remove(s)
+                        running[pool.submit(run_suite, s)] = s[0]
+                    if running:
+                        done, _ = concurrent.futures.wait(running, return_when=concurrent.futures.FIRST_COMPLETED)
+                        for future in done:
+                            name = running.pop(future)
+                            completed[name] = future.result()
+            results.extend(completed[n] for n in expected_names)
+
+            with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+                a = pool.submit(internal, "boot_kernel8", lambda: boot("kernel8.img", saved / "kernel8.img", env))
+                results.append(a.result())
+                results.append(pool.submit(internal, "boot_kernel8_uncached",
+                                           lambda: boot("kernel8-uncached.img", saved / "kernel8-uncached.img", env)).result())
+
+            def unchanged():
+                for n in ARTIFACTS:
+                    require(sha(ROOT / "build" / n) == hashes[n], f"build/{n} changed during verification")
+                for n, h in hashes.items():
+                    require(sha(saved / n) == h, f"Saved artifact {n} changed during verification")
+                final = state()
+                require(clean(final) and final["commit"] == initial["commit"] and final["tree"] == initial["tree"],
+                        "Worktree or commit changed during verification: " + describe(final))
+                print("PASS commit, clean worktree, and build artifacts remained unchanged")
+
+            results.append(internal("final_consistency", unchanged))
+        else:
+            for name in [*expected_names, "boot_kernel8", "boot_kernel8_uncached"]:
+                results.append({"name": name, "status": "NOT RUN", "passed": 0, "failed": 1,
+                                "seconds": 0, "errors": ["release build failed"]})
+
+        bad = print_summary(results)
+        manifest["results"] = results
+        manifest["expected"] = [r["name"] for r in results]
+        manifest["status"] = "failed" if bad else "passed"
+        manifest["finished"] = time.time()
+        atomic_json(MANIFEST, manifest)
+        if bad:
+            for r in bad:
+                print(f"\n===== {r['name']} FAILED =====", file=sys.stderr)
+                if r.get("log"):
+                    print("\n".join((ROOT / r["log"]).read_text(errors="replace").splitlines()[-40:]), file=sys.stderr)
+            print("\nRELEASE VERIFICATION FAILED - packaging is blocked.", file=sys.stderr, flush=True)
+            return 1
+        print(f"\nRELEASE VERIFICATION PASSED for {initial['commit']}", flush=True)
+        return 0
+    except BaseException as e:
+        manifest["status"] = "failed"
+        manifest["error"] = str(e)
+        manifest["results"] = results
+        atomic_json(MANIFEST, manifest)
+        print_summary(results)
+        print(f"\nRELEASE VERIFICATION FAILED - packaging is blocked: {e}", file=sys.stderr, flush=True)
+        return 1
+    finally:
+        lock.close()
+
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt("terminated")))
+    try:
+        sys.exit(main())
+    except Exception as e:
+        print(f"RELEASE VERIFICATION FAILED: {e}", file=sys.stderr)
+        sys.exit(1)
