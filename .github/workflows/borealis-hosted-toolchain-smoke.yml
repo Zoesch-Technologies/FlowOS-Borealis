@@ -1,0 +1,46 @@
+name: Borealis hosted toolchain smoke (no signing or deployment)
+on:
+  push:
+    branches:
+      - dot/borealis-ota-signing-setup
+    paths:
+      - .github/workflows/borealis-hosted-toolchain-smoke.yml
+      - scripts/prepare_borealis_hosted_toolchain.py
+      - scripts/borealis-host-toolchain-lock.json
+      - scripts/borealis-host-requirements.txt
+      - scripts/check_borealis_release_protection.py
+      - scripts/test_borealis_release_protection.py
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: borealis-hosted-toolchain-smoke
+  cancel-in-progress: false
+jobs:
+  smoke:
+    # Never eligible for the production environment or any signing secret.
+    if: github.ref == 'refs/heads/dot/borealis-ota-signing-setup'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          clean: true
+      - name: Run synthetic protection checks
+        run: python3 scripts/test_borealis_release_protection.py
+      - name: Reconstruct recorded public toolchain
+        run: |
+          set -euo pipefail
+          python3 scripts/prepare_borealis_hosted_toolchain.py --root "$RUNNER_TEMP/borealis-native-toolchain"
+          python3 -m venv "$RUNNER_TEMP/borealis-venv"
+          "$RUNNER_TEMP/borealis-venv/bin/python" -m pip install --only-binary=:all: --require-hashes -r scripts/borealis-host-requirements.txt
+          "$RUNNER_TEMP/borealis-venv/bin/python" -c 'import PIL,cryptography,fontTools,numpy,cffi,pycparser; print("PASS locked Python modules imported")'
+      - name: Verify exact public Flow and Pi 4 emulator availability
+        run: |
+          set -euo pipefail
+          test "$(git -C "$FLOW_DIR" rev-parse HEAD)" = 90cf4f2b829ebd46bc3f4c3a396369fd7ecba4d5
+          "$QEMU_PI4" --version
+          "$QEMU_PI4" -machine help > "$RUNNER_TEMP/qemu-machines.txt"
+          grep -q raspi4b "$RUNNER_TEMP/qemu-machines.txt"
+          echo "PASS hosted tools ready; no release artifacts produced or deployed"
