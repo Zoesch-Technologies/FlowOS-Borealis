@@ -326,8 +326,9 @@ Define bapp settings draw with ctx as whole number and slot as whole number and 
     Run bui comp sidebar row with ctx, (x plus 8), (iy plus 168), (sbw minus 16), 38, 38, "Storage", (result of bapp eq with (tab, 7)), cx0, cy0, cx1, cy1
     Run bui comp sidebar row with ctx, (x plus 8), (iy plus 210), (sbw minus 16), 38, 14, "USB devices", (result of bapp eq with (tab, 4)), cx0, cy0, cx1, cy1
     Run bui comp sidebar row with ctx, (x plus 8), (iy plus 252), (sbw minus 16), 38, 16, "About", (result of bapp eq with (tab, 5)), cx0, cy0, cx1, cy1
-    Run bui fill alpha rect clip with ctx, (x plus 14), (iy plus 300), (sbw minus 28), 1, 7905490, 48, cx0, cy0, cx1, cy1
-    Run bui comp sidebar row with ctx, (x plus 8), (iy plus 310), (sbw minus 16), 38, 7, "Diagnostics", (result of bapp eq with (tab, 6)), cx0, cy0, cx1, cy1
+    Run bui comp sidebar row with ctx, (x plus 8), (iy plus 294), (sbw minus 16), 38, 17, "Fonts", (result of bapp eq with (tab, 8)), cx0, cy0, cx1, cy1
+    Run bui fill alpha rect clip with ctx, (x plus 14), (iy plus 342), (sbw minus 28), 1, 7905490, 48, cx0, cy0, cx1, cy1
+    Run bui comp sidebar row with ctx, (x plus 8), (iy plus 352), (sbw minus 16), 38, 7, "Diagnostics", (result of bapp eq with (tab, 6)), cx0, cy0, cx1, cy1
 
     # Right content area
     Set px to x plus sbw plus 24
@@ -410,6 +411,8 @@ Define bapp settings draw with ctx as whole number and slot as whole number and 
         Set d4 to result of bui draw str clip with (ctx, (px plus 18), (y plus 206), 0, "MIT License - Lucas John Zoesch", (result of bwm col with (2)), cx0, cy0, abr, cy1)
     Otherwise if tab is 7
         Run bapp settings storage draw with ctx, px, y, pw, h, cx0, cy0, cx1, cy1
+    Otherwise if tab is 8
+        Run bfnt settings draw with ctx, px, y, pw, h, cx0, cy0, cx1, cy1
     Otherwise
         Run bws settings diag draw with ctx, px, y, pw, h, cx0, cy0, cx1, cy1
     End if
@@ -431,19 +434,21 @@ Define bapp settings click with slot as whole number and rx as whole number and 
     End if
     # Sidebar tab clicks
     If rx is at least 8 and rx is below (sbw minus 8)
-        If ry is at least 60 and ry is below 350
+        If ry is at least 60 and ry is below 396
             Set idx to result of idiv with (ry minus 60, 42)
-            If idx is at least 0 and idx is at most 6
+            If idx is at least 0 and idx is at most 7
                 If idx is 4
                     Set idx to 7
                 Otherwise if idx is 5 or idx is 6
                     Set idx to idx minus 1
+                Otherwise if idx is 7
+                    Set idx to 8
                 End if
                 Run mem write u64 with (wp plus 112), idx
                 Return 1
             End if
         End if
-        If ry is at least 370 and ry is below 408
+        If ry is at least 412 and ry is below 450
             Run mem write u64 with (wp plus 112), 6
             Return 1
         End if
@@ -451,6 +456,10 @@ Define bapp settings click with slot as whole number and rx as whole number and 
     Set tab to result of mem read u64 with (wp plus 112)
     Set px to sbw plus 24
     Set pw to w minus sbw minus 48
+    # Fonts tab -> select family, paginate
+    If tab is 8
+        Return result of bfnt settings click with (px, pw, h, rx, ry)
+    End if
     # Wi-Fi tab -> scan, list scroll, select, password/open confirm
     If tab is 0
         Return result of bws settings wifi click with (px, pw, h, rx, ry)

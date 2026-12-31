@@ -1,0 +1,1337 @@
+# ==============================================================================
+# FlowOS 2 Borealis Font Library Runtime (BFNT v2)
+# ==============================================================================
+# On-demand anti-aliased font engine for FlowWord, FlowCode, Settings, and all
+# Borealis applications. Loads compact 4-bit alpha multi-size + kerning face
+# files (::/fonts/CATALOG.BFN and ::/fonts/Fxx_s.BFN) from the P1 Boot FAT32
+# partition into a bounded RAM LRU cache, falling back seamlessly to the
+# built-in Comfortaa UI font (BOREFNT1) whenever a font or drive is unavailable.
+#
+# Physical Memory Arena: 0x04000000..0x047C0000 (7.75 MiB, disjoint from all
+# kernel, storage, wallpaper, viewcache, and WM arenas):
+#   0x04000000 (  4 KiB): Control state & telemetry (8-byte aligned u64 fields)
+#   0x04001000 (  8 KiB): LRU slot table (24 slots x 64 bytes, 8-byte aligned)
+#   0x04003000 ( 16 KiB): CATALOG.BFN resident buffer
+#   0x04007000 ( 64 KiB): Cached ::/fonts/ FAT32 directory entries (max 160)
+#   0x04040000 (7.5 MiB): Face data pool (24 fixed 320 KiB slots)
+#
+# Alignment Safety (Pi 4 MMU-off safe):
+#   All .BFN binary parsing uses byte-safe little-endian reads (bblk le16/le32
+#   and mem read u8). All control/LRU fields are 8-byte aligned u64.
+#
+# ==============================================================================
+# PUBLIC APP FONT API (for FlowWord, FlowCode, Settings, etc.)
+# ==============================================================================
+#   bfnt init
+#     Reset font state and LRU cache (called once at startup).
+#   bfnt ensure ready -> 1 if catalog loaded from Boot ::/fonts/, else 0
+#   bfnt family count -> number of available families (0 if fallback-only)
+#   bfnt family name copy(fam, dst, max_len) -> copied byte length
+#   bfnt family category(fam) -> 0..11 (0=Sans, 1=BookSerif, 2=DisplaySerif,
+#     3=Mono, 4=Rounded, 5=Condensed, 6=Slab, 7=Geometric, 8=Humanist,
+#     9=Script/Hand, 10=Display/Futuristic, 11=High-Legibility)
+#   bfnt family face mask(fam) -> bitmask (1=R, 2=B, 4=I, 8=BI)
+#   bfnt family flags(fam) -> bitmask (1=monospace, 2=high-legibility/dyslexia)
+#   bfnt family glyph count(fam) -> covered glyph count (up to 206)
+#   bfnt resolve style(fam, style) -> best real style (0=R, 1=B, 2=I, 3=BI)
+#   bfnt load face(fam, style) -> pointer to BFNFAC01 in RAM cache, or 0
+#   bfnt line height(fam, style, px) -> line height in pixels (8..96 px)
+#   bfnt measure str(fam, style, px, s) -> pixel width of UTF-8 text string
+#   bfnt measure cstr(fam, style, px, ptr, slen) -> pixel width of UTF-8 buffer
+#   bfnt draw str clip(ctx, x, y, fam, style, px, s, hex24, cx0, cy0, cx1, cy1)
+#     Draw anti-aliased UTF-8 text run with kerning & strict clip; returns width.
+#   bfnt draw cstr clip(ctx, x, y, fam, style, px, ptr, slen, hex24,
+#                       cx0, cy0, cx1, cy1) -> drawn width in pixels.
+#   bfnt config cache cap(bytes), bfnt cache used(), bfnt cache cap(),
+#   bfnt cache hits(), bfnt cache misses(), bfnt cache evictions(),
+#   bfnt fallback count(), bfnt cache clear()
+# ==============================================================================
+
+Define bfnt state base returning whole number
+    # 0x04000000
+    Return 67108864
+End definition
+
+Define bfnt slots base returning whole number
+    # 0x04001000 (24 slots x 64 bytes)
+    Return 67112960
+End definition
+
+Define bfnt catalog base returning whole number
+    # 0x04003000 (16 KiB)
+    Return 67121152
+End definition
+
+Define bfnt dir cache base returning whole number
+    # 0x04007000 (160 entries x 320 bytes = 51,200 bytes)
+    Return 67137536
+End definition
+
+Define bfnt pool base returning whole number
+    # 0x04040000 (24 slots x 327,680 bytes = 7,864,320 bytes)
+    Return 67371008
+End definition
+
+Define bfnt slot max returning whole number
+    Return 24
+End definition
+
+Define bfnt slot stride bytes returning whole number
+    # 320 KiB per pool slot
+    Return 327680
+End definition
+
+Define bfnt default cap bytes returning whole number
+    # 6 MiB default RAM cache cap
+    Return 6291456
+End definition
+
+Define bfnt slot ptr with idx as whole number returning whole number
+    Return (result of bfnt slots base) plus idx multiplied by 64
+End definition
+
+Define bfnt pool ptr with idx as whole number returning whole number
+    Return (result of bfnt pool base) plus idx multiplied by 327680
+End definition
+
+Define bfnt i16 with addr as whole number returning whole number
+    Set v to result of bblk le16 with (addr)
+    If v is at least 32768
+        Return v minus 65536
+    End if
+    Return v
+End definition
+
+Define bfnt init
+    Set st to result of bfnt state base
+    Run bblk clear with st, 256
+    Run bblk clear with (result of bfnt slots base), 2048
+    Run bblk clear with (result of bfnt catalog base), 4096
+    Run mem write u64 with st, 1
+    Run mem write u64 with (st plus 16), (0 minus 1)
+    Run mem write u64 with (st plus 32), (result of bfnt default cap bytes)
+    # Settings > Fonts UI state: +104=selected_fam, +112=scroll_row, +120=style_sel, +128=size_px
+    Run mem write u64 with (st plus 128), 24
+End definition
+
+Define bfnt cache clear
+    Set st to result of bfnt state base
+    Run bblk clear with (result of bfnt slots base), 2048
+    Run mem write u64 with (st plus 40), 0
+End definition
+
+Define bfnt evict oldest returning whole number
+    Set st to result of bfnt state base
+    Set best idx to 0 minus 1
+    Set best clk to 0
+    Set i to 0
+    While i is below (result of bfnt slot max)
+        Set sp to result of bfnt slot ptr with (i)
+        If result of mem read u64 with (sp) is 1
+            Set clk to result of mem read u64 with (sp plus 40)
+            If best idx is below 0 or clk is below best clk
+                Set best idx to i
+                Set best clk to clk
+            End if
+        End if
+        Increase i by 1
+    End while
+    If best idx is below 0
+        Return 0
+    End if
+    Set sp to result of bfnt slot ptr with (best idx)
+    Set sz to result of mem read u64 with (sp plus 32)
+    Run mem write u64 with sp, 0
+    Set used to result of mem read u64 with (st plus 40)
+    If used is at least sz
+        Run mem write u64 with (st plus 40), (used minus sz)
+    Otherwise
+        Run mem write u64 with (st plus 40), 0
+    End if
+    Run mem write u64 with (st plus 72), ((result of mem read u64 with (st plus 72)) plus 1)
+    Return 1
+End definition
+
+Define bfnt config cache cap with cap bytes as whole number
+    Set st to result of bfnt state base
+    Set c to cap bytes
+    If c is below 65536
+        Set c to 65536
+    End if
+    If c is greater than 7864320
+        Set c to 7864320
+    End if
+    Run mem write u64 with (st plus 32), c
+    # Evict LRU entries immediately if current usage exceeds new cap
+    Set guard to 0
+    While (result of mem read u64 with (st plus 40)) is greater than c and guard is below 32
+        If result of bfnt evict oldest is 0
+            Set guard to 32
+        End if
+        Increase guard by 1
+    End while
+End definition
+
+Define bfnt cache used returning whole number
+    Return result of mem read u64 with ((result of bfnt state base) plus 40)
+End definition
+
+Define bfnt cache cap returning whole number
+    Return result of mem read u64 with ((result of bfnt state base) plus 32)
+End definition
+
+Define bfnt cache hits returning whole number
+    Return result of mem read u64 with ((result of bfnt state base) plus 56)
+End definition
+
+Define bfnt cache misses returning whole number
+    Return result of mem read u64 with ((result of bfnt state base) plus 64)
+End definition
+
+Define bfnt cache evictions returning whole number
+    Return result of mem read u64 with ((result of bfnt state base) plus 72)
+End definition
+
+Define bfnt fallback count returning whole number
+    Return result of mem read u64 with ((result of bfnt state base) plus 80)
+End definition
+
+# --- Case-insensitive ASCII name comparison for FAT32 directory lookups ---
+
+Define bfnt upper ascii with ch as whole number returning whole number
+    If ch is at least 97 and ch is at most 122
+        Return ch minus 32
+    End if
+    Return ch
+End definition
+
+Define bfnt name eq str with buf as whole number and blen as whole number and target as text returning whole number
+    Set tlen to length of target
+    If blen is not tlen
+        Return 0
+    End if
+    Set i to 0
+    While i is below blen
+        Set cha to result of bfnt upper ascii with (result of mem read u8 with (buf plus i))
+        Set chb to result of bfnt upper ascii with (byte (i plus 1) of target)
+        If cha is not chb
+            Return 0
+        End if
+        Increase i by 1
+    End while
+    Return 1
+End definition
+
+Define bfnt name eq buf with bufa as whole number and alen as whole number and bufb as whole number and blen as whole number returning whole number
+    If alen is not blen
+        Return 0
+    End if
+    Set i to 0
+    While i is below alen
+        Set ca to result of bfnt upper ascii with (result of mem read u8 with (bufa plus i))
+        Set cb to result of bfnt upper ascii with (result of mem read u8 with (bufb plus i))
+        If ca is not cb
+            Return 0
+        End if
+        Increase i by 1
+    End while
+    Return 1
+End definition
+
+# --- Mount P1 Boot FAT32 and load ::/fonts/CATALOG.BFN ---
+
+Define bfnt find boot pidx returning whole number
+    Set b to result of bblk base
+    Set pcnt to result of mem read u64 with (b plus 16)
+    # First pass: Borealis P1 Boot (role == 1, fsk == 2 FAT32)
+    Set i to 0
+    While i is below pcnt
+        Set pp to result of bblk part ptr with (i)
+        If result of mem read u64 with (pp) is 1 and result of mem read u64 with (pp plus 48) is 2 and result of mem read u64 with (pp plus 80) is 1
+            Return i
+        End if
+        Increase i by 1
+    End while
+    # Second pass: any FAT32 partition #1 (e.g. legacy 2-partition drive)
+    Set i to 0
+    While i is below pcnt
+        Set pp to result of bblk part ptr with (i)
+        If result of mem read u64 with (pp) is 1 and result of mem read u64 with (pp plus 48) is 2 and result of mem read u64 with (pp plus 16) is 1
+            Return i
+        End if
+        Increase i by 1
+    End while
+    Return 0 minus 1
+End definition
+
+Define bfnt verify catalog with ptr as whole number and nbytes as whole number returning whole number
+    If nbytes is below 32
+        Return 0
+    End if
+    # "BFNC" = 0x434E4642 = 1129203266, "AT01" = 0x31305441 = 825250881
+    If result of bblk le32 with (ptr) is not 1129203266
+        Return 0
+    End if
+    If result of bblk le32 with (ptr plus 4) is not 825250881
+        Return 0
+    End if
+    If result of bblk le32 with (ptr plus 8) is not 1
+        Return 0
+    End if
+    Set fcnt to result of bblk le32 with (ptr plus 12)
+    Set esz to result of bblk le32 with (ptr plus 16)
+    Set tot to result of bblk le32 with (ptr plus 24)
+    If fcnt is below 1 or fcnt is greater than 128 or esz is not 64
+        Return 0
+    End if
+    If tot is below 32 plus fcnt multiplied by 64 or tot is greater than nbytes
+        Return 0
+    End if
+    Return 1
+End definition
+
+Define bfnt verify face with ptr as whole number and nbytes as whole number returning whole number
+    If nbytes is below 64
+        Return 0
+    End if
+    # "BFNF" = 0x464E4642 = 1179534914, "AC01" = 0x31304341 = 825246529
+    If result of bblk le32 with (ptr) is not 1179534914
+        Return 0
+    End if
+    If result of bblk le32 with (ptr plus 4) is not 825246529
+        Return 0
+    End if
+    If result of bblk le32 with (ptr plus 8) is not 1
+        Return 0
+    End if
+    Set scnt to result of mem read u8 with (ptr plus 15)
+    Set gcnt to result of bblk le16 with (ptr plus 16)
+    Set tot to result of bblk le32 with (ptr plus 28)
+    If scnt is below 1 or scnt is greater than 12 or gcnt is below 95 or gcnt is greater than 512
+        Return 0
+    End if
+    If tot is below 64 or tot is greater than nbytes
+        Return 0
+    End if
+    Return 1
+End definition
+
+Define bfnt dir find with dir buf as whole number and dir cnt as whole number and name ptr as whole number and name len as whole number returning whole number
+    Set i to 0
+    While i is below dir cnt
+        Set rec to dir buf plus i multiplied by 320
+        Set nl to result of mem read u64 with (rec plus 72)
+        If result of bfnt name eq buf with ((rec plus 80), nl, name ptr, name len) is 1
+            Return rec
+        End if
+        Increase i by 1
+    End while
+    Return 0
+End definition
+
+# Files can also mount up to four visible FAT32 volumes and resets its mount
+# state independently. Borrow slot 3 only for the duration of each operation,
+# restoring the previous Files state afterwards.
+# 0x04020000: saved Files state; 0x04022000: font volume state (8 KiB each).
+Define bfnt disk begin
+    Run bblk copy with 67239936, (result of fat32l vol ptr with (3)), 8192
+    Run bblk copy with (result of fat32l vol ptr with (3)), 67248128, 8192
+End definition
+
+Define bfnt disk finish
+    Run bblk copy with 67248128, (result of fat32l vol ptr with (3)), 8192
+    Run bblk copy with (result of fat32l vol ptr with (3)), 67239936, 8192
+End definition
+
+Define bfnt disk mount with pidx as whole number returning whole number
+    Run bfnt disk begin
+    Set ok to result of fat32l mount with (3, pidx)
+    Run bfnt disk finish
+    Return ok
+End definition
+
+Define bfnt disk dir page with dir clus as whole number and omit count as whole number and max out as whole number and out buf as whole number and total ptr as whole number returning whole number
+    Run bfnt disk begin
+    Set got to result of fat32l dir page with (3, dir clus, omit count, max out, out buf, total ptr)
+    Run bfnt disk finish
+    Return got
+End definition
+
+Define bfnt disk read range with first clus as whole number and file len as whole number and offset as whole number and req len as whole number and dst as whole number returning whole number
+    Run bfnt disk begin
+    Set got to result of fat32l read range with (3, first clus, file len, offset, req len, dst)
+    Run bfnt disk finish
+    Return got
+End definition
+
+Define bfnt mount boot returning whole number
+    Set st to result of bfnt state base
+    If result of mem read u64 with (st) is 0
+        Run bfnt init
+    End if
+    Set pidx to result of bfnt find boot pidx
+    If pidx is below 0
+        Return 0
+    End if
+    # Mount Boot FAT32 into the separate saved font volume state
+    If result of bfnt disk mount with (pidx) is 0
+        Return 0
+    End if
+    Set v to 67248128
+    Set rclus to result of mem read u64 with (v plus 48)
+    Set dcache to result of bfnt dir cache base
+    Set tot ptr to st plus 144
+    Set rcnt to result of bfnt disk dir page with (rclus, 0, 64, dcache, tot ptr)
+    If rcnt is at most 0
+        Return 0
+    End if
+    # Locate "fonts" subdirectory in Boot root
+    Set fdir clus to 0
+    Set i to 0
+    While i is below rcnt
+        Set rec to dcache plus i multiplied by 320
+        Set attr to result of mem read u64 with (rec)
+        Set nl to result of mem read u64 with (rec plus 72)
+        If result of band with (attr, 16) is not 0 and result of bfnt name eq str with ((rec plus 80), nl, "fonts") is 1
+            Set fdir clus to result of mem read u64 with (rec plus 8)
+            Set i to rcnt
+        End if
+        Increase i by 1
+    End while
+    If fdir clus is below 2
+        Return 0
+    End if
+    # Cache all directory entries in ::/fonts/ (up to 160 entries)
+    Set fcnt to result of bfnt disk dir page with (fdir clus, 0, 160, dcache, tot ptr)
+    If fcnt is at most 0
+        Return 0
+    End if
+    # Find and load CATALOG.BFN
+    Set cat clus to 0
+    Set cat sz to 0
+    Set i to 0
+    While i is below fcnt
+        Set rec to dcache plus i multiplied by 320
+        Set nl to result of mem read u64 with (rec plus 72)
+        If result of bfnt name eq str with ((rec plus 80), nl, "CATALOG.BFN") is 1
+            Set cat clus to result of mem read u64 with (rec plus 8)
+            Set cat sz to result of mem read u64 with (rec plus 16)
+            Set i to fcnt
+        End if
+        Increase i by 1
+    End while
+    If cat clus is below 2 or cat sz is below 32 or cat sz is greater than 16384
+        Return 0
+    End if
+    Set cbuf to result of bfnt catalog base
+    Set got to result of bfnt disk read range with (cat clus, cat sz, 0, cat sz, cbuf)
+    If got is not cat sz
+        Return 0
+    End if
+    If result of bfnt verify catalog with (cbuf, cat sz) is 0
+        Return 0
+    End if
+    Run mem write u64 with (st plus 8), 1
+    Run mem write u64 with (st plus 16), pidx
+    Run mem write u64 with (st plus 24), fdir clus
+    Run mem write u64 with (st plus 88), fcnt
+    Return 1
+End definition
+
+Define bfnt ensure ready returning whole number
+    Set st to result of bfnt state base
+    If result of mem read u64 with (st) is 0
+        Run bfnt init
+    End if
+    If result of mem read u64 with (st plus 8) is 1
+        Return 1
+    End if
+    Return result of bfnt mount boot
+End definition
+
+# --- Catalog Query API ---
+
+Define bfnt family count returning whole number
+    If result of bfnt ensure ready is 0
+        Return 0
+    End if
+    Return result of bblk le32 with ((result of bfnt catalog base) plus 12)
+End definition
+
+Define bfnt family entry ptr with fam as whole number returning whole number
+    Set cnt to result of bfnt family count
+    If fam is below 0 or fam is at least cnt
+        Return 0
+    End if
+    Return (result of bfnt catalog base) plus 32 plus fam multiplied by 64
+End definition
+
+Define bfnt family name copy with fam as whole number and dst as whole number and max len as whole number returning whole number
+    Set ep to result of bfnt family entry ptr with (fam)
+    If ep is 0 or max len is at most 0
+        Return 0
+    End if
+    Set nl to result of mem read u8 with (ep plus 5)
+    If nl is greater than 31
+        Set nl to 31
+    End if
+    If nl is greater than max len
+        Set nl to max len
+    End if
+    Set i to 0
+    While i is below nl
+        Run mem write u8 with (dst plus i), (result of mem read u8 with (ep plus 8 plus i))
+        Increase i by 1
+    End while
+    Return nl
+End definition
+
+Define bfnt family category with fam as whole number returning whole number
+    Set ep to result of bfnt family entry ptr with (fam)
+    If ep is 0
+        Return 0
+    End if
+    Return result of mem read u8 with (ep plus 2)
+End definition
+
+Define bfnt family face mask with fam as whole number returning whole number
+    Set ep to result of bfnt family entry ptr with (fam)
+    If ep is 0
+        Return 0
+    End if
+    Return result of mem read u8 with (ep plus 3)
+End definition
+
+Define bfnt family flags with fam as whole number returning whole number
+    Set ep to result of bfnt family entry ptr with (fam)
+    If ep is 0
+        Return 0
+    End if
+    Return result of mem read u8 with (ep plus 4)
+End definition
+
+Define bfnt family glyph count with fam as whole number returning whole number
+    Set ep to result of bfnt family entry ptr with (fam)
+    If ep is 0
+        Return 0
+    End if
+    Return result of bblk le16 with (ep plus 6)
+End definition
+
+Define bfnt resolve style with fam as whole number and style as whole number returning whole number
+    Set mask to result of bfnt family face mask with (fam)
+    If mask is 0
+        Return 0
+    End if
+    Set s to style
+    If s is below 0 or s is greater than 3
+        Set s to 0
+    End if
+    If s is 3
+        If result of band with (mask, 8) is not 0
+            Return 3
+        End if
+        If result of band with (mask, 2) is not 0
+            Return 1
+        End if
+        If result of band with (mask, 4) is not 0
+            Return 2
+        End if
+        Return 0
+    End if
+    If s is 2
+        If result of band with (mask, 4) is not 0
+            Return 2
+        End if
+        Return 0
+    End if
+    If s is 1
+        If result of band with (mask, 2) is not 0
+            Return 1
+        End if
+        Return 0
+    End if
+    Return 0
+End definition
+
+# --- LRU Cache Engine ---
+
+Define bfnt find free slot returning whole number
+    Set i to 0
+    While i is below (result of bfnt slot max)
+        Set sp to result of bfnt slot ptr with (i)
+        If result of mem read u64 with (sp) is 0
+            Return i
+        End if
+        Increase i by 1
+    End while
+    Return 0 minus 1
+End definition
+
+Define bfnt format face filename with ep as whole number and style as whole number and dst as whole number returning whole number
+    # Writes "Fxx_R.BFN" / "Fxx_B.BFN" / "Fxx_I.BFN" / "Fxx_BI.BFN" into dst
+    Run mem write u8 with dst, (result of mem read u8 with (ep plus 40))
+    Run mem write u8 with (dst plus 1), (result of mem read u8 with (ep plus 41))
+    Run mem write u8 with (dst plus 2), (result of mem read u8 with (ep plus 42))
+    Run mem write u8 with (dst plus 3), 95
+    Set pos to 4
+    If style is 0
+        Run mem write u8 with (dst plus pos), 82
+        Increase pos by 1
+    Otherwise if style is 1
+        Run mem write u8 with (dst plus pos), 66
+        Increase pos by 1
+    Otherwise if style is 2
+        Run mem write u8 with (dst plus pos), 73
+        Increase pos by 1
+    Otherwise
+        Run mem write u8 with (dst plus pos), 66
+        Run mem write u8 with (dst plus pos plus 1), 73
+        Increase pos by 2
+    End if
+    Run mem write u8 with (dst plus pos), 46
+    Run mem write u8 with (dst plus pos plus 1), 66
+    Run mem write u8 with (dst plus pos plus 2), 70
+    Run mem write u8 with (dst plus pos plus 3), 78
+    Return pos plus 4
+End definition
+
+Define bfnt load face with fam as whole number and style as whole number returning whole number
+    Set st to result of bfnt state base
+    If result of bfnt ensure ready is 0
+        Run mem write u64 with (st plus 80), ((result of mem read u64 with (st plus 80)) plus 1)
+        Return 0
+    End if
+    Set ep to result of bfnt family entry ptr with (fam)
+    If ep is 0
+        Run mem write u64 with (st plus 80), ((result of mem read u64 with (st plus 80)) plus 1)
+        Return 0
+    End if
+    Set rstyle to result of bfnt resolve style with (fam, style)
+
+    # Check LRU cache hit
+    Set i to 0
+    While i is below (result of bfnt slot max)
+        Set sp to result of bfnt slot ptr with (i)
+        If result of mem read u64 with (sp) is 1 and result of mem read u64 with (sp plus 8) is fam and result of mem read u64 with (sp plus 16) is rstyle
+            Set clk to (result of mem read u64 with (st plus 48)) plus 1
+            Run mem write u64 with (st plus 48), clk
+            Run mem write u64 with (sp plus 40), clk
+            Run mem write u64 with (st plus 56), ((result of mem read u64 with (st plus 56)) plus 1)
+            Return result of mem read u64 with (sp plus 24)
+        End if
+        Increase i by 1
+    End while
+
+    # Cache miss: locate file in cached ::/fonts/ directory
+    Run mem write u64 with (st plus 64), ((result of mem read u64 with (st plus 64)) plus 1)
+    Set fn buf to st plus 160
+    Set fn len to result of bfnt format face filename with (ep, rstyle, fn buf)
+    Set dcache to result of bfnt dir cache base
+    Set dcnt to result of mem read u64 with (st plus 88)
+    Set rec to result of bfnt dir find with (dcache, dcnt, fn buf, fn len)
+    If rec is 0
+        Run mem write u64 with (st plus 80), ((result of mem read u64 with (st plus 80)) plus 1)
+        Return 0
+    End if
+    Set fclus to result of mem read u64 with (rec plus 8)
+    Set fsize to result of mem read u64 with (rec plus 16)
+    If fclus is below 2 or fsize is below 64 or fsize is greater than result of bfnt slot stride bytes
+        Run mem write u64 with (st plus 80), ((result of mem read u64 with (st plus 80)) plus 1)
+        Return 0
+    End if
+
+    # Evict LRU faces until within cache cap and a free slot exists
+    Set cap to result of mem read u64 with (st plus 32)
+    If fsize is greater than cap
+        Run mem write u64 with (st plus 80), ((result of mem read u64 with (st plus 80)) plus 1)
+        Return 0
+    End if
+    Set guard to 0
+    While (result of mem read u64 with (st plus 40)) plus fsize is greater than cap and guard is below 32
+        If result of bfnt evict oldest is 0
+            Set guard to 32
+        End if
+        Increase guard by 1
+    End while
+    Set sidx to result of bfnt find free slot
+    If sidx is below 0
+        If result of bfnt evict oldest is 0
+            Run mem write u64 with (st plus 80), ((result of mem read u64 with (st plus 80)) plus 1)
+            Return 0
+        End if
+        Set sidx to result of bfnt find free slot
+    End if
+    If sidx is below 0
+        Run mem write u64 with (st plus 80), ((result of mem read u64 with (st plus 80)) plus 1)
+        Return 0
+    End if
+
+    Set dst to result of bfnt pool ptr with (sidx)
+    Set got to result of bfnt disk read range with (fclus, fsize, 0, fsize, dst)
+    If got is not fsize or result of bfnt verify face with (dst, fsize) is 0
+        Run mem write u64 with (st plus 80), ((result of mem read u64 with (st plus 80)) plus 1)
+        Return 0
+    End if
+
+    Set clk to (result of mem read u64 with (st plus 48)) plus 1
+    Run mem write u64 with (st plus 48), clk
+    Set sp to result of bfnt slot ptr with (sidx)
+    Run mem write u64 with sp, 1
+    Run mem write u64 with (sp plus 8), fam
+    Run mem write u64 with (sp plus 16), rstyle
+    Run mem write u64 with (sp plus 24), dst
+    Run mem write u64 with (sp plus 32), fsize
+    Run mem write u64 with (sp plus 40), clk
+    Run mem write u64 with (sp plus 48), sidx
+    Run mem write u64 with (st plus 40), ((result of mem read u64 with (st plus 40)) plus fsize)
+    Return dst
+End definition
+
+# --- Codepoint Mapping (206 glyphs: ASCII + Latin-1 + Typographic Punctuation) ---
+
+Define bfnt cp idx with cp as whole number returning whole number
+    If cp is at least 32 and cp is at most 126
+        Return cp minus 32
+    End if
+    If cp is at least 160 and cp is at most 255
+        Return 95 plus (cp minus 160)
+    End if
+    If cp is 8211
+        Return 191
+    End if
+    If cp is 8212
+        Return 192
+    End if
+    If cp is 8216
+        Return 193
+    End if
+    If cp is 8217
+        Return 194
+    End if
+    If cp is 8218
+        Return 195
+    End if
+    If cp is 8220
+        Return 196
+    End if
+    If cp is 8221
+        Return 197
+    End if
+    If cp is 8222
+        Return 198
+    End if
+    If cp is 8226
+        Return 199
+    End if
+    If cp is 8230
+        Return 200
+    End if
+    If cp is 8240
+        Return 201
+    End if
+    If cp is 8249
+        Return 202
+    End if
+    If cp is 8250
+        Return 203
+    End if
+    If cp is 8364
+        Return 204
+    End if
+    If cp is 8482
+        Return 205
+    End if
+    Return 0
+End definition
+
+# Decode UTF-8 from byte buffer [ptr..ptr+slen) at 0-based index pos.
+# Stores next pos at out_next_ptr (8-byte aligned), returns Unicode codepoint.
+Define bfnt utf8 step buf with ptr as whole number and slen as whole number and pos as whole number and out pos ptr as whole number returning whole number
+    Set b0 to result of mem read u8 with (ptr plus pos)
+    If b0 is below 128
+        Run mem write u64 with out pos ptr, (pos plus 1)
+        Return b0
+    End if
+    If b0 is at least 192 and b0 is below 224 and pos plus 1 is below slen
+        Set b1 to result of mem read u8 with (ptr plus pos plus 1)
+        Run mem write u64 with out pos ptr, (pos plus 2)
+        Return (result of band with (b0, 31)) multiplied by 64 plus (result of band with (b1, 63))
+    End if
+    If b0 is at least 224 and b0 is below 240 and pos plus 2 is below slen
+        Set b1 to result of mem read u8 with (ptr plus pos plus 1)
+        Set b2 to result of mem read u8 with (ptr plus pos plus 2)
+        Run mem write u64 with out pos ptr, (pos plus 3)
+        Return (result of band with (b0, 15)) multiplied by 4096 plus (result of band with (b1, 63)) multiplied by 64 plus (result of band with (b2, 63))
+    End if
+    If b0 is at least 240 and pos plus 3 is below slen
+        Run mem write u64 with out pos ptr, (pos plus 4)
+        Return 32
+    End if
+    Run mem write u64 with out pos ptr, (pos plus 1)
+    Return 32
+End definition
+
+# Decode UTF-8 from Flow text string at 1-based index pos.
+Define bfnt utf8 step str with s as text and slen as whole number and pos as whole number and out pos ptr as whole number returning whole number
+    Set b0 to byte pos of s
+    If b0 is below 128
+        Run mem write u64 with out pos ptr, (pos plus 1)
+        Return b0
+    End if
+    If b0 is at least 192 and b0 is below 224 and pos plus 1 is at most slen
+        Set b1 to byte (pos plus 1) of s
+        Run mem write u64 with out pos ptr, (pos plus 2)
+        Return (result of band with (b0, 31)) multiplied by 64 plus (result of band with (b1, 63))
+    End if
+    If b0 is at least 224 and b0 is below 240 and pos plus 2 is at most slen
+        Set b1 to byte (pos plus 1) of s
+        Set b2 to byte (pos plus 2) of s
+        Run mem write u64 with out pos ptr, (pos plus 3)
+        Return (result of band with (b0, 15)) multiplied by 4096 plus (result of band with (b1, 63)) multiplied by 64 plus (result of band with (b2, 63))
+    End if
+    If b0 is at least 240 and pos plus 3 is at most slen
+        Run mem write u64 with out pos ptr, (pos plus 4)
+        Return 32
+    End if
+    Run mem write u64 with out pos ptr, (pos plus 1)
+    Return 32
+End definition
+
+# --- Size Selection & Kerning Lookup ---
+
+Define bfnt clamp px with px as whole number returning whole number
+    If px is below 8
+        Return 8
+    End if
+    If px is greater than 96
+        Return 96
+    End if
+    Return px
+End definition
+
+Define bfnt pick size idx with face ptr as whole number and px as whole number returning whole number
+    Set scnt to result of mem read u8 with (face ptr plus 15)
+    Set soff to result of bblk le32 with (face ptr plus 20)
+    Set i to 0
+    While i is below scnt
+        Set nsz to result of bblk le16 with (face ptr plus soff plus i multiplied by 24)
+        If nsz is at least px
+            Return i
+        End if
+        Increase i by 1
+    End while
+    Return scnt minus 1
+End definition
+
+Define bfnt kern px with face ptr as whole number and left idx as whole number and right idx as whole number and px as whole number returning whole number
+    Set kcnt to result of bblk le16 with (face ptr plus 18)
+    If kcnt is at most 0 or left idx is below 0 or right idx is below 0
+        Return 0
+    End if
+    Set key to left idx multiplied by 256 plus right idx
+    Set kbase to face ptr plus (result of bblk le32 with (face ptr plus 24))
+    Set lo to 0
+    Set hi to kcnt minus 1
+    While lo is at most hi
+        Set mid to result of idiv with (lo plus hi, 2)
+        Set mk to result of bblk le16 with (kbase plus mid multiplied by 4)
+        If mk is key
+            Set kem to result of bfnt i16 with (kbase plus mid multiplied by 4 plus 2)
+            Set num to kem multiplied by px
+            If num is at least 0
+                Return result of idiv with (num plus 500, 1000)
+            Otherwise
+                Return 0 minus (result of idiv with ((0 minus num) plus 500, 1000))
+            End if
+        Otherwise if mk is below key
+            Set lo to mid plus 1
+        Otherwise
+            Set hi to mid minus 1
+        End if
+    End while
+    Return 0
+End definition
+
+Define bfnt scale round with val as whole number and num as whole number and den as whole number returning whole number
+    If num is den
+        Return val
+    End if
+    Set p to val multiplied by num
+    If p is at least 0
+        Return result of idiv with (p plus (result of idiv with (den, 2)), den)
+    Otherwise
+        Return 0 minus (result of idiv with ((0 minus p) plus (result of idiv with (den, 2)), den))
+    End if
+End definition
+
+Define bfnt fallback comfortaa face with px as whole number and style as whole number returning whole number
+    If px is at most 16
+        Return 0
+    End if
+    If px is at most 20
+        If style is 1 or style is 3
+            Return 2
+        End if
+        Return 1
+    End if
+    If px is at most 28
+        Return 3
+    End if
+    If px is at most 44
+        Return 4
+    End if
+    Return 5
+End definition
+
+# --- Line Height & Measurement ---
+
+Define bfnt line height with fam as whole number and style as whole number and px as whole number returning whole number
+    Set p to result of bfnt clamp px with (px)
+    Set fptr to result of bfnt load face with (fam, style)
+    If fptr is 0
+        Return result of bui face line height with (result of bfnt fallback comfortaa face with (p, style))
+    End if
+    Set sidx to result of bfnt pick size idx with (fptr, p)
+    Set srec to fptr plus (result of bblk le32 with (fptr plus 20)) plus sidx multiplied by 24
+    Set nsz to result of bblk le16 with (srec)
+    Set nlh to result of bblk le16 with (srec plus 2)
+    Return result of bfnt scale round with (nlh, p, nsz)
+End definition
+
+Define bfnt measure str with fam as whole number and style as whole number and px as whole number and s as text returning whole number
+    Set p to result of bfnt clamp px with (px)
+    Set fptr to result of bfnt load face with (fam, style)
+    If fptr is 0
+        Return result of bui measure str with ((result of bfnt fallback comfortaa face with (p, style)), s)
+    End if
+    Set sidx to result of bfnt pick size idx with (fptr, p)
+    Set srec to fptr plus (result of bblk le32 with (fptr plus 20)) plus sidx multiplied by 24
+    Set nsz to result of bblk le16 with (srec)
+    Set gbase to fptr plus (result of bblk le32 with (srec plus 8))
+    Set st to result of bfnt state base
+    Set npos ptr to st plus 152
+    Set slen to length of s
+    Set pos to 1
+    Set prev idx to 0 minus 1
+    Set w to 0
+    While pos is at most slen
+        Set cp to result of bfnt utf8 step str with (s, slen, pos, npos ptr)
+        Set pos to result of mem read u64 with (npos ptr)
+        Set gidx to result of bfnt cp idx with (cp)
+        If prev idx is at least 0
+            Increase w by result of bfnt kern px with (fptr, prev idx, gidx, p)
+        End if
+        Set adv to result of bblk le16 with (gbase plus gidx multiplied by 12 plus 8)
+        Increase w by result of bfnt scale round with (adv, p, nsz)
+        Set prev idx to gidx
+    End while
+    Return w
+End definition
+
+Define bfnt measure cstr with fam as whole number and style as whole number and px as whole number and ptr as whole number and slen as whole number returning whole number
+    Set p to result of bfnt clamp px with (px)
+    Set fptr to result of bfnt load face with (fam, style)
+    If fptr is 0
+        # Approximate Comfortaa width for byte buffer fallback
+        Return slen multiplied by (result of idiv with (p multiplied by 6, 10))
+    End if
+    Set sidx to result of bfnt pick size idx with (fptr, p)
+    Set srec to fptr plus (result of bblk le32 with (fptr plus 20)) plus sidx multiplied by 24
+    Set nsz to result of bblk le16 with (srec)
+    Set gbase to fptr plus (result of bblk le32 with (srec plus 8))
+    Set st to result of bfnt state base
+    Set npos ptr to st plus 152
+    Set pos to 0
+    Set prev idx to 0 minus 1
+    Set w to 0
+    While pos is below slen
+        Set cp to result of bfnt utf8 step buf with (ptr, slen, pos, npos ptr)
+        Set pos to result of mem read u64 with (npos ptr)
+        Set gidx to result of bfnt cp idx with (cp)
+        If prev idx is at least 0
+            Increase w by result of bfnt kern px with (fptr, prev idx, gidx, p)
+        End if
+        Set adv to result of bblk le16 with (gbase plus gidx multiplied by 12 plus 8)
+        Increase w by result of bfnt scale round with (adv, p, nsz)
+        Set prev idx to gidx
+    End while
+    Return w
+End definition
+
+# --- 4-bit Alpha Sampling & Glyph Drawing (Native 1:1 + Bilinear Scaling) ---
+
+Define bfnt sample4 with pbase as whole number and gw as whole number and sx as whole number and sy as whole number returning whole number
+    Set idx to sy multiplied by gw plus sx
+    Set b to result of mem read u8 with (pbase plus (result of bshr with (idx, 1)))
+    If result of band with (idx, 1) is 0
+        Return (result of band with (b, 15)) multiplied by 17
+    End if
+    Return (result of bshr with (b, 4)) multiplied by 17
+End definition
+
+Define bfnt draw glyph clip with ctx as whole number and x as whole number and y as whole number and fptr as whole number and srec as whole number and gidx as whole number and px as whole number and sr as whole number and sg as whole number and sb as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number returning whole number
+    Set nsz to result of bblk le16 with (srec)
+    Set gbase to fptr plus (result of bblk le32 with (srec plus 8))
+    Set pdata to fptr plus (result of bblk le32 with (srec plus 12))
+    Set ge to gbase plus gidx multiplied by 12
+    Set poff to result of bblk le32 with (ge)
+    Set gw to result of mem read u8 with (ge plus 4)
+    Set gh to result of mem read u8 with (ge plus 5)
+    Set xo to (result of mem read u8 with (ge plus 6)) minus 64
+    Set yo to (result of mem read u8 with (ge plus 7)) minus 64
+    Set adv to result of bblk le16 with (ge plus 8)
+    Set sadv to result of bfnt scale round with (adv, px, nsz)
+    If gw is at most 0 or gh is at most 0
+        Return sadv
+    End if
+    Set sw to result of mem read u64 with (ctx plus 16)
+    Set sh to result of mem read u64 with (ctx plus 24)
+    Set pbase to pdata plus poff
+
+    If px is nsz
+        # Fast 1:1 native anti-aliased path
+        Set dx0 to x plus xo
+        Set dy0 to y plus yo
+        If dx0 plus gw is at most cx0 or dx0 is at least cx1 or dy0 plus gh is at most cy0 or dy0 is at least cy1
+            Return sadv
+        End if
+        Set gy to 0
+        While gy is below gh
+            Set py to dy0 plus gy
+            If py is at least cy0 and py is below cy1 and py is at least 0 and py is below sh
+                Set gx to 0
+                While gx is below gw
+                    Set px0 to dx0 plus gx
+                    If px0 is at least cx0 and px0 is below cx1 and px0 is at least 0 and px0 is below sw
+                        Set sa to result of bfnt sample4 with (pbase, gw, gx, gy)
+                        If sa is greater than 0
+                            Run bui blend pixel with ctx, px0, py, sr, sg, sb, sa
+                        End if
+                    End if
+                    Increase gx by 1
+                End while
+            End if
+            Increase gy by 1
+        End while
+        Return sadv
+    End if
+
+    # Smooth fixed-point bilinear scaled path (for any requested size 8..96 px)
+    Set dw to result of bfnt scale round with (gw, px, nsz)
+    Set dh to result of bfnt scale round with (gh, px, nsz)
+    If dw is at most 0
+        Set dw to 1
+    End if
+    If dh is at most 0
+        Set dh to 1
+    End if
+    Set dx0 to x plus (result of bfnt scale round with (xo, px, nsz))
+    Set dy0 to y plus (result of bfnt scale round with (yo, px, nsz))
+    If dx0 plus dw is at most cx0 or dx0 is at least cx1 or dy0 plus dh is at most cy0 or dy0 is at least cy1
+        Return sadv
+    End if
+    Set dy to 0
+    While dy is below dh
+        Set py to dy0 plus dy
+        If py is at least cy0 and py is below cy1 and py is at least 0 and py is below sh
+            Set sy256 to result of idiv with (dy multiplied by (gh minus 1) multiplied by 256, dh)
+            Set sy0 to result of bshr with (sy256, 8)
+            Set fy to result of band with (sy256, 255)
+            Set sy1 to sy0 plus 1
+            If sy1 is at least gh
+                Set sy1 to gh minus 1
+            End if
+            Set dx to 0
+            While dx is below dw
+                Set px0 to dx0 plus dx
+                If px0 is at least cx0 and px0 is below cx1 and px0 is at least 0 and px0 is below sw
+                    Set sx256 to result of idiv with (dx multiplied by (gw minus 1) multiplied by 256, dw)
+                    Set sx0 to result of bshr with (sx256, 8)
+                    Set fx to result of band with (sx256, 255)
+                    Set sx1 to sx0 plus 1
+                    If sx1 is at least gw
+                        Set sx1 to gw minus 1
+                    End if
+                    Set a00 to result of bfnt sample4 with (pbase, gw, sx0, sy0)
+                    Set a10 to result of bfnt sample4 with (pbase, gw, sx1, sy0)
+                    Set a01 to result of bfnt sample4 with (pbase, gw, sx0, sy1)
+                    Set a11 to result of bfnt sample4 with (pbase, gw, sx1, sy1)
+                    Set top to a00 multiplied by (256 minus fx) plus a10 multiplied by fx
+                    Set bot to a01 multiplied by (256 minus fx) plus a11 multiplied by fx
+                    Set sa to result of bshr with (top multiplied by (256 minus fy) plus bot multiplied by fy plus 32768, 16)
+                    If sa is greater than 0
+                        If sa is greater than 255
+                            Set sa to 255
+                        End if
+                        Run bui blend pixel with ctx, px0, py, sr, sg, sb, sa
+                    End if
+                End if
+                Increase dx by 1
+            End while
+        End if
+        Increase dy by 1
+    End while
+    Return sadv
+End definition
+
+# --- Public String / Buffer Draw API ---
+
+Define bfnt draw str clip with ctx as whole number and x as whole number and y as whole number and fam as whole number and style as whole number and px as whole number and s as text and hex24 as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number returning whole number
+    Set p to result of bfnt clamp px with (px)
+    Set fptr to result of bfnt load face with (fam, style)
+    If fptr is 0
+        Return result of bui draw str clip with (ctx, x, y, (result of bfnt fallback comfortaa face with (p, style)), s, hex24, cx0, cy0, cx1, cy1)
+    End if
+    Set sr to result of band with (result of bshr with (hex24, 16), 255)
+    Set sg to result of band with (result of bshr with (hex24, 8), 255)
+    Set sb to result of band with (hex24, 255)
+    Set sidx to result of bfnt pick size idx with (fptr, p)
+    Set srec to fptr plus (result of bblk le32 with (fptr plus 20)) plus sidx multiplied by 24
+    Set st to result of bfnt state base
+    Set npos ptr to st plus 152
+    Set slen to length of s
+    Set pos to 1
+    Set prev idx to 0 minus 1
+    Set curx to x
+    While pos is at most slen
+        Set cp to result of bfnt utf8 step str with (s, slen, pos, npos ptr)
+        Set pos to result of mem read u64 with (npos ptr)
+        Set gidx to result of bfnt cp idx with (cp)
+        If prev idx is at least 0
+            Increase curx by result of bfnt kern px with (fptr, prev idx, gidx, p)
+        End if
+        Increase curx by result of bfnt draw glyph clip with (ctx, curx, y, fptr, srec, gidx, p, sr, sg, sb, cx0, cy0, cx1, cy1)
+        Set prev idx to gidx
+    End while
+    Return curx minus x
+End definition
+
+Define bfnt draw cstr clip with ctx as whole number and x as whole number and y as whole number and fam as whole number and style as whole number and px as whole number and ptr as whole number and slen as whole number and hex24 as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number returning whole number
+    Set p to result of bfnt clamp px with (px)
+    Set fptr to result of bfnt load face with (fam, style)
+    If fptr is 0
+        Return result of bfiles draw cstr clip with (ctx, x, y, (result of bfnt fallback comfortaa face with (p, style)), ptr, slen, hex24, cx0, cy0, cx1, cy1)
+    End if
+    Set sr to result of band with (result of bshr with (hex24, 16), 255)
+    Set sg to result of band with (result of bshr with (hex24, 8), 255)
+    Set sb to result of band with (hex24, 255)
+    Set sidx to result of bfnt pick size idx with (fptr, p)
+    Set srec to fptr plus (result of bblk le32 with (fptr plus 20)) plus sidx multiplied by 24
+    Set st to result of bfnt state base
+    Set npos ptr to st plus 152
+    Set pos to 0
+    Set prev idx to 0 minus 1
+    Set curx to x
+    While pos is below slen
+        Set cp to result of bfnt utf8 step buf with (ptr, slen, pos, npos ptr)
+        Set pos to result of mem read u64 with (npos ptr)
+        Set gidx to result of bfnt cp idx with (cp)
+        If prev idx is at least 0
+            Increase curx by result of bfnt kern px with (fptr, prev idx, gidx, p)
+        End if
+        Increase curx by result of bfnt draw glyph clip with (ctx, curx, y, fptr, srec, gidx, p, sr, sg, sb, cx0, cy0, cx1, cy1)
+        Set prev idx to gidx
+    End while
+    Return curx minus x
+End definition
+
+# ==============================================================================
+# Settings > Fonts Page (Borealis Dark & Light Theme)
+# ==============================================================================
+
+Define bfnt cat label with cat as whole number returning text
+    If cat is 0
+        Return "Sans"
+    End if
+    If cat is 1
+        Return "Serif (Book)"
+    End if
+    If cat is 2
+        Return "Serif (Display)"
+    End if
+    If cat is 3
+        Return "Monospace"
+    End if
+    If cat is 4
+        Return "Rounded"
+    End if
+    If cat is 5
+        Return "Condensed"
+    End if
+    If cat is 6
+        Return "Slab Serif"
+    End if
+    If cat is 7
+        Return "Geometric"
+    End if
+    If cat is 8
+        Return "Humanist"
+    End if
+    If cat is 9
+        Return "Handwriting & Script"
+    End if
+    If cat is 10
+        Return "Display & Futuristic"
+    End if
+    Return "High-Legibility"
+End definition
+
+Define bfnt settings draw with ctx as whole number and px as whole number and y as whole number and pw as whole number and h as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
+    Set st to result of bfnt state base
+    Set fcnt to result of bfnt family count
+    Set d0 to result of bui draw str clip with (ctx, px, (y plus 18), 3, "Fonts", (result of bwm col with (0)), cx0, cy0, cx1, cy1)
+    Set d1 to result of bui draw str clip with (ctx, px, (y plus 50), 0, "Borealis font library for FlowWord, FlowCode & apps (Comfortaa stays system UI)", (result of bwm col with (2)), cx0, cy0, cx1, cy1)
+
+    If fcnt is at most 0
+        Run bui comp card with ctx, px, (y plus 82), pw, 120, "Font library not mounted", cx0, cy0, cx1, cy1
+        Set d2 to result of bui draw str clip with (ctx, (px plus 16), (y plus 132), 1, "Using built-in Comfortaa fallback. Boot from a Borealis drive to load all fonts.", (result of bwm col with (2)), cx0, cy0, cx1, cy1)
+        Return
+    End if
+
+    Set sel to result of mem read u64 with (st plus 104)
+    If sel is below 0 or sel is at least fcnt
+        Set sel to 0
+        Run mem write u64 with (st plus 104), 0
+    End if
+    Set scroll to result of mem read u64 with (st plus 112)
+    If scroll is below 0
+        Set scroll to 0
+    End if
+    Set max vis to 8
+    If scroll plus max vis is greater than fcnt
+        Set scroll to fcnt minus max vis
+        If scroll is below 0
+            Set scroll to 0
+        End if
+    End if
+
+    # Split pane: left family list (260px), right live specimen preview
+    Set lw to 260
+    If lw is greater than result of idiv with (pw, 2)
+        Set lw to result of idiv with (pw, 2)
+    End if
+    Set rx to px plus lw plus 16
+    Set rw to pw minus lw minus 16
+    Set top y to y plus 82
+    Set card h to h minus 98
+    If card h is below 240
+        Set card h to 240
+    End if
+
+    # Left card: Family list + Prev/Next pagination
+    Run bui comp card with ctx, px, top y, lw, card h, "Families (34)", cx0, cy0, cx1, cy1
+    Set ly to top y plus 48
+    Set row i to 0
+    Set nbuf to st plus 192
+    While row i is below max vis and (scroll plus row i) is below fcnt
+        Set fid to scroll plus row i
+        Set ry to ly plus row i multiplied by 40
+        If ry plus 36 is at most top y plus card h minus 44
+            If fid is sel
+                Run bui fill alpha rect clip with ctx, (px plus 10), ry, (lw minus 20), 34, (result of bwm col with (9)), 60, cx0, cy0, cx1, cy1
+            End if
+            Set nlen to result of bfnt family name copy with (fid, nbuf, 31)
+            Set tcol to result of bwm col with (0)
+            If fid is not sel
+                Set tcol to result of bwm col with (1)
+            End if
+            Set dw0 to result of bfnt draw cstr clip with (ctx, (px plus 18), (ry plus 8), fid, 0, 16, nbuf, nlen, tcol, cx0, cy0, (result of bui comp min2 with ((px plus lw minus 14), cx1)), cy1)
+        End if
+        Increase row i by 1
+    End while
+    # Up / Down buttons at bottom of left card
+    Set btny to top y plus card h minus 40
+    Run bui comp button with ctx, (px plus 12), btny, 108, 30, "Prev", 0, cx0, cy0, cx1, cy1
+    Run bui comp button with ctx, (px plus lw minus 120), btny, 108, 30, "Next", 0, cx0, cy0, cx1, cy1
+
+    # Right card: Live specimen preview in selected family
+    If rw is below 160
+        Return
+    End if
+    Run bui comp card with ctx, rx, top y, rw, card h, "Specimen Preview", cx0, cy0, cx1, cy1
+    Set nlen to result of bfnt family name copy with (sel, nbuf, 31)
+    Set rclip to result of bui comp min2 with ((rx plus rw minus 16), cx1)
+    Set ccol to result of bwm col with (0)
+    Set mcol to result of bwm col with (2)
+
+    # Family title rendered in its own face at 32px
+    Set dw1 to result of bfnt draw cstr clip with (ctx, (rx plus 18), (top y plus 48), sel, 0, 32, nbuf, nlen, ccol, cx0, cy0, rclip, cy1)
+    # Category badge
+    Set cat to result of bfnt family category with (sel)
+    Set d3 to result of bui draw str clip with (ctx, (rx plus 18), (top y plus 92), 0, (result of bfnt cat label with (cat)), (result of bwm col with (9)), cx0, cy0, rclip, cy1)
+
+    # Regular sample (20px)
+    Set dw2 to result of bfnt draw str clip with (ctx, (rx plus 18), (top y plus 122), sel, 0, 20, "The quick brown fox jumps over the lazy dog.", ccol, cx0, cy0, rclip, cy1)
+    # Bold sample (20px) if available
+    Set mask to result of bfnt family face mask with (sel)
+    Set py cur to top y plus 154
+    If result of band with (mask, 2) is not 0
+        Set dw3 to result of bfnt draw str clip with (ctx, (rx plus 18), py cur, sel, 1, 20, "Bold: Aurora 0123456789 — “FlowOS Borealis”", ccol, cx0, cy0, rclip, cy1)
+        Increase py cur by 32
+    End if
+    # Italic sample (20px) if available
+    If result of band with (mask, 4) is not 0
+        Set dw4 to result of bfnt draw str clip with (ctx, (rx plus 18), py cur, sel, 2, 20, "Italic: Café naïve résumé • 2026 €99.50", ccol, cx0, cy0, rclip, cy1)
+        Increase py cur by 32
+    End if
+    # Bold Italic sample (18px) if available
+    If result of band with (mask, 8) is not 0
+        Set dw5 to result of bfnt draw str clip with (ctx, (rx plus 18), py cur, sel, 3, 18, "Bold Italic: AVATAR To Wa — Crisp kerning!", ccol, cx0, cy0, rclip, cy1)
+        Increase py cur by 30
+    End if
+    # Small & Large optical scale line
+    Set dw6 to result of bfnt draw str clip with (ctx, (rx plus 18), (py cur plus 6), sel, 0, 14, "14px: ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz", mcol, cx0, cy0, rclip, cy1)
+    Set dw7 to result of bfnt draw str clip with (ctx, (rx plus 18), (py cur plus 30), sel, 0, 26, "26px: Borealis Typography", ccol, cx0, cy0, rclip, cy1)
+End definition
+
+Define bfnt settings click with px as whole number and pw as whole number and h as whole number and rx as whole number and ry as whole number returning whole number
+    Set st to result of bfnt state base
+    Set fcnt to result of bfnt family count
+    If fcnt is at most 0
+        Return 0
+    End if
+    Set lw to 260
+    If lw is greater than result of idiv with (pw, 2)
+        Set lw to result of idiv with (pw, 2)
+    End if
+    Set top y to 82
+    Set card h to h minus 98
+    If card h is below 240
+        Set card h to 240
+    End if
+    Set scroll to result of mem read u64 with (st plus 112)
+    Set max vis to 8
+
+    # Click inside left family list rows
+    If rx is at least px plus 10 and rx is below px plus lw minus 10
+        Set ly to top y plus 48
+        Set row i to 0
+        While row i is below max vis and (scroll plus row i) is below fcnt
+            Set r0 to ly plus row i multiplied by 40
+            If ry is at least r0 and ry is below r0 plus 36
+                Run mem write u64 with (st plus 104), (scroll plus row i)
+                Return 1
+            End if
+            Increase row i by 1
+        End while
+        # Prev / Next pagination buttons
+        Set btny to top y plus card h minus 40
+        If ry is at least btny and ry is below btny plus 32
+            If rx is below px plus (result of idiv with (lw, 2))
+                If scroll is at least max vis
+                    Run mem write u64 with (st plus 112), (scroll minus max vis)
+                Otherwise
+                    Run mem write u64 with (st plus 112), 0
+                End if
+                Return 1
+            Otherwise
+                If scroll plus max vis is below fcnt
+                    Run mem write u64 with (st plus 112), (scroll plus max vis)
+                End if
+                Return 1
+            End if
+        End if
+    End if
+    Return 0
+End definition

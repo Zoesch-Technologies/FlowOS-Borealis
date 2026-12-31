@@ -5,7 +5,7 @@ The kernel's actual USB storage boot, USB block-device registration, partition
 scan, Files app, and Settings app remain unchanged. No SD device is initialized.
 Never package this test kernel.
 """
-import os, re, sys, struct, subprocess, tempfile, zipfile, json
+import os, re, sys, time, struct, subprocess, tempfile, zipfile, json
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
@@ -144,7 +144,16 @@ Return 0""")
 
         def launch(app,name):
             s.click(64,22);s.key(name.encode());s.key(b"\r");s.drain(.8)
-            x,y,w,h=s.window(app)
+            # A busy host can delay the desktop response beyond the initial wait.
+            deadline = time.monotonic() + 15
+            while True:
+                try:
+                    x,y,w,h=s.window(app)
+                    break
+                except AssertionError:
+                    if time.monotonic() >= deadline or s.proc.poll() is not None:
+                        raise
+                    s.drain(.25)
             s.drag(x+180,y+24,(1920-w)//2+180,44+(976-44-h)//2+24)
             return s.window(app)
 
