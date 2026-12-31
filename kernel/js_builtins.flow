@@ -116,15 +116,77 @@ Define js bi obj with vm as whole number and nid as whole number and thv as whol
         Return a0
     End if
     If nid is 105
-        # Object.create(proto)
+        # Object.create(proto, props)
+        Set ptg to result of js val tag with (a0)
+        If ptg is not 65530 and ptg is not 65533
+            Run js vm throw msg with vm, 568, "TypeError: Object prototype may only be an Object or null"
+            Return result of js val undef
+        End if
         Set ph to 0
-        If result of js val tag with (a0) is 65533
+        If ptg is 65533
             Set ph to result of js val payload with (a0)
         End if
-        Return result of js val obj with (result of js obj new with (vm, ph))
+        Set nh to result of js obj new with (vm, ph)
+        Set nv to result of js val obj with (nh)
+        If argc is at least 2 and result of js val tag with (a1) is not 65529
+            If result of js val tag with (a1) is 65530
+                Run js vm throw msg with vm, 568, "TypeError: Cannot convert undefined or null to object"
+                Return result of js val undef
+            End if
+            Set abuf to (result of mem read u64 with (vm plus 448)) plus 128
+            Run mem write u64 with abuf, nv
+            Run mem write u64 with (abuf plus 8), a1
+            Return result of js bi obj with (vm, 124, thv, abuf, 2)
+        End if
+        Return nv
+    End if
+    If nid is 124
+        # Object.defineProperties(obj, props)
+        If result of js val tag with (a0) is not 65533
+            Run js vm throw msg with vm, 568, "TypeError: Object.defineProperties called on non-object"
+            Return result of js val undef
+        End if
+        If result of js val tag with (a1) is 65529 or result of js val tag with (a1) is 65530
+            Run js vm throw msg with vm, 568, "TypeError: Cannot convert undefined or null to object"
+            Return result of js val undef
+        End if
+        If result of js val tag with (a1) is 65533
+            Set psh to result of js ensure aux obj with (vm, result of js val payload with (a1))
+            Set pdp to result of js obj data with (vm, psh)
+            Set plen to result of js obj len with (vm, psh)
+            Set pi to 0
+            While pi is below plen
+                Set pp to pdp plus pi multiplied by 32
+                If result of band with (result of mem read u64 with (pp plus 24), 2) is 2
+                    Set pk to result of mem read u64 with (pp)
+                    Set pv to result of js vm get prop with (vm, a1, pk, 0)
+                    If result of mem read u64 with (vm plus 56) is not 0
+                        Return result of js val undef
+                    End if
+                    Set abuf to (result of mem read u64 with (vm plus 448)) plus 160
+                    Run mem write u64 with abuf, a0
+                    Run mem write u64 with (abuf plus 8), pk
+                    Run mem write u64 with (abuf plus 16), pv
+                    Set dr to result of js bi obj with (vm, 106, thv, abuf, 3)
+                    If result of mem read u64 with (vm plus 56) is not 0
+                        Return result of js val undef
+                    End if
+                End if
+                Set pi to pi plus 1
+            End while
+        End if
+        Return a0
     End if
     If nid is 106
         # Object.defineProperty(obj, key, desc)
+        If result of js val tag with (a0) is not 65533
+            Run js vm throw msg with vm, 568, "TypeError: Object.defineProperty called on non-object"
+            Return result of js val undef
+        End if
+        If result of js val tag with (a2) is not 65533
+            Run js vm throw msg with vm, 568, "TypeError: Property description must be an object"
+            Return result of js val undef
+        End if
         If result of js val tag with (a0) is 65533 and result of js val tag with (a2) is 65533
             Set th to result of js ensure aux obj with (vm, result of js val payload with (a0))
             Set sk to a1
@@ -186,6 +248,9 @@ Define js bi obj with vm as whole number and nid as whole number and thv as whol
             Return result of js val undef
         End if
         Set pp to (result of js obj data with (vm, th)) plus pix multiplied by 32
+        If result of mem read u64 with (pp plus 8) is result of js val tdz
+            Return result of js val undef
+        End if
         Set pf to result of mem read u64 with (pp plus 24)
         Set d to result of js obj new with (vm, result of mem read u64 with (vm plus 512))
         If result of band with (pf, 8) is 8
@@ -331,6 +396,13 @@ Define js bi obj with vm as whole number and nid as whole number and thv as whol
             Set skd to result of js obj data with (vm, skh)
             Set skl to result of js obj len with (vm, skh)
             If result of js lx eq lit with (skd, skl, "name") is 1 or result of js lx eq lit with (skd, skl, "length") is 1
+                Set faux to result of js obj aux with (vm, h)
+                If faux is not 0
+                    Set fpix to result of js prop find own with (vm, faux, sk)
+                    If fpix is at least 0 and result of mem read u64 with ((result of js obj data with (vm, faux)) plus fpix multiplied by 32 plus 8) is result of js val tdz
+                        Return result of js val bool with (0)
+                    End if
+                End if
                 Return result of js val bool with (1)
             End if
             If result of js lx eq lit with (skd, skl, "prototype") is 1 and result of mem read u64 with ((result of js obj data with (vm, h)) plus 64) is not 0
@@ -342,7 +414,8 @@ Define js bi obj with vm as whole number and nid as whole number and thv as whol
             Set ph to result of js obj aux with (vm, h)
         End if
         If ph is not 0 and result of js obj kind with (vm, ph) is 2
-            If result of js prop find own with (vm, ph, sk) is at least 0
+            Set gpix to result of js prop find own with (vm, ph, sk)
+            If gpix is at least 0 and result of mem read u64 with ((result of js obj data with (vm, ph)) plus gpix multiplied by 32 plus 8) is not result of js val tdz
                 Return result of js val bool with (1)
             End if
         End if

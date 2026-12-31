@@ -552,8 +552,23 @@ Define js vm get prop with vm as whole number and objval as whole number and kva
             End if
             Return result of js vm get prop with (vm, tgt, skey, opt)
         End if
-        # Array indexing & .length
+        # Array indexing & .length (check aux own props first for defined getters/accessors!)
         If knd is 3
+            Set aux to result of js obj aux with (vm, hdl)
+            If aux is not 0
+                Set pix to result of js prop find own with (vm, aux, skey)
+                If pix is at least 0
+                    Set pp to (result of js obj data with (vm, aux)) plus pix multiplied by 32
+                    If result of band with (result of mem read u64 with (pp plus 24), 8) is 8
+                        Set gfn to result of mem read u64 with (pp plus 8)
+                        If result of js val tag with (gfn) is 65533
+                            Return result of js vm call with (vm, gfn, objval, 0, 0)
+                        End if
+                        Return result of js val undef
+                    End if
+                    Return result of mem read u64 with (pp plus 8)
+                End if
+            End if
             Set ix to result of js key idx with (vm, kval)
             If ix is at least 0
                 Return result of js arr get with (vm, hdl, ix)
@@ -666,7 +681,11 @@ Define js vm get prop with vm as whole number and objval as whole number and kva
                         End if
                         Return result of js val undef
                     End if
-                    Return result of mem read u64 with (pp plus 8)
+                    Set fmv to result of mem read u64 with (pp plus 8)
+                    If fmv is result of js val tdz
+                        Return result of js val undef
+                    End if
+                    Return fmv
                 End if
             End if
             Set fdp to result of js obj data with (vm, hdl)
@@ -1223,24 +1242,34 @@ Define js vm exec frame with vm as whole number returning whole number
             Set ov to result of js vm pop with (vm)
             Run js vm put prop with vm, ov, kv, val
             Run js vm push with vm, val
-        Otherwise if op is 20
-            # OP_DEL_PROP
-            Set kv to result of mem read u64 with (cdp plus coff plus arg multiplied by 8)
-            Set ov to result of js vm pop with (vm)
-            Set ok to 1
-            If result of js val tag with (ov) is 65533
-                Set target to result of js ensure aux obj with (vm, result of js val payload with (ov))
-                Set ok to result of js obj del own with (vm, target, kv)
+        Otherwise if op is 20 or op is 21
+            # OP_DEL_PROP (20) / OP_DEL_ELEM (21)
+            Set sk to 0
+            If op is 20
+                Set sk to result of mem read u64 with (cdp plus coff plus arg multiplied by 8)
+                Set ov to result of js vm pop with (vm)
+            Otherwise
+                Set kv to result of js vm pop with (vm)
+                Set ov to result of js vm pop with (vm)
+                Set sk to kv
+                If result of js val tag with (sk) is not 65535 and result of js val tag with (sk) is not 65534
+                    Set sk to result of js cvt str with (vm, kv)
+                End if
             End if
-            Run js vm push with vm, (result of js val bool with (ok))
-        Otherwise if op is 21
-            # OP_DEL_ELEM
-            Set kv to result of js vm pop with (vm)
-            Set ov to result of js vm pop with (vm)
-            Set sk to result of js cvt str with (vm, kv)
             Set ok to 1
             If result of js val tag with (ov) is 65533
-                Set target to result of js ensure aux obj with (vm, result of js val payload with (ov))
+                Set oh to result of js val payload with (ov)
+                Set target to result of js ensure aux obj with (vm, oh)
+                If result of js obj kind with (vm, oh) is 4 and result of js val tag with (sk) is 65534
+                    Set dkh to result of js val payload with (sk)
+                    Set dkd to result of js obj data with (vm, dkh)
+                    Set dkl to result of js obj len with (vm, dkh)
+                    If result of js lx eq lit with (dkd, dkl, "name") is 1 or result of js lx eq lit with (dkd, dkl, "length") is 1
+                        Set ok to result of js obj def prop with (vm, target, sk, result of js val tdz, 0, 7)
+                        Run js vm push with vm, (result of js val bool with (ok))
+                        Continue
+                    End if
+                End if
                 Set ok to result of js obj del own with (vm, target, sk)
             End if
             Run js vm push with vm, (result of js val bool with (ok))
@@ -2404,7 +2433,20 @@ Define js vm construct with vm as whole number and ctorval as whole number and a
     Set fdp to result of js obj data with (vm, ch)
     # Native constructors (Array, Date, RegExp, Map, Set, Promise, Error, ArrayBuffer, TypedArray, DataView, URL, etc.)
     If result of band with (result of mem read u64 with (fdp plus 32), 32) is 32
-        Return result of js builtin dispatch with (vm, result of mem read u64 with (fdp plus 40), ctorval, argv, argc)
+        Set nnid to result of mem read u64 with (fdp plus 40)
+        Set nrv to result of js builtin dispatch with (vm, nnid, ctorval, argv, argc)
+        If nnid is 250 or nnid is 251 or nnid is 252
+            Set wpoff to 536
+            If nnid is 251
+                Set wpoff to 544
+            Otherwise if nnid is 252
+                Set wpoff to 552
+            End if
+            Set woh to result of js obj new with (vm, result of mem read u64 with (vm plus wpoff))
+            Set ok to result of js obj put lit with (vm, woh, "__prim", nrv)
+            Return result of js val obj with (woh)
+        End if
+        Return nrv
     End if
     # User JS constructor: allocate new K_OBJ with ctor.prototype
     Set pv to result of js vm get prop with (vm, ctorval, result of js str new lit with (vm, "prototype"), 0)

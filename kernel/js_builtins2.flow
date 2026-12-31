@@ -1524,6 +1524,7 @@ Define js builtins init with vm as whole number
     Run js def method with vm, oaux, "assign", 104, 2
     Run js def method with vm, oaux, "create", 105, 1
     Run js def method with vm, oaux, "defineProperty", 106, 3
+    Run js def method with vm, oaux, "defineProperties", 124, 2
     Run js def method with vm, oaux, "getOwnPropertyDescriptor", 107, 2
     Run js def method with vm, oaux, "getOwnPropertyNames", 108, 1
     Run js def method with vm, oaux, "getPrototypeOf", 109, 1
