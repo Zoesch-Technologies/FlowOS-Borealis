@@ -147,7 +147,7 @@ def suites():
         shell_suite("file_operations", "verify_borealis_fileops.sh", 13, "PASS CRASH_COPY:"),
         shell_suite("partitions", "verify_borealis_partitions.sh", 21, "ALL 6 BOREALIS PARTITION STAGES PASSED"),
         shell_suite("usb_fat32", "verify_usb_fat32.sh", 19, "FAT_VECTOR_DONE"),
-        shell_suite("fonts", "verify_borealis_fonts.sh", 37, "BOREALIS_FONTS_DONE"),
+        shell_suite("fonts", "verify_borealis_fonts.sh", 39, "BOREALIS_FONTS_DONE"),
         ("alignment", [sys.executable, "tests/verify_borealis_alignment.py"], 1, "PASS alignment regression"),
         ("legacy_usb", [sys.executable, "tests/verify_borealis_legacy_usb.py"], 9, "PASS older USB drive was not modified"),
         ("files_e2e", [sys.executable, "tests/verify_borealis_files_e2e.py"], 3, "ALL BOOTED E2E & 7 SCREENSHOTS COMPLETE!"),
@@ -208,7 +208,7 @@ def finish(result, minimum=1, marker=None, count_output=True):
     if count_output and skipped:
         errors.append(f"{len(skipped)} skipped test line(s); skipped tests are not passing")
     if result["name"] == "fonts" and passed != 37:
-        errors.append(f"Font suite must report exactly 37 passing checks, got {passed}")
+        errors.append(f"Font suite must report exactly 39 passing checks, got {passed}")
     if result["name"] == "usb_lock" and passed != 78:
         errors.append(f"USB lock/save suite must report exactly 78 passing checks, got {passed}")
     if result["exit"] != 0:
