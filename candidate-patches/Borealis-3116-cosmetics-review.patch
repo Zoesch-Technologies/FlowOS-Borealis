@@ -1,0 +1,1563 @@
+# REVIEW ONLY. Apply to the exact tested local Borealis 3115 candidate source.
+ # Not runnable on the historical remote baseline; no release or live OTA.
+# 3115 exact cached kernel SHA256 c59794077ea3a0131a4c6a6368625d67267fb167a8d3ede1bdf726dba766d2e7
+# Tested 3116 cached kernel SHA256 bcf919cbca69d7a2756df404d16f62bc2a1e3b5138a57ee81b6ece6782549e49
+# Scoped 47 normal/736 +15 private/533 exact GUI checks, all 3 matched clock gates pass.
+# Disposable 3114→3116 staged/readback/modeled rollback and confirmation 25/25. No physical qualification.
+# No TLS/trust/crypto/network transport/OTA installation or signing changes (version bump only).
+
+--- a/kernel/borealis_apps2_pi4.flow
++++ b/kernel/borealis_apps2_pi4.flow
+@@ -45,8 +45,32 @@
+     Run bui fill alpha rect clip with ctx,(cx plus adv minus 2),(cy plus 2),1,(lineh minus 4),(result of bwm col with (8)),(result of bwm contrast line alpha with (150)),cx0,cy0,(result of bui comp min2 with (maxx,cx1)),cy1
+ End definition
+ 
++# High-contrast source uses monochrome ink plus distinct bottom-row
++# strokes: continuous keyword underline, dotted string, dashed comment.
++# No text, advance, caret or wrapping changes. Default color path unchanged.
++Define bapp2 code token shape with ctx as whole number and kind as whole number and x as whole number and y as whole number and adv as whole number and lineh as whole number and maxx as whole number and col as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
++    If kind is below 1 or kind is greater than 3 or adv is below 3 or x plus adv is at most cx0 or x is at least cx1 or y plus lineh minus 2 is below cy0 or y plus lineh minus 2 is at least cy1
++        Return
++    End if
++    Set px to x
++    Set span to adv
++    If kind is 2
++        Set span to 2
++        Set px to x plus result of idiv with (adv minus span,2)
++    Otherwise if kind is 3
++        Set span to result of bui comp min2 with (5,adv minus 2)
++        Set px to x plus 1
++    End if
++    Run bui fill alpha rect clip with ctx,px,(y plus lineh minus 2),span,1,col,255,cx0,cy0,(result of bui comp min2 with (maxx,cx1)),cy1
++End definition
++
+ Define bapp2 draw buf clip with ctx as whole number and ptr as whole number and n as whole number and face as whole number and tx as whole number and ty as whole number and maxx as whole number and maxy as whole number and lineh as whole number and caret as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number and numbers as whole number and errline as whole number
+     Set tcol to result of bwm col with (0)
++    Set shape syntax to 0
++    Set shape ink to tcol
++    If numbers is 1 and face is 6 and lineh is 24 and result of bwm contrast get is 1
++        Set shape syntax to 1
++    End if
+     Set sr to result of band with (result of bshr with (tcol, 16), 255)
+     Set sg to result of band with (result of bshr with (tcol, 8), 255)
+     Set sb to result of band with (tcol, 255)
+@@ -297,7 +321,12 @@
+                             End if
+                         End if
+                     End if
+-                    Set tcol to result of bapp2 code col with (kind)
++                    If shape syntax is 1
++                        Set tcol to shape ink
++                        Run bapp2 code token shape with ctx,kind,cx,cy,adv,lineh,maxx,shape ink,cx0,cy0,cx1,cy1
++                    Otherwise
++                        Set tcol to result of bapp2 code col with (kind)
++                    End if
+                     Set sr to result of band with (result of bshr with (tcol, 16), 255)
+                     Set sg to result of band with (result of bshr with (tcol, 8), 255)
+                     Set sb to result of band with (tcol, 255)
+@@ -398,7 +427,7 @@
+     Otherwise if idx is 3
+         Return "Save"
+     Otherwise if idx is 4
+-        Return "Save As"
++        Return "Save as"
+     End if
+     Return "Open"
+ End definition
+@@ -614,6 +643,89 @@
+     Return n
+ End definition
+ 
++# Run is the existing synchronous bounded interpreter action, not a new
++# Stop or asynchronous task. A native play glyph uses the same exact hitbox.
++Define bapp2 code play control with ctx as whole number and x as whole number and y as whole number and w as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
++    Set tw to result of bui measure str with (0,"Run")
++    If w is below tw plus 33
++        Run bui comp button with ctx,x,y,w,34,"Run",1,cx0,cy0,cx1,cy1
++        Return
++    End if
++    Run bui comp button with ctx,x,y,w,34,"",1,cx0,cy0,cx1,cy1
++    Set px to x plus result of idiv with (w minus tw minus 17,2)
++    Set py to y plus 11
++    Set fg to result of bui comp button fg with (1)
++    Set i to 0
++    While i is below 5
++        Run bui fill alpha rect clip with ctx,(px plus i multiplied by 2),(py plus i),2,(12 minus i multiplied by 2),fg,255,cx0,cy0,cx1,cy1
++        Increase i by 1
++    End while
++    Set d0 to result of bui draw str clip with (ctx,(px plus 17),(y plus 9),0,"Run",fg,cx0,cy0,(result of bui comp min2 with ((x plus w minus 5),cx1)),cy1)
++End definition
++
++Define bapp2 code runtime label with vmst as whole number and compact as whole number returning text
++    If vmst is 1
++        If compact is 1
++            Return "Done"
++        End if
++        Return "Completed"
++    Otherwise if vmst is 2
++        If compact is 1
++            Return "Error"
++        End if
++        Return "Syntax error"
++    Otherwise if vmst is 3
++        If compact is 1
++            Return "Limit"
++        End if
++        Return "Stopped at limit"
++    Otherwise if vmst is 0
++        Return "Ready"
++    End if
++    Return "Unknown"
++End definition
++
++Define bapp2 code runtime glyph with vmst as whole number returning whole number
++    If vmst is 1
++        Return 4
++    Otherwise if vmst is 2 or vmst is 3
++        Return 1
++    End if
++    Return 2
++End definition
++
++Define bapp2 code status badge with ctx as whole number and x as whole number and y as whole number and label as text and glyph as whole number and col as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number returning whole number
++    Set bw to result of bui measure str with (0,label) plus 34
++    Run bui comp status glyph with ctx,(x plus 6),(y plus 3),glyph,cx0,cy0,cx1,cy1
++    Set d0 to result of bui draw str clip with (ctx,(x plus 26),(y plus 3),0,label,col,cx0,cy0,(result of bui comp min2 with ((x plus bw minus 6),cx1)),cy1)
++    Return x plus bw
++End definition
++
++Define bapp2 code runtime header with ctx as whole number and x as whole number and y as whole number and w as whole number and vmst as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
++    Set label to result of bapp2 code runtime label with (vmst,0)
++    Set title to "Runtime output"
++    Set bw to result of bui measure str with (0,label) plus 34
++    If bw plus result of bui measure str with (1,title) plus 42 is greater than w
++        Set label to result of bapp2 code runtime label with (vmst,1)
++        Set bw to result of bui measure str with (0,label) plus 34
++    End if
++    If bw plus result of bui measure str with (1,title) plus 42 is greater than w
++        Set title to "Output"
++    End if
++    Set glyph to result of bapp2 code runtime glyph with (vmst)
++    Set fg to result of bwm col with (1)
++    If vmst is 1
++        Set fg to result of bwm col with (14)
++    Otherwise if vmst is 2
++        Set fg to result of bwm col with (16)
++    Otherwise if vmst is 3
++        Set fg to result of bwm col with (15)
++    End if
++    Set bx to x plus w minus 12 minus bw
++    Set d0 to result of bui draw label ellipsis with (ctx,(x plus 16),(y plus 13),1,title,(result of bwm col with (0)),(bx minus 8),cx0,cy0,cx1,cy1)
++    Set d1 to result of bapp2 code status badge with (ctx,bx,(y plus 10),label,glyph,fg,cx0,cy0,cx1,cy1)
++End definition
++
+ Define bapp2 flowcode draw with ctx as whole number and slot as whole number and x as whole number and y as whole number and w as whole number and h as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
+     Set st to result of bwm base
+     Set appbase to result of mem read u64 with (st plus 216)
+@@ -637,9 +749,15 @@
+         Otherwise if dirty is 1 and (idx is 1 or idx is 2)
+             Set style to 2
+         End if
+-        Run bui comp button with ctx,(x plus bx),(y plus 9),bw,34,(result of bapp2 code toolbar label with (w,idx)),style,cx0,cy0,cx1,cy1
++        If idx is 0
++            Run bapp2 code play control with ctx,(x plus bx),(y plus 9),bw,cx0,cy0,cx1,cy1
++        Otherwise
++            Run bui comp button with ctx,(x plus bx),(y plus 9),bw,34,(result of bapp2 code toolbar label with (w,idx)),style,cx0,cy0,cx1,cy1
++        End if
+         Increase idx by 1
+     End while
++    Set sep to x plus result of bapp2 code toolbar x with (w,3) minus 2
++    Run bui fill alpha rect clip with ctx,sep,(y plus 12),1,28,(result of bwm col with (8)),96,cx0,cy0,cx1,cy1
+     # Genuine adjustable split: shared WM geometry controls both panes and grip.
+     Set outh to result of bwm code split output with (slot,h)
+     Set ex to x plus 16
+@@ -689,15 +807,16 @@
+     End while
+     # VM Output card
+     Set oy to divy plus 12
+-    Run bui comp card with ctx, ex, oy, ew, outh, "Flow runtime output", cx0, cy0, cx1, cy1
++    Run bui comp card with ctx,ex,oy,ew,outh,"",cx0,cy0,cx1,cy1
+     Set vmst to result of mem read u64 with (edst plus 160)
++    Run bapp2 code runtime header with ctx,ex,oy,ew,vmst,cx0,cy0,cx1,cy1
+     Set ocnt to result of mem read u64 with (edst plus 168)
+     If vmst is 0 and ocnt is 0
+-        Set d1 to result of bui draw str clip with (ctx, (ex plus 18), (oy plus 52), (result of bwm font face with (0)), "Click Run to execute your Flow program.", (result of bwm col with (2)), cx0, cy0, (result of bui comp min2 with ((ex plus ew minus 18), cx1)), cy1)
++        Set d1 to result of bui draw label ellipsis with (ctx,(ex plus 18),(oy plus 52),0,"Choose Run to execute the Flow subset.",(result of bwm col with (2)),(ex plus ew minus 18),cx0,cy0,cx1,cy1)
+     Otherwise if vmst is 3
+-        Set d1 to result of bui draw str clip with (ctx, (ex plus 18), (oy plus 52), (result of bwm font face with (0)), "Stopped at execution limit. Simplify your program.", (result of bwm col with (15)), cx0, cy0, (result of bui comp min2 with ((ex plus ew minus 18), cx1)), cy1)
++        Set d1 to result of bui draw label ellipsis with (ctx,(ex plus 18),(oy plus 52),0,"Execution limit reached. Simplify your program.",(result of bwm col with (15)),(ex plus ew minus 18),cx0,cy0,cx1,cy1)
+     Otherwise if vmst is 1 and ocnt is 0
+-        Set d1 to result of bui draw str clip with (ctx, (ex plus 18), (oy plus 52), (result of bwm font face with (0)), "Completed. No text output.", (result of bwm col with (14)), cx0, cy0, (result of bui comp min2 with ((ex plus ew minus 18), cx1)), cy1)
++        Set d1 to result of bui draw label ellipsis with (ctx,(ex plus 18),(oy plus 52),0,"No text output.",(result of bwm col with (14)),(ex plus ew minus 18),cx0,cy0,cx1,cy1)
+     Otherwise if vmst is 2
+         Set eline to result of mem read u64 with (edst plus 176)
+         Set nx to result of bui draw str clip with (ctx, (ex plus 18), (oy plus 52), (result of bwm font face with (1)), "Syntax error on line ", (result of bwm col with (16)), cx0, cy0, (result of bui comp min2 with ((ex plus ew minus 18), cx1)), cy1)
+@@ -718,17 +837,43 @@
+     Set sy to y plus h minus 30
+     Run bui fill alpha rect clip with ctx,x,sy,w,30,(result of bwm col with (4)),255,cx0,cy0,cx1,cy1
+     Run bui fill alpha rect clip with ctx,x,sy,w,1,(result of bwm col with (8)),100,cx0,cy0,cx1,cy1
+-    Set slbl to "Untitled - not saved"
+-    Set scol to result of bwm col with (2)
++    Set slbl to "New document"
++    Set scol to result of bwm col with (1)
++    Set sglyph to 2
+     If result of docio has name with (8) is 1
+         Set slbl to "Saved"
+         Set scol to result of bwm col with (14)
++        Set sglyph to 4
+     End if
+     If dirty is 1
+         Set slbl to "Unsaved changes"
+         Set scol to result of bwm col with (15)
+-    End if
+-    Set sx to result of bui draw str clip with (ctx,(x plus 16),(sy plus 7),0,slbl,scol,cx0,cy0,(result of bui comp min2 with ((x plus w minus 114),cx1)),cy1)
++        Set sglyph to 1
++    End if
++    If w is below 500
++        If sglyph is 1
++            Set slbl to "Unsaved"
++        Otherwise if sglyph is 2
++            Set slbl to "New"
++        End if
++    End if
++    Set sx to result of bapp2 code status badge with (ctx,(x plus 10),(sy plus 4),slbl,sglyph,scol,cx0,cy0,cx1,cy1)
++    Increase sx by 12
++    If w is at least 760
++        Set hint to "Ctrl+S Save   Ctrl+Shift+S Save as   Ctrl+O Open"
++        If result of bwm contrast get is 1
++            Set hint to "Line: keyword   Dot: string   Dash: comment"
++        End if
++        If result of bui measure str with (0,hint) is greater than x plus w minus 120 minus sx
++            Set hint to "Ctrl+S Save"
++            If result of bwm contrast get is 1
++                Set hint to ""
++            End if
++        End if
++        If length of hint is greater than 0 and result of bui measure str with (0,hint) is at most x plus w minus 120 minus sx
++            Set dhint to result of bui draw str clip with (ctx,sx,(sy plus 7),0,hint,(result of bwm col with (2)),cx0,cy0,(result of bui comp min2 with ((x plus w minus 120),cx1)),cy1)
++        End if
++    End if
+     Set nx to result of bui draw str clip with (ctx,(x plus w minus 108),(sy plus 7),0,"Chars: ",(result of bwm col with (2)),cx0,cy0,cx1,cy1)
+     Set nx to result of bui draw dec clip with (ctx,nx,(sy plus 7),0,n,(result of bwm col with (1)),cx0,cy0,cx1,cy1)
+ End definition
+@@ -899,9 +1044,9 @@
+     Set cp to result of ui market window compatibility with (tab,row)
+     Set nx to result of bui draw label ellipsis with (ctx,(px plus 14),(py plus 59),0,cp,(result of bwm col with (2)),(x plus w minus 28),cx0,cy0,cx1,cy1)
+     If ph is at least 120
+-        Set status to "No installation required. Open the included app."
++        Set status to "Ready to open locally. No download required."
+         If aid is 0
+-            Set status to "No signed package or install action is available."
++            Set status to "No signed package. Installation unavailable."
+         End if
+         Set nx to result of bui draw label ellipsis with (ctx,(px plus 14),(py plus 92),0,status,(result of bwm col with (2)),(x plus w minus 28),cx0,cy0,cx1,cy1)
+     End if
+@@ -911,7 +1056,8 @@
+             Set nx to result of bui draw label ellipsis with (ctx,(x plus 152),(y plus h minus 35),0,"Close another window to open this app",(result of bwm col with (15)),(x plus w minus 18),cx0,cy0,cx1,cy1)
+         End if
+     Otherwise
+-        Set nx to result of bui draw str clip with (ctx,(x plus 18),(y plus h minus 36),0,"Not installable in this version",(result of bwm col with (2)),cx0,cy0,cx1,cy1)
++        Run bui comp button with ctx,(x plus 18),(y plus h minus 43),120,32,"Unavailable",2,cx0,cy0,cx1,cy1
++        Set nx to result of bui draw label ellipsis with (ctx,(x plus 152),(y plus h minus 35),0,"No install offered",(result of bwm col with (2)),(x plus w minus 18),cx0,cy0,cx1,cy1)
+     End if
+ End definition
+ 
+@@ -972,7 +1118,8 @@
+         Set limitx to x plus w minus 124
+         Set dx to result of bui draw label ellipsis with (ctx,tx,(ry plus 5),1,ttl,(result of bwm col with (0)),limitx,cx0,cy0,cx1,cy1)
+         Set dx to result of bui draw label ellipsis with (ctx,tx,(ry plus 27),0,det,(result of bwm col with (2)),limitx,cx0,cy0,cx1,cy1)
+-        Set dx to result of bui draw label ellipsis with (ctx,tx,(ry plus 46),0,bst,bcol,limitx,cx0,cy0,cx1,cy1)
++        Run bui fill alpha rect clip with ctx,tx,(ry plus 49),3,12,bcol,255,cx0,cy0,cx1,cy1
++        Set dx to result of bui draw label ellipsis with (ctx,(tx plus 8),(ry plus 46),0,bst,bcol,limitx,cx0,cy0,cx1,cy1)
+         Run bui comp button with ctx,(x plus w minus 114),(ry plus 14),88,32,"Details",0,cx0,cy0,cx1,cy1
+         Increase r by 1
+     End while
+--- a/kernel/borealis_apps_pi4.flow
++++ b/kernel/borealis_apps_pi4.flow
+@@ -2630,6 +2630,63 @@
+ 
+ # ==================== NOTES (appid = 3, VaultFS-backed) ====================
+ 
++# Notes' document status is derived from the actual VaultFS verification
++# result and WM dirty flag. Do not turn unavailable/error into a saved claim.
++Define bapp notes doc state with dirty as whole number and vstat as whole number returning whole number
++    If dirty is 1
++        Return 1
++    End if
++    If vstat is 1 or vstat is 2
++        Return 4
++    End if
++    Return 2
++End definition
++
++Define bapp notes state label with state as whole number and vstat as whole number and n as whole number and compact as whole number returning text
++    If state is 1
++        If compact is 1
++            Return "Unsaved"
++        End if
++        Return "Unsaved changes"
++    Otherwise if state is 4
++        If vstat is 2
++            Return "Loaded"
++        End if
++        Return "Saved"
++    Otherwise if vstat is 3
++        Return "Not verified"
++    Otherwise
++        If n is 0
++            Return "New note"
++        End if
++        Return "Not saved"
++    End if
++End definition
++
++# Same checked/attention/neutral shape and semantic colors as FlowWord.
++Define bapp notes badge with ctx as whole number and x as whole number and y as whole number and right as whole number and state as whole number and vstat as whole number and n as whole number and compact as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number returning whole number
++    Set label to result of bapp notes state label with (state,vstat,n,compact)
++    Set bw to result of bui measure str with (0,label) plus 34
++    If x plus bw is greater than right
++        Set label to result of bapp notes state label with (state,vstat,n,1)
++        Set bw to result of bui measure str with (0,label) plus 34
++    End if
++    If x plus bw is greater than right
++        Return x
++    End if
++    Set fg to result of bwm col with (1)
++    If state is 1
++        Set fg to result of bwm col with (15)
++    Otherwise if state is 4
++        Set fg to result of bwm col with (14)
++    End if
++    Run bwm fill rrect clip with ctx,x,y,bw,22,6,(result of bwm col with (6)),255,cx0,cy0,cx1,cy1
++    Run bwm border rrect clip with ctx,x,y,bw,22,6,(result of bwm col with (8)),100,cx0,cy0,cx1,cy1
++    Run bui comp status glyph with ctx,(x plus 6),(y plus 3),state,cx0,cy0,cx1,cy1
++    Set d0 to result of bui draw str clip with (ctx,(x plus 26),(y plus 3),0,label,fg,cx0,cy0,(result of bui comp min2 with ((x plus bw minus 6),cx1)),cy1)
++    Return x plus bw
++End definition
++
+ Define bapp notes draw with ctx as whole number and slot as whole number and x as whole number and y as whole number and w as whole number and h as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
+     Set st to result of bwm base
+     Set appbase to result of mem read u64 with (st plus 216)
+@@ -2638,41 +2695,25 @@
+     End if
+     Set wp to result of bwm slot ptr with (slot)
+     Set dirty to result of mem read u64 with (wp plus 120)
+-    Set disabledstyle to 0
++    Set n to result of mem read u64 with (appbase plus 128)
++    Set vstat to result of mem read u64 with (appbase plus 216)
++    Set loadstyle to 4
++    Set clearstyle to 4
+     If dirty is 1
+-        Set disabledstyle to 2
+-    End if
+-    # Toolbar row
+-    Run bui fill alpha rect clip with ctx, x, y, w, 52, (result of bwm col with (4)), 255, cx0, cy0, cx1, cy1
+-    Run bui fill alpha rect clip with ctx, x, (y plus 51), w, 1, 7905490, 48, cx0, cy0, cx1, cy1
+-    Run bui comp button with ctx, (x plus 16), (y plus 9), 92, 34, "Save", 1, cx0, cy0, cx1, cy1
+-    Run bui comp button with ctx, (x plus 116), (y plus 9), 92, 34, "Load", disabledstyle, cx0, cy0, cx1, cy1
+-    Run bui comp button with ctx, (x plus 216), (y plus 9), 92, 34, "Clear", disabledstyle, cx0, cy0, cx1, cy1
+-
+-    # Real VaultFS status readout
+-    Set vstat to result of mem read u64 with (appbase plus 216)
+-    Set slbl to "Unsaved"
+-    Set scol to result of bwm col with (2)
+-    If vstat is 1
+-        Set slbl to "Saved & verified"
+-        Set scol to result of bwm col with (14)
+-    Otherwise if vstat is 2
+-        Set slbl to "Loaded & verified"
+-        Set scol to result of bwm col with (14)
+-    Otherwise if vstat is 3
+-        Set slbl to "Connect your FlowOS drive to save notes"
+-        If result of mem read u64 with (result of bss addr plus 24992) is 1
+-            Set slbl to "Could not use your FlowOS drive. Check the drive and try again."
+-        End if
+-        Set scol to result of bwm col with (15)
+-    End if
+-    If dirty is 1 and vstat is not 3
+-        Set slbl to "Unsaved"
+-        Set scol to result of bwm col with (15)
+-    End if
+-    If w is at least 540
+-        Set d0 to result of bui draw str clip with (ctx, (x plus 324), (y plus 16), 0, "Your notebook", (result of bwm col with (2)), cx0, cy0, cx1, cy1)
+-    End if
++        Set loadstyle to 2
++        Set clearstyle to 2
++    End if
++    If n is 0
++        Set clearstyle to 2
++    End if
++    # One primary save action; secondary text buttons in the same actual
++    # hitboxes reduce visual noise. No unsupported keyboard save shortcut.
++    Run bui fill alpha rect clip with ctx,x,y,w,52,(result of bwm col with (4)),255,cx0,cy0,cx1,cy1
++    Run bui fill alpha rect clip with ctx,x,(y plus 51),w,1,(result of bwm col with (8)),100,cx0,cy0,cx1,cy1
++    Run bui comp button with ctx,(x plus 16),(y plus 9),92,34,"Save",1,cx0,cy0,cx1,cy1
++    Run bui comp button with ctx,(x plus 116),(y plus 9),92,34,"Load",loadstyle,cx0,cy0,cx1,cy1
++    Run bui comp button with ctx,(x plus 216),(y plus 9),92,34,"Clear",clearstyle,cx0,cy0,cx1,cy1
++    Run bui fill alpha rect clip with ctx,(x plus 112),(y plus 13),1,26,(result of bwm col with (8)),80,cx0,cy0,cx1,cy1
+ 
+     # Editor surface (#0C1B36)
+     Set ex to x plus 16
+@@ -2685,11 +2726,12 @@
+     Run bui comp card with ctx, ex, ey, ew, eh, "", cx0, cy0, cx1, cy1
+ 
+     # Render note text from appbase+256 (length at appbase+128) in Borealis Sans body (18px)
+-    Set n to result of mem read u64 with (appbase plus 128)
+     Set tx to ex plus 16
+     Set ty to ey plus 14
+     Set maxx to ex plus ew minus 24
+     Set maxy to ey plus eh minus 26
++    Set txclip to result of bui comp min2 with (maxx,cx1)
++    Set tyclip to result of bui comp min2 with ((ey plus eh minus 8),cy1)
+     Set cx to tx
+     Set cy to ty
+     Set tcol to result of bwm col with (0)
+@@ -2714,24 +2756,53 @@
+         Increase idx by 1
+     End while
+     If n is 0
+-        Set hintx to result of bui draw str clip with (ctx, (tx plus 8), cy, 1, "Start typing your note...", (result of bwm col with (2)), cx0, cy0, maxx, cy1)
++        Set hintx to result of bui draw str clip with (ctx, (tx plus 8), cy, 1, "Start writing...", (result of bwm col with (2)), cx0, cy0, txclip, tyclip)
+     End if
+     # Caret bar
+     If cy is at most maxy
+         Run bui fill alpha rect clip with ctx, cx, (cy plus 2), 2, 20, (result of bwm col with (9)), 255, cx0, cy0, cx1, cy1
+     End if
+ 
+-    # Dedicated save status row never competes with action buttons at compact widths.
+-    Run bui fill alpha rect clip with ctx, x, (y plus h minus 44), w, 44, (result of bwm col with (4)), 255, cx0, cy0, cx1, cy1
+-    Set d0 to result of bui draw str clip with (ctx, (x plus 18), (y plus h minus 42), 0, slbl, scol, cx0, cy0, (result of bui comp min2 with ((x plus w minus 16), cx1)), cy1)
+-    # Status footer (character count)
+-    Set nx to result of bui draw str clip with (ctx, (x plus 18), (y plus h minus 24), 0, "Characters: ", (result of bwm col with (2)), cx0, cy0, cx1, cy1)
+-    Set nx to result of bui draw dec clip with (ctx, nx, (y plus h minus 24), 0, n, (result of bwm col with (1)), cx0, cy0, cx1, cy1)
+-    Set nx to result of bui draw str clip with (ctx, nx, (y plus h minus 24), 0, " / 1536", (result of bwm col with (2)), cx0, cy0, cx1, cy1)
++    # Writing-focused footer: actual current state first; independent
++    # verification/drive error and count beneath, with compact clipping.
++    Set fy to y plus h minus 44
++    Run bui fill alpha rect clip with ctx,x,fy,w,44,(result of bwm col with (4)),255,cx0,cy0,cx1,cy1
++    Run bui fill alpha rect clip with ctx,x,fy,w,1,(result of bwm col with (8)),100,cx0,cy0,cx1,cy1
++    Set right to x plus w minus 12
++    Set stat clip to result of bui comp min2 with (right,cx1)
++    Set state to result of bapp notes doc state with (dirty,vstat)
++    Set compact to 0
++    If w is below 460 or vstat is 3
++        Set compact to 1
++    End if
++    Set sx to result of bapp notes badge with (ctx,(x plus 10),(fy plus 1),right,state,vstat,n,compact,cx0,cy0,cx1,cy1)
++    Increase sx by 10
++    If vstat is 3 and sx is below right
++        Set msg to "Connect FlowOS drive"
++        If result of mem read u64 with (result of bss addr plus 24992) is 1
++            Set msg to "Drive operation failed"
++        End if
++        If result of bui measure str with (0,msg) is greater than right minus sx
++            Set msg to "Drive error"
++        End if
++        Set d0 to result of bui draw label ellipsis with (ctx,sx,(fy plus 5),0,msg,(result of bwm col with (15)),right,cx0,cy0,cx1,cy1)
++    Otherwise if state is 4 and sx is below right
++        Set msg to "Verified on drive"
++        If vstat is 2
++            Set msg to "Verified from drive"
++        End if
++        If result of bui measure str with (0,msg) is at most right minus sx
++            Set d0 to result of bui draw str clip with (ctx,sx,(fy plus 5),0,msg,(result of bwm col with (14)),cx0,cy0,stat clip,cy1)
++        End if
++    End if
++    Set nx to result of bui draw str clip with (ctx,(x plus 14),(fy plus 25),0,"Chars: ",(result of bwm col with (2)),cx0,cy0,stat clip,cy1)
++    Set nx to result of bui draw dec clip with (ctx,nx,(fy plus 25),0,n,(result of bwm col with (1)),cx0,cy0,stat clip,cy1)
++    Set nx to result of bui draw str clip with (ctx,nx,(fy plus 25),0," / 1536",(result of bwm col with (2)),cx0,cy0,stat clip,cy1)
++    Increase nx by 12
+     If n is at least 1382
+-        Set nx to result of bui draw str clip with (ctx, (nx plus 12), (y plus h minus 24), 0, "Near note limit", (result of bwm col with (15)), cx0, cy0, cx1, cy1)
++        Set d0 to result of bui draw label ellipsis with (ctx,nx,(fy plus 25),0,"Near note limit",(result of bwm col with (15)),right,cx0,cy0,cx1,cy1)
+     Otherwise if dirty is 1
+-        Set nx to result of bui draw str clip with (ctx, (nx plus 12), (y plus h minus 24), 0, "Save before Load/Clear", (result of bwm col with (2)), cx0, cy0, cx1, cy1)
++        Set d0 to result of bui draw label ellipsis with (ctx,nx,(fy plus 25),0,"Save before Load/Clear",(result of bwm col with (2)),right,cx0,cy0,cx1,cy1)
+     End if
+ End definition
+ 
+--- a/kernel/borealis_docio_pi4.flow
++++ b/kernel/borealis_docio_pi4.flow
+@@ -966,44 +966,179 @@
+     Return 1
+ End definition
+ 
++# Modal draw and click share actual painted geometry. Keep normal-sized
++# controls where possible, and prevent overlap in narrow FlowCode windows.
++Define docio panel width with w as whole number returning whole number
++    Set pad to 32
++    If w is below 400
++        Set pad to 16
++    End if
++    Return result of bui comp min2 with (520,w minus pad)
++End definition
++
++Define docio panel height with mode as whole number and h as whole number returning whole number
++    Set desired to 280
++    If mode is 3
++        Set desired to 420
++    End if
++    Return result of bui comp min2 with (desired,h minus 16)
++End definition
++
++Define docio panel compact with mode as whole number and dh as whole number returning whole number
++    If mode is 3 and dh is below 420
++        Return 1
++    End if
++    If mode is not 3 and dh is below 280
++        Return 1
++    End if
++    Return 0
++End definition
++
++Define docio action y with dh as whole number returning whole number
++    If dh is below 280
++        Return dh minus 48
++    End if
++    Return dh minus 56
++End definition
++
++Define docio action width with mode as whole number and dw as whole number and idx as whole number returning whole number
++    If mode is 6 and dw is below 432
++        Return result of idiv with (dw minus 56,3)
++    End if
++    If idx is 2
++        Return 110
++    End if
++    If mode is 6 and idx is 1
++        Return 150
++    End if
++    If mode is 6
++        Return 110
++    End if
++    If mode is 4
++        Return 130
++    End if
++    Return 120
++End definition
++
++Define docio action x with mode as whole number and dw as whole number and idx as whole number returning whole number
++    If mode is 6 and dw is below 432
++        Return 16 plus idx multiplied by ((result of docio action width with (mode,dw,idx)) plus 12)
++    End if
++    If idx is 2
++        Return dw minus 130
++    End if
++    If mode is 6 and idx is 1
++        Return 140
++    End if
++    Return 20
++End definition
++
++Define docio action hit with mode as whole number and dw as whole number and rx as whole number and idx as whole number returning whole number
++    Set xx to result of docio action x with (mode,dw,idx)
++    If rx is at least xx and rx is below xx plus result of docio action width with (mode,dw,idx)
++        Return 1
++    End if
++    Return 0
++End definition
++
++Define docio folder y with mode as whole number and dh as whole number returning whole number
++    If result of docio panel compact with (mode,dh) is 1
++        If mode is 3
++            Return 50
++        End if
++        Return 132
++    End if
++    Return 146
++End definition
++
++Define docio folder width with dw as whole number and idx as whole number returning whole number
++    If dw is below 380
++        Return result of idiv with (dw minus 52,2)
++    End if
++    If idx is 0
++        Return 160
++    End if
++    Return 148
++End definition
++
++Define docio folder x with dw as whole number and idx as whole number returning whole number
++    If idx is 0
++        Return 20
++    End if
++    Return 32 plus result of docio folder width with (dw,0)
++End definition
++
++Define docio rows top with dh as whole number returning whole number
++    If dh is below 420
++        Return 92
++    End if
++    Return 190
++End definition
++
++Define docio visible rows with dh as whole number returning whole number
++    Set rows to result of idiv with ((result of docio action y with (dh)) minus (result of docio rows top with (dh)) minus 8,26)
++    If rows is below 0
++        Return 0
++    End if
++    Return result of bui comp min2 with (6,rows)
++End definition
++
++# Preserve six-row persisted scroll state; smaller actual viewport follows
++# selection without modifying state during paint. Click uses same row.
++Define docio visible first with g as whole number and rows as whole number returning whole number
++    Set firstrow to result of mem read u64 with (g plus 528)
++    If rows is below 1
++        Return firstrow
++    End if
++    If result of mem read u64 with (g plus 24) is greater than 0
++        Set idx to result of mem read u64 with (g plus 72)
++        If idx is below firstrow
++            Return idx
++        End if
++        If idx is at least firstrow plus rows
++            Return idx minus rows plus 1
++        End if
++    End if
++    Return firstrow
++End definition
++
+ Define docio click with appid as whole number and slot as whole number and rx as whole number and ry as whole number and w as whole number and h as whole number returning whole number
+     If result of docio dialog active with (appid) is 0
+         Return 0
+     End if
+     Set g to result of docio base
+     Set mode to result of mem read u64 with (g plus 8)
+-    Set dw to 520
+-    If dw is greater than w minus 32
+-        Set dw to w minus 32
+-    End if
+-    Set dh to 280
+-    If mode is 3
+-        Set dh to 420
+-    End if
++    # Generic pointer dispatch is five pixels taller than actual paint.
++    Set wp to result of bwm slot ptr with (slot)
++    If result of mem read u64 with (wp) is 1 and result of mem read u64 with (wp plus 16) is appid
++        Set h to (result of mem read u64 with (wp plus 56)) minus (result of bwm titlebar h) minus 6
++    End if
++    Set dw to result of docio panel width with (w)
++    Set dh to result of docio panel height with (mode,h)
+     Set dx to result of idiv with (w minus dw, 2)
+     Set dy to result of idiv with (h minus dh, 2)
+     If mode is 6
+-        Set warnrow to dy plus dh minus 56
++        Set warnrow to dy plus result of docio action y with (dh)
+         If ry is at least warnrow and ry is below warnrow plus 36
+-            If rx is at least dx plus 20 and rx is below dx plus 130
++            If result of docio action hit with (mode,dw,rx minus dx,0) is 1
+                 Run docio store before open with appid, slot
+-            Otherwise if rx is at least dx plus 140 and rx is below dx plus 290
++            Otherwise if result of docio action hit with (mode,dw,rx minus dx,1) is 1
+                 Run docio finish open with appid, slot
+-            Otherwise if rx is at least dx plus dw minus 130 and rx is below dx plus dw minus 20
++            Otherwise if result of docio action hit with (mode,dw,rx minus dx,2) is 1
+                 Run docio reveal with appid, slot, 3
+             End if
+         End if
+         Return 1
+     End if
+     If mode is 5 or mode is 7 or mode is 4
+-        Set btnrow to dy plus dh minus 56
++        Set btnrow to dy plus result of docio action y with (dh)
+         If ry is at least btnrow and ry is below btnrow plus 36
+-            If mode is 4 and rx is at least dx plus 20 and rx is below dx plus 150
++            If mode is 4 and result of docio action hit with (mode,dw,rx minus dx,0) is 1
+                 Set n to result of mem read u64 with (g plus 24)
+                 Set ign to result of docio commit with (appid, slot, (result of mem read u64 with (g plus 32)), (g plus 88), n, 1)
+                 Return 1
+             End if
+-            If rx is at least dx plus dw minus 130 and rx is below dx plus dw minus 20
++            If result of docio action hit with (mode,dw,rx minus dx,2) is 1
+                 Run mem write u64 with (g plus 40), 0
+                 Run mem write u64 with (g plus 17664), 0
+                 Run docio hide with slot
+@@ -1013,15 +1148,17 @@
+         Return 1
+     End if
+     # folder buttons
+-    If ry is at least dy plus 146 and ry is below dy plus 180
+-        If rx is at least dx plus 20 and rx is below dx plus 180
++    Set foly to dy plus result of docio folder y with (mode,dh)
++    If ry is at least foly and ry is below foly plus 34
++        If rx is at least dx plus 20 and rx is below dx plus 20 plus result of docio folder width with (dw,0)
+             Run mem write u64 with (g plus 32), 0
+             If mode is 3
+                 Run docio load entries with appid
+             End if
+             Return 1
+         End if
+-        If rx is at least dx plus 192 and rx is below dx plus 340
++        Set fx to dx plus result of docio folder x with (dw,1)
++        If rx is at least fx and rx is below fx plus result of docio folder width with (dw,1)
+             Run mem write u64 with (g plus 32), 1
+             If mode is 3
+                 Run docio load entries with appid
+@@ -1032,9 +1169,10 @@
+     If mode is 3
+         Set cnt to result of mem read u64 with (g plus 64)
+         Set i to 0
+-        Set firstrow to result of mem read u64 with (g plus 528)
+-        While firstrow plus i is below cnt and i is below 6
+-            Set ly to dy plus 190 plus i multiplied by 26
++        Set rows to result of docio visible rows with (dh)
++        Set firstrow to result of docio visible first with (g,rows)
++        While firstrow plus i is below cnt and i is below rows
++            Set ly to dy plus result of docio rows top with (dh) plus i multiplied by 26
+             If ry is at least ly and ry is below ly plus 26 and rx is at least dx plus 20 and rx is below dx plus dw minus 20
+                 Run docio select entry with (firstrow plus i)
+                 Return 1
+@@ -1042,9 +1180,9 @@
+             Increase i by 1
+         End while
+     End if
+-    Set by2 to dy plus dh minus 56
++    Set by2 to dy plus result of docio action y with (dh)
+     If ry is at least by2 and ry is below by2 plus 36
+-        If rx is at least dx plus 20 and rx is below dx plus 140
++        If result of docio action hit with (mode,dw,rx minus dx,0) is 1
+             If mode is 3
+                 Run docio confirm open with appid, slot
+             Otherwise
+@@ -1052,7 +1190,7 @@
+             End if
+             Return 1
+         End if
+-        If rx is at least dx plus dw minus 130 and rx is below dx plus dw minus 20
++        If result of docio action hit with (mode,dw,rx minus dx,2) is 1
+             Run mem write u64 with (g plus 40), 0
+             Run mem write u64 with (g plus 17664), 0
+             Run docio hide with slot
+@@ -1115,28 +1253,35 @@
+     Return "The file could not be saved. Your text was not saved."
+ End definition
+ 
++# Shared action rectangle supplies both paint and hit.
++Define docio draw action with ctx as whole number and mode as whole number and dx as whole number and dy as whole number and dw as whole number and dh as whole number and idx as whole number and label as text and style as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
++    Run bui comp button with ctx,(dx plus result of docio action x with (mode,dw,idx)),(dy plus result of docio action y with (dh)),(result of docio action width with (mode,dw,idx)),36,label,style,cx0,cy0,cx1,cy1
++End definition
++
++Define docio draw line with ctx as whole number and dx as whole number and dy as whole number and dw as whole number and label as text and face as whole number and color as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
++    Set tx to dx plus 20
++    Set edge to result of bui comp min2 with (dx plus dw minus 20,cx1)
++    Set ignored to result of bui draw label ellipsis with (ctx,tx,dy,face,label,color,dx plus dw minus 20,cx0,cy0,edge,cy1)
++End definition
++
+ Define docio draw with ctx as whole number and appid as whole number and x as whole number and y as whole number and w as whole number and h as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
+     If result of docio dialog active with (appid) is 0
+         Return
+     End if
+     Set g to result of docio base
+     Set mode to result of mem read u64 with (g plus 8)
+-    Run bui fill alpha rect clip with ctx, x, y, w, h, 265004, 150, cx0, cy0, cx1, cy1
+-    Set dw to 520
+-    If dw is greater than w minus 32
+-        Set dw to w minus 32
+-    End if
+-    Set dh to 280
++    Run bui fill alpha rect clip with ctx,x,y,w,h,265004,150,cx0,cy0,cx1,cy1
++    Set dw to result of docio panel width with (w)
++    Set dh to result of docio panel height with (mode,h)
++    Set dx to x plus result of idiv with (w minus dw,2)
++    Set dy to y plus result of idiv with (h minus dh,2)
++    Set compact to result of docio panel compact with (mode,dh)
++    Set radius to result of bwm design radius with (3)
++    Run bwm fill rrect clip with ctx,dx,dy,dw,dh,radius,(result of bwm col with (6)),255,cx0,cy0,cx1,cy1
++    Run bwm border rrect clip with ctx,dx,dy,dw,dh,radius,(result of bwm col with (8)),(result of bwm contrast line alpha with (160)),cx0,cy0,cx1,cy1
++    Set title to "Save file"
+     If mode is 3
+-        Set dh to 420
+-    End if
+-    Set dx to x plus result of idiv with (w minus dw, 2)
+-    Set dy to y plus result of idiv with (h minus dh, 2)
+-    Run bwm fill rrect clip with ctx, dx, dy, dw, dh, 16, (result of bwm col with (6)), 255, cx0, cy0, cx1, cy1
+-    Run bwm border rrect clip with ctx, dx, dy, dw, dh, 16, (result of bwm col with (9)), 180, cx0, cy0, cx1, cy1
+-    Set title to "Save"
+-    If mode is 3
+-        Set title to "Open"
++        Set title to "Open file"
+     Otherwise if mode is 4
+         Set title to "Replace file?"
+     Otherwise if mode is 5
+@@ -1146,44 +1291,72 @@
+     Otherwise if mode is 7
+         Set title to "Could not open"
+     End if
++    Set title y to dy plus 16
++    If compact is 1
++        Set title y to dy plus 8
++    End if
++    Run bui comp heading with ctx,(dx plus 20),title y,(dw minus 40),36,1,title,cx0,cy0,cx1,cy1
++    Set detailcol to result of bwm col with (1)
++    Set warncol to result of bwm col with (16)
++    Set actiony to dy plus result of docio action y with (dh)
++    Run bui fill alpha rect clip with ctx,(dx plus 20),(actiony minus 8),(dw minus 40),1,(result of bwm col with (8)),(result of bwm contrast line alpha with (100)),cx0,cy0,cx1,cy1
+     If mode is 6
+-        Set wd to result of bui draw str clip with (ctx, (dx plus 22), (dy plus 70), 1, "Opening another file will discard your unsaved changes.", (result of bwm col with (1)), cx0, cy0, (dx plus dw minus 22), cy1)
+-        Set wd2 to result of bui draw str clip with (ctx, (dx plus 22), (dy plus 104), 1, "Save the current document before opening?", (result of bwm col with (1)), cx0, cy0, (dx plus dw minus 22), cy1)
+-        Run bui comp button with ctx, (dx plus 20), (dy plus dh minus 56), 110, 36, "Save", 1, cx0, cy0, cx1, cy1
+-        Run bui comp button with ctx, (dx plus 140), (dy plus dh minus 56), 150, 36, "Don't save", 0, cx0, cy0, cx1, cy1
+-        Run bui comp button with ctx, (dx plus dw minus 130), (dy plus dh minus 56), 110, 36, "Cancel", 0, cx0, cy0, cx1, cy1
++        Run docio draw line with ctx,dx,(dy plus 60),dw,"Save before opening?",1,detailcol,cx0,cy0,cx1,cy1
++        Run docio draw line with ctx,dx,(dy plus 88),dw,"Discard loses changes.",1,warncol,cx0,cy0,cx1,cy1
++        Run docio draw line with ctx,dx,(dy plus 126),dw,"Esc: back to file selection",0,detailcol,cx0,cy0,cx1,cy1
++        Run docio draw action with ctx,mode,dx,dy,dw,dh,0,"Save",0,cx0,cy0,cx1,cy1
++        Run docio draw action with ctx,mode,dx,dy,dw,dh,1,"Discard",3,cx0,cy0,cx1,cy1
++        Run docio draw action with ctx,mode,dx,dy,dw,dh,2,"Cancel",1,cx0,cy0,cx1,cy1
+         Return
+     End if
+     If mode is 7
+-        Set om to "The file could not be opened. Your current text is unchanged."
++        Set om to "The file could not be opened."
+         If result of docio last err is 5
+-            Set om to "That file is too large. Your current text is unchanged."
++            Set om to "That file is too large."
+         Otherwise if result of docio last err is 10
+-            Set om to "That file was not found. Your current text is unchanged."
+-        End if
+-        Set od to result of bui draw str clip with (ctx, (dx plus 22), (dy plus 70), 1, om, (result of bwm col with (1)), cx0, cy0, (dx plus dw minus 22), cy1)
+-        Run bui comp button with ctx, (dx plus dw minus 130), (dy plus dh minus 56), 110, 36, "OK", 1, cx0, cy0, cx1, cy1
++            Set om to "That file was not found."
++        End if
++        Run docio draw line with ctx,dx,(dy plus 60),dw,om,1,warncol,cx0,cy0,cx1,cy1
++        Run docio draw line with ctx,dx,(dy plus 88),dw,"Your text is unchanged.",1,detailcol,cx0,cy0,cx1,cy1
++        Run docio draw line with ctx,dx,(dy plus 126),dw,"Enter or Esc: close",0,detailcol,cx0,cy0,cx1,cy1
++        Run docio draw action with ctx,mode,dx,dy,dw,dh,2,"OK",1,cx0,cy0,cx1,cy1
+         Return
+     End if
+-    Set d0 to result of bui draw str clip with (ctx, (dx plus 22), (dy plus 18), 3, title, (result of bwm col with (0)), cx0, cy0, (dx plus dw minus 22), cy1)
+     If mode is 5
+-        Set d1 to result of bui draw str clip with (ctx, (dx plus 22), (dy plus 70), 1, (result of docio error detail with (result of docio last err)), (result of bwm col with (1)), cx0, cy0, (dx plus dw minus 22), cy1)
+-        Set d1b to result of bui draw str clip with (ctx, (dx plus 22), (dy plus 100), 1, "Your text was not saved.", (result of bwm col with (1)), cx0, cy0, (dx plus dw minus 22), cy1)
+-        Run bui comp button with ctx, (dx plus dw minus 130), (dy plus dh minus 56), 110, 36, "OK", 1, cx0, cy0, cx1, cy1
++        Run docio draw line with ctx,dx,(dy plus 60),dw,(result of docio error detail with (result of docio last err)),1,warncol,cx0,cy0,cx1,cy1
++        Run docio draw line with ctx,dx,(dy plus 88),dw,"Your text was not saved.",1,detailcol,cx0,cy0,cx1,cy1
++        Run docio draw line with ctx,dx,(dy plus 126),dw,"Enter or Esc: close",0,detailcol,cx0,cy0,cx1,cy1
++        Run docio draw action with ctx,mode,dx,dy,dw,dh,2,"OK",1,cx0,cy0,cx1,cy1
+         Return
+     End if
+     If mode is 4
+-        Set d2 to result of bui draw str clip with (ctx, (dx plus 22), (dy plus 70), 1, "A file with that name already exists. Replace it?", (result of bwm col with (1)), cx0, cy0, (dx plus dw minus 22), cy1)
+-        Run bui comp button with ctx, (dx plus 20), (dy plus dh minus 56), 130, 36, "Replace", 1, cx0, cy0, cx1, cy1
+-        Run bui comp button with ctx, (dx plus dw minus 130), (dy plus dh minus 56), 110, 36, "Cancel", 0, cx0, cy0, cx1, cy1
++        Run docio draw line with ctx,dx,(dy plus 60),dw,"This file already exists.",1,detailcol,cx0,cy0,cx1,cy1
++        Run docio draw line with ctx,dx,(dy plus 88),dw,"Old contents will be lost.",1,warncol,cx0,cy0,cx1,cy1
++        # Existing keyboard route explicitly disclosed, not portrayed as safe.
++        Run docio draw line with ctx,dx,(dy plus 126),dw,"Enter: replace  Esc: cancel",0,detailcol,cx0,cy0,cx1,cy1
++        Run docio draw action with ctx,mode,dx,dy,dw,dh,0,"Replace",3,cx0,cy0,cx1,cy1
++        Run docio draw action with ctx,mode,dx,dy,dw,dh,2,"Cancel",1,cx0,cy0,cx1,cy1
+         Return
+     End if
+     If mode is not 3
+-        Set d3 to result of bui draw str clip with (ctx, (dx plus 22), (dy plus 62), 0, "File name", (result of bwm col with (2)), cx0, cy0, (dx plus dw minus 22), cy1)
+-        Run bui comp card with ctx, (dx plus 20), (dy plus 82), (dw minus 40), 36, "", cx0, cy0, cx1, cy1
+-        Set ign to result of bfiles draw cstr clip with (ctx, (dx plus 32), (dy plus 90), 1, (g plus 88), (result of mem read u64 with (g plus 24)), (result of bwm col with (0)), cx0, cy0, (dx plus dw minus 32), cy1)
+-    End if
+-    Set d4 to result of bui draw str clip with (ctx, (dx plus 22), (dy plus 124), 0, "Folder", (result of bwm col with (2)), cx0, cy0, (dx plus dw minus 22), cy1)
++        Set label y to dy plus 58
++        Set entryy to dy plus 82
++        If compact is 1
++            Set label y to dy plus 44
++            Set entryy to dy plus 66
++        End if
++        Run docio draw line with ctx,dx,label y,dw,"File name",0,detailcol,cx0,cy0,cx1,cy1
++        Run bui comp textfield with ctx,(dx plus 20),entryy,(dw minus 40),36,"",1,cx0,cy0,cx1,cy1
++        Set tytext to result of bui comp centered y with (entryy,36,1)
++        Set ign to result of bfiles draw cstr clip with (ctx,(dx plus 32),tytext,1,(g plus 88),(result of mem read u64 with (g plus 24)),(result of bwm col with (0)),cx0,cy0,(result of bui comp min2 with (dx plus dw minus 32,cx1)),cy1)
++    Otherwise if compact is 0
++        Run docio draw line with ctx,dx,(dy plus 66),dw,"Arrows: choose  Enter: open",0,detailcol,cx0,cy0,cx1,cy1
++        Run docio draw line with ctx,dx,(dy plus 88),dw,"Esc: cancel",0,detailcol,cx0,cy0,cx1,cy1
++    End if
++    Set foly to dy plus result of docio folder y with (mode,dh)
++    If mode is not 3 or compact is 0
++        Run docio draw line with ctx,dx,(foly minus 24),dw,"Folder",0,detailcol,cx0,cy0,cx1,cy1
++    End if
+     Set f0 to 0
+     Set f1 to 0
+     If result of mem read u64 with (g plus 32) is 0
+@@ -1191,34 +1364,45 @@
+     Otherwise
+         Set f1 to 1
+     End if
+-    Run bui comp button with ctx, (dx plus 20), (dy plus 146), 160, 34, "Documents", f0, cx0, cy0, cx1, cy1
+-    Run bui comp button with ctx, (dx plus 192), (dy plus 146), 148, 34, "My Files", f1, cx0, cy0, cx1, cy1
++    Run bui comp button with ctx,(dx plus result of docio folder x with (dw,0)),foly,(result of docio folder width with (dw,0)),34,"Documents",f0,cx0,cy0,cx1,cy1
++    Run bui comp button with ctx,(dx plus result of docio folder x with (dw,1)),foly,(result of docio folder width with (dw,1)),34,"My Files",f1,cx0,cy0,cx1,cy1
+     If mode is 3
+         Set cnt to result of mem read u64 with (g plus 64)
+         Set i to 0
+-        Set firstrow to result of mem read u64 with (g plus 528)
++        Set rows to result of docio visible rows with (dh)
++        Set firstrow to result of docio visible first with (g,rows)
++        Set listy to dy plus result of docio rows top with (dh)
+         If cnt is 0
+             Set emptytext to "No files in this folder."
+             If result of docio last err is 3
+-                Set emptytext to "There is no My Files space on this drive."
+-            End if
+-            Set edraw to result of bui draw str clip with (ctx, (dx plus 28), (dy plus 194), 1, emptytext, (result of bwm col with (2)), cx0, cy0, (dx plus dw minus 24), cy1)
+-        End if
+-        While firstrow plus i is below cnt and i is below 6
++                Set emptytext to "My Files is unavailable."
++            End if
++            Run docio draw line with ctx,dx,(listy plus 4),dw,emptytext,1,detailcol,cx0,cy0,cx1,cy1
++        End if
++        While firstrow plus i is below cnt and i is below rows
+             Set rec to g plus 8192 plus (firstrow plus i) multiplied by 320
+-            Set ly to dy plus 190 plus i multiplied by 26
++            Set ly to listy plus i multiplied by 26
+             If result of mem read u64 with (g plus 72) is firstrow plus i and result of mem read u64 with (g plus 24) is not 0
+-                Run bui fill alpha rect clip with ctx, (dx plus 20), ly, (dw minus 40), 24, (result of bwm col with (9)), 50, cx0, cy0, cx1, cy1
+-            End if
+-            Set ign2 to result of bfiles draw cstr clip with (ctx, (dx plus 28), (ly plus 2), 0, (rec plus 80), (result of mem read u64 with (rec plus 72)), (result of bwm col with (0)), cx0, cy0, (dx plus dw minus 24), cy1)
++                Run bwm fill rrect clip with ctx,(dx plus 20),ly,(dw minus 40),24,6,(result of bwm col with (20)),255,cx0,cy0,cx1,cy1
++                Run bui comp selected rail with ctx,(dx plus 20),ly,(dw minus 40),24,cx0,cy0,cx1,cy1
++            End if
++            Set ign2 to result of bfiles draw cstr clip with (ctx,(dx plus 34),(ly plus 2),0,(rec plus 80),(result of mem read u64 with (rec plus 72)),(result of bwm col with (0)),cx0,cy0,(result of bui comp min2 with (dx plus dw minus 24,cx1)),cy1)
+             Increase i by 1
+         End while
+-        Run bui comp button with ctx, (dx plus 20), (dy plus dh minus 56), 120, 36, "Open", 1, cx0, cy0, cx1, cy1
++        Set action style to 1
++        If result of mem read u64 with (g plus 24) is 0
++            Set action style to 2
++        End if
++        Run docio draw action with ctx,mode,dx,dy,dw,dh,0,"Open",action style,cx0,cy0,cx1,cy1
+     Otherwise
+-        Run bui comp button with ctx, (dx plus 20), (dy plus dh minus 56), 120, 36, "Save", 1, cx0, cy0, cx1, cy1
+-    End if
+-    Run bui comp button with ctx, (dx plus dw minus 130), (dy plus dh minus 56), 110, 36, "Cancel", 0, cx0, cy0, cx1, cy1
+-End definition
++        If compact is 0
++            Run docio draw line with ctx,dx,(dy plus 184),dw,"Enter: save  Esc: cancel",0,detailcol,cx0,cy0,cx1,cy1
++        End if
++        Run docio draw action with ctx,mode,dx,dy,dw,dh,0,"Save",1,cx0,cy0,cx1,cy1
++    End if
++    Run docio draw action with ctx,mode,dx,dy,dw,dh,2,"Cancel",0,cx0,cy0,cx1,cy1
++End definition
++
+ 
+ Define docio title ptr with appid as whole number returning whole number
+     Return (result of docio slot with (appid)) plus 80
+@@ -1240,11 +1424,12 @@
+ 
+ Define docio draw close message with ctx as whole number and appid as whole number and x as whole number and y as whole number and face as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
+     Set col to result of bwm col with (1)
+-    Set nx to result of bui draw str clip with (ctx, x, y, face, "Save changes to ", col, cx0, cy0, cx1, cy1)
++    # Caller clip is damage-dependent; stable body role on every repaint.
++    Set nx to result of bui draw str clip with (ctx,x,y,face,"Save before closing?",col,cx0,cy0,cx1,cy1)
++    Set nx to result of bui draw str clip with (ctx,x,(y plus 28),0,"File: ",col,cx0,cy0,cx1,cy1)
+     If result of docio has name with (appid) is 1
+-        Set nx to result of bfiles draw cstr clip with (ctx, nx, y, face, (result of docio title ptr with (appid)), (result of docio title len with (appid)), col, cx0, cy0, cx1, cy1)
++        Set ignored to result of bfiles draw cstr clip with (ctx,nx,(y plus 28),0,(result of docio title ptr with (appid)),(result of docio title len with (appid)),(result of bwm col with (0)),cx0,cy0,cx1,cy1)
+     Otherwise
+-        Set nx to result of bui draw str clip with (ctx, nx, y, face, "Untitled", col, cx0, cy0, cx1, cy1)
+-    End if
+-    Set n2 to result of bui draw str clip with (ctx, x, (y plus 28), face, "before closing?", col, cx0, cy0, cx1, cy1)
+-End definition
++        Set ignored to result of bui draw str clip with (ctx,nx,(y plus 28),0,"Untitled.flow",(result of bwm col with (0)),cx0,cy0,cx1,cy1)
++    End if
++End definition
+--- a/kernel/borealis_files_app_pi4.flow
++++ b/kernel/borealis_files_app_pi4.flow
+@@ -374,6 +374,88 @@
+     Return bw
+ End definition
+ 
++# Full toolbar requires the exact packed-font widths plus 8px group gap.
++# Reserve the larger Trash/Restore size so the layout is stable in Trash.
++Define bfiles toolbar required width returning whole number
++    Set tw to 84
++    Increase tw by result of bfiles btn w with ("+ New folder")
++    Increase tw by result of bfiles btn w with ("Cut")
++    Increase tw by result of bfiles btn w with ("Copy")
++    Increase tw by result of bfiles btn w with ("Paste")
++    Increase tw by result of bfiles btn w with ("Rename")
++    Set trashw to result of bfiles btn w with ("Trash")
++    Set restw to result of bfiles btn w with ("Restore")
++    If restw is greater than trashw
++        Set trashw to restw
++    End if
++    Increase tw by trashw
++    Increase tw by result of bfiles btn w with ("Grid")
++    Increase tw by result of bfiles btn w with ("List")
++    Increase tw by result of bfiles btn w with ("Info")
++    Return tw
++End definition
++
++Define bfiles toolbar wide with w as whole number returning whole number
++    If w is below 760
++        Return 0
++    End if
++    If w is at least result of bfiles toolbar required width
++        Return 1
++    End if
++    Return 0
++End definition
++
++Define bfiles toolbar row hit with ry as whole number returning whole number
++    # Mouse route has already subtracted 10 for enlarged tab strip.
++    If ry is at least 82 and ry is below 110
++        Return 1
++    End if
++    Return 0
++End definition
++
++Define bfiles search hint with fieldw as whole number returning text
++    If fieldw is at least 200
++        Return "Search page (Ctrl+F)"
++    End if
++    Return "Search"
++End definition
++
++# Actual drawable dimensions shared by mouse and paint (input h-5).
++Define bfiles menu origin x with requested as whole number and w as whole number returning whole number
++    Set pos to requested
++    If pos is greater than w minus 204
++        Set pos to w minus 204
++    End if
++    If pos is below 0
++        Set pos to 0
++    End if
++    Return pos
++End definition
++
++Define bfiles menu origin y with requested as whole number and h as whole number returning whole number
++    Set pos to requested
++    If pos is greater than h minus 210
++        Set pos to h minus 210
++    End if
++    If pos is below 0
++        Set pos to 0
++    End if
++    Return pos
++End definition
++
++# Existing actions and actual shortcuts use a measured right column.
++Define bfiles menu row label with ctx as whole number and x as whole number and y as whole number and label as text and shortcut as text and ink as whole number and muted as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
++    Set right to result of bui comp min2 with (x plus 182,cx1)
++    Set labelstop to right
++    If length of shortcut is greater than 0
++        Set sw to result of bui measure str with (0,shortcut)
++        Set hx to x plus 182 minus sw
++        Set labelstop to result of bui comp min2 with (hx minus 8,cx1)
++        Set d1 to result of bui draw str clip with (ctx,hx,y,0,shortcut,muted,cx0,cy0,right,cy1)
++    End if
++    Set d0 to result of bui draw str clip with (ctx,x plus 14,y,0,label,ink,cx0,cy0,labelstop,cy1)
++End definition
++
+ # A validated UTF-8 snippet is rendered as complete codepoints, never split
+ # a continuation byte at a wrapping boundary. Return whether more text exists.
+ Define bfiles draw snippet with ctx as whole number and x as whole number and y as whole number and mw as whole number and lines as whole number and ptr as whole number and n as whole number and ink as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number returning whole number
+@@ -2009,13 +2091,84 @@
+     Otherwise if pst is 4
+         Return "Not valid text"
+     Otherwise if pst is 6
+-        Return "Image too large"
++        Return "Image preview limit"
+     Otherwise if pst is 7
+         Return "Image not decoded"
+     Otherwise if pst is 8
+         Return "Changed. Ctrl+R."
+     End if
+     Return "Preview unavailable"
++End definition
++
++# Only decoded state reads the already validated cached decoder format.
++Define bfiles preview kind with rec as whole number and pst as whole number returning text
++    If pst is 5
++        Set fmt to result of mem read u64 with ((result of bfiles thumb meta) plus 16)
++        If fmt is 1
++            Return "BMP image"
++        Otherwise if fmt is 2
++            Return "QOI image"
++        Otherwise if fmt is 4
++            Return "JPEG image"
++        End if
++    End if
++    Return result of bfiles kind rec with (rec)
++End definition
++
++Define bfiles preview hint with pst as whole number and sic as whole number returning text
++    If sic is 30
++        Return "Folder information only."
++    End if
++    If pst is 0
++        Return "Preview: BMP, QOI, JPEG or text."
++    Otherwise if pst is 2
++        Return "This file has no text."
++    Otherwise if pst is 6
++        Return "64 KiB / 16,384 px limits."
++    Otherwise if pst is 8
++        Return "Ctrl+R to refresh the folder."
++    End if
++    Return ""
++End definition
++
++# Center truthful unavailable/informational state in the actual preview.
++# Very short bodies show the state only. No decoder, I/O or fake thumbnail.
++Define bfiles preview empty draw with ctx as whole number and x as whole number and y as whole number and w as whole number and h as whole number and label as text and hint as text and ct1 as whole number and ct3 as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
++    If w is below 64 or h is below 18
++        Return
++    End if
++    Set right to result of bui comp min2 with (x plus w minus 8,cx1)
++    Set bottom to result of bui comp min2 with (y plus h,cy1)
++    Set left to cx0
++    If left is below x plus 8
++        Set left to x plus 8
++    End if
++    Set top to cy0
++    If top is below y
++        Set top to y
++    End if
++    Set lface to 0
++    Set liney to y plus result of idiv with (h minus 18,2)
++    Set showhint to 0
++    If h is at least 48 and length of hint is greater than 0
++        Set showhint to 1
++        Set lface to 1
++        Set liney to y plus result of idiv with (h minus 42,2)
++    End if
++    Set lw to result of bui measure str with (lface,label)
++    Set lx to x plus 8
++    If lw is at most w minus 16
++        Set lx to x plus result of idiv with (w minus lw,2)
++    End if
++    Set d0 to result of bui draw label ellipsis with (ctx,lx,liney,lface,label,ct1,x plus w minus 8,left,top,right,bottom)
++    If showhint is 1
++        Set hw to result of bui measure str with (0,hint)
++        Set hx to x plus 8
++        If hw is at most w minus 16
++            Set hx to x plus result of idiv with (w minus hw,2)
++        End if
++        Set d1 to result of bui draw label ellipsis with (ctx,hx,liney plus 24,0,hint,ct3,x plus w minus 8,left,top,right,bottom)
++    End if
+ End definition
+ 
+ Define bfiles preview key returning whole number
+@@ -4526,7 +4679,7 @@
+         Set dc to result of bui draw str clip with (ctx,sx0 plus sw search minus 21,ny plus 11,0,"x",ct1,cx0,cy0,sx0 plus sw search minus 8,cy1)
+     End if
+     If slen is 0 and sfocus is not 1
+-        Set ds0 to result of bui draw str clip with (ctx, (sx0 plus 12), (ny plus 12), 0, "Search this page", ct3, cx0, cy0, query edge, cy1)
++        Set ds0 to result of bui draw str clip with (ctx, (sx0 plus 12), (ny plus 12), 0, (result of bfiles search hint with (sw search)), ct3, cx0, cy0, (result of bui comp min2 with (query edge,cx1)), cy1)
+     Otherwise if sfocus is 1
+         Set pos to result of bfiles query caret with (tab)
+         Set ptr to tab plus 192
+@@ -4549,11 +4702,7 @@
+     Set ty to y plus 86
+     Run bui fill alpha rect clip with ctx, x, ty, w, 40, cbg, 255, cx0, cy0, cx1, cy1
+     Run bui fill alpha rect clip with ctx, x, (ty plus 39), w, 1, cdiv, cdiva, cx0, cy0, cx1, cy1
+-    Set compact to 0
+-    If w is below 760
+-        Set compact to 1
+-    End if
+-    If compact is 0
++    If result of bfiles toolbar wide with (w) is 1
+         Set tbx to x plus 10
+         Set bw1 to result of bfiles btn w with ("+ New folder")
+         Run bui comp button with ctx, tbx, (ty plus 6), bw1, 28, "+ New folder", (result of bfiles action style with (tab,1)), cx0, cy0, cx1, cy1
+@@ -4987,10 +5136,10 @@
+                 Set di4 to result of bui draw icon clip with (ctx,(dx0 plus result of idiv with (pw det minus 48,2)),(by0 plus 42),(result of bfiles visual icon with (srec)),48,cx0,cy0,cx1,cy1)
+             End if
+             Set dpn to result of bfiles draw cstr ellipsis with (ctx, (dx0 plus 14), (by0 plus 128), 1, (srec plus 80), (result of mem read u64 with (srec plus 72)), ct1, (pw det minus 28), cx0, cy0, (dx0 plus pw det minus 10), cy1)
+-            Set dpk to result of bui draw str clip with (ctx, (dx0 plus 14), (by0 plus 150), 0, (result of bfiles kind rec with (srec)), ct3, cx0, cy0, (dx0 plus pw det minus 10), cy1)
++            Set dpk to result of bui draw str clip with (ctx, (dx0 plus 14), (by0 plus 150), 0, (result of bfiles preview kind with (srec,pst)), ct3, cx0, cy0, (dx0 plus pw det minus 10), cy1)
+             # Text snippet preview with space-aware word wrapping!
+             Set plen to result of mem read u64 with (b plus 200)
+-            If sic is 32 and plen is greater than 0
++            If sic is 32 and plen is greater than 0 and pst is 1
+                 Run bwm fill rrect clip with ctx, (dx0 plus 14), (by0 plus 174), (pw det minus 28), 80, 8, cbg, 220, cx0, cy0, cx1, cy1
+                 Set pmore to result of bfiles draw snippet with (ctx,dx0 plus 22,by0 plus 180,pw det minus 44,4,(result of bfiles preview buf),plen,ct2,cx0,cy0,dx0 plus pw det minus 18,cy1)
+                 If result of mem read u64 with (srec plus 16) is greater than plen
+@@ -5106,16 +5255,10 @@
+ 
+     # 6. Right-Click Context Menu overlay (matches files-design-preview.png!)
+     If result of mem read u64 with (b plus 64) is 1
+-        Set cmx to x plus (result of mem read u64 with (b plus 72))
+-        Set cmy to y plus (result of mem read u64 with (b plus 80))
++        Set cmx to x plus result of bfiles menu origin x with (result of mem read u64 with (b plus 72),w)
++        Set cmy to y plus result of bfiles menu origin y with (result of mem read u64 with (b plus 80),h)
+         Set cmw to 196
+         Set cmh to 180
+-        If cmx plus cmw is greater than (x plus w minus 8)
+-            Set cmx to x plus w minus cmw minus 8
+-        End if
+-        If cmy plus cmh is greater than (y plus h minus 30)
+-            Set cmy to y plus h minus cmh minus 30
+-        End if
+         Run bui fill alpha rect clip with ctx, cmx, cmy, cmw, cmh, csb, 255, cx0, cy0, cx1, cy1
+         Run bui comp rect border with ctx, cmx, cmy, cmw, cmh, 7905490, 110, cx0, cy0, cx1, cy1
+         Set mr to result of mem read u64 with (result of bfiles menu ptr)
+@@ -5140,7 +5283,7 @@
+             End if
+             Run bui comp rect border with ctx,mx,my,mw0,mh0,cacc,255,cx0,cy0,cx1,cy1
+         End if
+-        # Top quick row: Cut | Copy | Paste | Rename
++        # Top quick row: Cut | Copy | Paste | Preview
+         Set q1 to ct3
+         Set q2 to ct3
+         Set q3 to ct3
+@@ -5186,11 +5329,11 @@
+             Set dcm1 to result of bui draw str clip with (ctx, (cmx plus 14), (cmy plus 44), 0, "Restore", ctrc, cx0, cy0, (cmx plus cmw), cy1)
+             Set dcm2 to result of bui draw str clip with (ctx, (cmx plus 14), (cmy plus 74), 0, "Delete permanently", cdelc, cx0, cy0, (cmx plus cmw), cy1)
+         Otherwise
+-            Set dcm3 to result of bui draw str clip with (ctx, (cmx plus 14), (cmy plus 44), 0, "Open", copenc, cx0, cy0, (cmx plus cmw), cy1)
+-            Set dcm4 to result of bui draw str clip with (ctx, (cmx plus 14), (cmy plus 72), 0, "Duplicate  Ctrl+D", cdupc, cx0, cy0, (cmx plus cmw), cy1)
+-            Set dcm5 to result of bui draw str clip with (ctx, (cmx plus 14), (cmy plus 100), 0, "Rename  F2", crenc, cx0, cy0, (cmx plus cmw), cy1)
+-            Set dcm6 to result of bui draw str clip with (ctx, (cmx plus 14), (cmy plus 128), 0, "Move to Trash", ctrc, cx0, cy0, (cmx plus cmw), cy1)
+-            Set dcm7 to result of bui draw str clip with (ctx, (cmx plus 14), (cmy plus 154), 0, "Delete permanently", cdelc, cx0, cy0, (cmx plus cmw), cy1)
++            Run bfiles menu row label with ctx,cmx,cmy plus 44,"Open","Enter",copenc,ct3,cx0,cy0,cx1,cy1
++            Run bfiles menu row label with ctx,cmx,cmy plus 72,"Duplicate","Ctrl+D",cdupc,ct3,cx0,cy0,cx1,cy1
++            Run bfiles menu row label with ctx,cmx,cmy plus 100,"Rename","F2",crenc,ct3,cx0,cy0,cx1,cy1
++            Run bfiles menu row label with ctx,cmx,cmy plus 128,"Move to Trash","Del",ctrc,ct3,cx0,cy0,cx1,cy1
++            Run bfiles menu row label with ctx,cmx,cmy plus 154,"Delete permanently","",cdelc,ct3,cx0,cy0,cx1,cy1
+         End if
+     End if
+ 
+@@ -5315,7 +5458,7 @@
+             Set sic to result of bfiles icon rec with (rec)
+             Set pst to result of bfiles preview drawn state with (tab)
+             Set n0 to result of bfiles draw cstr ellipsis with (ctx,dmx plus 16,dmy plus 32,1,rec plus 80,(result of mem read u64 with (rec plus 72)),ct1,dw minus 32,cx0,cy0,dmx plus dw minus 12,cy1)
+-            Set n1 to result of bui draw str clip with (ctx,dmx plus 16,dmy plus 54,0,(result of bfiles kind rec with (rec)),ct3,cx0,cy0,dmx plus dw minus 12,cy1)
++            Set n1 to result of bui draw str clip with (ctx,dmx plus 16,dmy plus 54,0,(result of bfiles preview kind with (rec,pst)),ct3,cx0,cy0,dmx plus dw minus 12,cy1)
+             Run bwm fill rrect clip with ctx,dmx plus 16,dmy plus 76,dw minus 32,body ht,8,ccard,255,cx0,cy0,cx1,cy1
+             Set plen to result of mem read u64 with (b plus 200)
+             If pst is 5
+@@ -5341,8 +5484,7 @@
+                 If sic is 30
+                     Set desc to "Folder"
+                 End if
+-                Set di to result of bui draw icon clip with (ctx,dmx plus 26,dmy plus 76 plus (result of idiv with (body ht minus 40,2)),(result of bfiles visual icon with (rec)),40,cx0,cy0,cx1,cy1)
+-                Set d2 to result of bui draw str clip with (ctx,dmx plus 76,dmy plus 76 plus (result of idiv with (body ht minus 18,2)),0,desc,ct3,cx0,cy0,dmx plus dw minus 26,cy1)
++                Run bfiles preview empty draw with ctx,dmx plus 16,dmy plus 76,dw minus 32,body ht,desc,(result of bfiles preview hint with (pst,sic)),ct1,ct3,cx0,cy0,cx1,cy1
+             End if
+             Set ds to result of bfiles draw size str with (ctx,dmx plus dw minus 150,dmy plus meta y,(result of mem read u64 with (rec plus 16)),ct2,cx0,cy0,dmx plus dw minus 16,cy1)
+             If result of bfiles permit with (tab,9) is 1
+@@ -5488,6 +5630,8 @@
+                 Set ml to "Rename"
+             End if
+             Set dl7 to result of bui draw str clip with (ctx,dmx plus 18,dmy plus 16,1,mt,ct1,cx0,cy0,dmx plus dw,cy1)
++            Set escw to result of bui measure str with (0,"Esc cancels")
++            Set esct to result of bui draw str clip with (ctx,dmx plus dw minus 18 minus escw,dmy plus 16,0,"Esc cancels",ct3,cx0,cy0,result of bui comp min2 with (dmx plus dw minus 18,cx1),cy1)
+             Set ed to b plus 5120
+             Run bwm fill rrect clip with ctx,dmx plus 18,dmy plus 43,284,36,8,cbg,255,cx0,cy0,cx1,cy1
+             Set ffocus to result of mem read u64 with (result of bfiles form focus)
+@@ -5553,12 +5697,18 @@
+         Set cnt to 0
+     End if
+     Set count label to " items"
++    If tot it is 1
++        Set count label to " item"
++    End if
+     If result of bfiles search pending with (tab) is 1
+         Set count label to " pending"
+     Otherwise if result of bfiles search pending with (tab) is 2
+         Set count label to " stale"
+     Otherwise if result of mem read u64 with (tab plus 120) is greater than 0
+         Set count label to " matches"
++        If tot it is 1
++            Set count label to " match"
++        End if
+     Otherwise if result of mem read u64 with (tab plus 136) is greater than tot it
+         Set count label to " shown"
+     End if
+@@ -5655,7 +5805,13 @@
+             If tcnt is greater than 1 and w is at least 900
+                 Set key hint to "Ctrl+T new tab | Ctrl+K switch | Ctrl+Q close"
+             End if
+-            Set kh to result of bui draw str clip with (ctx,x plus 240,stby plus 6,0,key hint,ct3,cx0,cy0,x plus w minus 120,cy1)
++            Set hintx to x plus 240
++            If hintx is below leftend plus 16
++                Set hintx to leftend plus 16
++            End if
++            If result of bui measure str with (0,key hint) is at most x plus w minus 120 minus hintx
++                Set kh to result of bui draw str clip with (ctx,hintx,stby plus 6,0,key hint,ct3,cx0,cy0,result of bui comp min2 with (x plus w minus 120,cx1),cy1)
++            End if
+         End if
+         If result of mem read u64 with (tab plus 48) is 0
+             Set dv0 to result of bui draw str clip with (ctx, (x plus w minus 108), (stby plus 6), 0, "Details view", ct3, cx0, cy0, (x plus w minus 6), cy1)
+@@ -5965,14 +6121,8 @@
+ 
+     # Shared action menu: only left clicks within actual labeled row targets.
+     If result of mem read u64 with (b plus 64) is 1
+-        Set cmx to result of mem read u64 with (b plus 72)
+-        Set cmy to result of mem read u64 with (b plus 80)
+-        If cmx plus 196 is greater than w minus 8
+-            Set cmx to w minus 204
+-        End if
+-        If cmy plus 180 is greater than h minus 30
+-            Set cmy to h minus 210
+-        End if
++        Set cmx to result of bfiles menu origin x with (result of mem read u64 with (b plus 72),w)
++        Set cmy to result of bfiles menu origin y with (result of mem read u64 with (b plus 80),h minus 5)
+         If result of band with (buttons,1) is 0
+             Return 1
+         End if
+@@ -6138,7 +6288,10 @@
+     # 3. Toolbar clicks (76 <= ry < 116) - exact measured button widths
+     If ry is below 116
+         Run mem write u64 with (b plus 88), 0
+-        If w is at least 760
++        If result of bfiles toolbar row hit with (ry) is not 1
++            Return 0
++        End if
++        If result of bfiles toolbar wide with (w) is 1
+             Set tbx to 10
+             Set bw1 to result of bfiles btn w with ("+ New folder")
+             If rx is at least tbx and rx is below (tbx plus bw1)
+--- a/kernel/borealis_ota_manifest.flow
++++ b/kernel/borealis_ota_manifest.flow
+@@ -15,11 +15,11 @@
+ End definition
+ 
+ Define ota current ver returning whole number
+-    Return 2026123115
++    Return 2026123116
+ End definition
+ 
+ Define ota current label returning text
+-    Return "borealis-visual-20261231-3115"
++    Return "borealis-visual-20261231-3116"
+ End definition
+ 
+ Define ota host name returning text
+--- a/kernel/borealis_wifi_sound_pi4.flow
++++ b/kernel/borealis_wifi_sound_pi4.flow
+@@ -223,40 +223,82 @@
+ 
+ # ==================== VECTOR GLYPHS & CLIPPED TEXT HELPERS ====================
+ 
+-# Draw SSID bytes from scan record (rec+0 len, rec+8 bytes) clipped to cx0..cx1
+-Define bws draw ssid clip with ctx as whole number and x as whole number and y as whole number and face as whole number and rec as whole number and hex24 as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number returning whole number
++# Exact token widths from packed ASCII atlas; no display conversion reaches association.
++Define bws ssid glyph width with recs as whole number and ch as whole number returning whole number
++    Return result of mem read u16 with (recs plus (ch minus 32) multiplied by 16 plus 12)
++End definition
++
++Define bws ssid token width with recs as whole number and ch as whole number returning whole number
++    If ch is below 32 or ch is greater than 126
++        Set hi to result of bws hex digit with (result of bshr with (ch,4))
++        Set lo to result of bws hex digit with (result of band with (ch,15))
++        Return (result of bws ssid glyph width with (recs,92)) plus (result of bws ssid glyph width with (recs,120)) plus (result of bws ssid glyph width with (recs,hi)) plus (result of bws ssid glyph width with (recs,lo))
++    End if
++    Set tw to result of bws ssid glyph width with (recs,ch)
++    If ch is 92
++        Return tw multiplied by 2
++    End if
++    Return tw
++End definition
++
++Define bws draw ssid clip with ctx as whole number and x as whole number and y as whole number and face as whole number and rec as whole number and hex24 as whole number and right as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number returning whole number
+     Set n to result of mem read u64 with (rec)
+-    If n is below 1
++    If n is below 1 or right is at most x
+         Return x
+     End if
+     If n is greater than 32
+         Set n to 32
++    End if
++    Set fbase to result of bui font base
++    Set recs to fbase plus (result of mem read u32 with (fbase plus 64 plus face multiplied by 32 plus 16))
++    Set available to right minus x
++    Set total to 0
++    Set i to 0
++    While i is below n
++        Increase total by result of bws ssid token width with (recs,(result of mem read u8 with (rec plus 8 plus i)))
++        Increase i by 1
++    End while
++    Set ell to 0
++    If total is greater than available
++        Set ell to (result of bws ssid glyph width with (recs,46)) multiplied by 3
++        If ell is greater than available
++            Return x
++        End if
+     End if
+     Set sr to result of band with (result of bshr with (hex24, 16), 255)
+     Set sg to result of band with (result of bshr with (hex24, 8), 255)
+     Set sb to result of band with (hex24, 255)
++    Set clipright to result of bui comp min2 with (right,cx1)
+     Set cx to x
+     Set i to 0
+     While i is below n
+-        If cx is at least (cx1 minus 10)
+-            Return cx
+-        End if
+         Set ch to result of mem read u8 with (rec plus 8 plus i)
++        Set tw to result of bws ssid token width with (recs,ch)
++        If cx plus tw plus ell is greater than right
++            Break
++        End if
+         If ch is below 32 or ch is greater than 126
+-            Increase cx by result of bui draw glyph clip with (ctx, cx, y, face, 92, sr, sg, sb, cx0, cy0, cx1, cy1)
+-            Increase cx by result of bui draw glyph clip with (ctx, cx, y, face, 120, sr, sg, sb, cx0, cy0, cx1, cy1)
++            Increase cx by result of bui draw glyph clip with (ctx,cx,y,face,92,sr,sg,sb,cx0,cy0,clipright,cy1)
++            Increase cx by result of bui draw glyph clip with (ctx,cx,y,face,120,sr,sg,sb,cx0,cy0,clipright,cy1)
+             Set hi to result of bws hex digit with (result of bshr with (ch,4))
+             Set lo to result of bws hex digit with (result of band with (ch,15))
+-            Increase cx by result of bui draw glyph clip with (ctx, cx, y, face, hi, sr, sg, sb, cx0, cy0, cx1, cy1)
+-            Increase cx by result of bui draw glyph clip with (ctx, cx, y, face, lo, sr, sg, sb, cx0, cy0, cx1, cy1)
++            Increase cx by result of bui draw glyph clip with (ctx,cx,y,face,hi,sr,sg,sb,cx0,cy0,clipright,cy1)
++            Increase cx by result of bui draw glyph clip with (ctx,cx,y,face,lo,sr,sg,sb,cx0,cy0,clipright,cy1)
+         Otherwise
+             If ch is 92
+-                Increase cx by result of bui draw glyph clip with (ctx, cx, y, face, 92, sr, sg, sb, cx0, cy0, cx1, cy1)
+-            End if
+-            Increase cx by result of bui draw glyph clip with (ctx, cx, y, face, ch, sr, sg, sb, cx0, cy0, cx1, cy1)
++                Increase cx by result of bui draw glyph clip with (ctx,cx,y,face,92,sr,sg,sb,cx0,cy0,clipright,cy1)
++            End if
++            Increase cx by result of bui draw glyph clip with (ctx,cx,y,face,ch,sr,sg,sb,cx0,cy0,clipright,cy1)
+         End if
+         Increase i by 1
+     End while
++    If ell is greater than 0
++        Set j to 0
++        While j is below 3
++            Increase cx by result of bui draw glyph clip with (ctx,cx,y,face,46,sr,sg,sb,cx0,cy0,clipright,cy1)
++            Increase j by 1
++        End while
++    End if
+     Return cx
+ End definition
+ 
+@@ -404,7 +446,7 @@
+     Otherwise if sc is 0
+         Return "No wireless radio available. Open Diagnostics."
+     Otherwise if sst is 2 and hidden is greater than 0
+-        Return "No named networks found; hidden networks are detected."
++        Return "Hidden networks found; manual entry unavailable."
+     Otherwise if sst is 2
+         Return "No networks returned by this scan. Move closer and retry."
+     End if
+@@ -465,6 +507,26 @@
+     Return ""
+ End definition
+ 
++# The same existing start predicate determines both hit and enabled appearance.
++Define bws scan button label with sst as whole number and mode as whole number and pending as whole number and can scan as whole number returning text
++    Set scan label to "Scan"
++    If sst is 1
++        Set scan label to "Scanning..."
++    Otherwise if pending is 2
++        Set scan label to "Scan queued"
++    Otherwise if can scan is 0
++        Set scan label to "Unavailable"
++        If mode is not 0 or pending is not 0
++            Set scan label to "Busy"
++        End if
++    Otherwise if sst is 2
++        Set scan label to "Rescan"
++    Otherwise if sst is 3 or sst is 4
++        Set scan label to "Retry scan"
++    End if
++    Return scan label
++End definition
++
+ # ==================== SETTINGS > WI-FI (tab 0) ====================
+ 
+ Define bws settings wifi draw with ctx as whole number and px as whole number and y as whole number and pw as whole number and h as whole number and cx0 as whole number and cy0 as whole number and cx1 as whole number and cy1 as whole number
+@@ -496,7 +558,7 @@
+     Set diag to (result of bss addr) plus 29120
+     Set fchk to result of mem read u64 with (diag plus 272)
+ 
+-    Set wlbl to "No Wi-Fi radio detected"
++    Set wlbl to "Wi-Fi unavailable"
+     Set wsub to "Open Advanced > Diagnostics for radio status."
+     Set wbadge to "Unavailable"
+     Set wbcol to result of bwm col with (2)
+@@ -546,8 +608,8 @@
+         Set wbadge to "Scanning"
+         Set wbcol to result of bwm col with (9)
+     Otherwise if sc is 4
+-        Set wlbl to "Wi-Fi radio is ready"
+-        Set wsub to "Click Scan to look for nearby wireless networks."
++        Set wlbl to "Ready to connect"
++        Set wsub to "Not connected. Scan for nearby networks."
+         Set wbadge to "Ready"
+         Set wbcol to result of bwm col with (9)
+     Otherwise if sc is 5
+@@ -605,14 +667,7 @@
+     End if
+     Set can scan to result of bws scan can start with (wstage, sst, mode, pending)
+     Set sstyle to 2
+-    Set scan label to "Scan"
+-    If sst is 1 or pending is 2
+-        Set scan label to "Scanning..."
+-    Otherwise if sst is 2
+-        Set scan label to "Rescan"
+-    Otherwise if sst is 3 or sst is 4
+-        Set scan label to "Retry scan"
+-    End if
++    Set scan label to result of bws scan button label with (sst,mode,pending,can scan)
+     If can scan is 1
+         Set sstyle to 1
+     End if
+@@ -623,7 +678,7 @@
+         Set rec to result of ui wifi current selection with (us, scan st)
+         If rec is not 0
+             Set d2 to result of bui draw str clip with (ctx, (px plus 18), (cy plus 60), 2, "Connect to:", (result of bwm col with (1)), cx0, cy0, rx1, cy1)
+-            Set d3 to result of bws draw ssid clip with (ctx, (d2 plus 8), (cy plus 60), 2, rec, (result of bwm col with (0)), cx0, cy0, rx1, cy1)
++            Set d3 to result of bws draw ssid clip with (ctx,(px plus 26 plus (result of bui measure str with (2,"Connect to:"))),(cy plus 60),2,rec,(result of bwm col with (0)),(px plus pw minus 16),cx0,cy0,cx1,cy1)
+             Set d4 to result of bui draw str clip with (ctx, (px plus 18), (cy plus 90), 0, "Use 8 to 63 characters. Show/Hide changes visibility.", (result of bwm col with (1)), cx0, cy0, rx1, cy1)
+             Set tfw to pw minus 36
+             If tfw is greater than 460
+@@ -658,7 +713,7 @@
+         Set rec to result of ui wifi current selection with (us, scan st)
+         If rec is not 0
+             Set d2 to result of bui draw str clip with (ctx, (px plus 18), (cy plus 60), 2, "Open network:", (result of bwm col with (15)), cx0, cy0, rx1, cy1)
+-            Set d3 to result of bws draw ssid clip with (ctx, (d2 plus 8), (cy plus 60), 2, rec, (result of bwm col with (0)), cx0, cy0, rx1, cy1)
++            Set d3 to result of bws draw ssid clip with (ctx,(px plus 26 plus (result of bui measure str with (2,"Open network:"))),(cy plus 60),2,rec,(result of bwm col with (0)),(px plus pw minus 16),cx0,cy0,cx1,cy1)
+             Set d4 to result of bui draw str clip with (ctx, (px plus 18), (cy plus 94), 1, "This network has no password and does not encrypt wireless traffic.", (result of bwm col with (1)), cx0, cy0, rx1, cy1)
+             Set d5 to result of bui draw str clip with (ctx, (px plus 18), (cy plus 122), 0, "Confirm if you want to join this open network anyway.", (result of bwm col with (1)), cx0, cy0, rx1, cy1)
+             Run bui comp button with ctx, (px plus 18), (cy plus 164), 174, 36, "Connect anyway", 1, cx0, cy0, cx1, cy1
+@@ -687,7 +742,7 @@
+     End if
+     If scount is at most 0
+         Set emsg to result of bws wifi empty msg with (sc,sst,hidden)
+-        Set d3 to result of bui draw str clip with (ctx, (px plus 18), (cy plus 66), 1, emsg, (result of bwm col with (1)), cx0, cy0, rx1, cy1)
++        Set d3 to result of bui draw label ellipsis with (ctx,(px plus 18),(cy plus 66),1,emsg,(result of bwm col with (1)),(px plus pw minus 16),cx0,cy0,cx1,cy1)
+         Return
+     End if
+ 
+@@ -762,8 +817,8 @@
+                 Set bcol to result of bwm col with (14)
+             End if
+             Set bw to result of bui measure str with (0, btxt)
+-            Set tx1 to result of bui comp min2 with ((px plus 16 plus roww minus bw minus 26), cx1)
+-            Set d6 to result of bws draw ssid clip with (ctx, (px plus 78), (rowy plus 5), 1, rec, (result of bwm col with (0)), cx0, cy0, tx1, cy1)
++            Set txright to px plus 16 plus roww minus bw minus 26
++            Set d6 to result of bws draw ssid clip with (ctx,(px plus 78),(rowy plus 5),1,rec,(result of bwm col with (0)),txright,cx0,cy0,cx1,cy1)
+             Set sec txt to "Open network"
+             If auth is 2
+                 Set sec txt to "WPA2 Personal"
+@@ -776,7 +831,7 @@
+             Otherwise if auth is not 1
+                 Set sec txt to "Unsupported security"
+             End if
+-            Set d7 to result of bui draw str clip with (ctx, (px plus 78), (rowy plus 33), 0, sec txt, (result of bwm col with (1)), cx0, cy0, tx1, cy1)
++            Set d7 to result of bui draw label ellipsis with (ctx,(px plus 78),(rowy plus 33),0,sec txt,(result of bwm col with (1)),txright,cx0,cy0,cx1,cy1)
+             # Right action hint
+             # Right action hint was measured before drawing SSID/security.
+             Set d8 to result of bui draw str clip with (ctx, (px plus 16 plus roww minus bw minus 14), (rowy plus 20), 0, btxt, bcol, cx0, cy0, rx1, cy1)
+--- a/kernel/ui_marketplace_pi4.flow
++++ b/kernel/ui_marketplace_pi4.flow
+@@ -261,13 +261,18 @@
+     Otherwise if tab is 0 and row is 5
+         Return "Local folders, documents and bounded image previews"
+     Otherwise if tab is 0 and row is 6
+-        Return "Public HTTP preview; secure web unavailable"
++        Return "Public HTTP preview; HTTPS unavailable"
+     End if
+     Return result of ui marketplace detail with (tab,row)
+ End definition
+ 
+ Define ui market window compatibility with tab as whole number and row as whole number returning text
+     If tab is 0
++        If row is 6 or row is 9
++            Return "Included; some features unavailable"
++        Otherwise if row is 2 or row is 5 or row is 7 or row is 8
++            Return "Included candidate; hardware testing pending"
++        End if
+         Return "Included in this native Pi build"
+     Otherwise if tab is 1
+         Return "No verified native package"
