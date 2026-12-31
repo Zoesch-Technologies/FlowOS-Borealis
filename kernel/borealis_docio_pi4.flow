@@ -322,15 +322,15 @@ Define docio ends ext with appid as whole number and name as whole number and nl
     End if
     Set i to 0
     While i is below el
-        Set a to result of mem read u8 with (name plus nlen minus el plus i)
+        Set chone to result of mem read u8 with (name plus nlen minus el plus i)
         Set b to result of mem read u8 with (s plus 40 plus i)
-        If a is at least 65 and a is at most 90
-            Set a to a plus 32
+        If chone is at least 65 and chone is at most 90
+            Set chone to chone plus 32
         End if
         If b is at least 65 and b is at most 90
             Set b to b plus 32
         End if
-        If a is not b
+        If chone is not b
             Return 0
         End if
         Increase i by 1
@@ -338,7 +338,7 @@ Define docio ends ext with appid as whole number and name as whole number and nl
     Return 1
 End definition
 
-Define docio append ext with appid as whole number and name as whole number and nlen as whole number returning whole number
+Define docio suffix ext with appid as whole number and name as whole number and nlen as whole number returning whole number
     If result of docio ends ext with (appid, name, nlen) is 1
         Return nlen
     End if
@@ -424,14 +424,14 @@ Define docio storeas with appid as whole number and slot as whole number
         Run bblk copy with (g plus 88), (s plus 80), (result of mem read u64 with (s plus 64))
     Otherwise
         Set n to result of fops put cstr with ((g plus 88), "Untitled")
-        Set n to result of docio append ext with (appid, (g plus 88), nlen)
+        Set n to result of docio suffix ext with (appid, (g plus 88), n)
         Run mem write u64 with (g plus 24), n
         Run mem write u64 with (g plus 32), 0
     End if
     Run docio reveal with appid, slot, 1
 End definition
 
-Define docio load list with appid as whole number
+Define docio load entries with appid as whole number
     Set g to result of docio base
     Run mem write u64 with (g plus 64), 0
     Set vid to result of docio mount
@@ -443,7 +443,7 @@ Define docio load list with appid as whole number
         Return
     End if
     Set totalp to g plus 49600
-    Set stored to result of exfat dclus page with (vid, dclus, 0, 0, 24, (g plus 8192), totalp)
+    Set stored to result of exfat dir page with (vid, dclus, 0, 0, 24, (g plus 8192), totalp)
     If stored is below 0
         Set stored to 0
     End if
@@ -455,7 +455,7 @@ Define docio open with appid as whole number and slot as whole number
     Set g to result of docio base
     Run mem write u64 with (g plus 32), 0
     Run mem write u64 with (g plus 24), 0
-    Run docio load list with appid
+    Run docio load entries with appid
     Run docio reveal with appid, slot, 3
 End definition
 
@@ -476,15 +476,15 @@ Define docio close store with appid as whole number and slot as whole number ret
     Return 1
 End definition
 
-Define docio field append ext with appid as whole number
+Define docio field suffix ext with appid as whole number
     Set g to result of docio base
     Set n to result of mem read u64 with (g plus 24)
-    Set n2 to result of docio append ext with (appid, (g plus 88), nlen)
+    Set n2 to result of docio suffix ext with (appid, (g plus 88), n)
     Run mem write u64 with (g plus 24), n2
 End definition
 
 Define docio confirm storeas with appid as whole number and slot as whole number
-    Run docio field append ext with appid
+    Run docio field suffix ext with appid
     Set g to result of docio base
     Set n to result of mem read u64 with (g plus 24)
     If n is below 1
@@ -501,7 +501,7 @@ Define docio confirm open with appid as whole number and slot as whole number
     If n is below 1
         Return
     End if
-    If result of docio read file with (appid, (result of mem read u64 with (g plus 32)), (g plus 88), nlen) is 1
+    If result of docio read file with (appid, (result of mem read u64 with (g plus 32)), (g plus 88), n) is 1
         Run docio clear dirty with slot
         Run docio hide with slot
         Return
@@ -578,8 +578,8 @@ Define docio click with appid as whole number and slot as whole number and rx as
     Set dx to result of idiv with (w minus dw, 2)
     Set dy to result of idiv with (h minus dh, 2)
     If mode is 5 or mode is 4
-        Set by to dy plus dh minus 56
-        If ry is at least by and ry is below by plus 36
+        Set btnrow to dy plus dh minus 56
+        If ry is at least btnrow and ry is below btnrow plus 36
             If mode is 4 and rx is at least dx plus 20 and rx is below dx plus 150
                 Set n to result of mem read u64 with (g plus 24)
                 Set ign to result of docio commit with (appid, slot, (result of mem read u64 with (g plus 32)), (g plus 88), n, 1)
@@ -598,14 +598,14 @@ Define docio click with appid as whole number and slot as whole number and rx as
         If rx is at least dx plus 20 and rx is below dx plus 180
             Run mem write u64 with (g plus 32), 0
             If mode is 3
-                Run docio load list with appid
+                Run docio load entries with appid
             End if
             Return 1
         End if
         If rx is at least dx plus 192 and rx is below dx plus 340
             Run mem write u64 with (g plus 32), 1
             If mode is 3
-                Run docio load list with appid
+                Run docio load entries with appid
             End if
             Return 1
         End if
