@@ -90,7 +90,7 @@ Define btls brg getline with dst as whole number and cap as whole number returni
     Set pos to 0
     Set spins to 0
     Set synced to 0
-    While spins is below 40000000
+    While spins is below 5000000000
         Set ch to result of uart try getc
         If ch is greater than 0
             Set spins to 0
@@ -157,7 +157,7 @@ End definition
 Define btls rng fill with st as whole number and out as whole number and n as whole number
     Set ctr to (result of mem read u64 with (st plus 88)) plus 1
     Run mem write u64 with (st plus 88), ctr
-    Set seed to st plus 102400
+    Set seed to st plus 103168
     Set hscr to st plus 102528
     Set hbuf to st plus 102464
     Set pos to 0
@@ -459,10 +459,10 @@ Define btls tx enc rec with st as whole number and ict as whole number and pt as
     Set seq to result of mem read u64 with (st plus 48)
     Set ckey to st plus 512
     Set civ to st plus 544
-    Set scr to st plus 102400
+    Set scr to st plus 103168
     Set nonce to scr plus 2048
     Set inner to st plus 94208
-    Set rec to st plus 86016
+    Set rec to st plus 86400
 
     # Inner plaintext = pt || ict
     Set i to 0
@@ -504,9 +504,9 @@ Define btls rx enc rec with st as whole number and out as whole number and cap a
     Set klen to result of mem read u64 with (st plus 40)
     Set skey to st plus 576
     Set siv to st plus 608
-    Set scr to st plus 102400
+    Set scr to st plus 103168
     Set nonce to scr plus 2048
-    Set rec to st plus 86016
+    Set rec to st plus 86400
 
     Set tries to 0
     While tries is below 16
@@ -805,13 +805,13 @@ Define btls connect with st as whole number and host as whole number and hlen as
     Set cpriv to st plus 384
     Set cpub to st plus 416
     Set crand to st plus 1088
-    Set scr to st plus 102400
+    Set scr to st plus 103168
     Run btls rng fill with st, cpriv, 32
     Run btls rng fill with st, crand, 32
     Run x25519 pubkey with cpub, cpriv, scr
 
     # Build & send ClientHello in plaintext TLS record (0x16 0x03 0x01)
-    Set rec to st plus 86016
+    Set rec to st plus 86400
     Set chlen to result of btls build client hello with ((rec plus 5), host, hlen, crand, cpub)
     Run mem write u8 with (rec plus 0), 22
     Run mem write u8 with (rec plus 1), 3
@@ -1204,10 +1204,10 @@ Define btls recv with st as whole number and dst as whole number and cap as whol
         Return take
     End if
 
-    Set ict box to st plus 102400 plus 2080
+    Set ict box to st plus 103168 plus 2080
     Set loops to 0
     While loops is below 16
-        Set rlen to result of btls rx enc rec with (st, abuf, 16384, ict box)
+        Set rlen to result of btls rx enc rec with (st, abuf, 16640, ict box)
         If rlen is below 0
             Return 0
         End if

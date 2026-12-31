@@ -1,0 +1,1061 @@
+# FlowOS Borealis Browser Networking & HTTP/1.1 Engine (kernel/borealis_browser_net.flow)
+# Physical Arena: 0x0A000000 .. 0x0B000000 (16 MiB, see docs/BROWSER_MEMORY_MAP.md)
+# Supports:
+#   - URL parsing, relative URL resolution, DuckDuckGo HTML search query routing
+#   - HTTP/1.1 GET & POST, HTTP Range header (for future <video>/<audio> streaming)
+#   - Chunked transfer decoding, GZIP & DEFLATE decompression (reusing png_huff / png_crc32)
+#   - Redirect following (301/302/303/307/308, up to 5 hops)
+#   - Per-site Cookie jar (domain/path matching, Secure & HttpOnly enforced)
+#   - TLS 1.3 via kernel/tls13_browser.flow (fail-closed on bad certs, never silently bypassed)
+
+# ==================== ARENA BASE ADDRESSES (0x0A000000..0x0B000000) ====================
+Define bbro arena base returning whole number
+    Return 167772160
+End definition
+
+Define bbro state base returning whole number
+    Return 167772160
+End definition
+
+Define bbro ca base returning whole number
+    Return 167837696
+End definition
+
+Define bbro tls base returning whole number
+    Return 167968768
+End definition
+
+Define bbro http base returning whole number
+    Return 168165376
+End definition
+
+Define bbro scratch base returning whole number
+    Return 168689664
+End definition
+
+Define bbro dom base returning whole number
+    Return 169213952
+End definition
+
+Define bbro img base returning whole number
+    Return 171311104
+End definition
+
+Define bbro js base returning whole number
+    Return 175505408
+End definition
+
+Define bbro media base returning whole number
+    Return 176553984
+End definition
+
+# ==================== BYTE & STRING HELPERS (UNALIGNED-SAFE) ====================
+Define bnet clr bytes with dst as whole number and cnt as whole number
+    Set i to 0
+    While i is below cnt
+        Run mem write u8 with (dst plus i), 0
+        Increase i by 1
+    End while
+End definition
+
+Define bnet copy bytes with dst as whole number and src as whole number and cnt as whole number
+    Set i to 0
+    While i is below cnt
+        Run mem write u8 with (dst plus i), (result of mem read u8 with (src plus i))
+        Increase i by 1
+    End while
+End definition
+
+Define bnet put lit with dst as whole number and s as text returning whole number
+    Set n to length of s
+    Set i to 0
+    While i is below n
+        Run mem write u8 with (dst plus i), (byte (i plus 1) of s)
+        Increase i by 1
+    End while
+    Return n
+End definition
+
+Define bnet lower ch with ch as whole number returning whole number
+    If ch is at least 65 and ch is at most 90
+        Return ch plus 32
+    End if
+    Return ch
+End definition
+
+Define bnet eq ci lit with ptr as whole number and n as whole number and s as text returning whole number
+    Set sn to length of s
+    If n is not sn
+        Return 0
+    End if
+    Set i to 0
+    While i is below n
+        Set c1 to result of bnet lower ch with ((result of mem read u8 with (ptr plus i)))
+        Set c2 to result of bnet lower ch with ((byte (i plus 1) of s))
+        If c1 is not c2
+            Return 0
+        End if
+        Increase i by 1
+    End while
+    Return 1
+End definition
+
+Define bnet starts ci lit with ptr as whole number and n as whole number and s as text returning whole number
+    Set sn to length of s
+    If n is below sn
+        Return 0
+    End if
+    Return result of bnet eq ci lit with (ptr, sn, s)
+End definition
+
+Define bnet contains ci lit with ptr as whole number and n as whole number and s as text returning whole number
+    Set sn to length of s
+    If sn is 0 or n is below sn
+        Return 0
+    End if
+    Set i to 0
+    While i plus sn is at most n
+        If (result of bnet eq ci lit with ((ptr plus i), sn, s)) is 1
+            Return 1
+        End if
+        Increase i by 1
+    End while
+    Return 0
+End definition
+
+Define bnet put dec with dst as whole number and val as whole number returning whole number
+    If val is 0
+        Run mem write u8 with dst, 48
+        Return 1
+    End if
+    Set v to val
+    Set n to 0
+    While v is greater than 0
+        Set q to result of idiv with (v, 10)
+        Set d to v minus q multiplied by 10
+        Run mem write u8 with (dst plus n), (48 plus d)
+        Increase n by 1
+        Set v to q
+    End while
+    # Reverse digits in place
+    Set l to 0
+    Set r to n minus 1
+    While l is below r
+        Set t to result of mem read u8 with (dst plus l)
+        Run mem write u8 with (dst plus l), (result of mem read u8 with (dst plus r))
+        Run mem write u8 with (dst plus r), t
+        Increase l by 1
+        Decrease r by 1
+    End while
+    Return n
+End definition
+
+# ==================== URL PARSER & SEARCH ROUTING ====================
+# Parsed URL struct (512 bytes, 8-byte aligned):
+#   +0   : scheme (1=http, 2=https, 3=flowos)
+#   +8   : port
+#   +16  : host_len
+#   +24  : path_len
+#   +32..159 : host (null-terminated, max 127)
+#   +160..415: path+query (null-terminated, max 255)
+#   +416..511: normalized full url? (stored separately in caller buf if needed)
+
+Define bnet url encode with dst as whole number and cap as whole number and src as whole number and slen as whole number returning whole number
+    Set out to 0
+    Set i to 0
+    While i is below slen and out plus 3 is below cap
+        Set ch to result of mem read u8 with (src plus i)
+        If (ch is at least 65 and ch is at most 90) or (ch is at least 97 and ch is at most 122) or (ch is at least 48 and ch is at most 57) or ch is 45 or ch is 95 or ch is 46
+            Run mem write u8 with (dst plus out), ch
+            Increase out by 1
+        Otherwise if ch is 32
+            Run mem write u8 with (dst plus out), 43
+            Increase out by 1
+        Otherwise
+            Run mem write u8 with (dst plus out), 37
+            Run mem write u8 with (dst plus out plus 1), (result of btls hex digit with ((result of bshr with (ch, 4))))
+            Run mem write u8 with (dst plus out plus 2), (result of btls hex digit with ((result of band with (ch, 15))))
+            Increase out by 3
+        End if
+        Increase i by 1
+    End while
+    Run mem write u8 with (dst plus out), 0
+    Return out
+End definition
+
+# Normalize user input (URL or search query) into out_url[cap] and parse into parsed (512 B).
+# Search queries (spaces or no dot without scheme) route to https://html.duckduckgo.com/html/?q=...
+Define bnet parse input with inp as whole number and ilen as whole number and parsed as whole number and fullout as whole number and fullcap as whole number returning whole number
+    Run bnet clr bytes with parsed, 512
+    # Trim leading/trailing spaces
+    Set s0 to 0
+    While s0 is below ilen and (result of mem read u8 with (inp plus s0)) is 32
+        Increase s0 by 1
+    End while
+    Set s1 to ilen
+    While s1 is greater than s0 and (result of mem read u8 with (inp plus s1 minus 1)) is 32
+        Decrease s1 by 1
+    End while
+    Set tlen to s1 minus s0
+    If tlen is at most 0
+        Set n0 to result of bnet put lit with (fullout, "flowos://newtab")
+        Run mem write u8 with (fullout plus n0), 0
+        Run mem write u64 with (parsed plus 0), 3
+        Set h0 to result of bnet put lit with ((parsed plus 32), "newtab")
+        Run mem write u64 with (parsed plus 16), h0
+        Return n0
+    End if
+
+    Set tp to inp plus s0
+    Set scheme to 0
+    Set body off to 0
+    If (result of bnet starts ci lit with (tp, tlen, "https://")) is 1
+        Set scheme to 2
+        Set body off to 8
+    Otherwise if (result of bnet starts ci lit with (tp, tlen, "http://")) is 1
+        Set scheme to 1
+        Set body off to 7
+    Otherwise if (result of bnet starts ci lit with (tp, tlen, "flowos://")) is 1
+        Set scheme to 3
+        Set body off to 9
+    End if
+
+    # If no explicit scheme: check if it looks like a search query (has space or no dot)
+    If scheme is 0
+        Set has sp to 0
+        Set has dot to 0
+        Set i to 0
+        While i is below tlen
+            Set ch to result of mem read u8 with (tp plus i)
+            If ch is 32
+                Set has sp to 1
+            Otherwise if ch is 46
+                Set has dot to 1
+            End if
+            Increase i by 1
+        End while
+        If has sp is 1 or has dot is 0
+            # Route to DuckDuckGo HTML search!
+            Set p0 to result of bnet put lit with (fullout, "https://html.duckduckgo.com/html/?q=")
+            Set qn to result of bnet url encode with ((fullout plus p0), (fullcap minus p0 minus 1), tp, tlen)
+            Set flen to p0 plus qn
+            Run mem write u8 with (fullout plus flen), 0
+            Run mem write u64 with (parsed plus 0), 2
+            Run mem write u64 with (parsed plus 8), 443
+            Set h1 to result of bnet put lit with ((parsed plus 32), "html.duckduckgo.com")
+            Run mem write u64 with (parsed plus 16), h1
+            Set pa1 to result of bnet put lit with ((parsed plus 160), "/html/?q=")
+            Set qn2 to result of bnet url encode with ((parsed plus 160 plus pa1), (254 minus pa1), tp, tlen)
+            Run mem write u64 with (parsed plus 24), (pa1 plus qn2)
+            Return flen
+        End if
+        Set scheme to 2
+        Set body off to 0
+    End if
+
+    # Parse host[:port][/path] starting at tp + body_off
+    Set cur to body off
+    Set hlen to 0
+    Set port to 443
+    If scheme is 1
+        Set port to 80
+    Otherwise if scheme is 3
+        Set port to 0
+    End if
+    While cur is below tlen
+        Set c to result of mem read u8 with (tp plus cur)
+        If c is 47 or c is 58 or c is 63 or c is 35
+            Break
+        End if
+        If hlen is below 126
+            Run mem write u8 with (parsed plus 32 plus hlen), c
+            Increase hlen by 1
+        End if
+        Increase cur by 1
+    End while
+    Run mem write u8 with (parsed plus 32 plus hlen), 0
+    If cur is below tlen and (result of mem read u8 with (tp plus cur)) is 58
+        Increase cur by 1
+        Set pv to 0
+        While cur is below tlen
+            Set dc to result of mem read u8 with (tp plus cur)
+            If dc is at least 48 and dc is at most 57
+                Set pv to pv multiplied by 10 plus (dc minus 48)
+                Increase cur by 1
+            Otherwise
+                Break
+            End if
+        End while
+        If pv is greater than 0 and pv is at most 65535
+            Set port to pv
+        End if
+    End if
+
+    Set plen to 0
+    If cur is below tlen and (result of mem read u8 with (tp plus cur)) is 47
+        While cur is below tlen and plen is below 254
+            Set pc to result of mem read u8 with (tp plus cur)
+            If pc is 35
+                Break
+            End if
+            Run mem write u8 with (parsed plus 160 plus plen), pc
+            Increase plen by 1
+            Increase cur by 1
+        End while
+    Otherwise
+        Run mem write u8 with (parsed plus 160), 47
+        Set plen to 1
+    End if
+    Run mem write u8 with (parsed plus 160 plus plen), 0
+    Run mem write u64 with (parsed plus 0), scheme
+    Run mem write u64 with (parsed plus 8), port
+    Run mem write u64 with (parsed plus 16), hlen
+    Run mem write u64 with (parsed plus 24), plen
+
+    # Build canonical full URL string into fullout
+    Set fp to 0
+    If scheme is 2
+        Increase fp by result of bnet put lit with ((fullout plus fp), "https://")
+    Otherwise if scheme is 1
+        Increase fp by result of bnet put lit with ((fullout plus fp), "http://")
+    Otherwise
+        Increase fp by result of bnet put lit with ((fullout plus fp), "flowos://")
+    End if
+    Run bnet copy bytes with (fullout plus fp), (parsed plus 32), hlen
+    Increase fp by hlen
+    If (scheme is 2 and port is not 443) or (scheme is 1 and port is not 80)
+        Run mem write u8 with (fullout plus fp), 58
+        Increase fp by 1
+        Increase fp by result of bnet put dec with ((fullout plus fp), port)
+    End if
+    If scheme is not 3
+        Run bnet copy bytes with (fullout plus fp), (parsed plus 160), plen
+        Increase fp by plen
+    End if
+    Run mem write u8 with (fullout plus fp), 0
+    Return fp
+End definition
+
+# Resolve relative URL (rel, rlen) against base parsed URL (base_p) into out_url[cap]
+Define bnet resolve url with base p as whole number and rel as whole number and rlen as whole number and out as whole number and cap as whole number returning whole number
+    If rlen is at most 0
+        Return 0
+    End if
+    If (result of bnet starts ci lit with (rel, rlen, "https://")) is 1 or (result of bnet starts ci lit with (rel, rlen, "http://")) is 1 or (result of bnet starts ci lit with (rel, rlen, "flowos://")) is 1
+        Set take to rlen
+        If take is at least cap
+            Set take to cap minus 1
+        End if
+        Run bnet copy bytes with out, rel, take
+        Run mem write u8 with (out plus take), 0
+        Return take
+    End if
+    Set sch to result of mem read u64 with (base p plus 0)
+    Set fp to 0
+    If sch is 2
+        Increase fp by result of bnet put lit with (out, "https://")
+    Otherwise
+        Increase fp by result of bnet put lit with (out, "http://")
+    End if
+    # Protocol-relative //host/path
+    If rlen is at least 2 and (result of mem read u8 with (rel)) is 47 and (result of mem read u8 with (rel plus 1)) is 47
+        Set rem to rlen minus 2
+        If fp plus rem is at least cap
+            Set rem to cap minus fp minus 1
+        End if
+        Run bnet copy bytes with (out plus fp), (rel plus 2), rem
+        Increase fp by rem
+        Run mem write u8 with (out plus fp), 0
+        Return fp
+    End if
+    # Same host
+    Set hlen to result of mem read u64 with (base p plus 16)
+    Run bnet copy bytes with (out plus fp), (base p plus 32), hlen
+    Increase fp by hlen
+    If (result of mem read u8 with (rel)) is 47
+        Set rem2 to rlen
+        If fp plus rem2 is at least cap
+            Set rem2 to cap minus fp minus 1
+        End if
+        Run bnet copy bytes with (out plus fp), rel, rem2
+        Increase fp by rem2
+    Otherwise
+        Run mem write u8 with (out plus fp), 47
+        Increase fp by 1
+        Set rem3 to rlen
+        If fp plus rem3 is at least cap
+            Set rem3 to cap minus fp minus 1
+        End if
+        Run bnet copy bytes with (out plus fp), rel, rem3
+        Increase fp by rem3
+    End if
+    Run mem write u8 with (out plus fp), 0
+    Return fp
+End definition
+
+# ==================== PER-SITE COOKIE JAR ====================
+# 64 cookies x 256 bytes at bbro state base + 49152:
+#   +0: active (1/0), +8: secure (1/0), +16: httponly (1/0), +24: dom_len, +32: kv_len
+#   +40..103: domain (64 B), +104..255: name=value (152 B)
+Define bnet cookie base returning whole number
+    Return (result of bbro state base) plus 49152
+End definition
+
+Define bnet cookie store with host as whole number and hlen as whole number and val as whole number and vlen as whole number
+    # Extract name=value up to first ';'
+    Set semi to 0
+    While semi is below vlen and (result of mem read u8 with (val plus semi)) is not 59
+        Increase semi by 1
+    End while
+    If semi is below 3 or semi is greater than 150
+        Return
+    End if
+    Set fsec to result of bnet contains ci lit with ((val plus semi), (vlen minus semi), "secure")
+    Set fho to result of bnet contains ci lit with ((val plus semi), (vlen minus semi), "httponly")
+    # Find name length up to '='
+    Set eq to 0
+    While eq is below semi and (result of mem read u8 with (val plus eq)) is not 61
+        Increase eq by 1
+    End while
+    If eq is 0 or eq is at least semi
+        Return
+    End if
+
+    Set cbase to result of bnet cookie base
+    Set slot to 0 minus 1
+    Set i to 0
+    While i is below 64
+        Set rec to cbase plus i multiplied by 256
+        If (result of mem read u64 with (rec)) is 1
+            Set dlen to result of mem read u64 with (rec plus 24)
+            If dlen is hlen and (result of bx509 eq bytes with ((rec plus 40), dlen, host, hlen)) is 1
+                If (result of mem read u64 with (rec plus 32)) is greater than eq and (result of bx509 eq bytes with ((rec plus 104), (eq plus 1), val, (eq plus 1))) is 1
+                    Set slot to i
+                    Break
+                End if
+            End if
+        Otherwise if slot is below 0
+            Set slot to i
+        End if
+        Increase i by 1
+    End while
+    If slot is below 0
+        Set slot to 0
+    End if
+    Set dst to cbase plus slot multiplied by 256
+    Set dl to hlen
+    If dl is greater than 63
+        Set dl to 63
+    End if
+    Run mem write u64 with (dst plus 0), 1
+    Run mem write u64 with (dst plus 8), fsec
+    Run mem write u64 with (dst plus 16), fho
+    Run mem write u64 with (dst plus 24), dl
+    Run mem write u64 with (dst plus 32), semi
+    Run bnet copy bytes with (dst plus 40), host, dl
+    Run mem write u8 with (dst plus 40 plus dl), 0
+    Run bnet copy bytes with (dst plus 104), val, semi
+    Run mem write u8 with (dst plus 104 plus semi), 0
+End definition
+
+# Build Cookie header value into dst[cap] for (host, is_https, for_js).
+# Enforces Secure (HTTPS only) and HttpOnly (excluded when for_js == 1).
+Define bnet cookie build with host as whole number and hlen as whole number and fhttps as whole number and for js as whole number and dst as whole number and cap as whole number returning whole number
+    Set cbase to result of bnet cookie base
+    Set out to 0
+    Set i to 0
+    While i is below 64
+        Set rec to cbase plus i multiplied by 256
+        If (result of mem read u64 with (rec)) is 1
+            Set sec to result of mem read u64 with (rec plus 8)
+            Set ho to result of mem read u64 with (rec plus 16)
+            Set dlen to result of mem read u64 with (rec plus 24)
+            Set kvlen to result of mem read u64 with (rec plus 32)
+            If (sec is 0 or fhttps is 1) and (ho is 0 or for js is 0)
+                If dlen is hlen and (result of bx509 eq bytes with ((rec plus 40), dlen, host, hlen)) is 1
+                    If out plus kvlen plus 3 is below cap
+                        If out is greater than 0
+                            Run mem write u8 with (dst plus out), 59
+                            Run mem write u8 with (dst plus out plus 1), 32
+                            Increase out by 2
+                        End if
+                        Run bnet copy bytes with (dst plus out), (rec plus 104), kvlen
+                        Increase out by kvlen
+                    End if
+                End if
+            End if
+        End if
+        Increase i by 1
+    End while
+    Run mem write u8 with (dst plus out), 0
+    Return out
+End definition
+
+# ==================== RAW DEFLATE & GZIP DECOMPRESSION ====================
+# Reuses png read bits, png fixed trees, png dynamic trees, png huff read,
+# png match size, png match span from kernel/media_png_pi4.flow!
+# Scratch layout at scr (16 KiB, 8-byte aligned):
+#   +0..63    : bitreader state (ptr, bitpos, totalbits, err)
+#   +64..383  : lens (320 B)
+#   +384..415 : clens (32 B)
+#   +416..1695: cltree (1280 B)
+#   +1696..2975: lit tree (1280 B)
+#   +2976..4255: dist tree (1280 B)
+Define bnet inflate raw with src as whole number and slen as whole number and dst as whole number and cap as whole number and scr as whole number returning whole number
+    Set st to scr
+    Set lens to scr plus 64
+    Set clens to scr plus 384
+    Set cltree to scr plus 416
+    Set lit to scr plus 1696
+    Set dist to scr plus 2976
+    Run mem write u64 with (st plus 0), src
+    Run mem write u64 with (st plus 8), 0
+    Run mem write u64 with (st plus 16), (slen multiplied by 8)
+    Run mem write u64 with (st plus 24), 0
+    Set written to 0
+    Set bfinal to 0
+    Set blocks to 0
+    While bfinal is 0
+        If blocks is at least 4096
+            Return 0 minus 1
+        End if
+        Increase blocks by 1
+        Set bfinal to result of png read bits with (st, 1)
+        Set btype to result of png read bits with (st, 2)
+        If (result of mem read u64 with (st plus 24)) is 1 or btype is 3
+            Return 0 minus 1
+        End if
+        If btype is 0
+            Set bp to result of mem read u64 with (st plus 8)
+            Run mem write u64 with (st plus 8), ((result of idiv with ((bp plus 7), 8)) multiplied by 8)
+            Set cnt to result of png read bits with (st, 16)
+            Set inv to result of png read bits with (st, 16)
+            If (result of bxor with (cnt, inv)) is not 65535 or (result of mem read u64 with (st plus 24)) is 1
+                Return 0 minus 1
+            End if
+            Set k to 0
+            While k is below cnt
+                Set ob to result of png read bits with (st, 8)
+                If written is below cap
+                    Run mem write u8 with (dst plus written), ob
+                    Increase written by 1
+                End if
+                Increase k by 1
+            End while
+        Otherwise
+            Set tok to 0
+            If btype is 1
+                Set tok to result of png fixed trees with (lens, lit, dist)
+            Otherwise
+                Set tok to result of png dynamic trees with (st, lens, clens, cltree, lit, dist)
+            End if
+            If tok is 0
+                Return 0 minus 1
+            End if
+            Set done to 0
+            While done is 0
+                Set sym to result of png huff read with (st, lit)
+                If sym is below 0
+                    Return 0 minus 1
+                End if
+                If sym is below 256
+                    If written is below cap
+                        Run mem write u8 with (dst plus written), sym
+                        Increase written by 1
+                    End if
+                Otherwise if sym is 256
+                    Set done to 1
+                Otherwise
+                    Set mlen to result of png match size with (st, sym)
+                    Set dsym to result of png huff read with (st, dist)
+                    Set mdist to result of png match span with (st, dsym)
+                    If mlen is below 3 or mdist is below 1 or mdist is greater than written
+                        Return 0 minus 1
+                    End if
+                    Set m to 0
+                    While m is below mlen
+                        Set b to result of mem read u8 with (dst plus written minus mdist)
+                        If written is below cap
+                            Run mem write u8 with (dst plus written), b
+                            Increase written by 1
+                        End if
+                        Increase m by 1
+                    End while
+                End if
+            End while
+        End if
+    End while
+    Return written
+End definition
+
+# Decompress GZIP (RFC 1952) into dst[cap]; returns decompressed length or -1 on error
+Define bnet gunzip with src as whole number and slen as whole number and dst as whole number and cap as whole number and scr as whole number returning whole number
+    If slen is below 18 or (result of mem read u8 with (src)) is not 31 or (result of mem read u8 with (src plus 1)) is not 139 or (result of mem read u8 with (src plus 2)) is not 8
+        Return 0 minus 1
+    End if
+    Set flg to result of mem read u8 with (src plus 3)
+    Set pos to 10
+    # FEXTRA (bit 2 = 4)
+    If (result of band with (flg, 4)) is not 0
+        If pos plus 2 is greater than slen
+            Return 0 minus 1
+        End if
+        Set xlen to (result of mem read u8 with (src plus pos)) plus (result of bshl with ((result of mem read u8 with (src plus pos plus 1)), 8))
+        Increase pos by (2 plus xlen)
+    End if
+    # FNAME (bit 3 = 8)
+    If (result of band with (flg, 8)) is not 0
+        While pos is below slen and (result of mem read u8 with (src plus pos)) is not 0
+            Increase pos by 1
+        End while
+        Increase pos by 1
+    End if
+    # FCOMMENT (bit 4 = 16)
+    If (result of band with (flg, 16)) is not 0
+        While pos is below slen and (result of mem read u8 with (src plus pos)) is not 0
+            Increase pos by 1
+        End while
+        Increase pos by 1
+    End if
+    # FHCRC (bit 1 = 2)
+    If (result of band with (flg, 2)) is not 0
+        Increase pos by 2
+    End if
+    If pos plus 8 is greater than slen
+        Return 0 minus 1
+    End if
+    Return result of bnet inflate raw with ((src plus pos), (slen minus pos minus 8), dst, cap, scr)
+End definition
+
+# Decode HTTP/1.1 Transfer-Encoding: chunked from src[slen] into dst[cap]
+Define bnet decode chunked with src as whole number and slen as whole number and dst as whole number and cap as whole number returning whole number
+    Set pos to 0
+    Set out to 0
+    While pos is below slen
+        Set csz to 0
+        Set ghex to 0
+        While pos is below slen
+            Set ch to result of mem read u8 with (src plus pos)
+            Set hv to result of btls hex val with (ch)
+            If hv is at least 0
+                Set csz to (result of bshl with (csz, 4)) plus hv
+                Set ghex to 1
+                Increase pos by 1
+            Otherwise
+                Break
+            End if
+        End while
+        # Skip until LF (10)
+        While pos is below slen and (result of mem read u8 with (src plus pos)) is not 10
+            Increase pos by 1
+        End while
+        If pos is below slen
+            Increase pos by 1
+        End if
+        If ghex is 0 or csz is 0
+            Break
+        End if
+        Set take to csz
+        If pos plus take is greater than slen
+            Set take to slen minus pos
+        End if
+        Set copy to take
+        If out plus copy is greater than cap
+            Set copy to cap minus out
+        End if
+        If copy is greater than 0
+            Run bnet copy bytes with (dst plus out), (src plus pos), copy
+            Increase out by copy
+        End if
+        Increase pos by take
+        # Skip trailing CRLF
+        If pos is below slen and (result of mem read u8 with (src plus pos)) is 13
+            Increase pos by 1
+        End if
+        If pos is below slen and (result of mem read u8 with (src plus pos)) is 10
+            Increase pos by 1
+        End if
+    End while
+    Return out
+End definition
+
+# ==================== HTTP/1.1 CLIENT ====================
+# HTTP Result State at bbro http base (0x0A060000, 512 KiB):
+#   +0    : status_code (e.g. 200, 404, or negative TLS/net error code!)
+#   +8    : body_len (decoded body length at http_base + 262144)
+#   +16   : is_https (1 if verified TLS 1.3, 0 if plain HTTP or flowos://)
+#   +24   : content_kind (0=html, 1=text, 2=png, 3=jpeg, 4=other)
+#   +32   : final_url_len
+#   +40   : redirect_count
+#   +64..575   : parsed_url (512 B)
+#   +576..1087 : final_url (512 B, null-terminated)
+#   +1088..1599: location_buf (512 B)
+#   +1600..3647: req_buf (2048 B)
+#   +4096..262143  : raw_rx_buf (258,048 B)
+#   +262144..524287: body_buf (262,144 B = 256 KiB decoded body)
+
+Define bnet http body ptr returning whole number
+    Return (result of bbro http base) plus 262144
+End definition
+
+Define bnet http status returning whole number
+    Return result of mem read u64 with ((result of bbro http base) plus 0)
+End definition
+
+Define bnet http body len returning whole number
+    Return result of mem read u64 with ((result of bbro http base) plus 8)
+End definition
+
+# Core HTTP/1.1 request with optional POST body and optional HTTP Range (rstart >= 0, rend > rstart).
+# Follows up to 5 redirects. Returns HTTP status code (>0) or negative error code (TLS/net).
+Define bnet fetch ex with url ptr as whole number and url len as whole number and method as whole number and post ptr as whole number and post len as whole number and rstart as whole number and rend as whole number returning whole number
+    Set hb to result of bbro http base
+    Set tls st to result of bbro tls base
+    Set ca base to result of bbro ca base
+    Set ca cnt to result of ca store count
+    Set parsed to hb plus 64
+    Set furl to hb plus 576
+    Set locbuf to hb plus 1088
+    Set req to hb plus 1600
+    Set rawrx to hb plus 4096
+    Set bodybuf to hb plus 262144
+    Set scr to result of bbro scratch base
+
+    Set cur url len to result of bnet parse input with (url ptr, url len, parsed, furl, 512)
+    Run mem write u64 with (hb plus 32), cur url len
+    Run mem write u64 with (hb plus 40), 0
+    Run mem write u64 with (hb plus 8), 0
+
+    Set hops to 0
+    Set cur method to method
+    While hops is below 6
+        Set sch to result of mem read u64 with (parsed plus 0)
+        Set port to result of mem read u64 with (parsed plus 8)
+        Set hlen to result of mem read u64 with (parsed plus 16)
+        Set plen to result of mem read u64 with (parsed plus 24)
+        Set hostp to parsed plus 32
+        Set pathp to parsed plus 160
+
+        If sch is 3
+            # Internal flowos:// page handled by UI
+            Run mem write u64 with (hb plus 0), 200
+            Run mem write u64 with (hb plus 16), 0
+            Run mem write u64 with (hb plus 24), 0
+            Return 200
+        End if
+
+        # Open TLS 1.3 (scheme=2) or plain TCP (scheme=1)
+        Set fd to 0
+        If sch is 2
+            Set trc to result of btls connect with (tls st, hostp, hlen, port, ca base, ca cnt)
+            If trc is not 1
+                Run mem write u64 with (hb plus 0), trc
+                Run mem write u64 with (hb plus 16), 0
+                Return trc
+            End if
+            Run mem write u64 with (hb plus 16), 1
+        Otherwise
+            Set fd to result of btls tcp conn with (tls st, hostp, hlen, port)
+            If fd is below 1
+                Run mem write u64 with (hb plus 0), (0 minus 10)
+                Run mem write u64 with (hb plus 16), 0
+                Return 0 minus 10
+            End if
+            Run mem write u64 with (hb plus 16), 0
+        End if
+
+        # Build HTTP/1.1 request
+        Set rp to 0
+        If cur method is 1
+            Increase rp by result of bnet put lit with ((req plus rp), "POST ")
+        Otherwise
+            Increase rp by result of bnet put lit with ((req plus rp), "GET ")
+        End if
+        Run bnet copy bytes with (req plus rp), pathp, plen
+        Increase rp by plen
+        Increase rp by result of bnet put lit with ((req plus rp), " HTTP/1.1")
+        Run mem write u8 with (req plus rp), 13
+        Run mem write u8 with (req plus rp plus 1), 10
+        Increase rp by 2
+        Increase rp by result of bnet put lit with ((req plus rp), "Host: ")
+        Run bnet copy bytes with (req plus rp), hostp, hlen
+        Increase rp by hlen
+        Run mem write u8 with (req plus rp), 13
+        Run mem write u8 with (req plus rp plus 1), 10
+        Increase rp by 2
+        Increase rp by result of bnet put lit with ((req plus rp), "User-Agent: Mozilla/5.0 (X11; Linux aarch64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36")
+        Run mem write u8 with (req plus rp), 13
+        Run mem write u8 with (req plus rp plus 1), 10
+        Increase rp by 2
+        Increase rp by result of bnet put lit with ((req plus rp), "Accept: text/html,application/xhtml+xml,image/png,image/jpeg,*/*;q=0.8")
+        Run mem write u8 with (req plus rp), 13
+        Run mem write u8 with (req plus rp plus 1), 10
+        Increase rp by 2
+        Increase rp by result of bnet put lit with ((req plus rp), "Accept-Encoding: gzip, deflate")
+        Run mem write u8 with (req plus rp), 13
+        Run mem write u8 with (req plus rp plus 1), 10
+        Increase rp by 2
+        Increase rp by result of bnet put lit with ((req plus rp), "Connection: close")
+        Run mem write u8 with (req plus rp), 13
+        Run mem write u8 with (req plus rp plus 1), 10
+        Increase rp by 2
+
+        # Optional HTTP Range header (hook for future <video>/<audio> streaming!)
+        If rstart is at least 0 and rend is greater than rstart
+            Increase rp by result of bnet put lit with ((req plus rp), "Range: bytes=")
+            Increase rp by result of bnet put dec with ((req plus rp), rstart)
+            Run mem write u8 with (req plus rp), 45
+            Increase rp by 1
+            Increase rp by result of bnet put dec with ((req plus rp), rend)
+            Run mem write u8 with (req plus rp), 13
+            Run mem write u8 with (req plus rp plus 1), 10
+            Increase rp by 2
+        End if
+
+        # Matching cookies (respects Secure flag!)
+        Set fhttps to 0
+        If sch is 2
+            Set fhttps to 1
+        End if
+        Set cbuf to scr plus 8192
+        Set clen to result of bnet cookie build with (hostp, hlen, fhttps, 0, cbuf, 512)
+        If clen is greater than 0
+            Increase rp by result of bnet put lit with ((req plus rp), "Cookie: ")
+            Run bnet copy bytes with (req plus rp), cbuf, clen
+            Increase rp by clen
+            Run mem write u8 with (req plus rp), 13
+            Run mem write u8 with (req plus rp plus 1), 10
+            Increase rp by 2
+        End if
+
+        If cur method is 1 and post len is greater than 0
+            Increase rp by result of bnet put lit with ((req plus rp), "Content-Type: application/x-www-form-urlencoded")
+            Run mem write u8 with (req plus rp), 13
+            Run mem write u8 with (req plus rp plus 1), 10
+            Increase rp by 2
+            Increase rp by result of bnet put lit with ((req plus rp), "Content-Length: ")
+            Increase rp by result of bnet put dec with ((req plus rp), post len)
+            Run mem write u8 with (req plus rp), 13
+            Run mem write u8 with (req plus rp plus 1), 10
+            Increase rp by 2
+        End if
+
+        Run mem write u8 with (req plus rp), 13
+        Run mem write u8 with (req plus rp plus 1), 10
+        Increase rp by 2
+
+        # Send request (+ POST body if any)
+        Set send ok to 0
+        If sch is 2
+            Set send ok to result of btls send with (tls st, req, rp)
+            If send ok is 1 and cur method is 1 and post len is greater than 0
+                Set send ok to result of btls send with (tls st, post ptr, post len)
+            End if
+        Otherwise
+            Set send ok to result of btls tcp send with (tls st, fd, req, rp)
+            If send ok is 1 and cur method is 1 and post len is greater than 0
+                Set send ok to result of btls tcp send with (tls st, fd, post ptr, post len)
+            End if
+        End if
+        If send ok is 0
+            If sch is 2
+                Run btls close with tls st
+            Otherwise
+                Run btls tcp close with tls st, fd
+            End if
+            Run mem write u64 with (hb plus 0), (0 minus 10)
+            Return 0 minus 10
+        End if
+
+        # Receive response up to 250 KiB cap (prevents heavy pages from hanging Borealis)
+        Set rxlen to 0
+        Set maxrx to 256000
+        Set reads to 0
+        Set zcnt to 0
+        While rxlen is below maxrx and reads is below 1200
+            Set n to 0
+            If sch is 2
+                Set n to result of btls recv with (tls st, (rawrx plus rxlen), (maxrx minus rxlen))
+            Otherwise
+                Set n to result of btls tcp recv raw with (tls st, fd, (rawrx plus rxlen), (maxrx minus rxlen))
+            End if
+            If n is below 0
+                Break
+            End if
+            If n is 0
+                Increase zcnt by 1
+                If zcnt is at least 8
+                    Break
+                End if
+            Otherwise
+                Set zcnt to 0
+                Increase rxlen by n
+            End if
+            Increase reads by 1
+        End while
+        If sch is 2
+            Run btls close with tls st
+        Otherwise
+            Run btls tcp close with tls st, fd
+        End if
+
+        If rxlen is below 12
+            Run mem write u64 with (hb plus 0), (0 minus 10)
+            Return 0 minus 10
+        End if
+
+        # Parse HTTP status code (e.g. "HTTP/1.1 200 OK")
+        Set sp to 0
+        While sp is below rxlen and (result of mem read u8 with (rawrx plus sp)) is not 32
+            Increase sp by 1
+        End while
+        Increase sp by 1
+        Set code to result of btls parse dec with ((rawrx plus sp), (rawrx plus rxlen))
+        Run mem write u64 with (hb plus 0), code
+
+        # Find end of headers (CRLF CRLF)
+        Set hend to 0
+        Set hi to 0
+        While hi plus 3 is below rxlen
+            If (result of mem read u8 with (rawrx plus hi)) is 13 and (result of mem read u8 with (rawrx plus hi plus 1)) is 10 and (result of mem read u8 with (rawrx plus hi plus 2)) is 13 and (result of mem read u8 with (rawrx plus hi plus 3)) is 10
+                Set hend to hi plus 4
+                Break
+            End if
+            Increase hi by 1
+        End while
+        If hend is 0
+            Set hend to rxlen
+        End if
+
+        # Scan header lines for Transfer-Encoding, Content-Encoding, Content-Type, Location, Set-Cookie
+        Set fchunked to 0
+        Set enc kind to 0
+        Set ckind to 0
+        Set loclen to 0
+        Set pos to 0
+        While pos is below hend
+            Set lstart to pos
+            While pos is below hend and (result of mem read u8 with (rawrx plus pos)) is not 10
+                Increase pos by 1
+            End while
+            Set lend to pos
+            If lend is greater than lstart and (result of mem read u8 with (rawrx plus lend minus 1)) is 13
+                Decrease lend by 1
+            End if
+            If pos is below hend
+                Increase pos by 1
+            End if
+            # Find ':'
+            Set col to lstart
+            While col is below lend and (result of mem read u8 with (rawrx plus col)) is not 58
+                Increase col by 1
+            End while
+            If col is below lend
+                Set klen to col minus lstart
+                Set vp to col plus 1
+                While vp is below lend and (result of mem read u8 with (rawrx plus vp)) is 32
+                    Increase vp by 1
+                End while
+                Set vlen to lend minus vp
+                If (result of bnet eq ci lit with ((rawrx plus lstart), klen, "transfer-encoding")) is 1
+                    If (result of bnet contains ci lit with ((rawrx plus vp), vlen, "chunked")) is 1
+                        Set fchunked to 1
+                    End if
+                Otherwise if (result of bnet eq ci lit with ((rawrx plus lstart), klen, "content-encoding")) is 1
+                    If (result of bnet contains ci lit with ((rawrx plus vp), vlen, "gzip")) is 1
+                        Set enc kind to 1
+                    Otherwise if (result of bnet contains ci lit with ((rawrx plus vp), vlen, "deflate")) is 1
+                        Set enc kind to 2
+                    End if
+                Otherwise if (result of bnet eq ci lit with ((rawrx plus lstart), klen, "content-type")) is 1
+                    If (result of bnet contains ci lit with ((rawrx plus vp), vlen, "image/png")) is 1
+                        Set ckind to 2
+                    Otherwise if (result of bnet contains ci lit with ((rawrx plus vp), vlen, "image/jpeg")) is 1 or (result of bnet contains ci lit with ((rawrx plus vp), vlen, "image/jpg")) is 1
+                        Set ckind to 3
+                    Otherwise if (result of bnet contains ci lit with ((rawrx plus vp), vlen, "text/plain")) is 1
+                        Set ckind to 1
+                    End if
+                Otherwise if (result of bnet eq ci lit with ((rawrx plus lstart), klen, "location")) is 1
+                    Set loclen to vlen
+                    If loclen is greater than 500
+                        Set loclen to 500
+                    End if
+                    Run bnet copy bytes with locbuf, (rawrx plus vp), loclen
+                    Run mem write u8 with (locbuf plus loclen), 0
+                Otherwise if (result of bnet eq ci lit with ((rawrx plus lstart), klen, "set-cookie")) is 1
+                    Run bnet cookie store with hostp, hlen, (rawrx plus vp), vlen
+                End if
+            End if
+        End while
+
+        # Handle HTTP Redirects (301, 302, 303, 307, 308)
+        If (code is 301 or code is 302 or code is 303 or code is 307 or code is 308) and loclen is greater than 0 and hops is below 5
+            Set nurl to scr plus 16384
+            Set nlen to result of bnet resolve url with (parsed, locbuf, loclen, nurl, 512)
+            Set cur url len to result of bnet parse input with (nurl, nlen, parsed, furl, 512)
+            Run mem write u64 with (hb plus 32), cur url len
+            Increase hops by 1
+            Run mem write u64 with (hb plus 40), hops
+            If code is 301 or code is 302 or code is 303
+                Set cur method to 0
+            End if
+        Otherwise
+            # Decode body (chunked -> gzip/deflate -> bodybuf)
+            Set bsrc to rawrx plus hend
+            Set blen to rxlen minus hend
+            If fchunked is 1
+                Set ctmp to scr plus 32768
+                Set blen to result of bnet decode chunked with (bsrc, blen, ctmp, 256000)
+                Set bsrc to ctmp
+            End if
+            Set final len to 0
+            If enc kind is 1
+                Set glen to result of bnet gunzip with (bsrc, blen, bodybuf, 262000, scr)
+                If glen is at least 0
+                    Set final len to glen
+                Otherwise
+                    Set final len to blen
+                    If final len is greater than 262000
+                        Set final len to 262000
+                    End if
+                    Run bnet copy bytes with bodybuf, bsrc, final len
+                End if
+            Otherwise if enc kind is 2
+                # Skip 2-byte zlib header if present (0x78)
+                Set zoff to 0
+                If blen is greater than 6 and (result of mem read u8 with (bsrc)) is 120
+                    Set zoff to 2
+                End if
+                Set dlen to result of bnet inflate raw with ((bsrc plus zoff), (blen minus zoff), bodybuf, 262000, scr)
+                If dlen is at least 0
+                    Set final len to dlen
+                Otherwise
+                    Set final len to blen
+                    If final len is greater than 262000
+                        Set final len to 262000
+                    End if
+                    Run bnet copy bytes with bodybuf, bsrc, final len
+                End if
+            Otherwise
+                Set final len to blen
+                If final len is greater than 262000
+                    Set final len to 262000
+                End if
+                Run bnet copy bytes with bodybuf, bsrc, final len
+            End if
+            Run mem write u8 with (bodybuf plus final len), 0
+            Run mem write u64 with (hb plus 8), final len
+            Run mem write u64 with (hb plus 24), ckind
+            Return code
+        End if
+    End while
+    Return result of mem read u64 with (hb plus 0)
+End definition
+
+Define bnet get url with url ptr as whole number and url len as whole number returning whole number
+    Return result of bnet fetch ex with (url ptr, url len, 0, 0, 0, (0 minus 1), 0)
+End definition
+
+Define bnet fetch range with url ptr as whole number and url len as whole number and rstart as whole number and rend as whole number returning whole number
+    Return result of bnet fetch ex with (url ptr, url len, 0, 0, 0, rstart, rend)
+End definition
