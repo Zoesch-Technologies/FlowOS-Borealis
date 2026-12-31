@@ -15,7 +15,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import verify_borealis_release as v
 
-OUTPUT = Path("/workspace/astral-review/borealis-full-release")
+OUTPUT = Path("/workspace/astral-review/borealis-browser-release")
 IMAGE_ZIP = "FlowOS-Borealis-Full-Pi4-image.zip"
 KERNEL_ZIP = "FlowOS-Borealis-Full-Pi4-kernel8.zip"
 
