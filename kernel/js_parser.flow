@@ -142,6 +142,43 @@ Define js ps load lx with ps as whole number and src as whole number
     Run js copy mem with (result of mem read u64 with (ps plus 8)), src, 96
 End definition
 
+Define js ps chk reserved id with vm as whole number and nv as whole number returning whole number
+    If result of js val tag with (nv) is not 65534
+        Return 0
+    End if
+    Set rsh to result of js val payload with (nv)
+    Set rsd to result of js obj data with (vm, rsh)
+    Set rsl to result of js obj len with (vm, rsh)
+    If result of js lx eq lit with (rsd, rsl, "enum") is 1 or result of js lx eq lit with (rsd, rsl, "break") is 1 or result of js lx eq lit with (rsd, rsl, "case") is 1 or result of js lx eq lit with (rsd, rsl, "catch") is 1
+        Return 1
+    End if
+    If result of js lx eq lit with (rsd, rsl, "class") is 1 or result of js lx eq lit with (rsd, rsl, "const") is 1 or result of js lx eq lit with (rsd, rsl, "continue") is 1 or result of js lx eq lit with (rsd, rsl, "debugger") is 1
+        Return 1
+    End if
+    If result of js lx eq lit with (rsd, rsl, "default") is 1 or result of js lx eq lit with (rsd, rsl, "delete") is 1 or result of js lx eq lit with (rsd, rsl, "do") is 1 or result of js lx eq lit with (rsd, rsl, "else") is 1
+        Return 1
+    End if
+    If result of js lx eq lit with (rsd, rsl, "export") is 1 or result of js lx eq lit with (rsd, rsl, "extends") is 1 or result of js lx eq lit with (rsd, rsl, "false") is 1 or result of js lx eq lit with (rsd, rsl, "finally") is 1
+        Return 1
+    End if
+    If result of js lx eq lit with (rsd, rsl, "for") is 1 or result of js lx eq lit with (rsd, rsl, "function") is 1 or result of js lx eq lit with (rsd, rsl, "if") is 1 or result of js lx eq lit with (rsd, rsl, "import") is 1
+        Return 1
+    End if
+    If result of js lx eq lit with (rsd, rsl, "in") is 1 or result of js lx eq lit with (rsd, rsl, "instanceof") is 1 or result of js lx eq lit with (rsd, rsl, "new") is 1 or result of js lx eq lit with (rsd, rsl, "null") is 1
+        Return 1
+    End if
+    If result of js lx eq lit with (rsd, rsl, "return") is 1 or result of js lx eq lit with (rsd, rsl, "super") is 1 or result of js lx eq lit with (rsd, rsl, "switch") is 1 or result of js lx eq lit with (rsd, rsl, "this") is 1
+        Return 1
+    End if
+    If result of js lx eq lit with (rsd, rsl, "throw") is 1 or result of js lx eq lit with (rsd, rsl, "true") is 1 or result of js lx eq lit with (rsd, rsl, "try") is 1 or result of js lx eq lit with (rsd, rsl, "typeof") is 1
+        Return 1
+    End if
+    If result of js lx eq lit with (rsd, rsl, "var") is 1 or result of js lx eq lit with (rsd, rsl, "void") is 1 or result of js lx eq lit with (rsd, rsl, "while") is 1 or result of js lx eq lit with (rsd, rsl, "with") is 1
+        Return 1
+    End if
+    Return 0
+End definition
+
 Define js ps parse pat with ps as whole number returning whole number
     Set tk to result of js ps tok with (ps)
     If tk is 1 or tk is 54 or tk is 55 or tk is 56 or tk is 31
@@ -152,6 +189,9 @@ Define js ps parse pat with ps as whole number returning whole number
         End if
         If tk is 56 and (result of band with (pctx, 16) is 16 or result of band with (pctx, 64) is 64)
             Run js ps fail with ps, "SyntaxError: 'yield' cannot be used as a binding identifier in a generator or strict context"
+        End if
+        If tk is 1 and result of js ps chk reserved id with (result of mem read u64 with (ps), nv) is 1
+            Run js ps fail with ps, "SyntaxError: Unexpected reserved word as binding identifier"
         End if
         If tk is 1 and (result of band with (pctx, 32) is 32 or result of band with (pctx, 256) is 256)
             Set pvm to result of mem read u64 with (ps)
@@ -366,7 +406,7 @@ Define js ps chk has use strict with vm as whole number and body as whole number
         If st is 0
             Break
         End if
-        If result of mem read u64 with (st) is not 39
+        If result of mem read u64 with (st) is not 32
             Break
         End if
         Set ex to result of mem read u64 with (st plus 8)
@@ -428,6 +468,7 @@ Define js ps parse class with ps as whole number and isdecl as whole number retu
     Set clsctx to result of mem read u64 with (ps plus 56)
     Run mem write u64 with (ps plus 56), (result of bor with (clsctx, 65))
     Set lst to 0
+    Set hasctor to 0
     While result of js ps tok with (ps) is not 73 and result of js ps tok with (ps) is not 0 and result of mem read u64 with (ps plus 48) is 0
         If result of js ps tok with (ps) is 76
             Set t to result of js ps adv with (ps)
@@ -503,6 +544,19 @@ Define js ps parse class with ps as whole number and isdecl as whole number retu
             Break
         End if
         If result of js ps tok with (ps) is 70
+            If result of band with (mflg, 33) is 0 and result of js val tag with (kn) is 65534
+                Set cvm2 to result of mem read u64 with (ps)
+                Set ckh to result of js val payload with (kn)
+                If result of js lx eq lit with (result of js obj data with (cvm2, ckh), result of js obj len with (cvm2, ckh), "constructor") is 1
+                    If result of band with (mflg, 6) is not 0 or result of band with (fflg, 6) is not 0
+                        Run js ps fail with ps, "SyntaxError: Class constructor may not be an accessor, async, or generator"
+                    End if
+                    If hasctor is 1
+                        Run js ps fail with ps, "SyntaxError: A class may only have one constructor"
+                    End if
+                    Set hasctor to 1
+                End if
+            End if
             Set mflg to result of bor with (mflg, 8)
             Set fn to result of js ps parse func body with (ps, kn, fflg)
             Set mn to result of js ps node with (ps, 7, kn, fn, mflg, 0)
@@ -847,6 +901,9 @@ Define js ps parse lhs with ps as whole number returning whole number
             Set ok to result of js ps expect with (ps, 75)
             Set cur to result of js ps node with (ps, 12, cur, idx, 1, 0)
         Otherwise if tk is 70
+            If cur is not 0 and result of mem read u64 with (cur) is 4 and result of band with (result of mem read u64 with (ps plus 56), 512) is 512
+                Run js ps fail with ps, "SyntaxError: 'super()' is not allowed in class field initializer"
+            End if
             Set args to result of js ps parse args with (ps)
             If isnew is 1
                 Set cur to result of js ps node with (ps, 13, cur, args, 1, 0)
@@ -871,15 +928,8 @@ Define js ps parse unary with ps as whole number returning whole number
     If tk is 117 or tk is 116 or tk is 84 or tk is 85 or tk is 43 or tk is 44 or tk is 42 or tk is 90 or tk is 91
         Set t to result of js ps adv with (ps)
         Set sub to result of js ps parse unary with (ps)
-        If tk is 42 and sub is not 0 and result of mem read u64 with (sub) is 12 and result of mem read u64 with (sub plus 24) is 0
-            Set dkv to result of mem read u64 with (sub plus 16)
-            If result of js val tag with (dkv) is 65534
-                Set dkh to result of js val payload with (dkv)
-                Set dvm to result of mem read u64 with (ps)
-                If result of js obj len with (dvm, dkh) is greater than 0 and result of mem read u8 with (result of js obj data with (dvm, dkh)) is 35
-                    Run js ps fail with ps, "SyntaxError: Private fields cannot be deleted"
-                End if
-            End if
+        If tk is 42 and sub is not 0 and result of mem read u64 with (sub) is 12 and result of band with (result of mem read u64 with (sub plus 24), 4) is 4
+            Run js ps fail with ps, "SyntaxError: Private fields cannot be deleted"
         End if
         Return result of js ps node with (ps, 8, tk, sub, 0, 0)
     End if
@@ -981,6 +1031,9 @@ Define js ps try arrow with ps as whole number returning whole number
         Set nv to result of js ps tval with (ps)
         Set nt to result of js ps adv with (ps)
         If nt is 83 and result of js ps hadnl with (ps) is 0
+            If result of js ps chk reserved id with (vm, nv) is 1
+                Run js ps fail with ps, "SyntaxError: Unexpected reserved word as arrow parameter"
+            End if
             Set t to result of js ps adv with (ps)
             Set pn to result of js ps node with (ps, 18, result of js ps node with (ps, 2, nv, 0, 0, 0), 0, 0, 0)
             Set plst to result of js ps cons with (ps, pn, 0)
@@ -1169,6 +1222,10 @@ Define js ps parse sub stmt with ps as whole number returning whole number
         End if
     End if
     If stk is 23
+        If result of band with (result of mem read u64 with (ps plus 56), 1) is 1
+            Run js ps fail with ps, "SyntaxError: Function declaration cannot appear in a single-statement context in strict mode"
+            Return 0
+        End if
         Set vm to result of mem read u64 with (ps)
         Set sav to (result of mem read u64 with (vm plus 320)) plus 640
         Run js ps snap lx with ps, sav
