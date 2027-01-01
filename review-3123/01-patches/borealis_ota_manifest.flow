@@ -1,0 +1,565 @@
+# FlowOS Borealis Over-the-Air (OTA) Signed Manifest Parser & ECDSA P-256 Verifier
+# All memory accesses are naturally aligned. Uses crypto/sha256.flow and kernel/crypto_ecdsa.flow.
+
+Define ota base returning whole number
+    Return 670040064
+End definition
+
+Define ota kbuf base returning whole number
+    Return 671088640
+End definition
+
+Define ota kbuf max returning whole number
+    # Boot image loads at 0x80000; keep end below reserved marker 0xF00000.
+    Return 15204352
+End definition
+
+Define ota current ver returning whole number
+    Return 2026123116
+End definition
+
+Define ota current label returning text
+    Return "borealis-visual-20261231-3116"
+End definition
+
+Define ota host name returning text
+    Return "borealis-ota.zoeschlucas.workers.dev"
+End definition
+
+Define ota manifest path returning text
+    Return "/manifest.json"
+End definition
+
+Define ota pubkey fill with dst as whole number
+    Run mem write u8 with (dst plus 0), 4
+    Run mem write u8 with (dst plus 1), 18
+    Run mem write u8 with (dst plus 2), 24
+    Run mem write u8 with (dst plus 3), 148
+    Run mem write u8 with (dst plus 4), 74
+    Run mem write u8 with (dst plus 5), 14
+    Run mem write u8 with (dst plus 6), 191
+    Run mem write u8 with (dst plus 7), 30
+    Run mem write u8 with (dst plus 8), 42
+    Run mem write u8 with (dst plus 9), 119
+    Run mem write u8 with (dst plus 10), 183
+    Run mem write u8 with (dst plus 11), 20
+    Run mem write u8 with (dst plus 12), 64
+    Run mem write u8 with (dst plus 13), 82
+    Run mem write u8 with (dst plus 14), 49
+    Run mem write u8 with (dst plus 15), 149
+    Run mem write u8 with (dst plus 16), 175
+    Run mem write u8 with (dst plus 17), 60
+    Run mem write u8 with (dst plus 18), 19
+    Run mem write u8 with (dst plus 19), 171
+    Run mem write u8 with (dst plus 20), 60
+    Run mem write u8 with (dst plus 21), 64
+    Run mem write u8 with (dst plus 22), 94
+    Run mem write u8 with (dst plus 23), 241
+    Run mem write u8 with (dst plus 24), 105
+    Run mem write u8 with (dst plus 25), 4
+    Run mem write u8 with (dst plus 26), 67
+    Run mem write u8 with (dst plus 27), 151
+    Run mem write u8 with (dst plus 28), 15
+    Run mem write u8 with (dst plus 29), 187
+    Run mem write u8 with (dst plus 30), 34
+    Run mem write u8 with (dst plus 31), 193
+    Run mem write u8 with (dst plus 32), 105
+    Run mem write u8 with (dst plus 33), 153
+    Run mem write u8 with (dst plus 34), 223
+    Run mem write u8 with (dst plus 35), 128
+    Run mem write u8 with (dst plus 36), 249
+    Run mem write u8 with (dst plus 37), 209
+    Run mem write u8 with (dst plus 38), 178
+    Run mem write u8 with (dst plus 39), 124
+    Run mem write u8 with (dst plus 40), 190
+    Run mem write u8 with (dst plus 41), 236
+    Run mem write u8 with (dst plus 42), 231
+    Run mem write u8 with (dst plus 43), 154
+    Run mem write u8 with (dst plus 44), 206
+    Run mem write u8 with (dst plus 45), 14
+    Run mem write u8 with (dst plus 46), 181
+    Run mem write u8 with (dst plus 47), 203
+    Run mem write u8 with (dst plus 48), 30
+    Run mem write u8 with (dst plus 49), 15
+    Run mem write u8 with (dst plus 50), 116
+    Run mem write u8 with (dst plus 51), 84
+    Run mem write u8 with (dst plus 52), 139
+    Run mem write u8 with (dst plus 53), 28
+    Run mem write u8 with (dst plus 54), 163
+    Run mem write u8 with (dst plus 55), 114
+    Run mem write u8 with (dst plus 56), 33
+    Run mem write u8 with (dst plus 57), 28
+    Run mem write u8 with (dst plus 58), 211
+    Run mem write u8 with (dst plus 59), 223
+    Run mem write u8 with (dst plus 60), 101
+    Run mem write u8 with (dst plus 61), 130
+    Run mem write u8 with (dst plus 62), 190
+    Run mem write u8 with (dst plus 63), 252
+    Run mem write u8 with (dst plus 64), 231
+End definition
+
+Define ota mem clr with ptr as whole number and cnt as whole number
+    Set i to 0
+    While i is below cnt
+        Run mem write u8 with (ptr plus i), 0
+        Increase i by 1
+    End while
+End definition
+
+Define ota mem copy with dst as whole number and src as whole number and cnt as whole number
+    Set i to 0
+    While i is below cnt
+        Run mem write u8 with (dst plus i), (result of mem read u8 with (src plus i))
+        Increase i by 1
+    End while
+End definition
+
+Define ota mem eq with pa as whole number and pb as whole number and cnt as whole number returning whole number
+    Set i to 0
+    While i is below cnt
+        If result of mem read u8 with (pa plus i) is not result of mem read u8 with (pb plus i)
+            Return 0
+        End if
+        Increase i by 1
+    End while
+    Return 1
+End definition
+
+Define ota put str with dst as whole number and pos as whole number and s as text returning whole number
+    Set n to length of s
+    Set i to 0
+    While i is below n
+        Run mem write u8 with (dst plus pos plus i), (byte (i plus 1) of s)
+        Increase i by 1
+    End while
+    Return pos plus n
+End definition
+
+Define ota put u64 dec with dst as whole number and pos as whole number and val as whole number returning whole number
+    If val is 0
+        Run mem write u8 with (dst plus pos), 48
+        Return pos plus 1
+    End if
+    Set st to result of ota base
+    Set tmp to st plus 3584
+    Set n to 0
+    Set v to val
+    While v is greater than 0 and n is below 24
+        Set q to result of idiv with (v, 10)
+        Set rem to v minus q multiplied by 10
+        Run mem write u8 with (tmp plus n), (48 plus rem)
+        Set v to q
+        Increase n by 1
+    End while
+    Set i to 0
+    While i is below n
+        Run mem write u8 with (dst plus pos plus i), (result of mem read u8 with (tmp plus n minus 1 minus i))
+        Increase i by 1
+    End while
+    Return pos plus n
+End definition
+
+Define ota hex nib with ch as whole number returning whole number
+    If ch is at least 48 and ch is at most 57
+        Return ch minus 48
+    End if
+    If ch is at least 97 and ch is at most 102
+        Return ch minus 87
+    End if
+    If ch is at least 65 and ch is at most 70
+        Return ch minus 55
+    End if
+    Return -1
+End definition
+
+Define ota hex decode with src as whole number and slen as whole number and dst as whole number and maxout as whole number returning whole number
+    If slen is below 2 or result of band with (slen, 1) is not 0
+        Return -1
+    End if
+    Set outn to result of bshr with (slen, 1)
+    If outn is greater than maxout
+        Return -1
+    End if
+    Set i to 0
+    While i is below outn
+        Set hi to result of ota hex nib with (result of mem read u8 with (src plus i multiplied by 2))
+        Set lo to result of ota hex nib with (result of mem read u8 with (src plus i multiplied by 2 plus 1))
+        If hi is below 0 or lo is below 0
+            Return -1
+        End if
+        Run mem write u8 with (dst plus i), (result of bshl with (hi, 4) plus lo)
+        Increase i by 1
+    End while
+    Return outn
+End definition
+
+Define ota hex encode lower with src as whole number and slen as whole number and dst as whole number and pos as whole number returning whole number
+    Set i to 0
+    While i is below slen
+        Set bv to result of mem read u8 with (src plus i)
+        Set hi to result of bshr with (bv, 4)
+        Set lo to result of band with (bv, 15)
+        Set ch1 to 48 plus hi
+        If hi is at least 10
+            Set ch1 to 87 plus hi
+        End if
+        Set ch2 to 48 plus lo
+        If lo is at least 10
+            Set ch2 to 87 plus lo
+        End if
+        Run mem write u8 with (dst plus pos), ch1
+        Run mem write u8 with (dst plus pos plus 1), ch2
+        Increase pos by 2
+        Increase i by 1
+    End while
+    Return pos
+End definition
+
+Define ota json find key with buf as whole number and blen as whole number and key as text returning whole number
+    Set klen to length of key
+    Set i to 0
+    # Skip leading whitespace; root must be a single JSON object '{' ... '}'
+    While i is below blen
+        Set c to result of mem read u8 with (buf plus i)
+        If c is 32 or c is 9 or c is 10 or c is 13
+            Increase i by 1
+        Otherwise
+            Break
+        End if
+    End while
+    If i is at least blen or result of mem read u8 with (buf plus i) is not 123
+        Return -1
+    End if
+    Set obj depth to 1
+    Set arr depth to 0
+    Set expect key to 1
+    Set found to -1
+    Increase i by 1
+    While i is below blen and obj depth is greater than 0
+        Set c to result of mem read u8 with (buf plus i)
+        If c is 32 or c is 9 or c is 10 or c is 13
+            Increase i by 1
+        Otherwise if c is 123
+            If obj depth is 1 and arr depth is 0 and expect key is 1
+                Return -1
+            End if
+            Increase obj depth by 1
+            Increase i by 1
+        Otherwise if c is 125
+            If obj depth is below 1
+                Return -1
+            End if
+            Decrease obj depth by 1
+            If obj depth is 1 and arr depth is 0
+                Set expect key to 0
+            End if
+            Increase i by 1
+        Otherwise if c is 91
+            If obj depth is 1 and arr depth is 0 and expect key is 1
+                Return -1
+            End if
+            Increase arr depth by 1
+            Increase i by 1
+        Otherwise if c is 93
+            If arr depth is below 1
+                Return -1
+            End if
+            Decrease arr depth by 1
+            If obj depth is 1 and arr depth is 0
+                Set expect key to 0
+            End if
+            Increase i by 1
+        Otherwise if c is 44
+            If obj depth is 1 and arr depth is 0
+                If expect key is 1
+                    Return -1
+                End if
+                Set expect key to 1
+            End if
+            Increase i by 1
+        Otherwise if c is 34
+            Set sstart to i plus 1
+            Increase i by 1
+            Set escaped to 0
+            Set send to -1
+            While i is below blen
+                Set sc to result of mem read u8 with (buf plus i)
+                If escaped is 1
+                    Set escaped to 0
+                Otherwise if sc is 92
+                    Set escaped to 1
+                Otherwise if sc is 34
+                    Set send to i
+                    Increase i by 1
+                    Break
+                End if
+                Increase i by 1
+            End while
+            If send is below 0
+                Return -1
+            End if
+            If obj depth is 1 and arr depth is 0 and expect key is 1
+                Set expect key to 0
+                Set slen to send minus sstart
+                Set matched to 0
+                If slen is klen
+                    Set matched to 1
+                    Set j to 0
+                    While j is below klen
+                        If result of mem read u8 with (buf plus sstart plus j) is not byte (j plus 1) of key
+                            Set matched to 0
+                            Break
+                        End if
+                        Increase j by 1
+                    End while
+                End if
+                Set p to i
+                While p is below blen
+                    Set wc to result of mem read u8 with (buf plus p)
+                    If wc is 32 or wc is 9 or wc is 10 or wc is 13
+                        Increase p by 1
+                    Otherwise
+                        Break
+                    End if
+                End while
+                If p is at least blen or result of mem read u8 with (buf plus p) is not 58
+                    Return -1
+                End if
+                Increase p by 1
+                While p is below blen
+                    Set wc to result of mem read u8 with (buf plus p)
+                    If wc is 32 or wc is 9 or wc is 10 or wc is 13
+                        Increase p by 1
+                    Otherwise
+                        Break
+                    End if
+                End while
+                If p is at least blen
+                    Return -1
+                End if
+                If matched is 1
+                    If found is at least 0
+                        # Reject duplicate top-level key
+                        Return -1
+                    End if
+                    Set found to p
+                End if
+                Set i to p
+            End if
+        Otherwise
+            If obj depth is 1 and arr depth is 0 and expect key is 1
+                Return -1
+            End if
+            Increase i by 1
+        End if
+    End while
+    # Require fully closed root object and balanced arrays
+    If obj depth is not 0 or arr depth is not 0
+        Return -1
+    End if
+    # Allow only trailing whitespace after closing '}'
+    While i is below blen
+        Set c to result of mem read u8 with (buf plus i)
+        If c is not 32 and c is not 9 and c is not 10 and c is not 13
+            Return -1
+        End if
+        Increase i by 1
+    End while
+    Return found
+End definition
+
+Define ota json read uint with buf as whole number and blen as whole number and key as text returning whole number
+    Set p to result of ota json find key with (buf, blen, key)
+    If p is below 0
+        Return -1
+    End if
+    Set val to 0
+    Set digits to 0
+    While p is below blen
+        Set c to result of mem read u8 with (buf plus p)
+        If c is at least 48 and c is at most 57
+            # Prevent 64-bit signed integer overflow (max 18 digits safely below 2^63-1)
+            If digits is at least 18
+                Return -1
+            End if
+            Set val to val multiplied by 10 plus (c minus 48)
+            Increase digits by 1
+            Increase p by 1
+        Otherwise
+            Break
+        End if
+    End while
+    If digits is 0
+        Return -1
+    End if
+    Return val
+End definition
+
+Define ota json read str with buf as whole number and blen as whole number and key as text and dst as whole number and maxout as whole number returning whole number
+    Set p to result of ota json find key with (buf, blen, key)
+    If p is below 0 or p is at least blen
+        Return -1
+    End if
+    If result of mem read u8 with (buf plus p) is not 34
+        Return -1
+    End if
+    Increase p by 1
+    Set outn to 0
+    While p is below blen
+        Set c to result of mem read u8 with (buf plus p)
+        If c is 34
+            Run mem write u8 with (dst plus outn), 0
+            Return outn
+        End if
+        If c is 92
+            Increase p by 1
+            If p is at least blen
+                Return -1
+            End if
+            Set esc to result of mem read u8 with (buf plus p)
+            If esc is 110
+                Set c to 32
+            Otherwise
+                Set c to esc
+            End if
+        End if
+        If c is 10 or c is 13
+            Return -1
+        End if
+        If outn is at least maxout
+            Return -1
+        End if
+        Run mem write u8 with (dst plus outn), c
+        Increase outn by 1
+        Increase p by 1
+    End while
+    Return -1
+End definition
+
+Define ota build canonical with st as whole number returning whole number
+    Set dst to st plus 1024
+    Set pos to 0
+    Set pos to result of ota put str with (dst, pos, "FLOWOS-BOREALIS-OTA-V1")
+    Run mem write u8 with (dst plus pos), 10
+    Increase pos by 1
+    Set pos to result of ota put str with (dst, pos, "version=")
+    Set pos to result of ota put u64 dec with (dst, pos, (result of mem read u64 with (st plus 96)))
+    Run mem write u8 with (dst plus pos), 10
+    Increase pos by 1
+    Set pos to result of ota put str with (dst, pos, "label=")
+    Set llen to result of mem read u64 with (st plus 112)
+    Run ota mem copy with (dst plus pos), (st plus 256), llen
+    Increase pos by llen
+    Run mem write u8 with (dst plus pos), 10
+    Increase pos by 1
+    Set pos to result of ota put str with (dst, pos, "notes=")
+    Set nlen to result of mem read u64 with (st plus 120)
+    Run ota mem copy with (dst plus pos), (st plus 384), nlen
+    Increase pos by nlen
+    Run mem write u8 with (dst plus pos), 10
+    Increase pos by 1
+    Set pos to result of ota put str with (dst, pos, "kernel_path=")
+    Set plen to result of mem read u64 with (st plus 128)
+    Run ota mem copy with (dst plus pos), (st plus 640), plen
+    Increase pos by plen
+    Run mem write u8 with (dst plus pos), 10
+    Increase pos by 1
+    Set pos to result of ota put str with (dst, pos, "kernel_size=")
+    Set pos to result of ota put u64 dec with (dst, pos, (result of mem read u64 with (st plus 104)))
+    Run mem write u8 with (dst plus pos), 10
+    Increase pos by 1
+    Set pos to result of ota put str with (dst, pos, "kernel_sha256=")
+    Set pos to result of ota hex encode lower with ((st plus 768), 32, dst, pos)
+    Run mem write u8 with (dst plus pos), 10
+    Increase pos by 1
+    Return pos
+End definition
+
+# Parse and cryptographically verify a manifest JSON buffer.
+# Returns:
+#   1 = valid update available (manifest_ver > cur_ver)
+#   2 = valid manifest, already up to date (manifest_ver == cur_ver)
+#  -2 = malformed manifest
+#  -3 = invalid ECDSA P-256 signature
+#  -4 = downgrade refused (manifest_ver < cur_ver)
+Define ota manifest verify ex with buf as whole number and blen as whole number and curver as whole number and pubptr as whole number returning whole number
+    Set st to result of ota base
+    If blen is below 32 or blen is greater than 16384
+        Return -2
+    End if
+    Set sch to result of ota json read uint with (buf, blen, "schema")
+    If sch is not 1
+        Return -2
+    End if
+    Set mver to result of ota json read uint with (buf, blen, "version")
+    Set ksize to result of ota json read uint with (buf, blen, "kernel_size")
+    If mver is below 1 or ksize is below 65536 or ksize is greater than result of ota kbuf max
+        Return -2
+    End if
+    Set llen to result of ota json read str with (buf, blen, "label", (st plus 256), 120)
+    Set nlen to result of ota json read str with (buf, blen, "notes", (st plus 384), 240)
+    Set plen to result of ota json read str with (buf, blen, "kernel_path", (st plus 640), 120)
+    If llen is below 1 or nlen is below 0 or plen is below 2
+        Return -2
+    End if
+    If result of mem read u8 with (st plus 640) is not 47
+        Return -2
+    End if
+    # Decode 64-char hex kernel_sha256
+    Set hextmp to st plus 3648
+    Set shalen to result of ota json read str with (buf, blen, "kernel_sha256", hextmp, 70)
+    If shalen is not 64
+        Return -2
+    End if
+    If result of ota hex decode with (hextmp, 64, (st plus 768), 32) is not 32
+        Return -2
+    End if
+    # Decode DER hex signature
+    Set sighexlen to result of ota json read str with (buf, blen, "signature", hextmp, 260)
+    If sighexlen is below 16
+        Return -2
+    End if
+    Set siglen to result of ota hex decode with (hextmp, sighexlen, (st plus 800), 128)
+    If siglen is below 8
+        Return -2
+    End if
+    Run mem write u64 with (st plus 96), mver
+    Run mem write u64 with (st plus 104), ksize
+    Run mem write u64 with (st plus 112), llen
+    Run mem write u64 with (st plus 120), nlen
+    Run mem write u64 with (st plus 128), plen
+    Run mem write u64 with (st plus 136), siglen
+
+    # Hash canonical payload and verify ECDSA P-256 signature
+    Set canlen to result of ota build canonical with (st)
+    Set h32 to st plus 2048
+    Set scr to st plus 20480
+    Run sha256 hash with (st plus 1024), canlen, h32, scr
+    Set ok to result of ecdsa verify with (0, pubptr, 65, h32, (st plus 800), siglen, scr)
+    If ok is not 1
+        Return -3
+    End if
+
+    # Downgrade protection
+    If mver is below curver
+        Return -4
+    End if
+    If mver is curver
+        Return 2
+    End if
+    Return 1
+End definition
+
+Define ota manifest verify with buf as whole number and blen as whole number returning whole number
+    Set st to result of ota base
+    Run ota pubkey fill with (st plus 928)
+    Return result of ota manifest verify ex with (buf, blen, (result of ota current ver), (st plus 928))
+End definition
+
+Define ota verify kernel sha256 with kptr as whole number and ksize as whole number returning whole number
+    Set st to result of ota base
+    Set h32 to st plus 2080
+    Set scr to st plus 20480
+    Run sha256 hash bulk with kptr, ksize, h32, scr
+    Return result of ota mem eq with (h32, (st plus 768), 32)
+End definition

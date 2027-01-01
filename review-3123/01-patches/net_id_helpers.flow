@@ -1,0 +1,40 @@
+# Review-only native network ID helper building block.
+# Caller must own a 16384-byte native stream arena. The current production
+# entropy function intentionally refuses output. Never fall back to a timer.
+# This module is not a live networking integration.
+Define nstr random word review with st as whole number returning whole number
+    If st is below 1048576 or st is greater than 134201344
+        Return 0
+    End if
+    If result of band with (st, 7) is not 0
+        Return 0
+    End if
+    Set buf to st plus 14672
+    Set out to st plus 14680
+    Set ent to result of tls13 platform entropy addr
+    If result of entropy outside context with (ent, buf, 16) is not 1
+        Return 0
+    End if
+    Run entropy wipe with buf, 16
+    If result of pi entropy generate with (ent, buf, 8) is not 1
+        Run entropy wipe with buf, 16
+        Return 0
+    End if
+    Run mem write u64 with out, (result of mem read u64 with (buf))
+    Run entropy wipe with buf, 8
+    Return 1
+End definition
+
+# Pure field mapping. Separate bit slices avoid deriving ports from identifier bits.
+Define nstr dns id review with word as whole number returning whole number
+    Return result of band with (word,65535)
+End definition
+Define nstr dns port review with word as whole number returning whole number
+    Return 52000 plus result of band with ((result of bshr with (word,16)),4095)
+End definition
+Define nstr tcp seq review with word as whole number returning whole number
+    Return result of band with (word,4294967295)
+End definition
+Define nstr tcp port review with word as whole number returning whole number
+    Return 56000 plus result of band with ((result of bshr with (word,32)),4095)
+End definition

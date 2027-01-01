@@ -1,0 +1,418 @@
+--- a/kernel/borealis_ota_manifest.flow
++++ b/kernel/borealis_ota_manifest.flow
+@@ -215,44 +215,306 @@
+     Return pos
+ End definition
+ 
++# Defensive JSON scanning for a bounded OTA manifest buffer.
++# No networking, signing, or release operations are performed here.
++Define ota json octet get with buf as whole number and blen as whole number and p as whole number returning whole number
++    If p is below 0 or p is at least blen
++        Return -1
++    End if
++    Return result of mem read u8 with (buf plus p)
++End definition
++
++Define ota json white with buf as whole number and blen as whole number and p as whole number returning whole number
++    While p is below blen
++        Set c to result of ota json octet get with (buf, blen, p)
++        If c is 32 or c is 9 or c is 10 or c is 13
++            Increase p by 1
++        Otherwise
++            Return p
++        End if
++    End while
++    Return p
++End definition
++
++Define ota json digit with c as whole number returning whole number
++    If c is at least 48 and c is at most 57
++        Return 1
++    End if
++    Return 0
++End definition
++
++Define ota json scan str with buf as whole number and blen as whole number and p as whole number and iskey as whole number returning whole number
++    If result of ota json octet get with (buf, blen, p) is not 34
++        Return -1
++    End if
++    Increase p by 1
++    While p is below blen
++        Set c to result of ota json octet get with (buf, blen, p)
++        If c is 34
++            Return p plus 1
++        End if
++        If c is below 32
++            Return -1
++        End if
++        # Reject escaped or non-ASCII keys in this closed manifest format.
++        If iskey is 1
++            If c is 92 or c is greater than 126
++                Return -1
++            End if
++        End if
++        If c is 92
++            Increase p by 1
++            Set esc to result of ota json octet get with (buf, blen, p)
++            If esc is 117
++                Repeat 4 times
++                    Increase p by 1
++                    Set h to result of ota json octet get with (buf, blen, p)
++                    Set valid to result of ota json digit with (h)
++                    If h is at least 65 and h is at most 70
++                        Set valid to 1
++                    End if
++                    If h is at least 97 and h is at most 102
++                        Set valid to 1
++                    End if
++                    If valid is 0
++                        Return -1
++                    End if
++                End repeat
++            Otherwise if esc is not 34 and esc is not 92 and esc is not 47 and esc is not 98 and esc is not 102 and esc is not 110 and esc is not 114 and esc is not 116
++                Return -1
++            End if
++        End if
++        Increase p by 1
++    End while
++    Return -1
++End definition
++
++Define ota json scan num with buf as whole number and blen as whole number and p as whole number returning whole number
++    Set c to result of ota json octet get with (buf, blen, p)
++    If c is 45
++        Increase p by 1
++        Set c to result of ota json octet get with (buf, blen, p)
++    End if
++    If c is 48
++        Increase p by 1
++        If result of ota json digit with (result of ota json octet get with (buf, blen, p)) is 1
++            Return -1
++        End if
++    Otherwise if c is at least 49 and c is at most 57
++        While result of ota json digit with (result of ota json octet get with (buf, blen, p)) is 1
++            Increase p by 1
++        End while
++    Otherwise
++        Return -1
++    End if
++    If result of ota json octet get with (buf, blen, p) is 46
++        Increase p by 1
++        If result of ota json digit with (result of ota json octet get with (buf, blen, p)) is 0
++            Return -1
++        End if
++        While result of ota json digit with (result of ota json octet get with (buf, blen, p)) is 1
++            Increase p by 1
++        End while
++    End if
++    Set c to result of ota json octet get with (buf, blen, p)
++    If c is 69 or c is 101
++        Increase p by 1
++        Set c to result of ota json octet get with (buf, blen, p)
++        If c is 43 or c is 45
++            Increase p by 1
++        End if
++        If result of ota json digit with (result of ota json octet get with (buf, blen, p)) is 0
++            Return -1
++        End if
++        While result of ota json digit with (result of ota json octet get with (buf, blen, p)) is 1
++            Increase p by 1
++        End while
++    End if
++    Return p
++End definition
++
++Define ota json scan lit with buf as whole number and blen as whole number and p as whole number and lit as text returning whole number
++    Set n to length of lit
++    Set j to 0
++    While j is below n
++        If result of ota json octet get with (buf, blen, p plus j) is not byte (j plus 1) of lit
++            Return -1
++        End if
++        Increase j by 1
++    End while
++    Return p plus n
++End definition
++
++Define ota json scan val with buf as whole number and blen as whole number and p as whole number and depth as whole number returning whole number
++    If depth is greater than 8
++        Return -1
++    End if
++    Set p to result of ota json white with (buf, blen, p)
++    Set c to result of ota json octet get with (buf, blen, p)
++    If c is 34
++        Return result of ota json scan str with (buf, blen, p, 0)
++    End if
++    If c is 116
++        Return result of ota json scan lit with (buf, blen, p, "true")
++    End if
++    If c is 102
++        Return result of ota json scan lit with (buf, blen, p, "false")
++    End if
++    If c is 110
++        Return result of ota json scan lit with (buf, blen, p, "null")
++    End if
++    If c is 45 or result of ota json digit with (c) is 1
++        Return result of ota json scan num with (buf, blen, p)
++    End if
++    If c is not 123 and c is not 91
++        Return -1
++    End if
++    Set opener to c
++    Set ending to 93
++    If opener is 123
++        Set ending to 125
++    End if
++    Set p to result of ota json white with (buf, blen, p plus 1)
++    If result of ota json octet get with (buf, blen, p) is ending
++        Return p plus 1
++    End if
++    While p is below blen
++        If opener is 123
++            Set p to result of ota json scan str with (buf, blen, p, 1)
++            If p is below 0
++                Return -1
++            End if
++            Set p to result of ota json white with (buf, blen, p)
++            If result of ota json octet get with (buf, blen, p) is not 58
++                Return -1
++            End if
++            Increase p by 1
++        End if
++        Set p to result of ota json scan val with (buf, blen, p, depth plus 1)
++        If p is below 0
++            Return -1
++        End if
++        Set p to result of ota json white with (buf, blen, p)
++        Set c to result of ota json octet get with (buf, blen, p)
++        If c is ending
++            Return p plus 1
++        End if
++        If c is not 44
++            Return -1
++        End if
++        Set p to result of ota json white with (buf, blen, p plus 1)
++    End while
++    Return -1
++End definition
++
++Define ota json span eq with buf as whole number and blen as whole number and aa as whole number and bb as whole number and n as whole number returning whole number
++    Set j to 0
++    While j is below n
++        If result of ota json octet get with (buf, blen, aa plus j) is not result of ota json octet get with (buf, blen, bb plus j)
++            Return 0
++        End if
++        Increase j by 1
++    End while
++    Return 1
++End definition
++
++# Re-scan preceding root entries for duplicate literal keys. At most 64
++# top-level entries and 16384 bytes, so resource use has a fixed upper bound.
++Define ota json prior key with buf as whole number and blen as whole number and first as whole number and cur as whole number and curend as whole number returning whole number
++    Set p to first
++    While p is below cur
++        Set q to result of ota json scan str with (buf, blen, p, 1)
++        If q is below 0
++            Return -1
++        End if
++        If q minus p is curend minus cur
++            If result of ota json span eq with (buf, blen, p, cur, q minus p) is 1
++                Return 1
++            End if
++        End if
++        Set p to result of ota json white with (buf, blen, q)
++        If result of ota json octet get with (buf, blen, p) is not 58
++            Return -1
++        End if
++        Set p to result of ota json scan val with (buf, blen, p plus 1, 1)
++        If p is below 0
++            Return -1
++        End if
++        Set p to result of ota json white with (buf, blen, p)
++        If result of ota json octet get with (buf, blen, p) is not 44
++            Return -1
++        End if
++        Set p to result of ota json white with (buf, blen, p plus 1)
++    End while
++    If p is not cur
++        Return -1
++    End if
++    Return 0
++End definition
++
+ Define ota json find key with buf as whole number and blen as whole number and key as text returning whole number
++    If blen is below 2 or blen is greater than 16384
++        Return -1
++    End if
++    Set p to result of ota json white with (buf, blen, 0)
++    If result of ota json octet get with (buf, blen, p) is not 123
++        Return -1
++    End if
++    Set p to result of ota json white with (buf, blen, p plus 1)
++    Set first to p
++    Set found to -1
++    Set pairs to 0
+     Set klen to length of key
+-    Set i to 0
+-    While i plus klen plus 3 is at most blen
+-        If result of mem read u8 with (buf plus i) is 34
++    While p is below blen
++        If pairs is at least 64
++            Return -1
++        End if
++        Set start to p
++        Set q to result of ota json scan str with (buf, blen, p, 1)
++        If q is below 0
++            Return -1
++        End if
++        If result of ota json prior key with (buf, blen, first, start, q) is not 0
++            Return -1
++        End if
++        Set matched to 0
++        If q minus start is klen plus 2
+             Set matched to 1
+             Set j to 0
+             While j is below klen
+-                If result of mem read u8 with (buf plus i plus 1 plus j) is not byte (j plus 1) of key
++                If result of ota json octet get with (buf, blen, start plus 1 plus j) is not byte (j plus 1) of key
+                     Set matched to 0
+                     Break
+                 End if
+                 Increase j by 1
+             End while
+-            If matched is 1 and result of mem read u8 with (buf plus i plus 1 plus klen) is 34
+-                Set p to i plus 2 plus klen
+-                While p is below blen
+-                    Set c to result of mem read u8 with (buf plus p)
+-                    If c is 32 or c is 9 or c is 10 or c is 13
+-                        Increase p by 1
+-                    Otherwise
+-                        Break
+-                    End if
+-                End while
+-                If p is below blen and result of mem read u8 with (buf plus p) is 58
+-                    Increase p by 1
+-                    While p is below blen
+-                        Set c to result of mem read u8 with (buf plus p)
+-                        If c is 32 or c is 9 or c is 10 or c is 13
+-                            Increase p by 1
+-                        Otherwise
+-                            Return p
+-                        End if
+-                    End while
+-                End if
++        End if
++        Set p to result of ota json white with (buf, blen, q)
++        If result of ota json octet get with (buf, blen, p) is not 58
++            Return -1
++        End if
++        Set p to result of ota json white with (buf, blen, p plus 1)
++        If matched is 1
++            Set found to p
++        End if
++        Set p to result of ota json scan val with (buf, blen, p, 1)
++        If p is below 0
++            Return -1
++        End if
++        Increase pairs by 1
++        Set p to result of ota json white with (buf, blen, p)
++        Set c to result of ota json octet get with (buf, blen, p)
++        If c is 125
++            Set p to result of ota json white with (buf, blen, p plus 1)
++            If p is not blen
++                Return -1
+             End if
+-        End if
+-        Increase i by 1
++            Return found
++        End if
++        If c is not 44
++            Return -1
++        End if
++        Set p to result of ota json white with (buf, blen, p plus 1)
+     End while
+     Return -1
+ End definition
+@@ -264,17 +526,21 @@
+     End if
+     Set val to 0
+     Set digits to 0
+-    While p is below blen
+-        Set c to result of mem read u8 with (buf plus p)
+-        If c is at least 48 and c is at most 57
+-            Set val to val multiplied by 10 plus (c minus 48)
+-            Increase digits by 1
+-            Increase p by 1
+-        Otherwise
+-            Break
+-        End if
++    While result of ota json digit with (result of ota json octet get with (buf, blen, p)) is 1
++        If digits is at least 18
++            Return -1
++        End if
++        Set c to result of ota json octet get with (buf, blen, p)
++        Set val to val multiplied by 10 plus (c minus 48)
++        Increase digits by 1
++        Increase p by 1
+     End while
+     If digits is 0
++        Return -1
++    End if
++    Set p to result of ota json white with (buf, blen, p)
++    Set c to result of ota json octet get with (buf, blen, p)
++    If c is not 44 and c is not 125
+         Return -1
+     End if
+     Return val
+--- a/kernel/crypto_ecdsa.flow
++++ b/kernel/crypto_ecdsa.flow
+@@ -352,6 +352,9 @@
+         Set sptr to der plus pos
+         Set sl to ilen
+         If sl is greater than 1 and (result of mem read u8 with (sptr)) is 0
++            If (result of band with ((result of mem read u8 with (sptr plus 1)), 128)) is 0
++                Return 0
++            End if
+             Increase sptr by 1
+             Decrease sl by 1
+         End if
+@@ -385,6 +388,9 @@
+ # ECDSA Verify: curve=0 -> P-256 (pub 65 B 04||X||Y, hash 32 B), curve=1 -> P-384 (pub 97 B 04||X||Y, hash 48 B).
+ # sig/slen is ASN.1 DER encoded ECDSA-Sig-Value. Returns 1 if valid, 0 otherwise.
+ Define ecdsa verify with curve as whole number and pub as whole number and publen as whole number and hash as whole number and sig as whole number and slen as whole number and scr as whole number returning whole number
++    If curve is not 0 and curve is not 1
++        Return 0
++    End if
+     Set clen to 32
+     Set n to 16
+     If curve is 1
+--- a/kernel/tls13_x509_browser.flow
++++ b/kernel/tls13_x509_browser.flow
+@@ -621,8 +621,25 @@
+     If pos minus version p is not 3 or (result of mem read u8 with (version p)) is not 2 or (result of mem read u8 with (version p plus 1)) is not 1 or (result of mem read u8 with (version p plus 2)) is not 2
+         Return 0
+     End if
+-    # serialNumber INTEGER
++    # serialNumber INTEGER (RFC 5280: positive, canonical DER, 1..20 octets)
+     If (result of bx509 tlv with (pos, tbs lim, meta)) is 0 or (result of mem read u64 with (meta)) is not 2
++        Return 0
++    End if
++    Set ser p to result of mem read u64 with (meta plus 8)
++    Set ser l to result of mem read u64 with (meta plus 16)
++    If ser l is below 1 or ser l is greater than 20
++        Return 0
++    End if
++    Set ser b0 to result of mem read u8 with (ser p)
++    If (result of band with (ser b0, 128)) is not 0
++        Return 0
++    End if
++    If ser l is greater than 1 and ser b0 is 0
++        If (result of band with ((result of mem read u8 with (ser p plus 1)), 128)) is 0
++            Return 0
++        End if
++    End if
++    If ser l is 1 and ser b0 is 0
+         Return 0
+     End if
+     Set pos to result of mem read u64 with (meta plus 24)

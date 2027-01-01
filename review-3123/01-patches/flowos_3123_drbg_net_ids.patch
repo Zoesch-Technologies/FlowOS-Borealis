@@ -1,0 +1,95 @@
+--- a/kernel/net_native_stream.flow
++++ b/kernel/net_native_stream.flow
+@@ -40,6 +40,23 @@
+ # Bounded next-hop cache shared by Browser and OTA, scoped to the exact
+ # validated link generation, route epoch and own IPv4. Four 64-byte records
+ # after desktop scheduler, expiry 15 seconds. No DNS/HTTP or trust caching.
++# Cryptographic random helper for DNS/TCP identifiers. Uses 8-byte aligned
++# scratch at st+14672 (disjoint from diagnostics +14656..+14671, poll control
++# +14528..+14655, and all packet/TCP buffers). Fails closed if entropy is
++# disabled or unhealthy — never falls back to arm cntpct.
++Define nstr random u64 with st as whole number and out as whole number returning whole number
++    Set buf to st plus 14672
++    Run entropy wipe with buf, 8
++    If result of pi entropy generate with ((result of tls13 platform entropy addr), buf, 8) is not 1
++        Run entropy wipe with buf, 8
++        Run mem write u64 with out, 0
++        Return 0
++    End if
++    Run mem write u64 with out, (result of mem read u64 with (buf))
++    Run entropy wipe with buf, 8
++    Return 1
++End definition
++
+ Define nstr arp cache base with work as whole number returning whole number
+     Return work plus 1065792
+ End definition
+@@ -275,8 +292,14 @@
+         Return 0
+     End if
+     Run nstr stage with st,3
+-    Set qid to result of band with (result of arm cntpct, 65535)
+-    Set sport to 52000 plus result of band with (qid, 4095)
++    If result of nstr random u64 with (st, (st plus 14680)) is 0
++        Run nstr fault with st,1
++        Return 0
++    End if
++    Set rnd to result of mem read u64 with (st plus 14680)
++    Run mem write u64 with (st plus 14680), 0
++    Set qid to result of band with (rnd, 65535)
++    Set sport to 52000 plus result of band with ((result of bshr with (rnd, 16)), 4095)
+     Set qlen to result of net dns host query with ((st plus 256), 256, host, hlen, qid)
+     If qlen is below 12
+         Return 0
+@@ -355,8 +378,14 @@
+     End if
+     Run nstr stage with st,5
+     Set tcp to st plus 4096
+-    Set iss to result of band with (result of arm cntpct, 4294967295)
+-    Set lport to 56000 plus result of band with (iss, 4095)
++    If result of nstr random u64 with (st, (st plus 14680)) is 0
++        Run nstr fault with st,1
++        Return 0
++    End if
++    Set rnd to result of mem read u64 with (st plus 14680)
++    Run mem write u64 with (st plus 14680), 0
++    Set iss to result of band with (rnd, 4294967295)
++    Set lport to 56000 plus result of band with ((result of bshr with (rnd, 32)), 4095)
+     Set now to result of pi timer us
+     If result of net tcp init with (tcp, (result of mem read u64 with (st plus 16)), ip, lport, port, iss, now) is 0
+         Return 0
+--- a/kernel/net_native_stream_poll.flow
++++ b/kernel/net_native_stream_poll.flow
+@@ -29,8 +29,14 @@
+     If hop is 0
+         Return 0
+     End if
+-    Set qid to result of band with (result of arm cntpct, 65535)
+-    Set sport to 52000 plus result of band with (qid, 4095)
++    If result of nstr random u64 with (st, (st plus 14680)) is 0
++        Run nstr fault with st,1
++        Return 0
++    End if
++    Set rnd to result of mem read u64 with (st plus 14680)
++    Run mem write u64 with (st plus 14680), 0
++    Set qid to result of band with (rnd, 65535)
++    Set sport to 52000 plus result of band with ((result of bshr with (rnd, 16)), 4095)
+     Set qlen to result of net dns host query with ((st plus 256), 256, host, hlen, qid)
+     If qlen is below 12
+         Return 0
+@@ -140,8 +146,13 @@
+     End if
+     Set tcp to st plus 4096
+     If phase is 7
+-        Set iss to result of band with (result of arm cntpct, 4294967295)
+-        Set lport to 56000 plus result of band with (iss, 4095)
++        If result of nstr random u64 with (st, (st plus 14680)) is 0
++            Return result of nstr poll fail with (st)
++        End if
++        Set rnd to result of mem read u64 with (st plus 14680)
++        Run mem write u64 with (st plus 14680), 0
++        Set iss to result of band with (rnd, 4294967295)
++        Set lport to 56000 plus result of band with ((result of bshr with (rnd, 32)), 4095)
+         If result of net tcp init with (tcp, (result of mem read u64 with (st plus 16)), (result of mem read u64 with (ctl plus 56)), lport, (result of mem read u64 with (ctl plus 48)), iss, now) is 0
+             Return result of nstr poll fail with (st)
+         End if

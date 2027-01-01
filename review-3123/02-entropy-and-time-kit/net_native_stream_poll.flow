@@ -1,0 +1,177 @@
+# Experimental cooperative connection adapter. Separate from production.
+# Existing 16 KiB native workspace: DNS parser scratch ends at +14400.
+# Poll control +14528..+14655, aligned, not part of TCP or packet arenas.
+# State 1/2 ARP DNS hop send/wait, 3/4 DNS send/wait, 5/6 ARP target
+# send/wait, 7 TCP init, 8 TCP pump, 9 connected, 10 failed.
+# Every call to step performs at most one receive and one ordinary send
+# (an incoming ARP request may additionally require one ARP response).
+# Native SDIO register-operation latency is unchanged and must be measured.
+Define nstr poll ctl with st as whole number returning whole number
+    Return st plus 14528
+End definition
+
+Define nstr poll fail with st as whole number returning whole number
+    Run nstr fault with st,4
+    Run mem write u64 with (result of nstr poll ctl with (st)), 10
+    Return 0 minus 1
+End definition
+
+Define nstr poll begin with st as whole number and ws as whole number and wk as whole number and host as whole number and hlen as whole number and port as whole number returning whole number
+    If port is below 1 or port is greater than 65535 or hlen is below 1 or hlen is greater than 253
+        Return 0
+    End if
+    If result of nstr init with (st, ws, wk) is 0
+        Return 0
+    End if
+    Set ctl to result of nstr poll ctl with (st)
+    Set dns to result of mem read u64 with (st plus 40)
+    Set hop to result of nstr route hop with (st, dns)
+    If hop is 0
+        Return 0
+    End if
+    If result of nstr random u64 with (st, (st plus 14680)) is 0
+        Run nstr fault with st,1
+        Return 0
+    End if
+    Set rnd to result of mem read u64 with (st plus 14680)
+    Run mem write u64 with (st plus 14680), 0
+    Set qid to result of band with (rnd, 65535)
+    Set sport to 52000 plus result of band with ((result of bshr with (rnd, 16)), 4095)
+    Set qlen to result of net dns host query with ((st plus 256), 256, host, hlen, qid)
+    If qlen is below 12
+        Return 0
+    End if
+    Run mem write u64 with ctl, 1
+    Run mem write u64 with (ctl plus 8), 0
+    Run mem write u64 with (ctl plus 16), hop
+    Run mem write u64 with (ctl plus 24), qid
+    Run mem write u64 with (ctl plus 32), sport
+    Run mem write u64 with (ctl plus 40), qlen
+    Run mem write u64 with (ctl plus 48), port
+    Run mem write u64 with (ctl plus 72), ((result of pi timer us) plus 24000000)
+    Return 1
+End definition
+
+Define nstr poll step with st as whole number returning whole number
+    Set ctl to result of nstr poll ctl with (st)
+    Set phase to result of mem read u64 with (ctl)
+    If phase is 9
+        Return 1
+    End if
+    If phase is below 1 or phase is greater than 8 or result of nstr wifi valid with (st) is 0
+        Return result of nstr poll fail with (st)
+    End if
+    Set dstage to 5
+    If phase is 1 or phase is 2
+        Set dstage to 2
+    Otherwise if phase is 3 or phase is 4
+        Set dstage to 3
+    Otherwise if phase is 5 or phase is 6
+        Set dstage to 4
+    End if
+    If result of nstr diag stage with (st) is not dstage
+        Run nstr stage with st,dstage
+    End if
+    Set now to result of pi timer us
+    If now is at least result of mem read u64 with (ctl plus 72)
+        Return result of nstr poll fail with (st)
+    End if
+    If phase is 1 or phase is 5
+        If result of nstr arp cache lookup with (st,(result of mem read u64 with (ctl plus 16))) is 1
+            Run mem write u64 with (ctl plus 8),0
+            Run mem write u64 with ctl,(phase plus 2)
+            Return 0
+        End if
+        Set n to result of net arp build with ((st plus 1024), 2048, (st plus 64), (result of mem read u64 with (st plus 16)), (result of mem read u64 with (ctl plus 16)))
+        If n is below 42 or result of nstr send frame with (st, n) is 0
+            Return result of nstr poll fail with (st)
+        End if
+        Run mem write u64 with (ctl plus 64), (now plus 1000000)
+        Run mem write u64 with ctl, (phase plus 1)
+        Return 0
+    End if
+    If phase is 3
+        Set qid to result of mem read u64 with (ctl plus 24)
+        Set sport to result of mem read u64 with (ctl plus 32)
+        Set qlen to result of mem read u64 with (ctl plus 40)
+        Set n to result of net udp build with ((st plus 1024), 2048, (st plus 64), (st plus 72), (result of mem read u64 with (st plus 16)), (result of mem read u64 with (st plus 40)), sport, 53, qid, (st plus 256), qlen)
+        If n is below 42 or result of nstr send frame with (st, n) is 0
+            Return result of nstr poll fail with (st)
+        End if
+        Run mem write u64 with (ctl plus 64), (now plus 1500000)
+        Run mem write u64 with ctl, 4
+        Return 0
+    End if
+    If phase is 2 or phase is 4 or phase is 6
+        If now is at least result of mem read u64 with (ctl plus 64)
+            Set attempt to (result of mem read u64 with (ctl plus 8)) plus 1
+            If attempt is at least 3
+                Return result of nstr poll fail with (st)
+            End if
+            Run mem write u64 with (ctl plus 8), attempt
+            Run mem write u64 with ctl, (phase minus 1)
+            Return 0
+        End if
+        Set got to result of nstr receive frame with (st)
+        If got is below 0
+            Run nstr fault with st,3
+            Return result of nstr poll fail with (st)
+        End if
+        If got is 0
+            Return 0
+        End if
+        If phase is 4
+            Set ip to result of net dns validated udp with ((st plus 3072), got, (result of mem read u64 with (st plus 40)), (result of mem read u64 with (st plus 16)), (result of mem read u64 with (ctl plus 32)), (st plus 256), (result of mem read u64 with (ctl plus 40)), (st plus 13312))
+            If ip is not 0
+                Set hop to result of nstr route hop with (st, ip)
+                If hop is 0
+                    Return result of nstr poll fail with (st)
+                End if
+                Run mem write u64 with (ctl plus 56), ip
+                Run mem write u64 with (ctl plus 16), hop
+                Run mem write u64 with (ctl plus 8), 0
+                Run mem write u64 with ctl, 5
+                Return 0
+            End if
+        Otherwise
+            If result of net arp reply with ((st plus 3072), got, (st plus 64), (result of mem read u64 with (st plus 16)), (result of mem read u64 with (ctl plus 16)), (st plus 72)) is 1
+                Run nstr arp cache store with st,(result of mem read u64 with (ctl plus 16))
+                Run mem write u64 with (ctl plus 8), 0
+                Run mem write u64 with ctl, (phase plus 1)
+                Return 0
+            End if
+        End if
+        Run nstr arp service with st, got
+        Return 0
+    End if
+    Set tcp to st plus 4096
+    If phase is 7
+        If result of nstr random u64 with (st, (st plus 14680)) is 0
+            Return result of nstr poll fail with (st)
+        End if
+        Set rnd to result of mem read u64 with (st plus 14680)
+        Run mem write u64 with (st plus 14680), 0
+        Set iss to result of band with (rnd, 4294967295)
+        Set lport to 56000 plus result of band with ((result of bshr with (rnd, 32)), 4095)
+        If result of net tcp init with (tcp, (result of mem read u64 with (st plus 16)), (result of mem read u64 with (ctl plus 56)), lport, (result of mem read u64 with (ctl plus 48)), iss, now) is 0
+            Return result of nstr poll fail with (st)
+        End if
+        Run mem write u64 with (ctl plus 64), (now plus 12000000)
+        Run mem write u64 with ctl, 8
+        Return 0
+    End if
+    If now is at least result of mem read u64 with (ctl plus 64) or result of nstr pump with (st) is 0
+        Run nstr arp cache reset with (result of mem read u64 with (st plus 8))
+        Return result of nstr poll fail with (st)
+    End if
+    Set state to result of net tcp state with (tcp)
+    If state is 2
+        Run mem write u64 with ctl, 9
+        Return 1
+    End if
+    If state is not 1
+        Run nstr arp cache reset with (result of mem read u64 with (st plus 8))
+        Return result of nstr poll fail with (st)
+    End if
+    Return 0
+End definition

@@ -1,0 +1,9 @@
+# Dedicated FlowOS UTC Time-Authority P-256 public key pin TEMPLATE.
+# NEVER reuse the OTA verification key.
+# Generate locally with:
+#   python3 tools/flowos_utc_authority_server.py --keygen --out-dir ./utc_keys
+# That writes a populated security/time_authority_pin_pi4.flow containing ONLY
+# the public key (04 || X || Y). Keep the private key off the device and out of git.
+Define utcv pin addr returning whole number
+    Return 0
+End definition
