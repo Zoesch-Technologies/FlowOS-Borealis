@@ -15,11 +15,11 @@ Define ota kbuf max returning whole number
 End definition
 
 Define ota current ver returning whole number
-    Return 2026123101
+    Return 2026123116
 End definition
 
 Define ota current label returning text
-    Return "borealis-full-20261231-ota"
+    Return "borealis-visual-20261231-3116"
 End definition
 
 Define ota host name returning text
@@ -32,70 +32,70 @@ End definition
 
 Define ota pubkey fill with dst as whole number
     Run mem write u8 with (dst plus 0), 4
-    Run mem write u8 with (dst plus 1), 177
-    Run mem write u8 with (dst plus 2), 80
-    Run mem write u8 with (dst plus 3), 10
-    Run mem write u8 with (dst plus 4), 225
-    Run mem write u8 with (dst plus 5), 65
-    Run mem write u8 with (dst plus 6), 163
-    Run mem write u8 with (dst plus 7), 83
-    Run mem write u8 with (dst plus 8), 164
-    Run mem write u8 with (dst plus 9), 100
-    Run mem write u8 with (dst plus 10), 139
-    Run mem write u8 with (dst plus 11), 222
-    Run mem write u8 with (dst plus 12), 94
-    Run mem write u8 with (dst plus 13), 66
-    Run mem write u8 with (dst plus 14), 249
-    Run mem write u8 with (dst plus 15), 248
-    Run mem write u8 with (dst plus 16), 155
-    Run mem write u8 with (dst plus 17), 24
-    Run mem write u8 with (dst plus 18), 159
-    Run mem write u8 with (dst plus 19), 215
-    Run mem write u8 with (dst plus 20), 16
-    Run mem write u8 with (dst plus 21), 84
-    Run mem write u8 with (dst plus 22), 180
-    Run mem write u8 with (dst plus 23), 12
-    Run mem write u8 with (dst plus 24), 146
-    Run mem write u8 with (dst plus 25), 33
-    Run mem write u8 with (dst plus 26), 102
-    Run mem write u8 with (dst plus 27), 187
-    Run mem write u8 with (dst plus 28), 199
-    Run mem write u8 with (dst plus 29), 48
-    Run mem write u8 with (dst plus 30), 235
-    Run mem write u8 with (dst plus 31), 78
-    Run mem write u8 with (dst plus 32), 51
-    Run mem write u8 with (dst plus 33), 65
-    Run mem write u8 with (dst plus 34), 231
-    Run mem write u8 with (dst plus 35), 193
-    Run mem write u8 with (dst plus 36), 236
-    Run mem write u8 with (dst plus 37), 75
-    Run mem write u8 with (dst plus 38), 113
-    Run mem write u8 with (dst plus 39), 189
-    Run mem write u8 with (dst plus 40), 232
-    Run mem write u8 with (dst plus 41), 102
-    Run mem write u8 with (dst plus 42), 73
-    Run mem write u8 with (dst plus 43), 26
-    Run mem write u8 with (dst plus 44), 174
-    Run mem write u8 with (dst plus 45), 21
-    Run mem write u8 with (dst plus 46), 169
-    Run mem write u8 with (dst plus 47), 84
-    Run mem write u8 with (dst plus 48), 2
-    Run mem write u8 with (dst plus 49), 124
-    Run mem write u8 with (dst plus 50), 67
-    Run mem write u8 with (dst plus 51), 60
-    Run mem write u8 with (dst plus 52), 150
-    Run mem write u8 with (dst plus 53), 88
-    Run mem write u8 with (dst plus 54), 31
-    Run mem write u8 with (dst plus 55), 193
-    Run mem write u8 with (dst plus 56), 205
-    Run mem write u8 with (dst plus 57), 195
-    Run mem write u8 with (dst plus 58), 33
-    Run mem write u8 with (dst plus 59), 229
-    Run mem write u8 with (dst plus 60), 176
-    Run mem write u8 with (dst plus 61), 4
-    Run mem write u8 with (dst plus 62), 24
-    Run mem write u8 with (dst plus 63), 119
-    Run mem write u8 with (dst plus 64), 37
+    Run mem write u8 with (dst plus 1), 18
+    Run mem write u8 with (dst plus 2), 24
+    Run mem write u8 with (dst plus 3), 148
+    Run mem write u8 with (dst plus 4), 74
+    Run mem write u8 with (dst plus 5), 14
+    Run mem write u8 with (dst plus 6), 191
+    Run mem write u8 with (dst plus 7), 30
+    Run mem write u8 with (dst plus 8), 42
+    Run mem write u8 with (dst plus 9), 119
+    Run mem write u8 with (dst plus 10), 183
+    Run mem write u8 with (dst plus 11), 20
+    Run mem write u8 with (dst plus 12), 64
+    Run mem write u8 with (dst plus 13), 82
+    Run mem write u8 with (dst plus 14), 49
+    Run mem write u8 with (dst plus 15), 149
+    Run mem write u8 with (dst plus 16), 175
+    Run mem write u8 with (dst plus 17), 60
+    Run mem write u8 with (dst plus 18), 19
+    Run mem write u8 with (dst plus 19), 171
+    Run mem write u8 with (dst plus 20), 60
+    Run mem write u8 with (dst plus 21), 64
+    Run mem write u8 with (dst plus 22), 94
+    Run mem write u8 with (dst plus 23), 241
+    Run mem write u8 with (dst plus 24), 105
+    Run mem write u8 with (dst plus 25), 4
+    Run mem write u8 with (dst plus 26), 67
+    Run mem write u8 with (dst plus 27), 151
+    Run mem write u8 with (dst plus 28), 15
+    Run mem write u8 with (dst plus 29), 187
+    Run mem write u8 with (dst plus 30), 34
+    Run mem write u8 with (dst plus 31), 193
+    Run mem write u8 with (dst plus 32), 105
+    Run mem write u8 with (dst plus 33), 153
+    Run mem write u8 with (dst plus 34), 223
+    Run mem write u8 with (dst plus 35), 128
+    Run mem write u8 with (dst plus 36), 249
+    Run mem write u8 with (dst plus 37), 209
+    Run mem write u8 with (dst plus 38), 178
+    Run mem write u8 with (dst plus 39), 124
+    Run mem write u8 with (dst plus 40), 190
+    Run mem write u8 with (dst plus 41), 236
+    Run mem write u8 with (dst plus 42), 231
+    Run mem write u8 with (dst plus 43), 154
+    Run mem write u8 with (dst plus 44), 206
+    Run mem write u8 with (dst plus 45), 14
+    Run mem write u8 with (dst plus 46), 181
+    Run mem write u8 with (dst plus 47), 203
+    Run mem write u8 with (dst plus 48), 30
+    Run mem write u8 with (dst plus 49), 15
+    Run mem write u8 with (dst plus 50), 116
+    Run mem write u8 with (dst plus 51), 84
+    Run mem write u8 with (dst plus 52), 139
+    Run mem write u8 with (dst plus 53), 28
+    Run mem write u8 with (dst plus 54), 163
+    Run mem write u8 with (dst plus 55), 114
+    Run mem write u8 with (dst plus 56), 33
+    Run mem write u8 with (dst plus 57), 28
+    Run mem write u8 with (dst plus 58), 211
+    Run mem write u8 with (dst plus 59), 223
+    Run mem write u8 with (dst plus 60), 101
+    Run mem write u8 with (dst plus 61), 130
+    Run mem write u8 with (dst plus 62), 190
+    Run mem write u8 with (dst plus 63), 252
+    Run mem write u8 with (dst plus 64), 231
 End definition
 
 Define ota mem clr with ptr as whole number and cnt as whole number
@@ -218,43 +218,154 @@ End definition
 Define ota json find key with buf as whole number and blen as whole number and key as text returning whole number
     Set klen to length of key
     Set i to 0
-    While i plus klen plus 3 is at most blen
-        If result of mem read u8 with (buf plus i) is 34
-            Set matched to 1
-            Set j to 0
-            While j is below klen
-                If result of mem read u8 with (buf plus i plus 1 plus j) is not byte (j plus 1) of key
-                    Set matched to 0
+    # Skip leading whitespace; root must be a single JSON object '{' ... '}'
+    While i is below blen
+        Set c to result of mem read u8 with (buf plus i)
+        If c is 32 or c is 9 or c is 10 or c is 13
+            Increase i by 1
+        Otherwise
+            Break
+        End if
+    End while
+    If i is at least blen or result of mem read u8 with (buf plus i) is not 123
+        Return -1
+    End if
+    Set obj depth to 1
+    Set arr depth to 0
+    Set expect key to 1
+    Set found to -1
+    Increase i by 1
+    While i is below blen and obj depth is greater than 0
+        Set c to result of mem read u8 with (buf plus i)
+        If c is 32 or c is 9 or c is 10 or c is 13
+            Increase i by 1
+        Otherwise if c is 123
+            If obj depth is 1 and arr depth is 0 and expect key is 1
+                Return -1
+            End if
+            Increase obj depth by 1
+            Increase i by 1
+        Otherwise if c is 125
+            If obj depth is below 1
+                Return -1
+            End if
+            Decrease obj depth by 1
+            If obj depth is 1 and arr depth is 0
+                Set expect key to 0
+            End if
+            Increase i by 1
+        Otherwise if c is 91
+            If obj depth is 1 and arr depth is 0 and expect key is 1
+                Return -1
+            End if
+            Increase arr depth by 1
+            Increase i by 1
+        Otherwise if c is 93
+            If arr depth is below 1
+                Return -1
+            End if
+            Decrease arr depth by 1
+            If obj depth is 1 and arr depth is 0
+                Set expect key to 0
+            End if
+            Increase i by 1
+        Otherwise if c is 44
+            If obj depth is 1 and arr depth is 0
+                If expect key is 1
+                    Return -1
+                End if
+                Set expect key to 1
+            End if
+            Increase i by 1
+        Otherwise if c is 34
+            Set sstart to i plus 1
+            Increase i by 1
+            Set escaped to 0
+            Set send to -1
+            While i is below blen
+                Set sc to result of mem read u8 with (buf plus i)
+                If escaped is 1
+                    Set escaped to 0
+                Otherwise if sc is 92
+                    Set escaped to 1
+                Otherwise if sc is 34
+                    Set send to i
+                    Increase i by 1
                     Break
                 End if
-                Increase j by 1
+                Increase i by 1
             End while
-            If matched is 1 and result of mem read u8 with (buf plus i plus 1 plus klen) is 34
-                Set p to i plus 2 plus klen
+            If send is below 0
+                Return -1
+            End if
+            If obj depth is 1 and arr depth is 0 and expect key is 1
+                Set expect key to 0
+                Set slen to send minus sstart
+                Set matched to 0
+                If slen is klen
+                    Set matched to 1
+                    Set j to 0
+                    While j is below klen
+                        If result of mem read u8 with (buf plus sstart plus j) is not byte (j plus 1) of key
+                            Set matched to 0
+                            Break
+                        End if
+                        Increase j by 1
+                    End while
+                End if
+                Set p to i
                 While p is below blen
-                    Set c to result of mem read u8 with (buf plus p)
-                    If c is 32 or c is 9 or c is 10 or c is 13
+                    Set wc to result of mem read u8 with (buf plus p)
+                    If wc is 32 or wc is 9 or wc is 10 or wc is 13
                         Increase p by 1
                     Otherwise
                         Break
                     End if
                 End while
-                If p is below blen and result of mem read u8 with (buf plus p) is 58
-                    Increase p by 1
-                    While p is below blen
-                        Set c to result of mem read u8 with (buf plus p)
-                        If c is 32 or c is 9 or c is 10 or c is 13
-                            Increase p by 1
-                        Otherwise
-                            Return p
-                        End if
-                    End while
+                If p is at least blen or result of mem read u8 with (buf plus p) is not 58
+                    Return -1
                 End if
+                Increase p by 1
+                While p is below blen
+                    Set wc to result of mem read u8 with (buf plus p)
+                    If wc is 32 or wc is 9 or wc is 10 or wc is 13
+                        Increase p by 1
+                    Otherwise
+                        Break
+                    End if
+                End while
+                If p is at least blen
+                    Return -1
+                End if
+                If matched is 1
+                    If found is at least 0
+                        # Reject duplicate top-level key
+                        Return -1
+                    End if
+                    Set found to p
+                End if
+                Set i to p
             End if
+        Otherwise
+            If obj depth is 1 and arr depth is 0 and expect key is 1
+                Return -1
+            End if
+            Increase i by 1
+        End if
+    End while
+    # Require fully closed root object and balanced arrays
+    If obj depth is not 0 or arr depth is not 0
+        Return -1
+    End if
+    # Allow only trailing whitespace after closing '}'
+    While i is below blen
+        Set c to result of mem read u8 with (buf plus i)
+        If c is not 32 and c is not 9 and c is not 10 and c is not 13
+            Return -1
         End if
         Increase i by 1
     End while
-    Return -1
+    Return found
 End definition
 
 Define ota json read uint with buf as whole number and blen as whole number and key as text returning whole number
@@ -267,6 +378,10 @@ Define ota json read uint with buf as whole number and blen as whole number and 
     While p is below blen
         Set c to result of mem read u8 with (buf plus p)
         If c is at least 48 and c is at most 57
+            # Prevent 64-bit signed integer overflow (max 18 digits safely below 2^63-1)
+            If digits is at least 18
+                Return -1
+            End if
             Set val to val multiplied by 10 plus (c minus 48)
             Increase digits by 1
             Increase p by 1
@@ -445,6 +560,6 @@ Define ota verify kernel sha256 with kptr as whole number and ksize as whole num
     Set st to result of ota base
     Set h32 to st plus 2080
     Set scr to st plus 20480
-    Run sha256 hash with kptr, ksize, h32, scr
+    Run sha256 hash bulk with kptr, ksize, h32, scr
     Return result of ota mem eq with (h32, (st plus 768), 32)
 End definition
