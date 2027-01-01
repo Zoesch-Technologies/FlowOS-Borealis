@@ -1,0 +1,75 @@
+# Generated dedicated FlowOS UTC Time-Authority P-256 PUBLIC key pin.
+# Public key only (never contains private key). Pin address is 0x07208000 (outside staging).
+# SHA-256(pub65): d2c9789c90663be54d0d37115d77152b961643a45ccbd94680e6ad411b70b321
+Define utcv pin init
+    Run mem write u8 with (119570432 plus 0), 4
+    Run mem write u8 with (119570432 plus 1), 149
+    Run mem write u8 with (119570432 plus 2), 85
+    Run mem write u8 with (119570432 plus 3), 21
+    Run mem write u8 with (119570432 plus 4), 83
+    Run mem write u8 with (119570432 plus 5), 15
+    Run mem write u8 with (119570432 plus 6), 226
+    Run mem write u8 with (119570432 plus 7), 141
+    Run mem write u8 with (119570432 plus 8), 112
+    Run mem write u8 with (119570432 plus 9), 100
+    Run mem write u8 with (119570432 plus 10), 252
+    Run mem write u8 with (119570432 plus 11), 168
+    Run mem write u8 with (119570432 plus 12), 234
+    Run mem write u8 with (119570432 plus 13), 190
+    Run mem write u8 with (119570432 plus 14), 0
+    Run mem write u8 with (119570432 plus 15), 62
+    Run mem write u8 with (119570432 plus 16), 2
+    Run mem write u8 with (119570432 plus 17), 98
+    Run mem write u8 with (119570432 plus 18), 78
+    Run mem write u8 with (119570432 plus 19), 39
+    Run mem write u8 with (119570432 plus 20), 195
+    Run mem write u8 with (119570432 plus 21), 162
+    Run mem write u8 with (119570432 plus 22), 14
+    Run mem write u8 with (119570432 plus 23), 216
+    Run mem write u8 with (119570432 plus 24), 63
+    Run mem write u8 with (119570432 plus 25), 32
+    Run mem write u8 with (119570432 plus 26), 78
+    Run mem write u8 with (119570432 plus 27), 243
+    Run mem write u8 with (119570432 plus 28), 193
+    Run mem write u8 with (119570432 plus 29), 54
+    Run mem write u8 with (119570432 plus 30), 201
+    Run mem write u8 with (119570432 plus 31), 33
+    Run mem write u8 with (119570432 plus 32), 192
+    Run mem write u8 with (119570432 plus 33), 12
+    Run mem write u8 with (119570432 plus 34), 130
+    Run mem write u8 with (119570432 plus 35), 103
+    Run mem write u8 with (119570432 plus 36), 36
+    Run mem write u8 with (119570432 plus 37), 70
+    Run mem write u8 with (119570432 plus 38), 22
+    Run mem write u8 with (119570432 plus 39), 187
+    Run mem write u8 with (119570432 plus 40), 214
+    Run mem write u8 with (119570432 plus 41), 45
+    Run mem write u8 with (119570432 plus 42), 157
+    Run mem write u8 with (119570432 plus 43), 148
+    Run mem write u8 with (119570432 plus 44), 172
+    Run mem write u8 with (119570432 plus 45), 119
+    Run mem write u8 with (119570432 plus 46), 62
+    Run mem write u8 with (119570432 plus 47), 46
+    Run mem write u8 with (119570432 plus 48), 15
+    Run mem write u8 with (119570432 plus 49), 88
+    Run mem write u8 with (119570432 plus 50), 175
+    Run mem write u8 with (119570432 plus 51), 57
+    Run mem write u8 with (119570432 plus 52), 158
+    Run mem write u8 with (119570432 plus 53), 0
+    Run mem write u8 with (119570432 plus 54), 247
+    Run mem write u8 with (119570432 plus 55), 187
+    Run mem write u8 with (119570432 plus 56), 200
+    Run mem write u8 with (119570432 plus 57), 125
+    Run mem write u8 with (119570432 plus 58), 146
+    Run mem write u8 with (119570432 plus 59), 88
+    Run mem write u8 with (119570432 plus 60), 215
+    Run mem write u8 with (119570432 plus 61), 86
+    Run mem write u8 with (119570432 plus 62), 252
+    Run mem write u8 with (119570432 plus 63), 67
+    Run mem write u8 with (119570432 plus 64), 35
+    Run arm dsb
+End definition
+
+Define utcv pin addr returning whole number
+    Return 119570432
+End definition
